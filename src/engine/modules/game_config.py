@@ -57,17 +57,16 @@ def require_writable(instance: Any) -> None:
 
 
 def difficulty(instance: Any) -> str:
-    """The stored difficulty spelling (display value, kept as persisted)."""
+    """The stored difficulty value (canonical ASCII code on new writes; legacy saves may hold display text)."""
     return get_module_state(instance, MODULE_NAME)["difficulty"]
 
 
 def difficulty_code(instance: Any) -> str:
     """Canonical difficulty code; mechanics must compare through this.
 
-    The stored field still carries a display string (the WebUI sends 轻松 /
-    标准 / 硬核), so any comparison against a literal is a locale-dependent
-    mechanic. This normalises whatever spelling is stored, without rewriting
-    it (ADR-0015 §2).
+    New writes via ``replace_difficulty`` normalize to canonical ASCII codes
+    (``easy`` / ``standard`` / ``hard``), while the read path still accepts
+    legacy Chinese saves (ADR-0015 §2).
     """
 
     from src.engine.difficulty import difficulty_code as _code
@@ -76,6 +75,7 @@ def difficulty_code(instance: Any) -> str:
 
 
 def replace_difficulty(instance: Any, value: str) -> None:
+    """Persist difficulty as its canonical ASCII code (accepting legacy display spellings)."""
     get_module_state(instance, MODULE_NAME)["difficulty"] = _difficulty_code(value)
 
 

@@ -645,6 +645,9 @@ def create_adventure(
     if minimum_runtime_version < 1:
         raise ValueError("required_runtime.minimum_version must be a positive integer")
     resolved_locale = normalize_language(language) if str(language or "").strip() else DEFAULT_LANGUAGE
+    shipped_locales = (("zh-CN", "开场场景"), ("en", "Opening Scene"))
+    supported_locales = [locale for locale, _ in shipped_locales]
+    default_locale = "zh-CN" if resolved_locale == "zh-CN" else "en"
     opening_name = localized_text(resolved_locale, {
         "zh-CN": "开场",
         "en": "Opening",
@@ -672,8 +675,8 @@ def create_adventure(
                 "id": runtime_id,
                 "minimum_version": minimum_runtime_version,
             },
-            "default_locale": resolved_locale,
-            "supported_locales": list(dict.fromkeys([resolved_locale, "zh-CN", "en"])),
+            "default_locale": default_locale,
+            "supported_locales": supported_locales,
             "custom": True,
         },
         "adventure.json": {
@@ -706,7 +709,7 @@ def create_adventure(
             "npc_refs": [],
         },
     }
-    for locale, scene_name in (("zh-CN", "开场场景"), ("en", "Opening Scene")):
+    for locale, scene_name in shipped_locales:
         files[f"locales/{locale}/adventure.json"] = {
             "locale_schema_version": 1, "locale": locale,
             "target": {"kind": "adventure", "id": stem}, "fields": {},

@@ -324,33 +324,6 @@ async def create_payment_proposal(
     return {"ok": True, "proposal": proposal}
 
 
-_ATTR_NAME_EN = {
-    "str": "STR",
-    "con": "CON",
-    "dex": "DEX",
-    "int": "INT",
-    "edu": "EDU",
-    "app": "APP",
-    "pow": "POW",
-    "siz": "SIZ",
-    "wis": "WIS",
-    "cha": "CHA",
-}
-
-_ATTR_NAME_ZH = {
-    "str": "力量",
-    "con": "体质",
-    "dex": "敏捷",
-    "int": "智力",
-    "edu": "教育",
-    "app": "外貌",
-    "pow": "意志",
-    "siz": "体型",
-    "wis": "感知",
-    "cha": "魅力",
-}
-
-
 def _creation_bounds_enabled(rule) -> bool:
     policy = rule.template.get("character_creation") if rule else None
     return isinstance(policy, dict) and policy.get("clamp_to_rule_bounds") is True
@@ -449,7 +422,7 @@ def _normalize_skills(skills: list, rule=None, *, attributes: Any = None, clamp:
 
 def _format_rule_attr(attr: dict) -> dict:
     key = attr["key"]
-    name = attr.get("name") or _ATTR_NAME_ZH.get(key, key)
+    name = attr.get("name") or key
     row = {
         "key": key,
         "name": name,

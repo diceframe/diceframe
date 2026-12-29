@@ -167,6 +167,76 @@
     },
     "appraise": {
       "name": "鑑定"
+    },
+    "intimidate": {
+      "name": "威圧"
+    },
+    "charm": {
+      "name": "魅惑"
+    },
+    "cthulhu_mythos": {
+      "name": "クトゥルフ神話"
+    },
+    "law": {
+      "name": "法律"
+    },
+    "throw": {
+      "name": "投擲"
+    },
+    "mechanical_repair": {
+      "name": "機械修理"
+    },
+    "electrical_repair": {
+      "name": "電気修理"
+    },
+    "locksmith": {
+      "name": "鍵開け"
+    }
+  },
+  "items": {
+    "notebook": {
+      "name": "ノート"
+    },
+    "flashlight": {
+      "name": "懐中電灯"
+    },
+    "revolver": {
+      "name": "リボルバー"
+    },
+    "reference_book": {
+      "name": "参考書"
+    },
+    "magnifying_glass": {
+      "name": "虫眼鏡"
+    },
+    "medical_kit": {
+      "name": "救急箱"
+    },
+    "sedative": {
+      "name": "鎮静剤"
+    },
+    "saber": {
+      "name": "軍刀"
+    },
+    "camera": {
+      "name": "カメラ"
+    },
+    "press_pass": {
+      "name": "身分証"
+    },
+    "ledger": {
+      "name": "帳簿"
+    },
+    "pocket_watch": {
+      "name": "懐中時計"
+    }
+  },
+  "currency_units": {
+    "dollar": {
+      "name": "ドル"
+    },
+    "cent": {
+      "name": "セント"
     }
   }
 }

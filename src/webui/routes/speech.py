@@ -62,7 +62,8 @@ async def api_preview_speech(request: web.Request) -> web.Response:
     if not isinstance(body, dict):
         return web.json_response({"ok": False, "error": t("webui.routes.speech.body_must_be_json_object"), "error_code": "route_speech_body_must_be_json_object"}, status=400)
     voice = str(body.get("voice") or "").strip()[:160]
-    language = resolved_language(request, body.get("language"))[:16]
+    raw_language = str(body.get("language") or "").strip()
+    language = (raw_language or resolved_language(request))[:16]
     try:
         raw_speed = float(body.get("speed") if body.get("speed") is not None else 1.0)
     except (TypeError, ValueError):
@@ -197,7 +198,8 @@ async def _synthesize(request: web.Request, game_key: str = "") -> web.Response:
         return web.json_response({"ok": False, "error": t("webui.routes.speech.body_must_be_json_object"), "error_code": "route_speech_body_must_be_json_object"}, status=400)
     text = str(body.get("text") or "")
     voice = str(body.get("voice") or "")
-    language = resolved_language(request, body.get("language"))
+    raw_language = str(body.get("language") or "").strip()
+    language = raw_language or resolved_language(request)
     try:
         speed = float(body.get("speed") or 1.0)
     except (TypeError, ValueError):

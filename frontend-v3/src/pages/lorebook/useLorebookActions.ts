@@ -254,9 +254,10 @@ export function useLorebookActions(deps: LorebookActionsDeps) {
     if (!deps.selectedWorldId.value || !aiGenPrompt.value.trim()) return
     aiGenBusy.value = true
     try {
+      const worldLanguage = String(deps.currentWorld.value?.language || '').trim()
       await lorebookApi.generateLore(deps.selectedWorldId.value, aiGenPrompt.value.trim(), {
         bookId: deps.selectedBookId.value || undefined,
-        language: deps.locale?.value || undefined,
+        ...(!worldLanguage && deps.locale?.value ? { language: deps.locale.value } : {}),
       })
       aiGenOpen.value = false
       aiGenPrompt.value = ''

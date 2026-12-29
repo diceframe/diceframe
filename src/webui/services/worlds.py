@@ -942,7 +942,8 @@ def _normalize_generated_entry(raw: dict, world_id: str, existing_ids: set[str],
 
 async def generate_lorebook_entries(dependencies: WorldDependencies, world_id: str, prompt: str,
                                     language: str = "", book_id: str = "",
-                                    game_key: str = "") -> dict[str, Any]:
+                                    game_key: str = "", *,
+                                    fallback_language: str = "") -> dict[str, Any]:
     prompt = (prompt or "").strip()
     if not prompt:
         return error_payload("webui.services.worlds.generation_prompt_required")
@@ -965,10 +966,20 @@ async def generate_lorebook_entries(dependencies: WorldDependencies, world_id: s
                 game_players = {str(uid) for uid in (getattr(instance, "players", {}) or {})}
                 break
 
-    resolved_language = str(language or "").strip()
-    if not resolved_language and active_game is not None:
-        resolved_language = str(getattr(active_game, "language", "") or "").strip()
-    language = normalize_language(resolved_language or world.get("language", DEFAULT_LANGUAGE))
+    active_game_language = (
+        str(getattr(active_game, "language", "") or "").strip()
+        if active_game is not None
+        else ""
+    )
+    if active_game_language:
+        language = normalize_language(active_game_language)
+    else:
+        explicit_language = str(language or "").strip()
+        world_language = str(world.get("language") or "").strip()
+        negotiated_language = str(fallback_language or "").strip()
+        language = normalize_language(
+            explicit_language or world_language or negotiated_language or DEFAULT_LANGUAGE
+        )
 
     target_book_id = str(book_id or dependencies.lorebook.primary_world_book_id(world_id))
     target_book = dependencies.lorebook.get_lorebook(target_book_id)

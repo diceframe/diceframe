@@ -14,7 +14,7 @@ from typing import Any, Callable
 from src.commands import gm_review_flow
 from src.engine.game_instance import GameState
 from src.engine.health import health_payload
-from src.engine.language import DEFAULT_LANGUAGE, normalize_language
+from src.engine.language import DEFAULT_LANGUAGE, localized_field, normalize_language
 from src.engine import module_hooks
 from src.engine.modules import (
     adventure_runtime_state,
@@ -92,10 +92,11 @@ def _projected_rule_name(
     if not isinstance(template, dict):
         return ""
     lang = normalize_language(getattr(instance, "language", DEFAULT_LANGUAGE))
-    if lang.lower().startswith("zh"):
-        raw = template.get("rule_name") or template.get("name") or template.get("rule_name_en")
-    else:
-        raw = template.get("rule_name_en") or template.get("rule_name") or template.get("name")
+    raw = (
+        localized_field(template, "rule_name", lang)
+        or localized_field(template, "name", lang)
+        or template.get("rule_name_en")
+    )
     return str(raw or "").strip()[:64]
 
 

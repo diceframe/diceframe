@@ -341,7 +341,262 @@ async def test_lorebook_generate_route_propagates_accept_language() -> None:
     req = FakeRequest(owner_authenticated=True)
     resp = await worlds_routes.api_lorebook_generate(req)
     assert resp.status == 200
-    assert captured.await_args.args[2] == "de"
+    assert captured.await_args.args[2] == ""
+    assert captured.await_args.kwargs["fallback_language"] == "de"
+
+
+@pytest.mark.asyncio
+async def test_lorebook_generate_respects_world_and_active_game_language_authority() -> None:
+    from src.webui.services import worlds as worlds_service
+
+    captured_languages: list[str] = []
+
+    class FakeLLM:
+        async def call(self, **kwargs):
+            return LLMResponse(
+                content=json.dumps({
+                    "entries": [
+                        {
+                            "name": "Silver Harbor",
+                            "type": "location",
+                            "keywords": ["Silver Harbor"],
+                            "content": "A misty harbor town.",
+                            "tier": "core",
+                            "visibility": "public",
+                        }
+                    ]
+                }),
+                narration="",
+                state_update=None,
+                memory_delta=None,
+                info_asymmetry=None,
+                plot_update=None,
+                total_tokens=1,
+                is_narration_only=True,
+                provider_used="fake",
+            )
+
+    class FakeLorebook:
+        def __init__(self, world_lang: str) -> None:
+            self.world_lang = world_lang
+            self.entries: list[dict] = []
+
+        def get_world(self, world_id: str):
+            return {"world_id": world_id, "name": "Test World", "language": self.world_lang}
+
+        def primary_world_book_id(self, world_id: str) -> str:
+            return f"world:{world_id}"
+
+        def get_lorebook(self, book_id: str):
+            return {"id": book_id}
+
+        def list_bindings(self):
+            return []
+
+        def list_book_entries(self, book_id: str):
+            return list(self.entries)
+
+        def add_book_entry(self, book_id: str, entry: dict):
+            self.entries.append(entry)
+
+    async def spy_generate(llm_client, prompt, **kwargs):
+        captured_languages.append(kwargs["language"])
+        return [{
+            "name": "Silver Harbor",
+            "type": "location",
+            "keywords": ["Silver Harbor"],
+            "content": "A misty harbor town.",
+            "tier": "core",
+            "visibility": "public",
+        }]
+
+    orig = creator.generate_lorebook_entries
+    creator.generate_lorebook_entries = spy_generate  # type: ignore[assignment]
+    try:
+        # 1) Chinese UI (Accept-Language: zh-CN) editing an English world -> must use "en"
+        deps_world = SimpleNamespace(
+            llm_client=FakeLLM(),
+            lorebook=FakeLorebook("en"),
+            list_instances=lambda: [],
+            character_gen_max_tokens=1024,
+            lorebook_index=None,
+            embed_client=None,
+            invalidate_lorebook_index=None,
+        )
+        res1 = await worlds_service.generate_lorebook_entries(
+            deps_world, "en_world", "Add a harbor tavern", "", "", "", fallback_language="zh-CN",
+        )
+        assert res1["ok"] is True
+        assert captured_languages[-1] == "en"
+
+        # 2) Bound game with instance.language == "en" beats explicit zh-CN request
+        bound_game = GameInstance(game_key=("web", "g1", "bot"), world_id="en_world", language="en")
+        deps_game = SimpleNamespace(
+            llm_client=FakeLLM(),
+            lorebook=FakeLorebook("zh-CN"),
+            list_instances=lambda: [bound_game],
+            character_gen_max_tokens=1024,
+            lorebook_index=None,
+            embed_client=None,
+            invalidate_lorebook_index=None,
+        )
+        res2 = await worlds_service.generate_lorebook_entries(
+            deps_game, "en_world", "Add a harbor tavern", "zh-CN", "", "web|g1|bot", fallback_language="zh-CN",
+        )
+        assert res2["ok"] is True
+        assert captured_languages[-1] == "en"
+    finally:
+        creator.generate_lorebook_entries = orig  # type: ignore[assignment]
+
+
+def test_all_shipped_rule_locale_overlays_cover_named_skills_items_and_currency() -> None:
+    from src.rules.rule_system import _resolve_rule_template
+
+    # Simplified-Chinese-only characters that must not leak untranslated into ja overlays.
+    simplified_only_re = re.compile(r"[机电开锁账笔记枪书镜药镇剂证怀摄掷]")
+    rules_dir = ROOT / "templates" / "rules"
+    for loc_dir in sorted((rules_dir / "locales").iterdir()):
+        if not loc_dir.is_dir() or loc_dir.name == "zh-CN":
+            continue
+        loc = loc_dir.name
+        for overlay_path in sorted(loc_dir.glob("*.json")):
+            rid = overlay_path.stem
+            core_path = rules_dir / f"{rid}.json"
+            if not core_path.exists():
+                continue
+            core = _resolve_rule_template(core_path)
+            overlay = json.loads(overlay_path.read_text(encoding="utf-8"))
+
+            ov_skills = overlay.get("skills") or {}
+            for sid, sdef in (core.get("skills") or {}).items():
+                if isinstance(sdef, dict) and sdef.get("name"):
+                    translated = (ov_skills.get(sid) or {}).get("name", "")
+                    assert translated, f"{loc}/{rid} missing translated skill {sid!r}"
+                    if loc == "ja":
+                        assert not simplified_only_re.search(translated), (
+                            f"{loc}/{rid} skill {sid!r} contains Simplified Chinese: {translated!r}"
+                        )
+
+            ov_items = overlay.get("items") or {}
+            for iid, idef in (core.get("items") or {}).items():
+                if isinstance(idef, dict) and idef.get("name"):
+                    translated = (ov_items.get(iid) or {}).get("name", "")
+                    assert translated, f"{loc}/{rid} missing translated item {iid!r}"
+                    if loc == "ja":
+                        assert not simplified_only_re.search(translated), (
+                            f"{loc}/{rid} item {iid!r} contains Simplified Chinese: {translated!r}"
+                        )
+
+            ov_units = overlay.get("currency_units") or {}
+            for unit in (core.get("currency_system") or {}).get("units") or []:
+                if isinstance(unit, dict) and unit.get("id"):
+                    uid = unit["id"]
+                    translated = (ov_units.get(uid) or {}).get("name", "")
+                    assert translated, f"{loc}/{rid} missing translated currency unit {uid!r}"
+                    if loc == "ja":
+                        assert not simplified_only_re.search(translated), (
+                            f"{loc}/{rid} currency unit {uid!r} contains Simplified Chinese: {translated!r}"
+                        )
+
+
+def test_save_custom_rule_expands_extends_and_avoids_rule_id_as_rule_name_en(tmp_path: Path) -> None:
+    from src.webui.services import game_queries
+    from src.webui.services.rules import RuleDependencies, save_custom_rule
+
+    rules_dir = tmp_path / "rules"
+    rules_dir.mkdir()
+    for name in ("intents_base.json", "fallback_intents.json", "freeform_coc.json", "coc7_advanced.json"):
+        (rules_dir / name).write_text(
+            (ROOT / "templates" / "rules" / name).read_text(encoding="utf-8"),
+            encoding="utf-8",
+        )
+
+    deps = RuleDependencies(rules_dir=rules_dir)
+    res = save_custom_rule(deps, {
+        "source_rule_id": "coc7_advanced",
+        "rule_id": "my_ja_rule",
+        "rule_name": "和風探索ルール",
+        "rule_name_ja": "和風探索ルール",
+    })
+    assert res["ok"] is True
+    saved = json.loads((rules_dir / "my_ja_rule.json").read_text(encoding="utf-8"))
+    # extends from freeform_coc was expanded and rule_name_en was NOT set to rule_id.
+    assert saved.get("attributes"), "extends must be expanded into saved custom rule"
+    assert "rule_name_en" not in saved
+    assert saved["rule_name"] == "和風探索ルール"
+    assert saved["rule_name_ja"] == "和風探索ルール"
+
+    rule = RuleSystem(saved)
+    qdeps = SimpleNamespace(load_rule_for_game=lambda inst: rule)
+    for lang in ("ja", "en", "de", "zh-CN"):
+        inst = GameInstance(game_key=("web", f"q-{lang}", "bot"), language=lang)
+        assert game_queries._projected_rule_name(qdeps, inst) == "和風探索ルール"
+
+    # Character prompt must resolve rule_name via localized_field rather than missing rule_name_en attr.
+    prompt_ja = creator._build_character_prompt(rule, "ja")
+    assert "和風探索ルール" in prompt_ja
+
+
+@pytest.mark.asyncio
+async def test_generate_rule_uses_target_locale_default_currency_on_cross_locale_master() -> None:
+    class FakeLLM:
+        async def call(self, **kwargs):
+            return LLMResponse(
+                content=json.dumps({
+                    "rule_id": "ai_rule_ru_test",
+                    "rule_name": "Космическая опера",
+                    "description": "Описание",
+                    "dice_system": "d20",
+                    "attributes": [{"key": "str", "name": "Сила", "min": 3, "max": 18}],
+                }, ensure_ascii=False),
+                narration="",
+                state_update=None,
+                memory_delta=None,
+                info_asymmetry=None,
+                plot_update=None,
+                total_tokens=1,
+                is_narration_only=True,
+                provider_used="fake",
+            )
+
+    # freeform_fantasy has no ru overlay -> loads active_locale="en" with currency="Gold".
+    source_rule = RuleSystem.load(
+        RuleSystem.path_for(ROOT / "templates" / "rules", "freeform_fantasy", "ru")
+    ).template
+    assert source_rule.get("active_locale") == "en"
+    assert source_rule.get("currency") == "Gold"
+
+    result = await creator.generate_rule(
+        FakeLLM(),
+        "Космические приключения",
+        source_rule=source_rule,
+        source_rule_id="freeform_fantasy",
+        rule_id="ai_rule_ru_test",
+        language="ru",
+    )
+    assert result is not None
+    assert result["currency"] == "Золото"
+
+
+@pytest.mark.parametrize("explicit_lang", ["ko", "yue", "auto", "en-GB", "zh-TW"])
+@pytest.mark.asyncio
+async def test_speech_synthesize_preserves_explicit_language_verbatim(explicit_lang: str) -> None:
+    from src.webui.routes import speech as speech_routes
+
+    captured = AsyncMock(return_value=SimpleNamespace(body=b"ok", content_type="audio/mpeg", cached=False))
+
+    class FakeRequest(dict):
+        app = {"api": SimpleNamespace(test_speech=captured)}
+        query = {}
+        headers = {"Accept-Language": "zh-CN"}
+
+        async def json(self):
+            return {"text": "hello", "voice": "v1", "language": explicit_lang}
+
+    req = FakeRequest(owner_authenticated=True)
+    resp = await speech_routes._synthesize(req)
+    assert resp.status == 200
+    assert captured.await_args.args[2] == explicit_lang
 
 
 @pytest.mark.asyncio

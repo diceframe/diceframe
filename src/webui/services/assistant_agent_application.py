@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from src.creator.projects import PROJECT_RANGE_CHARS
-from src.engine.difficulty import EASY, HARD, STANDARD, difficulty_code
+from src.engine.difficulty import EASY, HARD, STANDARD
 from src.engine.language import DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES
 from src.engine.modules import progression_state, session_stats
 from src.localization.messages import request_language

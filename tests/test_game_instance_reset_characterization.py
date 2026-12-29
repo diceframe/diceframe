@@ -178,7 +178,7 @@ def _assert_table_settings_preserved(instance: GameInstance) -> None:
 
 
 def _assert_table_settings_implicitly_preserved(instance: GameInstance) -> None:
-    assert game_config.difficulty(instance) == "硬核"
+    assert game_config.difficulty(instance) == "hard"
     assert game_config.entry_point(instance) == "plugin"
     assert check_presentation.luck_timeout_seconds(instance) == 90
     assert economy_state.reward_policy(instance) == {"mode": "auto_small_cash", "auto_reward_cap": 10}
@@ -368,3 +368,28 @@ async def test_reset_rebuilds_ruleset_state_from_preserved_runtime() -> None:
     await instance.reset(keep_seed=True)
 
     assert ruleset_runtime.state(instance) == {"state_schema_version": 3}
+
+
+@pytest.mark.parametrize(
+    ("legacy_spelling", "canonical_code"),
+    [("硬核", "hard"), ("轻松", "easy")],
+)
+def test_legacy_chinese_difficulty_save_restores_consistent_code_and_dc(
+    legacy_spelling: str,
+    canonical_code: str,
+) -> None:
+    """Legacy saves carrying Chinese difficulty strings resolve identically to canonical ASCII codes."""
+    from pathlib import Path
+
+    from src.rules.rule_system import RuleSystem
+
+    base = GameInstance(game_key=("web", f"legacy-{canonical_code}", "bot"))
+    payload = base.to_dict()
+    payload["modules"]["game_config"]["difficulty"] = legacy_spelling
+    restored = GameInstance.from_dict(payload)
+
+    assert game_config.difficulty_code(restored) == canonical_code
+    rule = RuleSystem.load(
+        Path(__file__).resolve().parents[1] / "templates" / "rules" / "freeform_fantasy.json"
+    )
+    assert rule.dc_for_difficulty(game_config.difficulty(restored)) == rule.dc_for_difficulty(canonical_code)

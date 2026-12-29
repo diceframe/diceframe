@@ -19,7 +19,7 @@ from src.commands.tag_json import safe_parse_json
 from src.commands.tag_parser import parse_tag_state
 from src.engine.game_instance import GameInstance
 from src.engine.health import record_health_event
-from src.engine.language import gm_language_instruction, localized_text, normalize_language
+from src.engine.language import DEFAULT_LANGUAGE, gm_language_instruction, localized_text, normalize_language
 from src.engine.modules import progression_state
 from src.engine.round_recovery import canonical_gm_response
 from src.engine.story import StoryFormatError, StorySink, StoryStream, read_story_mode
@@ -629,7 +629,7 @@ async def append_multistep_analysis(
     try:
         analyze_packet = _build_multistep_packet(instance, actions_text, context)
         capped_tokens = max(128, min(int(analysis_max_tokens or _MULTISTEP_MAX_TOKENS_CAP), _MULTISTEP_MAX_TOKENS_CAP))
-        game_language = getattr(instance, "language", "zh-CN")
+        game_language = getattr(instance, "language", DEFAULT_LANGUAGE)
         analyze_res = await llm_client.call(
             system_prompt=_MULTISTEP_SYSTEM_PROMPT + "\n\n" + gm_language_instruction(game_language),
             user_message=analyze_packet,
