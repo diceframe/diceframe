@@ -5,8 +5,9 @@ from __future__ import annotations
 from copy import deepcopy
 from collections.abc import Mapping
 from typing import Any
-from .invocation_effects import free_cast_blocked_reason, free_cast_offered, free_cast_scope, spell_slot_route
+from .invocation_effects import free_cast_blocked_reason, free_cast_offered, spell_slot_route
 from .adjudication_spells import adjudication_spell_row
+from .spell_rows import combat_spell_row, target_side
 
 from src.engine.modules import ruleset_runtime
 from src.rulesets.dnd2024.features import CombatCapabilityView
@@ -23,26 +24,17 @@ from src.rulesets.dnd2024.features.attack_declarations import (
     declared_weapon_target,
 )
 from src.rulesets.dnd2024.features.combat import martial_arts_profile
-from src.rulesets.dnd2024.features.resources import (
-    OVERCHANNEL_FEATURE_ID,
-    OVERCHANNEL_OWNER,
-    OVERCHANNEL_SPELL_CLASS,
-    fly_speed_from,
-)
+from src.rulesets.dnd2024.features.resources import fly_speed_from
 from src.rulesets.dnd2024.spells.casting import spell_caster, spellcasting_projection
 
 from . import statblock
 from .statblock_view import statblock_actor_view
-from .action_adapter import spell_target_limit
-from .area_settlement import anchored_on_target
-from .spell_shapes import SPELL_MODE_SHAPES, Resolution, Window, ZoneKind, shape_of
+from .spell_shapes import Window, shape_of
 from .spell_constructs import owned_constructs
 from .summon_command import commandable_summons
-from .apex import needs_direction
 from .check_modes import condition_granted_speed, marked_target_id, sense_declarations, species_senses
 from .chain_familiar import chain_familiar_forms_for_spell
 from .obscurement import actor_light_tier, affecting_zones, zone_contains
-from .check_windows import LUCKY_RESOURCE
 from .equipment_view import (
     declared_attack_profile, default_hands, weapon_profile_inputs,
 )
@@ -65,7 +57,6 @@ from .primitives import (
 )
 from .multiattack_parts import expand_multiattack_parts
 from .projected_actors import apply_projected_actor, attach_legendary_action_state
-from .targeting import takes_chosen_targets
 
 
 def _target_side(mode: str) -> str:
@@ -75,7 +66,7 @@ def _target_side(mode: str) -> str:
     检查）；两份都对，但不保证同时改。现在两份都读 `spell_shapes` 的 `side`。
     """
 
-    return SPELL_MODE_SHAPES[mode].side.value
+    return target_side(mode)
 
 
 #: 事件类型 → 它把哪个字段写成"被点名的生物"。
@@ -1219,146 +1210,9 @@ class CombatViewMixin(CombatFormViewMixin):
                 available_slots.insert(0, 0)
             available_slots = sorted(set(available_slots))
             if available_slots:
-                # 目标声明随法术一起投影：前端只消费服务端语义，不再按
-                # spell mode 硬编码"盟友/敌人"。
-                spell_range = self._spell_effective_range(actor, spell, effect)
-                row = {
-                    "spell_ref": ref, "name": spell["name"], "level": spell["level"],
-                    "casting_time": spell["casting_time"], "range": spell_range,
-                    "mode": effect["mode"], "available_slot_levels": available_slots,
-                    "target_side": _target_side(effect["mode"]),
-                    "target_count": spell_target_limit(
-                        effect, spell, int(spell["level"]),
-                        character_level=character_level,
-                    ),
-                    "upcast_target_count": int(effect.get("upcast_target_count", 0) or 0),
-                    "repeat_targets": bool(effect.get("repeat_targets", False)),
-                }
-                if "summon_kind" in effect:
-                    row["summon_kind"] = str(effect.get("summon_kind") or "")
-                    if effect.get("summon_creature_types"):
-                        row["summon_creature_types"] = [
-                            str(item) for item in effect.get("summon_creature_types") or []
-                        ]
-                    if str(effect.get("summon_kind") or "") == "statblock":
-                        row["summon_forms"] = self._statblock_summon_forms(
-                            effect, actor, ref,
-                        )
-                    template_id = str(effect.get("summon_template") or "")
-                    template = (
-                        (self.catalog.summon_templates or {}).get(template_id)
-                        if template_id else None
-                    )
-                    forms = template.get("forms") if isinstance(template, Mapping) else None
-                    if not isinstance(forms, list) or not forms:
-                        forms = effect.get("summon_remains_forms")
-                    if isinstance(forms, list) and forms:
-                        row["summon_forms"] = [
-                            {
-                                "id": str(item.get("id") or ""),
-                                "name": str(item.get("name") or ""),
-                                **(
-                                    {"remains_kind": str(item["remains_kind"])}
-                                    if "remains_kind" in item else {}
-                                ),
-                            }
-                            for item in forms if isinstance(item, Mapping)
-                        ]
-                    if isinstance(effect.get("summon_control"), Mapping):
-                        row["summon_control"] = deepcopy(dict(effect["summon_control"]))
-                    if isinstance(effect.get("summon_counts"), Mapping):
-                        row["summon_counts"] = deepcopy(dict(effect["summon_counts"]))
-                if effect.get("target_scope"):
-                    row["target_scope"] = effect["target_scope"]
-                elif not spell_slot_route(actor, ref):
-                    # 这个法术对这名角色没有别的施放路径，只有免槽行：每一行都
-                    # 自限时，面板就不该把盟友列成候选（Armor of Shadows）。
-                    # 反过来说，法术本身没被改动——法师的 Mage Armor 仍可给盟友。
-                    scope = free_cast_scope(
-                        self.features, self._feature_character(actor),
-                        list(actor.get("free_cast_slots") or ()), ref,
-                    )
-                    if scope:
-                        row["target_scope"] = scope
-                if shape.zone is ZoneKind.SETTLED:
-                    # 区域法术的"对谁"不由目标列表决定，由几何决定；而几何里有一项
-                    # 施放时才定：贴面立方（"originating from you"）朝哪边展开。
-                    # 不投影出去，面板只能把它当成"选个目标"的普通法术——雷鸣波
-                    # 正是这样一度放不出来。面板据此决定"发目标"还是"发朝向"。
-                    row["shape"] = str(effect.get("shape") or "")
-                    row["origin_mode"] = str(effect.get("origin_mode") or "center")
-                    row["size_ft"] = int(effect.get("size_ft") or 0)
-                    # `subject: chosen`（sleep 的 "of your choice"）是唯一一种
-                    # "区域已经圈定，但还得点名其中几个人"的法术。前端不知道
-                    # 这件事，就只能一律要求选目标（火球被迫点名）或一律不要求
-                    # （睡眠术没人会睡）。这是结算语义，所以由服务端说。
-                    row["chosen_subject"] = takes_chosen_targets(effect)
-                    # 没有落点时区域以谁为原点（G4-4 保留的回落：点一只怪就把球
-                    # 放它脚下）。前端拿不到这件事——它既不在形状里也不在结算规则
-                    # 里，只能靠法术名猜，而猜错的表现是"卡片说落在 A、实际落在 B"。
-                    # 判据与 `_anchor_actor` 是同一份（`anchored_on_target`）。
-                    row["area_anchor"] = (
-                        "target" if anchored_on_target(effect) else "self"
-                    )
-                    # 选了源点之后还要不要一个角：锥、线与贴面立方要，其余不要。
-                    # 判据只有 `apex.needs_direction` 一份；面板拿它决定"这一次
-                    # 点棋盘是选落点还是选方向"，不按 shape 自己再推一遍。
-                    row["area_aim"] = "angle" if needs_direction(effect) else "point"
-                    if effect.get("length_ft"):
-                        row["length_ft"] = int(effect["length_ft"])
-                    if effect.get("width_ft"):
-                        row["width_ft"] = int(effect["width_ft"])
-                # Innate Sorcery 的 +1 DC 与攻击优势只对"术士法术"生效，而是否为
-                # 术士法术是法术自身的法表归属，不是施法者属性。投影出来，面板才
-                # 能解释同一角色身上为什么有的法术吃到 +1、有的吃不到。
-                row["innate_sorcery_applies"] = bool(
-                    "innate_sorcery" in (actor.get("conditions") or {})
-                    and self.is_sorcerer_spell(spell)
-                )
-                if spell_range != int(effect["range"]):
-                    # 被特性改写过的射程要能对账：前端显示的是和，不是原文。
-                    row["range_base"] = int(effect["range"])
-                if effect.get("resist_choice"):
-                    row["resist_choice"] = list(effect["resist_choice"])
-                if shape.resolution is Resolution.ATTACK:
-                    # Lucky is a feat resource, so it never appears in the
-                    # actor's class-resource rows; ask the same authoritative
-                    # pool lookup the attack/death-save declarations use.
-                    row["lucky_advantage_available"] = self._window_pool_available(
-                        instance, str(actor["actor_id"]), LUCKY_RESOURCE,
-                    )
-                character = self._feature_character(actor)
-                max_slot = (
-                    int(self.features.feature_value(
-                        character, OVERCHANNEL_FEATURE_ID, "maximum_slot_level", 0,
-                        owner=OVERCHANNEL_OWNER,
-                    ) or 0)
-                    if self.features.has_feature(
-                        character, OVERCHANNEL_FEATURE_ID, owner=OVERCHANNEL_OWNER,
-                    ) else 0
-                )
-                eligible_slots = [
-                    level for level in available_slots if 1 <= level <= max_slot
-                ]
-                # 列表归属与学派是两个独立字段：Overchannel 认的是
-                # `class_refs` 里的 Wizard，不是 `school == evocation`。
-                row["overchannel_available"] = bool(
-                    max_slot and effect.get("damage")
-                    # 三格：攻击、豁免、自动。`AUTOMATIC` 那一格装 11 个 mode，
-                    # 其中只有 `automatic_damage` 与 `triggered_damage` 带
-                    # `damage`，所以这里实际收进来的是这两族——比 main 按 mode
-                    # 名点名时多出触发型（今天不可达：三条触发法术都是 paladin，
-                    # 而下面认的是 Wizard）。区域不在这里，而 `validation_spells`
-                    # 的同类判断要把区域收进来再单独验"是否即时结算"——两者问的
-                    # 不是同一个问题：那边问"这条规则能不能用"，这里问"面板要不要
-                    # 显示这个按钮"。
-                    and shape.resolution in {
-                        Resolution.ATTACK, Resolution.SAVE, Resolution.AUTOMATIC,
-                    }
-                    and OVERCHANNEL_SPELL_CLASS in spell["class_refs"]
-                    and eligible_slots
-                )
-                result.append(row)
+                result.append(combat_spell_row(
+                    self, instance, actor, ref, spell, effect, available_slots,
+                ))
         return result
 
     def _all_targets(self, instance: Any, combat: dict[str, Any]) -> list[dict[str, Any]]:

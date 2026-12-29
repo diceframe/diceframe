@@ -428,6 +428,7 @@ def apply_hp_change(
         if (
             delta < 0
             and not event.get("healing")
+            and not event.get("unpreventable")
             and _maybe_open_species_damage_reaction(
                 snapshot, target_id, character, event, bundle,
             )
@@ -439,14 +440,15 @@ def apply_hp_change(
         # 优先失去临时生命值：伤害先吸收，余下的才扣 hp；事件的 amount
         # 仍是打出的伤害，吸收只反映在资源状态上。
         temp = int(resources.get("temp_hp", 0) or 0)
-        if delta < 0 and temp > 0 and not event.get("healing"):
+        if delta < 0 and temp > 0 and not event.get("healing") and not event.get("unpreventable"):
             absorbed = min(temp, -delta)
             resources["temp_hp"] = temp - absorbed
             delta += absorbed
         next_hp = max(0, min(maximum, before + delta))
         relentless = event.get("relentless")
         if (
-            isinstance(relentless, dict)
+            not event.get("unpreventable")
+            and isinstance(relentless, dict)
             and next_hp <= 0
             and before > 0
             and not event.get("relentless_deferred")
@@ -470,7 +472,8 @@ def apply_hp_change(
             # 立即死亡（溢出伤害 >= 生命值上限）先判，不触发“改为 1 HP”。
             overflow_death = maximum > 0 and max(0, -delta) - before >= maximum
             if (
-                not overflow_death
+                not event.get("unpreventable")
+                and not overflow_death
                 and drop_id
                 and isinstance(species_state, dict)
                 and int(species_state.get("current", 0) or 0) >= 1

@@ -35,6 +35,7 @@ from ..items.charges import (
     charges_of,
     validate_charges_declaration,
 )
+from ..spells.adjudications import branch_spell_ids
 from .availability_items import build_item_row
 from .primitives import slot_available
 
@@ -104,7 +105,8 @@ def project_item_activation_rows(
             ),
             count=count, spell_effects=spell_effects or {},
             spell_catalog=spell_catalog or {},
-            deactivating=deactivating,
+            deactivating=deactivating, branch_spells=branch_spell_ids(bundle),
+            bundle=bundle,
         )
         if row is not None:
             items.append(row)

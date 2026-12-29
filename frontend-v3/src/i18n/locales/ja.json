@@ -6721,5 +6721,22 @@
   "fieldWorldEffectSlot": "スロットレベル",
   "fieldWorldEffectSlotOption": "レベル{level}",
   "fieldWorldEffectDuration": "持続時間（分・任意）",
-  "fieldWorldEffectSetSubmit": "効果を記録"
+  "fieldWorldEffectSetSubmit": "効果を記録",
+  "wishBranchLabel": "願いの分岐",
+  "wishBranchDuplicateSpell": "呪文の複製（8Lv以下）",
+  "wishBranchObjectCreation": "物体の創造",
+  "wishBranchInstantHealth": "即時回復",
+  "wishBranchResistance": "ダメージ耐性",
+  "wishBranchSpellImmunity": "呪文無効化",
+  "wishBranchSuddenLearning": "突然の習得",
+  "wishBranchRollRedo": "判定のやり直し",
+  "wishBranchReshapeReality": "現実の改変（自由な願い）",
+  "wishReplicateSpellLabel": "複製する呪文",
+  "wishReplicateTargetLabel": "複製呪文の対象",
+  "wishReplicateDamageTypeLabel": "ダメージタイプ",
+  "wishTextLabel": "願いの内容",
+  "wishTextPlaceholder": "GM への願いを具体的に記入してください…",
+  "wishTextRequired": "この分岐では願いの記入が必須です",
+  "fieldAdjudicationBranch": "分岐",
+  "fieldAdjudicationWish": "願いの内容"
 }

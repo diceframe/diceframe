@@ -7,6 +7,8 @@ import DfSelect from '@/components/ui/DfSelect.vue'
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
 import { useAppLocale } from '@/lib/i18n'
 import ItemSpellSelect from './ItemSpellSelect.vue'
+import WishBranchControls from '../wish/WishBranchControls.vue'
+import { buildWishPayloadFields, initialWishBranchState, wishBranchStateValid, type WishBranchState } from '@/features/rulesets/contracts/wishContract'
 import {
   itemActivationPayload,
   itemDockRef,
@@ -34,11 +36,14 @@ const { t } = useAppLocale()
 const selectedItemKey = ref('')
 const selectedItemTargetId = ref('')
 const selectedItemSpellRef = ref('')
+const wishState = ref<WishBranchState>(initialWishBranchState())
 
 const itemList = computed(() => props.action?.items || [])
 const selectedItem = computed(() => itemList.value.find(it => itemDockRef(it) === selectedItemKey.value) || itemList.value[0] || null)
 const legalItemTargets = computed(() => itemTargetsFor(props.action?.targets, selectedItem.value))
 const selectedItemSpells = computed(() => itemSpells(selectedItem.value))
+const selectedItemSpell = computed(() => itemSpellFor(selectedItem.value, selectedItemSpellRef.value))
+const hasWishBranches = computed(() => Boolean(selectedItemSpell.value?.branches?.length))
 
 watch(itemList, list => {
   if (!list.some(it => itemDockRef(it) === selectedItemKey.value)) {
@@ -56,24 +61,38 @@ watch(selectedItem, item => {
   }
 }, { immediate: true })
 
-const canStageItem = computed(() => itemReadyToStage(
-  selectedItem.value,
-  selectedItemTargetId.value,
-  selectedItemSpellRef.value,
-))
+const canStageItem = computed(() => {
+  if (hasWishBranches.value) {
+    const row = selectedItemSpell.value
+    return wishBranchStateValid(wishState.value, row?.branches, row?.replicate_options, 'item')
+  }
+  return itemReadyToStage(selectedItem.value, selectedItemTargetId.value, selectedItemSpellRef.value)
+})
 
 function stageItem(): void {
   const item = selectedItem.value
   if (!props.action || !item) return
   const chosenSpell = itemSpellFor(item, selectedItemSpellRef.value)
+  const branchFields = hasWishBranches.value
+    ? buildWishPayloadFields({
+        state: wishState.value,
+        branches: chosenSpell?.branches,
+        replicateOptions: chosenSpell?.replicate_options || [],
+        context: 'item',
+        actorId: String(props.action.actor_id || ''),
+      })
+    : null
   const payload = itemActivationPayload({
     type: 'activate_item',
     actorId: String(props.action.actor_id || ''),
     itemRef: itemDockRef(item),
-    needsTarget: itemTakesTarget(item, selectedItemSpellRef.value),
+    needsTarget: !hasWishBranches.value && itemTakesTarget(item, selectedItemSpellRef.value),
     targetId: selectedItemTargetId.value,
     spell: chosenSpell?.spell,
     slotLevel: chosenSpell?.slot_level,
+    branch: branchFields?.branch || null,
+    replicate: branchFields?.replicate || null,
+    wishText: branchFields && 'wish_text' in branchFields ? branchFields.wish_text : undefined,
   })
   if (payload) emit('stage', payload)
 }
@@ -96,8 +115,19 @@ function stageItem(): void {
       :spells="selectedItemSpells"
     />
 
+    <WishBranchControls
+      v-if="hasWishBranches && selectedItemSpell?.branches"
+      v-model="wishState"
+      context="item"
+      :branches="selectedItemSpell.branches"
+      :replicate-options="selectedItemSpell.replicate_options || []"
+      :targets="legalItemTargets"
+      :actor-id="String(action?.actor_id || '')"
+      :busy="busy"
+    />
+
     <DfField
-      v-if="itemTakesTarget(selectedItem, selectedItemSpellRef)"
+      v-if="!hasWishBranches && itemTakesTarget(selectedItem, selectedItemSpellRef)"
       for-id="combat-dock-item-target"
       :label="t('rulesetSelectTarget')"
       class="space-y-1"

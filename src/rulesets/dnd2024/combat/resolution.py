@@ -19,7 +19,8 @@ from . import statblock
 from .initiative import initiative_choices, roll_initiative
 from ..surprise import surprise_actor_ids, surprise_event, surprise_sources
 from .activation_effects import activation_effect_events
-from .item_cast import item_cast_events
+from .item_cast import item_cast_events, wish_item_cast_events
+from ..spells.adjudications import adjudication_entry, branch_spell_ids, has_branch
 from ..forms import wild_shape_state
 from ..items.activation import (
     ItemActivationError,
@@ -191,6 +192,7 @@ class CombatResolutionMixin(
         # "校验按 3 充能放行、结算按 1 充能扣"的两套账（变异 M1 就死在这里）。
         selected, charge_cost = resolve_item_activation(
             declaration, intent, self.catalog.spell_effects,
+            branch_spells=branch_spell_ids(self.bundle),
         )
         # 实际扣费：Use Magic Device 掷出阈值时本次为 0。后续的事件与销毁判定
         # 都读这个值，否则会出现"事件说免收、销毁检查照扣"的两套账。
@@ -231,7 +233,15 @@ class CombatResolutionMixin(
                 "item_ref": item_ref, "instance_id": instance_id,
                 "amount": 1,
             })
-        if selected is not None:
+        branch_entry = (
+            adjudication_entry(self.bundle, str(selected.get("spell") or ""))
+            if selected is not None else None
+        )
+        if selected is not None and isinstance(branch_entry, dict) and has_branch(branch_entry):
+            events.extend(wish_item_cast_events(
+                self, instance, combat, intent, actor_id, selected, branch_entry, rng,
+            ))
+        elif selected is not None:
             events.extend(item_cast_events(
                 self, instance, combat, actor_id, selected, target_id, rng,
                 cast_fixed=declaration.get("cast_fixed"),

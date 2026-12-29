@@ -1,4 +1,5 @@
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
+import type { WishBranchOption } from './wishContract'
 
 /**
  * Ruleset-agnostic gameplay projection contracts shared by generic play pages
@@ -157,6 +158,9 @@ export interface RulesetCombatSpell {
   range_scope?: RulesetRangeScope | null
   origin_range_scopes?: Record<string, RulesetRangeScope | null>
   resist_choice?: string[]
+  damage_type_choice?: string[]
+  branches?: WishBranchOption[]
+  replicate_options?: RulesetCombatSpell[]
   armor_class_bonus?: number
   ritual?: boolean
   ritual_only?: boolean
@@ -230,6 +234,8 @@ export interface RulesetAdjudication {
   concentration?: boolean
   components?: string[]
   material_text?: string
+  branch?: string
+  wish_text?: string
   hint?: string
   material_check?: string
   actions?: { resolve?: Record<string, unknown> }
@@ -258,6 +264,8 @@ export interface ItemSpellRow {
   charge_cost: number
   slot_level?: number
   self_only?: boolean
+  branches?: WishBranchOption[]
+  replicate_options?: RulesetCombatSpell[]
 }
 
 export interface RulesetActivatableItem {

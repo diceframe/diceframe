@@ -6721,5 +6721,22 @@
   "fieldWorldEffectSlot": "Уровень ячейки",
   "fieldWorldEffectSlotOption": "Уровень {level}",
   "fieldWorldEffectDuration": "Длительность в минутах (необязательно)",
-  "fieldWorldEffectSetSubmit": "Записать эффект"
+  "fieldWorldEffectSetSubmit": "Записать эффект",
+  "wishBranchLabel": "Ветвь желания",
+  "wishBranchDuplicateSpell": "Копирование заклинания (8 уровень или ниже)",
+  "wishBranchObjectCreation": "Сотворение предмета",
+  "wishBranchInstantHealth": "Мгновенное исцеление",
+  "wishBranchResistance": "Сопротивление урону",
+  "wishBranchSpellImmunity": "Иммунитет к заклинаниям",
+  "wishBranchSuddenLearning": "Внезапное знание",
+  "wishBranchRollRedo": "Переброс броска",
+  "wishBranchReshapeReality": "Перекроить реальность (свободное желание)",
+  "wishReplicateSpellLabel": "Заклинание для копирования",
+  "wishReplicateTargetLabel": "Цель копируемого заклинания",
+  "wishReplicateDamageTypeLabel": "Тип урона",
+  "wishTextLabel": "Текст желания",
+  "wishTextPlaceholder": "Точно опишите ваше желание для мастера...",
+  "wishTextRequired": "Для этой ветви нужно описание желания",
+  "fieldAdjudicationBranch": "Ветвь",
+  "fieldAdjudicationWish": "Текст желания"
 }

@@ -71,6 +71,14 @@ MAX_WORLD_EFFECT_DETAIL_KEYS = 16
 MAX_WORLD_EFFECT_DETAIL_DEPTH = 3
 MAX_WORLD_EFFECT_DETAIL_LIST = 32
 MAX_WORLD_EFFECT_DETAIL_BYTES = 4096
+MAX_BRANCH_OPTIONS = 16
+BRANCH_ROUTES = frozenset({"duplicate_spell", "gm_text"})
+BRANCH_COSTS = frozenset({"wish_stress"})
+BRANCH_PLAYER_TEXT = frozenset({"optional", "required"})
+_BRANCH_FIELDS = frozenset({"kind", "options"})
+_BRANCH_OPTION_FIELDS = frozenset({
+    "id", "route", "cost", "max_spell_level", "player_text",
+})
 
 
 class AdjudicationConfigError(ValueError):
@@ -360,6 +368,59 @@ def _validate_world_effect_part(
         validate_world_effect_detail(row["detail"], f"{path}.detail")
 
 
+def _validate_branch_part(part: Any, path: str) -> None:
+    row = _closed(part, _BRANCH_FIELDS, path)
+    options = row.get("options")
+    if not isinstance(options, list) or not 2 <= len(options) <= MAX_BRANCH_OPTIONS:
+        raise AdjudicationConfigError(
+            f"{path}.options must be an array of 2 to {MAX_BRANCH_OPTIONS} entries"
+        )
+    seen: set[str] = set()
+    for index, raw in enumerate(options):
+        opath = f"{path}.options[{index}]"
+        option = _closed(raw, _BRANCH_OPTION_FIELDS, opath)
+        option_id = option.get("id")
+        if (
+            not isinstance(option_id, str)
+            or not _ID_RE.fullmatch(option_id)
+            or len(option_id) > 120
+        ):
+            raise AdjudicationConfigError(
+                f"{opath}.id must match [a-z0-9][a-z0-9_.-]*"
+            )
+        if option_id in seen:
+            raise AdjudicationConfigError(f"{opath}.id is duplicated: {option_id!r}")
+        seen.add(option_id)
+        route = option.get("route")
+        if route not in BRANCH_ROUTES:
+            raise AdjudicationConfigError(
+                f"{opath}.route must be one of {sorted(BRANCH_ROUTES)}"
+            )
+        if route == "duplicate_spell":
+            level = option.get("max_spell_level")
+            if isinstance(level, bool) or not isinstance(level, int) or not 1 <= level <= 8:
+                raise AdjudicationConfigError(
+                    f"{opath}.max_spell_level must be an integer between 1 and 8"
+                )
+            if "cost" in option or "player_text" in option:
+                raise AdjudicationConfigError(
+                    f"{opath} duplicate_spell branch does not take cost or player_text"
+                )
+        else:
+            if option.get("cost") not in BRANCH_COSTS:
+                raise AdjudicationConfigError(
+                    f"{opath}.cost must be 'wish_stress'"
+                )
+            if "player_text" in option and option["player_text"] not in BRANCH_PLAYER_TEXT:
+                raise AdjudicationConfigError(
+                    f"{opath}.player_text must be 'optional' or 'required'"
+                )
+            if "max_spell_level" in option:
+                raise AdjudicationConfigError(
+                    f"{opath} gm_text branch does not take max_spell_level"
+                )
+
+
 def validate_adjudication_entry(
     entry: Mapping[str, Any], spell_ids: set[str] | frozenset[str],
     spell_meta: Mapping[str, Mapping[str, Any]] | None = None,
@@ -417,12 +478,17 @@ def validate_adjudication_entry(
         )
     gm_text_count = 0
     world_effect_count = 0
+    branch_count = 0
     other_parts: list[str] = []
     for index, part in enumerate(parts):
         path = f"parts[{index}]"
         if not isinstance(part, Mapping):
             raise AdjudicationConfigError(f"{path} must be an object")
         part_kind = part.get("kind")
+        if part_kind == "branch":
+            _validate_branch_part(part, path)
+            branch_count += 1
+            continue
         if part_kind == "gm_text":
             _closed(part, _GM_TEXT_FIELDS, path)
             gm_text_count += 1
@@ -437,7 +503,7 @@ def validate_adjudication_entry(
             world_effect_count += 1
             continue
         raise AdjudicationConfigError(
-            f"{path}.kind must be 'auto_fact', 'gm_text' or 'world_effect'"
+            f"{path}.kind must be 'auto_fact', 'gm_text', 'world_effect' or 'branch'"
         )
     if gm_text_count > 1:
         raise AdjudicationConfigError("at most one gm_text part is allowed")
@@ -446,6 +512,10 @@ def validate_adjudication_entry(
     if world_effect_count and other_parts:
         raise AdjudicationConfigError(
             "a world_effect part may only be combined with gm_text"
+        )
+    if branch_count and len(parts) != 1:
+        raise AdjudicationConfigError(
+            "a branch part cannot be combined with other parts"
         )
 
 
@@ -524,6 +594,64 @@ def world_effect_part(entry: Mapping[str, Any] | None) -> dict[str, Any] | None:
     return None
 
 
+def branch_part(entry: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """The exclusive ``branch`` part of one adjudication entry, or ``None``."""
+
+    if not isinstance(entry, Mapping):
+        return None
+    for part in entry.get("parts") or ():
+        if isinstance(part, Mapping) and part.get("kind") == "branch":
+            return dict(part)
+    return None
+
+
+def branch_options(entry: Mapping[str, Any] | None) -> list[dict[str, Any]]:
+    part = branch_part(entry)
+    if part is None or not isinstance(part.get("options"), list):
+        return []
+    return [dict(option) for option in part["options"] if isinstance(option, Mapping)]
+
+
+def branch_option(entry: Mapping[str, Any] | None, option_id: str) -> dict[str, Any] | None:
+    for option in branch_options(entry):
+        if option.get("id") == option_id:
+            return option
+    return None
+
+
+def has_branch(entry: Mapping[str, Any] | None) -> bool:
+    return branch_part(entry) is not None
+
+
+def branch_spell_ids(bundle: Any) -> frozenset[str]:
+    """Bare spell ids whose adjudication entry declares a ``branch`` part."""
+
+    def build() -> frozenset[str]:
+        return frozenset(
+            str(entry.get("id") or "")
+            for entry in bundle.list(ADJUDICATION_KIND)
+            if isinstance(entry, Mapping) and entry.get("id") and has_branch(entry)
+        )
+
+    return bundle.derived("dnd2024.branch_spell_ids", build)
+
+
+def project_branch_options(entry: Mapping[str, Any] | None) -> list[dict[str, Any]]:
+    """Viewer projection of branch options, omitting absent optional keys."""
+
+    projected: list[dict[str, Any]] = []
+    for option in branch_options(entry):
+        row: dict[str, Any] = {
+            "id": str(option.get("id") or ""),
+            "route": str(option.get("route") or ""),
+        }
+        for key in ("cost", "max_spell_level", "player_text"):
+            if key in option:
+                row[key] = option[key]
+        projected.append(row)
+    return projected
+
+
 __all__ = [
     "ADJUDICATION_KIND",
     "ADJUDICATION_KINDS",
@@ -538,6 +666,12 @@ __all__ = [
     "TARGET_KINDS",
     "VISIBILITIES",
     "adjudication_entry",
+    "branch_option",
+    "branch_options",
+    "branch_part",
+    "branch_spell_ids",
+    "has_branch",
+    "project_branch_options",
     "spell_adjudication_ids",
     "validate_adjudication_entities",
     "validate_adjudication_entry",

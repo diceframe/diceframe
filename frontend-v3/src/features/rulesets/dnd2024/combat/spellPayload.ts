@@ -45,6 +45,7 @@ export interface CastPayloadInput {
   origin: GridPoint | null
   degrees: number | null
   resistType: string
+  damageType?: string
   teleportDistance: number | string
   /** Board combat: the cast names a destination cell instead of a distance. */
   grid?: boolean
@@ -203,6 +204,7 @@ export function buildCastPayload(input: CastPayloadInput): JsonRecord | null {
     payload.target_id = ids[0]
   }
   if (input.originActorId) payload.origin_actor_id = input.originActorId
+  if (input.damageType) payload.damage_type = input.damageType
   if (spell.resist_choice?.length) payload.resist_type = input.resistType
   if (spell.mode === 'teleport' && !addTeleportFields(payload, input)) return null
   if (spell.mode === 'summon' && spell.summon_kind === 'remains') {

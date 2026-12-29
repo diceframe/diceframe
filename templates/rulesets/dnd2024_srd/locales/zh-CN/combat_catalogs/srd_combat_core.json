@@ -39,7 +39,13 @@
       "condition.unconscious": "昏迷",
       "condition.unconscious.summary": "失能、速度 0；力量与敏捷豁免自动失败，5 尺内的攻击视为重击。",
       "condition.dazed": "恍惚",
-      "condition.dazed.summary": "下一回合只能在移动、一个动作、一个附赠动作中选一项。"
+      "condition.dazed.summary": "下一回合只能在移动、一个动作、一个附赠动作中选一项。",
+      "condition.wish_stress": "祈愿压力",
+      "condition.wish_stress.summary": "每次施法后受到等于该法术环阶 d10 的黯蚀伤害；完成一次长休后移除。",
+      "condition.wish_weakness": "祈愿虚弱",
+      "condition.wish_weakness.summary": "力量变为 3，持续 2d4 日；每休息一日，剩余时间减少 2 日。",
+      "condition.wish_locked": "祈愿封印",
+      "condition.wish_locked.summary": "你永久无法再施放祈愿术。"
     }
   }
 }

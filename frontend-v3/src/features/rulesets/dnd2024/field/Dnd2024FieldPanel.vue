@@ -10,6 +10,8 @@ import { ApiError, errorMessage } from '@/api/client'
 import { rulesetGameplayApi, type JsonRecord } from '@/api/modules/rulesetGameplay'
 import { useAppLocale } from '@/lib/i18n'
 import ItemSpellSelect from '../combat/ItemSpellSelect.vue'
+import WishBranchControls from '../wish/WishBranchControls.vue'
+import { buildFieldWishCastPayload, initialWishBranchState, wishBranchStateValid, type WishBranchState } from '@/features/rulesets/contracts/wishContract'
 import FieldAdjudications from './FieldAdjudications.vue'
 import FieldGmFacts from './FieldGmFacts.vue'
 import FieldGmOverride from './FieldGmOverride.vue'
@@ -69,6 +71,7 @@ const slotLevel = ref(0)
 const ritual = ref(false)
 const targetId = ref('')
 const declarationLabel = ref('')
+const wishState = ref<WishBranchState>(initialWishBranchState())
 const itemKey = ref('')
 const itemTargetId = ref('')
 const itemSpellRef = ref('')
@@ -90,6 +93,7 @@ const targets = computed(() => (
   spellAction.value?.targets || itemAction.value?.targets || capabilityRows.value[0]?.targets || []
 ))
 const selectedSpell = computed(() => spellRows.value.find(r => r.spell_ref === spellRef.value) || null)
+const isWishBranch = computed(() => Boolean(selectedSpell.value?.branches?.length))
 const selectedItem = computed(() => itemRows.value.find(r => itemDockRef(r) === itemKey.value) || null)
 const legalItemTargets = computed(() => itemTargetsFor(itemAction.value?.targets, selectedItem.value))
 const selectedItemSpells = computed(() => itemSpells(selectedItem.value))
@@ -147,6 +151,7 @@ watch(selectedSpell, spell => {
   slotLevel.value = levels.find(level => level > 0) ?? levels[0] ?? 0
   ritual.value = Boolean(spell?.ritual_only)
   declarationLabel.value = ''
+  wishState.value = initialWishBranchState()
 })
 watch(selectedItem, item => {
   const spells = itemSpells(item)
@@ -161,6 +166,7 @@ const canSubmit = computed(() => {
   if (busy.value) return false
   if (mode.value === 'spell') {
     if (!selectedSpell.value) return false
+    if (isWishBranch.value) return wishBranchStateValid(wishState.value, selectedSpell.value.branches, selectedSpell.value.replicate_options, 'field')
     if (!selectedSpell.value.available_slot_levels.includes(slotLevel.value)) return false
     if (selectedSpell.value.target_count && !selectedSpell.value.adjudication && !targetId.value) return false
     if (selectedSpell.value.adjudication && selectedSpell.value.required_targets && !declarationLabel.value.trim()) return false
@@ -203,6 +209,11 @@ async function submit(payload: JsonRecord): Promise<void> {
 function submitSpell(): void {
   if (!spellAction.value || !selectedSpell.value) return
   const spell = selectedSpell.value
+  if (isWishBranch.value) {
+    const payload = buildFieldWishCastPayload(spell, String(spellAction.value.actor_id || ''), wishState.value)
+    if (payload) void submit(payload)
+    return
+  }
   const asRitual = ritual.value && Boolean(spell.ritual)
   const payload: JsonRecord = {
     type: 'cast_spell',
@@ -346,8 +357,18 @@ function submitCapability(): void {
           <DfSwitch v-model="ritual" :disabled="Boolean(selectedSpell.ritual_only)" :label="t('fieldRitualCast')" />
           <span>{{ t('fieldRitualCast') }}</span>
         </label>
+        <WishBranchControls
+          v-if="isWishBranch && selectedSpell?.branches"
+          v-model="wishState"
+          context="field"
+          :branches="selectedSpell.branches"
+          :replicate-options="selectedSpell.replicate_options || []"
+          :targets="targets"
+          :actor-id="actorRef"
+          :busy="busy"
+        />
         <DfField
-          v-if="selectedSpell?.adjudication && selectedSpell.required_targets"
+          v-if="!isWishBranch && selectedSpell?.adjudication && selectedSpell.required_targets"
           :label="t('fieldAdjudicationDeclarations')"
           class="space-y-1"
         >

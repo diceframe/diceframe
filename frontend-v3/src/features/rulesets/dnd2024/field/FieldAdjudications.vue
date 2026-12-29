@@ -5,6 +5,7 @@ import DfTextarea from '@/components/ui/DfTextarea.vue'
 import { useAppLocale } from '@/lib/i18n'
 import type { RulesetAdjudication, RulesetAdjudicationDeclaration } from '@/features/rulesets/contracts/playContract'
 import { DECLARATION_KIND_KEYS, autoFactSlotKey } from './adjudicationSupport'
+import { wishBranchLabel } from '@/features/rulesets/contracts/wishContract'
 
 const props = withDefaults(defineProps<{
   adjudications: RulesetAdjudication[]
@@ -97,6 +98,12 @@ function submit(item: RulesetAdjudication): void {
           <p v-if="item.description" class="whitespace-pre-line text-xs leading-relaxed text-[var(--text-secondary)]">
             {{ item.description }}
           </p>
+          <p v-if="item.branch" class="text-[11px] text-[var(--text-secondary)]" data-testid="adjudication-branch">
+            <span class="font-semibold">{{ t('fieldAdjudicationBranch') }}:</span> {{ wishBranchLabel(item.branch, t) }}
+          </p>
+          <p v-if="item.wish_text" class="whitespace-pre-line text-[11px] text-[var(--text-primary)]" data-testid="adjudication-wish-text">
+            <span class="font-semibold">{{ t('fieldAdjudicationWish') }}:</span> {{ item.wish_text }}
+          </p>
           <p v-if="item.hint" class="rounded bg-[var(--bg-surface-2)] px-2 py-1.5 text-[11px] text-[var(--text-secondary)]">
             <span class="font-semibold">{{ t('fieldAdjudicationGmHint') }}:</span> {{ item.hint }}
           </p>
@@ -167,6 +174,12 @@ function submit(item: RulesetAdjudication): void {
           <p class="whitespace-pre-line text-[11px] text-[var(--text-secondary)]">
             {{ item.text || t('fieldAdjudicationEmptyAnswer') }}
           </p>
+          <p v-if="item.branch" class="text-[11px] text-[var(--text-secondary)]" data-testid="adjudication-branch">
+            <span class="font-semibold">{{ t('fieldAdjudicationBranch') }}:</span> {{ wishBranchLabel(item.branch, t) }}
+          </p>
+          <p v-if="item.wish_text" class="whitespace-pre-line text-[11px] text-[var(--text-primary)]" data-testid="adjudication-wish-text">
+            <span class="font-semibold">{{ t('fieldAdjudicationWish') }}:</span> {{ item.wish_text }}
+          </p>
         </article>
       </div>
     </template>
@@ -192,6 +205,12 @@ function submit(item: RulesetAdjudication): void {
             {{ item.status === 'pending' ? t('fieldAdjudicationPending') : t('fieldAdjudicationResolved') }}
           </span>
         </header>
+        <div v-if="item.branch" class="text-[11px] text-[var(--text-secondary)]" data-testid="adjudication-branch">
+          <span class="font-semibold">{{ t('fieldAdjudicationBranch') }}:</span> {{ wishBranchLabel(item.branch, t) }}
+        </div>
+        <div v-if="item.wish_text" class="text-[11px] text-[var(--text-primary)]" data-testid="adjudication-wish-text">
+          <span class="font-semibold">{{ t('fieldAdjudicationWish') }}:</span> {{ item.wish_text }}
+        </div>
         <div v-if="item.declarations?.length" class="text-[11px] text-[var(--text-secondary)]">
           <span class="font-semibold">{{ t('fieldAdjudicationDeclarations') }}:</span>
           {{ item.declarations.map(declarationLine).join('; ') }}

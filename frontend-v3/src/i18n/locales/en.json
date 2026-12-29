@@ -6721,5 +6721,22 @@
   "fieldWorldEffectSlot": "Slot level",
   "fieldWorldEffectSlotOption": "Level {level}",
   "fieldWorldEffectDuration": "Duration in minutes (optional)",
-  "fieldWorldEffectSetSubmit": "Record effect"
+  "fieldWorldEffectSetSubmit": "Record effect",
+  "wishBranchLabel": "Wish branch",
+  "wishBranchDuplicateSpell": "Duplicate a spell (level 8 or lower)",
+  "wishBranchObjectCreation": "Object creation",
+  "wishBranchInstantHealth": "Instant health",
+  "wishBranchResistance": "Damage resistance",
+  "wishBranchSpellImmunity": "Spell immunity",
+  "wishBranchSuddenLearning": "Sudden learning",
+  "wishBranchRollRedo": "Roll redo",
+  "wishBranchReshapeReality": "Reshape reality (free wish)",
+  "wishReplicateSpellLabel": "Spell to duplicate",
+  "wishReplicateTargetLabel": "Duplicated spell target",
+  "wishReplicateDamageTypeLabel": "Damage type",
+  "wishTextLabel": "Wish statement",
+  "wishTextPlaceholder": "Describe your wish precisely for the GM...",
+  "wishTextRequired": "This branch requires a wish statement",
+  "fieldAdjudicationBranch": "Branch",
+  "fieldAdjudicationWish": "Wish statement"
 }

@@ -6721,5 +6721,22 @@
   "fieldWorldEffectSlot": "Zaubergrad",
   "fieldWorldEffectSlotOption": "Grad {level}",
   "fieldWorldEffectDuration": "Dauer in Minuten (optional)",
-  "fieldWorldEffectSetSubmit": "Effekt eintragen"
+  "fieldWorldEffectSetSubmit": "Effekt eintragen",
+  "wishBranchLabel": "Wunschzweig",
+  "wishBranchDuplicateSpell": "Zauber duplizieren (Stufe 8 oder niedriger)",
+  "wishBranchObjectCreation": "Gegenstand erschaffen",
+  "wishBranchInstantHealth": "Sofortige Heilung",
+  "wishBranchResistance": "Schadensresistenz",
+  "wishBranchSpellImmunity": "Zauberimmunität",
+  "wishBranchSuddenLearning": "Plötzliches Erlernen",
+  "wishBranchRollRedo": "Wurf wiederholen",
+  "wishBranchReshapeReality": "Realität umgestalten (freier Wunsch)",
+  "wishReplicateSpellLabel": "Zu duplizierender Zauber",
+  "wishReplicateTargetLabel": "Ziel des Duplikats",
+  "wishReplicateDamageTypeLabel": "Schadensart",
+  "wishTextLabel": "Wunschtext",
+  "wishTextPlaceholder": "Beschreibe deinen Wunsch genau für die SL...",
+  "wishTextRequired": "Dieser Zweig erfordert einen Wunschtext",
+  "fieldAdjudicationBranch": "Zweig",
+  "fieldAdjudicationWish": "Wunschtext"
 }

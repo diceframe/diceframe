@@ -72,6 +72,8 @@ def adjudications_view(
             "target_ids": deepcopy(list(record.get("target_ids") or [])),
             "declarations": deepcopy(list(record.get("declarations") or [])),
             "auto_facts": deepcopy(list(record.get("auto_facts") or [])),
+            "branch": str(record.get("branch") or ""),
+            "wish_text": str(record.get("wish_text") or ""),
             "created_at_minute": int(record.get("created_at_minute") or 0),
             **_spell_meta(spell),
         }

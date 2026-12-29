@@ -497,6 +497,8 @@ class Dnd2024RestEngine(
         if temp_hp:
             resources["temp_hp"] = 0
             events.append({"type": "lose_temp_hp", "before": temp_hp})
+        from ..spells.wish import apply_wish_long_rest
+        events.extend(apply_wish_long_rest(conditions))
         expired = sorted(
             key for key, value in conditions.items()
             if key == "rage" or (isinstance(value, dict) and value.get("source_spell_ref"))

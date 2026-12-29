@@ -48,7 +48,8 @@ from ..combat.revive_window import revive_window_error
 from ..combat.reducer_common import canonical_actor_character
 from ..features.attack_declarations import validate_uses
 from ..items.activation import ItemActivationError, validate_activation_declaration
-from ..spells.adjudications import adjudication_entry, spell_adjudication_ids
+from ..spells.adjudications import adjudication_entry, has_branch, spell_adjudication_ids
+from ..spells.wish import WishRefusal, has_wish_keys, wish_stress_tail_events
 from ..spells.casting import free_cast_resource, spell_caster, spell_cost_events
 from ..spells.feat_spells import concentration_holder
 from ..spells.ritual import can_cast_as_ritual, spellbook_refs
@@ -87,6 +88,7 @@ from .override import (
     validate_override_cast,
 )
 from .revive import UNSUPPORTED_MESSAGE, is_fully_implemented, revive_definition, revive_events
+from .wish import field_wish_cast_events, validate_wish_field_cast
 from .scope import (
     FIELD_ACTION_UNSUPPORTED,
     HOSTILE_ACTION_REQUIRES_COMBAT,
@@ -341,7 +343,7 @@ class Dnd2024FieldMixin:
         if self._field_combat_active(state):
             try:
                 self._validate(instance, intent)
-            except AdjudicationCombatRefusal as exc:
+            except (AdjudicationCombatRefusal, WishRefusal) as exc:
                 return {"ok": False, "code": exc.code, "error": str(exc)}
             except CombatIntentError as exc:
                 return {"ok": False, "code": "INVALID_INTENT", "error": str(exc)}
@@ -353,7 +355,7 @@ class Dnd2024FieldMixin:
             return _field_rejection(decision)
         try:
             self._validate_field_intent(instance, state, intent, decision)
-        except _FieldRefusal as exc:
+        except (_FieldRefusal, WishRefusal) as exc:
             return {"ok": False, "code": exc.code, "error": exc.message}
         except CombatIntentError as exc:
             return {"ok": False, "code": "INVALID_INTENT", "error": str(exc)}
@@ -666,12 +668,14 @@ class Dnd2024FieldMixin:
     def _validate_field_cast(
         self, instance: Any, state: dict[str, Any], combat: dict[str, Any],
         intent: dict[str, Any], actor: dict[str, Any], canonical: dict[str, Any],
-        decision: ScopeDecision,
+        decision: ScopeDecision, *, waive_requirements: bool = False,
     ) -> None:
         spell_ref = str(intent.get("spell_ref") or "")
         spell = self.spells.get(spell_ref)
         if not isinstance(spell, dict):
             raise CombatIntentError("spell does not exist in the ruleset")
+        if not has_branch(adjudication_entry(self.bundle, spell_ref)) and has_wish_keys(intent):
+            raise WishRefusal("wish_branch_not_allowed", "only wish accepts branch fields")
         if "rage" in (actor.get("conditions") or {}):
             raise CombatIntentError("you cannot cast spells while raging")
         if bool((actor.get("armor_training") or {}).get("untrained_armor_worn")):
@@ -679,12 +683,13 @@ class Dnd2024FieldMixin:
         for key in _COMBAT_ONLY_SPELL_KEYS:
             if intent.get(key):
                 raise CombatIntentError(f"{key} is not available out of combat")
-        error = validate_uses(
-            self.features, self._feature_character(actor), intent, "cast_spell",
-            attack_roll=False,
-        )
-        if error:
-            raise CombatIntentError(error)
+        if not waive_requirements:
+            error = validate_uses(
+                self.features, self._feature_character(actor), intent, "cast_spell",
+                attack_roll=False,
+            )
+            if error:
+                raise CombatIntentError(error)
         effect = self.catalog.spell_effects.get(spell_ref.removeprefix("spell:"))
         entry = (
             adjudication_entry(self.bundle, spell_ref) if effect is None else None
@@ -723,9 +728,9 @@ class Dnd2024FieldMixin:
                     canonical, spell_ref, spell, intent,
                     prepared_refs=actor.get("spell_refs") or (),
                 )
-        elif not override and spell_ref not in (actor.get("spell_refs") or []):
+        elif not override and not waive_requirements and spell_ref not in (actor.get("spell_refs") or []):
             raise CombatIntentError("spell is not prepared or known by the actor")
-        if casting_time_to_seconds(str(spell.get("casting_time") or "")) is None:
+        if not waive_requirements and casting_time_to_seconds(str(spell.get("casting_time") or "")) is None:
             raise CombatIntentError(
                 "this spell's casting time cannot be scheduled out of combat"
             )
@@ -735,7 +740,7 @@ class Dnd2024FieldMixin:
         if int(spell["level"]) == 0:
             if slot_level != 0:
                 raise CombatIntentError("a cantrip does not use a spell slot")
-        elif not ritual:
+        elif not ritual and not waive_requirements:
             if slot_level == 0:
                 if free_cast_resource(actor, spell_ref, int(spell["level"])) is None:
                     raise CombatIntentError("the free spell cast is not available")
@@ -753,7 +758,7 @@ class Dnd2024FieldMixin:
         # it is not a licence to pay for it with a slot or reach someone else.
         # A GM override is an explicit exception to the declaration/catalog
         # route: the slot itself is still checked above.
-        if not override:
+        if not override and not waive_requirements:
             refusal = cast_route_refusal(
                 self.features, self._feature_character(actor), actor, slot_level,
                 spell_ref, free_cast_resource(actor, spell_ref, int(spell["level"])),
@@ -789,6 +794,11 @@ class Dnd2024FieldMixin:
                     raise CombatIntentError(error)
             return
         if effect is None:
+            if isinstance(entry, dict) and has_branch(entry):
+                validate_wish_field_cast(
+                    self, instance, state, combat, intent, actor, canonical, entry,
+                )
+                return
             if entry is None:
                 if not override:
                     raise _FieldRefusal(
@@ -943,7 +953,16 @@ class Dnd2024FieldMixin:
             slot_level = (
                 0 if ritual else int(normalized.get("slot_level", spell["level"]) or 0)
             )
-            if effect is None:
+            stamp_args: tuple[str, Any, Any, int] = (spell_ref, spell, effect, slot_level)
+            if effect is None and has_branch(adjudication_entry(self.bundle, spell_ref)):
+                entry = adjudication_entry(self.bundle, spell_ref)
+                cast_events, stamp_args = field_wish_cast_events(
+                    self, instance, combat, normalized, rng,
+                    entry=entry, spell=spell, slot_level=slot_level,
+                    clock_offset_minutes=clock_offset_minutes,
+                )
+                events.extend(cast_events)
+            elif effect is None:
                 entry = adjudication_entry(self.bundle, spell_ref)
                 if isinstance(entry, dict):
                     events.extend(adjudication_cast_events(
@@ -974,9 +993,14 @@ class Dnd2024FieldMixin:
             stamp_field_expiry(
                 events,
                 now_minute=self._logical_minutes(instance) + clock_offset_minutes,
-                spell_ref=spell_ref, spell=spell, effect=effect,
-                slot_level=slot_level,
+                spell_ref=stamp_args[0], spell=stamp_args[1], effect=stamp_args[2],
+                slot_level=stamp_args[3],
             )
+            events.extend(wish_stress_tail_events(
+                self, instance, combat, self._actor_view(instance, combat, actor_id),
+                events, slot_level=int(slot_level),
+                base_level=int(spell.get("level") or 0), rng=rng,
+            ))
         elif intent_type == "class_capability":
             events.extend(self._class_capability_events(instance, combat, normalized, rng))
         else:
@@ -1007,6 +1031,7 @@ class Dnd2024FieldMixin:
 
     def _field_revive_events(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
+        *, pay_cost: bool = True,
     ) -> list[dict[str, Any]]:
         """Settle a revive spell: pay the slot, cast, then revive the target."""
 
@@ -1020,7 +1045,7 @@ class Dnd2024FieldMixin:
         slot_level = 0 if ritual else int(intent.get("slot_level", spell["level"]) or 0)
         target_ids = _field_target_ids(intent, actor_id)
         events: list[dict[str, Any]] = []
-        if not ritual:
+        if not ritual and pay_cost:
             caster = spell_caster(self._actor_view(instance, combat, actor_id), spell_ref)
             events.extend(spell_cost_events(caster, spell, slot_level))
         cast_event: dict[str, Any] = {

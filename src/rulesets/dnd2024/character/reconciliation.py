@@ -643,6 +643,7 @@ class Dnd2024CharacterStateReconciler:
         # 函数内 import：``items.worn`` 反向依赖 ``character.attunement``，
         # 模块级 import 会把本模块拉进架构审计的 import cycle（IT-1 同一手法）。
         from src.rulesets.dnd2024.items.worn import (
+            bundle_condition_caps,
             condition_set_ability,
             effective_abilities,
             worn_effects,
@@ -657,6 +658,7 @@ class Dnd2024CharacterStateReconciler:
         effective = effective_abilities(
             effective_abilities(abilities, worn.set_ability, worn.ability_bonus),
             condition_set_ability(canonical.get("conditions")),
+            ability_caps=bundle_condition_caps(self.bundle, canonical.get("conditions")),
         )
         # 装备实例条目（带通用附魔层的 base_item_ref）优先于去重的 ref 视图：
         # 同款层的两件不同基座不能塌成同一个 ref。
