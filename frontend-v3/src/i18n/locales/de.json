@@ -7397,5 +7397,18 @@
   },
   "combatDetach": "Ablösen",
   "combatSwallowAction": "Verschlingen",
-  "combatSwallowEscape": "Aus dem Kadaver entkommen"
+  "combatSwallowEscape": "Aus dem Kadaver entkommen",
+  "creatorDraftPreviewBtn": "Kartenvorschau",
+  "creatorDraftPreviewTitle": "Entwurfs-Kartenvorschau (Schreibgeschützt)",
+  "creatorDraftPreviewRevisionBadge": "Gespeicherte Rev. v{revision}",
+  "creatorDraftPreviewHostCheckPassed": "Host-Installationsprüfung bestanden",
+  "creatorDraftPreviewHostCheckFailed": "Host-Installationsprüfung fehlgeschlagen",
+  "creatorDraftPreviewHostCheckUnchecked": "Host-Tiefenprüfung nicht ausgeführt",
+  "creatorDraftPreviewSelectRecord": "Vorschaudatensatz auswählen",
+  "creatorDraftPreviewRefresh": "Aktualisieren",
+  "creatorDraftPreviewUnsavedHint": "Es gibt ungespeicherte Änderungen; die Vorschau zeigt die gespeicherte Revision v{revision}. Zum Aktualisieren manuell speichern.",
+  "creatorDraftPreviewFailed": "Entwurfsvorschau fehlgeschlagen. Siehe Diagnosen unten.",
+  "creatorDraftPreviewNoViewsBadge": "Keine Ansichten · Projektübersicht",
+  "creatorDraftPreviewEmptyHint": "Dieses Projekt enthält keine darstellbaren deklarativen Ansichten.",
+  "creatorDraftPreviewResetRecord": "Zu verfügbarem Datensatz wechseln"
 }
