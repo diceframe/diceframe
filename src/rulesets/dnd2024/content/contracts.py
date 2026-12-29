@@ -20,12 +20,17 @@ monster / npc_statblock 的 stat block 字段与合法性已对齐到
 from __future__ import annotations
 
 import copy
+from functools import lru_cache
+from pathlib import Path
 import re
 from typing import Any
 
 from src.content_modules.refs import parse_content_ref
 from src.engine.world.contracts import validate_source_ref
+from src.rulesets.bundle import LoadedRulesetBundle, RulesetBundleLoader
+from src.rulesets.dnd2024.combat.catalog import CombatCatalogError, Dnd2024CombatCatalog
 from src.rulesets.dnd2024.content.diagnostics import FALLBACK_DIAGNOSTIC_CODE
+from src.rulesets.dnd2024.spells.catalog import SCHOOLS, SpellCatalogError, _validate_spell_fields, spell_descriptions
 from src.rulesets.dnd2024.encounters.events import (
     EVENT_TABLE_KIND,
     EncounterTable,
@@ -45,7 +50,7 @@ from src.rulesets.dnd2024.statblock_schema import (
     validate_abilities,
 )
 
-CATALOG_KINDS = ("monster", "npc_statblock", "item", "encounter_profile", "event_table")
+CATALOG_KINDS = ("monster", "npc_statblock", "item", "encounter_profile", "event_table", "spell")
 
 # Top-level author-key sets for the D&D content contracts.  They are the single
 # source for validation and for the neutral kind-contract descriptors
@@ -660,6 +665,114 @@ def _validate_event_table_bands(event_id: str, table: EncounterTable) -> None:
             )
 
 
+SPELL_SCHOOLS = tuple(sorted(SCHOOLS))
+SPELL_RECORD_KEYS = tuple(sorted((
+    "casting_time", "class_refs", "components", "concentration", "description",
+    "duration", "effect", "id", "level", "material_consumed",
+    "material_cost_specified", "material_text", "name", "range", "ritual",
+    "school", "source_ref",
+)))
+SPELL_REQUIRED_KEYS = tuple(sorted((
+    "casting_time", "class_refs", "components", "concentration", "duration", "id",
+    "level", "material_consumed", "material_cost_specified", "name", "range",
+    "ritual", "school", "source_ref",
+)))
+_SRD_RULESETS_DIR = Path(__file__).resolve().parents[4] / "templates" / "rulesets"
+
+
+@lru_cache(maxsize=4)
+def _core_spell_bundle(locale: str = "") -> LoadedRulesetBundle:
+    return RulesetBundleLoader(_SRD_RULESETS_DIR).load("dnd2024_srd", locale)
+
+
+@lru_cache(maxsize=1)
+def _core_effect_tables() -> tuple[dict[str, Any], dict[str, Any]]:
+    bundle = _core_spell_bundle("")
+    catalog = Dnd2024CombatCatalog.from_bundle(bundle)
+    return dict(catalog.summon_templates), dict(catalog.conditions)
+
+
+def validate_spell_record(record: Any, *, owner_source: str = "") -> dict[str, Any]:
+    """Validate one native catalog ``spell`` record (17 keys; CatalogContractError)."""
+    if not isinstance(record, dict):
+        raise CatalogContractError("spell record must be an object", code="record_not_object")
+    unknown = sorted(set(record) - set(SPELL_RECORD_KEYS))
+    if unknown:
+        raise CatalogContractError(
+            f"spell record has unknown field: {unknown[0]}", code="unknown_field",
+        )
+    payload = copy.deepcopy(dict(record))
+    if not payload.get("source_ref") and owner_source:
+        payload["source_ref"] = owner_source
+    missing = [key for key in SPELL_REQUIRED_KEYS if key not in payload]
+    if missing:
+        raise CatalogContractError(
+            f"spell record missing required field: {missing[0]}", code="field_required",
+        )
+    spell_id = payload.get("id")
+    if not isinstance(spell_id, str) or not spell_id:
+        raise CatalogContractError("spell record id must be a non-empty string", code="invalid_id")
+    try:
+        _validate_spell_fields(payload, spell_id)
+    except SpellCatalogError as exc:
+        raise CatalogContractError(str(exc), code="catalog_contract_invalid") from exc
+
+    source_ref = payload.get("source_ref")
+    if not isinstance(source_ref, str) or not source_ref.strip():
+        raise CatalogContractError(
+            f"spell:{spell_id} source_ref must be a non-empty string", code="invalid_source_ref",
+        )
+    if source_ref.startswith("srd-5.2.1:"):
+        if owner_source != "core:srd" or not source_ref.startswith("srd-5.2.1:p"):
+            raise CatalogContractError(
+                f"spell:{spell_id} source_ref is not valid core provenance", code="invalid_source_ref",
+            )
+
+    name = payload.get("name")
+    if not isinstance(name, str) or not name.strip() or len(name) > 200:
+        raise CatalogContractError(f"spell:{spell_id} name is invalid", code="catalog_contract_invalid")
+    for opt_field in ("material_text", "description"):
+        if opt_field in payload and not isinstance(payload[opt_field], str):
+            raise CatalogContractError(
+                f"spell:{spell_id} {opt_field} must be a string", code="catalog_contract_invalid",
+            )
+
+    if "effect" in payload and payload["effect"] is not None:
+        summon_templates, conditions = _core_effect_tables()
+        try:
+            Dnd2024CombatCatalog.validate_spell_effect(
+                spell_id, payload["effect"],
+                summon_templates=summon_templates, conditions=conditions,
+                spell_entries=[payload],
+            )
+        except CombatCatalogError as exc:
+            raise CatalogContractError(str(exc), code="catalog_contract_invalid") from exc
+    return payload
+
+
+def build_core_spell_records(locale: str = "") -> dict[str, dict[str, Any]]:
+    """Return fresh native ``spell`` records for the SRD core source (keyed by ``id``)."""
+    bundle = _core_spell_bundle(locale)
+    raw = bundle.get("spell_catalog", "srd_spells") or {}
+    labels = raw.get("labels") or {}
+    descriptions = spell_descriptions(bundle)
+    combat = bundle.get("combat_catalog", "srd_combat_core") or {}
+    effects = combat.get("spell_effects") or {}
+    out: dict[str, dict[str, Any]] = {}
+    for row in raw.get("spells") or []:
+        if not isinstance(row, dict) or not row.get("id"):
+            continue
+        spell_id = str(row["id"])
+        rec = {**copy.deepcopy(row), "name": str(labels.get(spell_id) or "").strip()}
+        desc = descriptions.get(spell_id)
+        if isinstance(desc, str) and desc.strip():
+            rec["description"] = desc
+        if spell_id in effects:
+            rec["effect"] = copy.deepcopy(effects[spell_id])
+        out[spell_id] = validate_spell_record(rec, owner_source="core:srd")
+    return out
+
+
 __all__ = [
     "ABILITY_SCORES",
     "CATALOG_KINDS",
@@ -670,7 +783,11 @@ __all__ = [
     "FALLBACK_DIAGNOSTIC_CODE",
     "ITEM_CATEGORIES",
     "ITEM_RECORD_KEYS",
+    "SPELL_RECORD_KEYS",
+    "SPELL_REQUIRED_KEYS",
+    "SPELL_SCHOOLS",
     "STATBLOCK_OVERRIDE_KEYS",
+    "build_core_spell_records",
     "CatalogContractError",
     "DAMAGE_DICE_RE",
     "apply_encounter_overrides",
@@ -679,6 +796,7 @@ __all__ = [
     "validate_event_table",
     "validate_item_record",
     "validate_monster_profile",
+    "validate_spell_record",
     "validate_npc_statblock",
     "validate_statblock_overrides",
     "validate_variant_base",

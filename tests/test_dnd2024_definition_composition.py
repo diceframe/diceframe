@@ -135,9 +135,10 @@ def _legacy_resolved(label: str, mapping: dict[str, dict[str, Any]]) -> dict[tup
     return {}
 
 
-def test_dnd_five_policies_match_approved_whitelists() -> None:
+def test_dnd_policies_match_approved_whitelists() -> None:
     by_kind = {c.kind: c for c in SUPPORTED}
-    assert set(by_kind) == {"monster", "npc_statblock", "item", "encounter_profile", "event_table"}
+    assert set(by_kind) == {"monster", "npc_statblock", "item", "encounter_profile", "event_table", "spell"}
+    assert set(by_kind["spell"].composition.patch_fields) == set(by_kind["spell"].keys) - {"id", "source_ref"}
     assert by_kind["monster"].composition.patch_fields == tuple(sorted(set(STATBLOCK_OVERRIDE_KEYS) | {"name", "description"}))  # type: ignore[union-attr]
     assert by_kind["npc_statblock"].composition.patch_fields == by_kind["monster"].composition.patch_fields  # type: ignore[union-attr]
     assert set(by_kind["item"].composition.patch_fields) == set(dnd_contracts.ITEM_RECORD_KEYS) - {"item_id", "source_ref"}  # type: ignore[union-attr]
@@ -151,7 +152,7 @@ def test_dnd_five_policies_match_approved_whitelists() -> None:
 
 
 @pytest.mark.parametrize("kind", sorted(c.kind for c in DECLARED_ONLY))
-def test_seven_declared_only_kinds_rejected_for_patch(kind: str) -> None:
+def test_declared_only_kinds_rejected_for_patch(kind: str) -> None:
     patch = _patch("p", kind, "pack-alpha", "some_id", [{"op": "set", "field": "x", "value": 1}])
     res = _compose([], patches=(patch,))
     assert not res.ok and res.blockers[0].startswith("definition_kind_unsupported")

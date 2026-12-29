@@ -159,7 +159,7 @@ class ContentCreatorDomainBundle:
 
 def _module_composition_provider(plugin_host: Any, ruleset_registry: Any) -> Callable[..., Any]:
     from src.rulesets.dnd2024.content.catalog import (
-        core_catalog_sources, validate_composed_catalog_records,
+        core_catalog_sources, core_spell_catalog_source, validate_composed_catalog_records,
     )
     from src.webui.services.module_composition import ModuleCompositionContext, build_composition_provider
     default_rt = str(default_module_runtime_requirement().get("id") or "")
@@ -168,7 +168,9 @@ def _module_composition_provider(plugin_host: Any, ruleset_registry: Any) -> Cal
         installed = tuple(getattr(plugin_host, "plugins", {}).values()) if plugin_host is not None else ()
         ctx = ModuleCompositionContext(
             installed_plugins=installed, ruleset_registry=ruleset_registry,
-            core_sources_provider=lambda rt: core_catalog_sources() if rt == default_rt else (),
+            core_sources_provider=(
+                (lambda rt: [*core_catalog_sources(), core_spell_catalog_source()] if rt == default_rt else ())
+            ),
             post_validate_provider=lambda rt: validate_composed_catalog_records if rt == default_rt else None,
             default_runtime_requirement=default_module_runtime_requirement,
         )

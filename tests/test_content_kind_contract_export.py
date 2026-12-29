@@ -37,8 +37,8 @@ from src.rulesets.dnd2024.statblock_schema import STATBLOCK_OVERRIDE_KEYS
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_DIR = ROOT / "docs" / "rulesets" / "dnd2024" / "content_pack" / "schema"
-SUPPORTED = ("monster", "npc_statblock", "item", "encounter_profile", "event_table")
-DECLARED_ONLY = ("class", "class_extension", "feature", "hazard", "reward", "spell", "trap")
+SUPPORTED = ("monster", "npc_statblock", "item", "encounter_profile", "event_table", "spell")
+DECLARED_ONLY = ("class", "class_extension", "feature", "hazard", "reward", "trap")
 EXPECTED_FILES = {INDEX_FILENAME, *(schema_filename(kind) for kind in SUPPORTED)}
 
 
@@ -205,10 +205,11 @@ def test_variant_index_follows_derived_statblock_whitelist_and_s0_keys() -> None
 
 def test_declared_only_has_no_schema_and_unknown_runtime_fails_closed() -> None:
     with pytest.raises(ValueError):
-        kind_json_schema(_contract("spell"))
+        kind_json_schema(_contract("class"))
     with pytest.raises(ValueError):
         contract_index("core:unknown-runtime")
-    assert not (SCHEMA_DIR / schema_filename("spell")).exists()
+    assert not (SCHEMA_DIR / schema_filename("class")).exists()
+    assert (SCHEMA_DIR / schema_filename("spell")).is_file()
 
 
 def test_cli_describe_schema_prints_index_kind_and_declared_only(
@@ -225,11 +226,12 @@ def test_cli_describe_schema_prints_index_kind_and_declared_only(
 
     assert content_contract_cli.main(["describe-schema", "spell"]) == 0
     out = capsys.readouterr().out
-    entry = _index()["kinds"]["spell"]
-    assert out == canonical_json(entry)
+    assert out == canonical_json(kind_json_schema(_contract("spell")))
     parsed = json.loads(out)
-    assert parsed["support_level"] == "declared_only"
-    assert parsed["schema"] is None and parsed["validator"] is None
+    assert parsed["x-diceframe-owner-runtime"] == "core:dnd2024"
+    entry = _index()["kinds"]["spell"]
+    assert entry["support_level"] == "supported"
+    assert entry["schema"] == schema_filename("spell")
 
     assert content_contract_cli.main(["describe-schema", "not_a_kind"]) == 1
     captured = capsys.readouterr()
