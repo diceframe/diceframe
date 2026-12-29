@@ -724,3 +724,12 @@ async def test_game_views_exclude_other_ruleset_pack_with_dict_requires(tmp_path
         assert "coc-only-ui" not in ids
     finally:
         store.close()
+
+
+
+def test_module_scope_uses_normalized_ruleset_id():
+    from src.webui.services.view_projection import _module_applies_to_game
+
+    manifest = {"requires": {"rulesets": [{"id": " core:dnd2024 "}]}}
+    assert _module_applies_to_game(manifest, "demo", "core:dnd2024", "")
+    assert not _module_applies_to_game(manifest, "demo", "core:coc7", "")

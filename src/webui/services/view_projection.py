@@ -282,10 +282,9 @@ def _module_applies_to_game(
         entries = requires.get("rulesets")
     if isinstance(entries, list):
         for item in entries:
-            if isinstance(item, Mapping) and item.get("id"):
-                requirement_ids.add(str(item.get("id")))
-            elif isinstance(item, str) and item:
-                requirement_ids.add(item)
+            raw_id = item.get("id") if isinstance(item, Mapping) else item
+            if isinstance(raw_id, str) and (ruleset_id := raw_id.strip()):
+                requirement_ids.add(ruleset_id)
     if not requirement_ids:
         return True
     if runtime_id and runtime_id in requirement_ids:
