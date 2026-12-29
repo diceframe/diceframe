@@ -1527,6 +1527,7 @@
   "combatSpellBlockedNotAutomated": "Combat automation is not implemented",
   "combatSpellBlockedNotYourTurn": "It is not your turn",
   "combatSpellBlockedRaging": "You cannot cast spells while raging",
+  "combatSpellBlockedLongRestRequired": "You cannot cast spells until you finish a long rest",
   "combatSpellBlockedRequiresBeingHit": "Cast as a reaction when you are hit",
   "combatSpellBlockedRequiresDimLight": "Can only be cast in dim light or darkness",
   "combatSpellBlockedRequiresMeleeHit": "Available after a melee weapon or Unarmed Strike hits",
@@ -7313,5 +7314,15 @@
   "coc7OmitOther": "Other scenario data",
   "partyChannelTelegram": "Telegram",
   "partyChannelMessage": "Remote message",
-  "playInvestigationTab": "Investigation"
+  "playInvestigationTab": "Investigation",
+  "fieldDeadTimesTitle": "Death Time Rulings",
+  "fieldDeadTimesHint": "These dead characters have no recorded death time. Decide how long they have been dead before a revive spell can be settled.",
+  "fieldDeadTimesLength": "Dead for",
+  "fieldDeadTimesUnit": "Unit",
+  "fieldDeadTimesMinutes": "Minutes",
+  "fieldDeadTimesHours": "Hours",
+  "fieldDeadTimesDays": "Days",
+  "fieldDeadTimesYears": "Years",
+  "fieldDeadTimesNote": "Note (optional)",
+  "fieldDeadTimesSubmit": "Declare death time"
 }

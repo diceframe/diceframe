@@ -44,6 +44,7 @@ from .item_triggers import (
     item_hit_trigger_rows,
 )
 from .primitives import attack_kind_matches, rider_attack_kind, size_at_most, slot_available
+from .check_modes import condition_flags
 from .spell_shapes import Window, shape_of
 
 HIT_DIE_ORDER = ("d6", "d8", "d10", "d12", "d20")
@@ -587,6 +588,10 @@ def _spell_rows(
     state: EffectiveState, weapon: Mapping[str, Any], target_id: str,
 ) -> list[dict[str, Any]]:
     if "rage" in (actor.get("conditions") or {}):
+        return []
+    if condition_flags(
+        engine.catalog.conditions, actor.get("conditions") or {},
+    )["blocks_spellcasting"]:
         return []
     actor_id = str(actor["actor_id"])
     effective_actor = state.actor_view(actor)

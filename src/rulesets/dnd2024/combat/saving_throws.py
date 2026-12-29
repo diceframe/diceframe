@@ -47,6 +47,7 @@ from .check_modes import (
     mode_from_sources,
 )
 from .d20_defer import defer_context_of, mark_rng
+from .revive_penalty import penalized_total
 
 INDOMITABLE_MIGHT = "indomitable_might"
 
@@ -433,6 +434,7 @@ class CombatSavingThrowsMixin:
         check_bonus = sum(row["roll"] for row in check_bonus_rolls)
         item_bonus = self._concentration_item_bonus(target)
         total = roll + modifier + check_bonus + int(aura["bonus"]) + item_bonus
+        total, revive_penalty = penalized_total(target, total)
         success = total >= dc
         check_event: dict[str, Any] = {
             "type": "check.resolved", "kind": "concentration", "actor_id": target["actor_id"],
@@ -444,6 +446,7 @@ class CombatSavingThrowsMixin:
             "check_bonus": check_bonus, "check_bonus_rolls": check_bonus_rolls,
             "aura_bonus": int(aura["bonus"]), "aura_sources": aura["sources"],
             **({"item_bonus": item_bonus} if item_bonus else {}),
+            **({"revive_penalty": revive_penalty} if revive_penalty else {}),
             "total": total, "target": dc, "success": success,
             "roll_id": f"concentration:{target['actor_id']}:1",
         }
@@ -522,6 +525,7 @@ class CombatSavingThrowsMixin:
         )
         penalty = sum(row["roll"] for row in penalty_rolls)
         total = roll + modifier - penalty
+        total, revive_penalty = penalized_total(actor, total)
         event: dict[str, Any] = {
             "type": "check.resolved", "kind": "ability_check", "actor_id": actor_id,
             "ability": ability, "rolls": rolls, "natural": roll,
@@ -532,6 +536,8 @@ class CombatSavingThrowsMixin:
         if penalty:
             event["check_penalty"] = penalty
             event["check_penalty_rolls"] = penalty_rolls
+        if revive_penalty:
+            event["revive_penalty"] = revive_penalty
         if mode:
             event["advantage_mode"] = mode
             event["advantage_sources"] = declared
@@ -653,6 +659,7 @@ class CombatSavingThrowsMixin:
         )
         penalty = sum(row["roll"] for row in penalty_rolls)
         total = effective + bonus - penalty
+        total, revive_penalty = penalized_total(actor, total)
         success = total >= dc
         event: dict[str, Any] = {
             "type": "check.resolved", "kind": kind, "actor_id": actor_id,
@@ -665,6 +672,8 @@ class CombatSavingThrowsMixin:
         if penalty:
             event["check_penalty"] = penalty
             event["check_penalty_rolls"] = penalty_rolls
+        if revive_penalty:
+            event["revive_penalty"] = revive_penalty
         if check_ability:
             event["skill"] = skill
             event["effective_ability"] = check_ability
@@ -902,6 +911,7 @@ class CombatSavingThrowsMixin:
             roll + modifier + check_bonus + flat_bonus
             + int(aura["bonus"]) + int(cover["bonus"]) + item_bonus
         )
+        total, revive_penalty = penalized_total(actor, total)
         total, replacement = self._strength_total_replacement(actor, ability, total)
         check_event = {
             "type": "check.resolved", "kind": "saving_throw",
@@ -923,6 +933,8 @@ class CombatSavingThrowsMixin:
         # 条件性加键：没有穿戴物品的角色，事件形状与引入本片之前一字不变。
         if item_bonus:
             check_event["item_bonus"] = item_bonus
+        if revive_penalty:
+            check_event["revive_penalty"] = revive_penalty
         if flat_bonus:
             check_event["saving_throw_bonus"] = flat_bonus
             check_event["saving_throw_bonus_sources"] = flat_rows
@@ -1084,9 +1096,25 @@ class CombatSavingThrowsMixin:
             # Lucky is a feat, not a class feature: it has no class owner to
             # report, and the pre-existing attack-roll provenance says the same.
             advantage_sources.append({"code": "lucky", "mode": "advantage"})
+        disadvantage_sources = [
+            {"code": condition_id, "mode": "disadvantage"}
+            for condition_id in check_disadvantage_sources(
+                self.catalog.conditions, actor.get("conditions") or {},
+                surface="saving_throw",
+            )
+        ]
+        death_sources = [
+            {**source, "mode": "advantage"} for source in advantage_sources
+        ] + disadvantage_sources
+        mode = mode_from_sources(death_sources) if death_sources else ""
         first = int(rng.randint(1, 20))
-        second = int(rng.randint(1, 20)) if advantage_sources else None
-        roll = max(first, second) if second is not None else first
+        second = int(rng.randint(1, 20)) if mode else None
+        if mode == "advantage":
+            roll = max(first, second if second is not None else first)
+        elif mode == "disadvantage":
+            roll = min(first, second if second is not None else first)
+        else:
+            roll = first
         # A death saving throw is still a saving throw, so conditional d4s
         # (Bless) apply after the d20 faces and before the outcome is read.
         check_bonus_rolls = condition_check_bonus_rolls(
@@ -1103,6 +1131,7 @@ class CombatSavingThrowsMixin:
             if self.features.saving_throw_proficiency_all(character) else 0
         )
         total = roll + modifier + check_bonus + int(aura["bonus"]) + item_bonus
+        total, revive_penalty = penalized_total(actor, total)
         check_event = {
             "type": "check.resolved", "kind": "death_save", "actor_id": actor_id,
             "rolls": [value for value in (first, second) if value is not None],
@@ -1117,11 +1146,18 @@ class CombatSavingThrowsMixin:
         }
         if item_bonus:
             check_event["item_bonus"] = item_bonus
+        if revive_penalty:
+            check_event["revive_penalty"] = revive_penalty
+        if mode:
+            check_event["advantage_mode"] = mode
+        if death_sources and not mode:
+            check_event["cancelled"] = True
         if advantage_sources:
-            check_event["advantage_mode"] = "advantage"
             check_event["advantage_sources"] = [
                 {**source, "mode": "advantage"} for source in advantage_sources
             ]
+        if disadvantage_sources:
+            check_event["disadvantage_sources"] = disadvantage_sources
         if crit_threshold != 20:
             # Named for this save on purpose: ``crit_threshold`` already means
             # the attack crit range elsewhere in the same event shape.
@@ -1211,12 +1247,14 @@ class CombatSavingThrowsMixin:
         medicine = int(actor["skill_values"].get("medicine", 0) or 0)
         floor, floor_sources = self._skill_check_floor(actor, "medicine")
         effective = max(roll, floor) if floor else roll
-        success = effective + medicine >= 10
+        total, revive_penalty = penalized_total(actor, effective + medicine)
+        success = total >= 10
         check: dict[str, Any] = {
             "type": "check.resolved", "kind": "medicine", "actor_id": actor["actor_id"],
             "target_id": target_id, "rolls": [roll], "natural": effective,
-            "modifier": medicine, "total": effective + medicine, "target": 10,
+            "modifier": medicine, "total": total, "target": 10,
             "success": success,
+            **({"revive_penalty": revive_penalty} if revive_penalty else {}),
         }
         if floor:
             check["raw_d20"] = roll
@@ -1287,6 +1325,7 @@ class CombatSavingThrowsMixin:
         aura = self._saving_throw_aura_bonus(instance, combat, actor)
         item_bonus = worn_save_bonus(actor)
         total = natural + modifier + bonus + int(aura["bonus"]) + item_bonus
+        total, revive_penalty = penalized_total(actor, total)
         success = total >= dc
         check: dict[str, Any] = {
             "type": "check.resolved", "kind": "saving_throw", "actor_id": actor_id,
@@ -1300,6 +1339,8 @@ class CombatSavingThrowsMixin:
         }
         if item_bonus:
             check["item_bonus"] = item_bonus
+        if revive_penalty:
+            check["revive_penalty"] = revive_penalty
         if sources:
             check["advantage_mode"] = mode
             check["advantage_sources"] = sources

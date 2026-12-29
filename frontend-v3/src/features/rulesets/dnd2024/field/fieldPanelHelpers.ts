@@ -1,5 +1,6 @@
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
 import type { RulesetCombatAction, RulesetCombatSpell } from '@/features/rulesets/contracts/playContract'
+import type { RulesetCommunications } from './commContract'
 
 export const FIELD_ACTION_TYPES = new Set(['cast_spell', 'activate_item', 'class_capability'])
 
@@ -74,4 +75,23 @@ export function fieldCapabilityPayload(
     ...(targetId ? { target_id: targetId } : {}),
     ...extra,
   }
+}
+
+export function hasFieldCommunications(
+  communications: RulesetCommunications | null,
+  isGm: boolean,
+  sendingSlots: number[],
+  bondSlots: number[],
+): boolean {
+  return Boolean(communications && (
+    isGm || sendingSlots.length || bondSlots.length
+    || communications.messages.length || communications.links.length
+  ))
+}
+
+export function readFieldCommunications(gameplay: JsonRecord): RulesetCommunications | null {
+  const communications = gameplay.communications
+  return communications && typeof communications === 'object'
+    ? (communications as unknown as RulesetCommunications)
+    : null
 }

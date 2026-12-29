@@ -62,7 +62,7 @@ def _instance(
     else:
         ally_canonical["resources"]["hp"] = 0
         ally_canonical["conditions"] = {
-            "dead": {"source": "death_saves"},
+            "dead": {"source": "death_saves", "died_at": 0},
             "death_saves": {"successes": 0, "failures": 3},
         }
     instance.players["ally"] = {"character_name": "Fallen Ally", "character_sheet": ally}
@@ -295,33 +295,42 @@ def test_reincarnate_and_true_resurrection_are_rejected(
     assert_no_slot_change(instance, before, slot)
 
 
-# --- #5 penalty-dependent forms stay rejected until the hooks exist -----
+# --- #5 penalty-dependent forms settle with the R2 penalty ----------------
 
 
 @pytest.mark.parametrize(
-    ("spell_ref", "slot", "slots"),
+    ("spell_ref", "slot", "slots", "expected_hp"),
     [
-        ("spell:raise_dead", 5, {"5": 1}),
-        ("spell:resurrection", 7, {"7": 1}),
+        ("spell:raise_dead", 5, {"5": 1}, 1),
+        ("spell:resurrection", 7, {"7": 1}, "full"),
     ],
 )
-def test_penalty_forms_are_rejected_until_hooks_land(
-    spell_ref: str, slot: int, slots: dict,
+def test_penalty_forms_settle_with_revive_penalty(
+    spell_ref: str, slot: int, slots: dict, expected_hp: object,
 ) -> None:
-    assert is_fully_implemented(REVIVE_SEMANTICS[spell_ref]) is False
+    assert is_fully_implemented(REVIVE_SEMANTICS[spell_ref]) is True
     _, instance, engine = _instance(slots=slots)
-    before = dict(slots_of(instance))
     resolved = cast(engine, instance, spell_ref, slot, ["player:ally"])
-    assert resolved["ok"] is False
-    assert resolved["error"] == UNSUPPORTED_MESSAGE
-    assert "events" not in resolved
-    assert_no_slot_change(instance, before, slot)
+    assert resolved["ok"] is True, resolved
+    events = resolved["events"]
+    revived = [
+        event for event in events if event["type"] == "dnd2024.character.revived"
+    ]
+    assert len(revived) == 1
+    assert revived[0]["revive_penalty"] == 4
+    if expected_hp == "full":
+        assert revived[0]["hp"] == int(ally_of(instance)["resources"]["max_hp"])
+    else:
+        assert revived[0]["hp"] == expected_hp
+    assert any(event["type"] == "dnd2024.spell.slot_spent" for event in events)
 
 
-def test_only_revivify_is_fully_implemented() -> None:
+def test_revivify_raise_dead_and_resurrection_are_fully_implemented() -> None:
     implemented = [
         spell_ref for spell_ref, definition in REVIVE_SEMANTICS.items()
         if is_fully_implemented(definition)
     ]
-    assert implemented == ["spell:revivify"]
+    assert implemented == [
+        "spell:revivify", "spell:raise_dead", "spell:resurrection",
+    ]
     assert REVIVE_SEMANTICS["spell:revivify"] == {"hp": 1}

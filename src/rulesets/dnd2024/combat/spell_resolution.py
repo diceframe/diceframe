@@ -11,7 +11,7 @@ from src.rulesets.dnd2024.features.resources import (
     OVERCHANNEL_FEATURE_ID, OVERCHANNEL_OWNER, USAGE_SCOPE_LONG_REST, feature_usage_count,
 )
 from .effect_items import (
-    ORDER_INNATE_SORCERY, ORDER_PLAIN, ORDER_SPELL, EffectSource,
+    ORDER_PLAIN, ORDER_SPELL, EffectSource,
     damage_item, declared_condition_codes, normalize_spell_effect, render_effect,
 )
 from .d20_defer import defer_context_of, mark_rng
@@ -55,6 +55,7 @@ from ..spells.adjudications import adjudication_entry
 from .adjudication_spells import resolve_combat_adjudication_fallback
 from .cover import cover_axis
 from .reaction_spells import effective_armor_class
+from .revive_penalty import penalized_total
 
 if TYPE_CHECKING:
     from ..features.resolver import Dnd2024ClassFeatureResolver
@@ -871,6 +872,7 @@ class CombatSpellResolutionMixin:
                     instance, strike_combat, target, observer_id=strike_space_id,
                 )
                 total = roll + bonus + check_bonus + sundering_bonus - check_penalty
+                total, revive_penalty = penalized_total(actor, total)
                 target_ac = effective_armor_class(
                     target, self.catalog.conditions,
                 ) + int(cover["armor_class_bonus"])
@@ -887,6 +889,7 @@ class CombatSpellResolutionMixin:
                             "modifier": bonus, "check_bonus": check_bonus,
                             "check_bonus_rolls": check_bonus_rolls,
                             "total": total, "target": target_ac,
+                            **({"revive_penalty": revive_penalty} if revive_penalty else {}),
                             "success": succeeded, "critical": roll == 20,
                         },
                         "spell_attack", defer_positions, defer_seq,
@@ -906,6 +909,7 @@ class CombatSpellResolutionMixin:
                     first = roll
                     roll = int(rng.randint(1, 20))
                     total = roll + bonus + check_bonus + sundering_bonus - check_penalty
+                    total, revive_penalty = penalized_total(actor, total)
                     succeeded = roll != 1 and (roll == 20 or total >= target_ac)
                     seeking = {"before": first, "after": roll}
                 critical = roll == 20
@@ -933,6 +937,7 @@ class CombatSpellResolutionMixin:
                     "check_bonus": check_bonus, "check_bonus_rolls": check_bonus_rolls,
                     "total": total,
                     **({"sundering_bonus": sundering_bonus} if sundering_bonus else {}),
+                    **({"revive_penalty": revive_penalty} if revive_penalty else {}),
                     **penalty_fields,
                     "target": target_ac, "success": succeeded, "critical": critical,
                     **(
@@ -1375,16 +1380,19 @@ class CombatSpellResolutionMixin:
                             self._effective_conditions(instance, combat, actor),
                             "ability_check", rng,
                         )
-                        success = roll + modifier - penalty >= 10 + source_level
+                        total = roll + modifier - penalty
+                        total, revive_penalty = penalized_total(actor, total)
+                        success = total >= 10 + source_level
                         events.append({
                             "type": "check.resolved", "kind": "ability_check",
                             "actor_id": actor_id, "target_id": target_id,
                             "ability": actor["spell_ability"], "rolls": [roll],
                             "natural": roll, "modifier": modifier,
                             "check_bonus": 0, "check_bonus_rolls": [],
-                            "total": roll + modifier - penalty,
+                            "total": total,
                             "target": 10 + source_level,
                             "success": success, "condition": condition_id,
+                            **({"revive_penalty": revive_penalty} if revive_penalty else {}),
                             **penalty_fields,
                         })
                         if not success:
@@ -1577,30 +1585,3 @@ class CombatSpellResolutionMixin:
         if any(int(e.get("hp", 0) or 0) > 0 for e in combat.get("enemies", {}).values()):
             events.extend(self._ability_victory_events(instance, combat, rule_ctx))
         return events
-
-    def _innate_sorcery_events(
-        self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
-        capability: Any,
-    ) -> list[dict[str, Any]]:
-        """Innate Sorcery: one minute of +1 DC and Advantage.
-
-        The price is not decided here: the capability declares it（1 次使用，
-        或次数用完后 2 点术法点），通用的成本块在本方法之前已经付掉。这里只
-        记录**付的是哪一种**，因为 Arcane Apotheosis 与审计都要区分两条路径。
-        """
-
-        actor_id = str(intent["actor_id"])
-        paid = "use" if capability.id == "innate_sorcery" else "points"
-        return render_effect(
-            {"condition": {"code": "innate_sorcery"},
-             # 没有 `duration` 词：它的结束由到期分钟判定，不是某个时点名词。
-             "lifetime": {"open_ended": True}},
-            target_id=actor_id, source_actor_id=actor_id,
-            source=EffectSource(
-                order=ORDER_INNATE_SORCERY,
-                extra=(
-                    ("paid_with", paid),
-                    ("expires_at_minute", self._logical_minutes(instance) + 1),
-                ),
-            ),
-        )

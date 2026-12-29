@@ -34,6 +34,7 @@ from src.rulesets.dnd2024.adventure_migrations import (
 from src.rulesets.bundle import LoadedRulesetBundle, RulesetBundleLoader
 from src.rulesets.contracts import RulesetCapabilities
 import src.rulesets.dnd2024.advancement_access as advancement_access
+import src.rulesets.dnd2024.projections as projections
 from src.rulesets.dnd2024.binding import rule_binding
 from src.rulesets.dnd2024.character.attunement import attunement_state_for_projection
 from src.rulesets.dnd2024.character.builder import Dnd2024CharacterBuilder
@@ -1267,19 +1268,17 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
     def resolve_ability_check(
         self, instance: Any, uid: str, check: dict[str, Any], rng: Any = None,
     ) -> dict[str, Any]:
-        """Settle one ability or skill check the table asked for (G4).
-
-        The settlement itself lives in ``dnd2024.checks``: derived modifier,
-        Advantage/Disadvantage from the GM's source labels (cancelled before
-        any die is rolled), and the passive value.
-        """
+        """Settle one ability or skill check (G4), including conditions and penalty."""
 
         sheet = instance.get_character_sheet(uid)
         canonical = sheet.get("ruleset_character") if isinstance(sheet, dict) else None
         if not isinstance(canonical, dict):
             raise ValueError("character is missing ruleset_character")
+        bundle = self.load_bundle(str(getattr(instance, "language", "") or ""))
+        effects = projections.combat_catalog(bundle, validated=True).conditions
         return settle_ability_check(
             canonical, check, rng if rng is not None else server_rng(),
+            condition_effects=effects,
         )
 
     def ability_check_options(self, instance: Any, uid: str) -> dict[str, list[str]]:
@@ -1327,7 +1326,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         prepared = deepcopy(intent)
         intent_type = str(prepared.get("type") or "")
         if intent_type in {
-            "encounter.ready", "encounter.unready", "encounter.dismiss",
+            "encounter.ready", "encounter.unready", "encounter.dismiss", "character.death_time.set",
             "combat.start", "combat.end", "combat.message", "decision.resolve",
         }:
             prepared.pop("actor_id", None)
