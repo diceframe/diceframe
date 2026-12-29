@@ -8,6 +8,7 @@ import type { PlayerSeat } from '@/api/types'
 import { resolveRulesetUi } from '@/features/rulesets/uiRegistry'
 import '@/features/rulesets/coc7/registerUi'
 import Coc7EncounterDock from '../Coc7EncounterDock.vue'
+import Coc7StartCombatModal from '../Coc7StartCombatModal.vue'
 
 vi.mock('@/api/modules/coc7', () => ({
   coc7Api: {
@@ -377,5 +378,118 @@ describe('Coc7EncounterDock (Issue #1515 Play UI Combat & Chase flows)', () => {
     await flushPromises()
     expect(wrapper.find('[data-testid="coc7-encounter-dock"]').exists()).toBe(false)
     expect(wrapper.findComponent({ name: 'Coc7StartCombatModal' }).props('open')).toBe(false)
+  })
+
+  it('syncs enemy max_hp with edited hp in Coc7StartCombatModal while preserving player max_hp', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const players: PlayerSeat[] = [{
+      user_id: 'player_a',
+      character_name: '林雾',
+      character_sheet: { hp: 8, max_hp: 12, attributes: { DEX: 70 } },
+    }]
+    const wrapper = mount(Coc7StartCombatModal, {
+      props: { open: true, players, submitting: false },
+      global: {
+        plugins: [pinia, i18n],
+        stubs: {
+          DfModal: {
+            props: ['open'],
+            template: '<div v-if="open"><slot /><slot name="footer" /></div>',
+          },
+        },
+      },
+    })
+    await flushPromises()
+
+    // Find enemy HP input (the enabled number input whose current value is 10)
+    const numInputs = wrapper.findAll('input[type="number"]')
+    const enemyHpInput = numInputs.find(el => !(el.element as HTMLInputElement).disabled && (el.element as HTMLInputElement).value === '10')
+    expect(enemyHpInput).toBeTruthy()
+    await enemyHpInput!.setValue('24')
+    await flushPromises()
+
+    await wrapper.get('[data-testid="coc7-confirm-start-combat"]').trigger('click')
+    await flushPromises()
+
+    const emitted = wrapper.emitted('submit')
+    expect(emitted).toBeTruthy()
+    const participants = emitted![0]![0] as Array<Record<string, unknown>>
+    const playerRow = participants.find(p => p.actor_id === 'player_a')
+    const enemyRow = participants.find(p => p.side === 'enemy')
+    expect(playerRow).toMatchObject({ hp: 8, max_hp: 12 })
+    expect(enemyRow).toMatchObject({ hp: 24, max_hp: 24 })
+  })
+
+  it('resets lastHandledCommandSeq across gameKey switches and drops stale in-flight runAction responses', async () => {
+    coc7Mock.getStatus.mockResolvedValue({
+      ok: true,
+      coc7: { runtime_id: 'coc7:advanced', runtime_version: 1, branch_epoch: 0, sanity: {}, combat: null, chase: null },
+    })
+
+    type EncounterResp = Awaited<ReturnType<typeof coc7Api.encounterAction>>
+    let resolveAction!: (val: EncounterResp) => void
+    coc7Mock.encounterAction.mockImplementationOnce(() => new Promise<EncounterResp>((resolve) => {
+      resolveAction = resolve
+    }))
+
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const wrapper = mount(Coc7EncounterDock, {
+      props: { gameKey: 'game-a', players: PLAYERS, activeUserId: 'player_a', isGm: true, command: null },
+      global: { plugins: [pinia, i18n] },
+    })
+    await flushPromises()
+
+    // Open start combat modal via command seq=1 in game-a
+    await wrapper.setProps({ command: { id: 'open_combat', seq: 1 } })
+    const startModal = wrapper.findComponent({ name: 'Coc7StartCombatModal' })
+    expect(startModal.props('open')).toBe(true)
+
+    // Kick off an in-flight encounterAction for game-a
+    startModal.vm.$emit('submit', [
+      { actor_id: 'player_a', name: '林雾', side: 'player', dex: 70 },
+      { actor_id: 'enemy_1', name: '邪教徒', side: 'enemy', dex: 55, hp: 10, max_hp: 10 },
+    ])
+    await flushPromises()
+
+    // Switch room to game-b while game-a's action is still pending
+    await wrapper.setProps({ gameKey: 'game-b', command: null })
+    await flushPromises()
+
+    // Stale game-a response arrives -> MUST be ignored (no combat panel rendered in game-b)
+    resolveAction({
+      ok: true,
+      coc7: {
+        runtime_id: 'coc7:advanced',
+        runtime_version: 1,
+        branch_epoch: 0,
+        sanity: {},
+        combat: {
+          combat_id: 'cbt_stale',
+          active: true,
+          round: 1,
+          turn_order: ['player_a', 'enemy_1'],
+          turn_index: 0,
+          current_actor_id: 'player_a',
+          pending_defense: null,
+          outcome: 'ongoing',
+          participants: {
+            player_a: { actor_id: 'player_a', name: '林雾', side: 'player', hp: 12, max_hp: 12, major_wound: false, unconscious: false, dying: false, dead: false },
+            enemy_1: { actor_id: 'enemy_1', name: '邪教徒', side: 'enemy', hp: 10, max_hp: 10, major_wound: false, unconscious: false, dying: false, dead: false },
+          },
+          available_actions: [],
+          log: [],
+        },
+        chase: null,
+      },
+    })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="coc7-combat-panel"]').exists()).toBe(false)
+
+    // Clicking tool menu in game-b emits seq=1 again -> MUST open modal instead of being swallowed!
+    await wrapper.setProps({ command: { id: 'open_combat', seq: 1 } })
+    await flushPromises()
+    expect(wrapper.findComponent({ name: 'Coc7StartCombatModal' }).props('open')).toBe(true)
   })
 })

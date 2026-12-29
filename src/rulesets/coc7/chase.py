@@ -13,7 +13,7 @@ from __future__ import annotations
 import uuid
 from copy import deepcopy
 from datetime import datetime, timezone
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 from src.engine import check_verdict, dice_rng
 from src.engine.dice_rules_coc import coc_success_level
@@ -190,6 +190,60 @@ def start_chase(
     return deepcopy(chase)
 
 
+def normalize_chase_state(chase: dict[str, Any]) -> dict[str, Any]:
+    """Backfill turn/AP fields on legacy chase saves so read & write paths never deadlock."""
+    participants = chase.get("participants")
+    if not isinstance(participants, dict):
+        participants = {}
+        chase["participants"] = participants
+
+    mov_values = [
+        max(1, int(p.get("mov", 8)))
+        for p in participants.values()
+        if isinstance(p, Mapping)
+    ]
+    min_mov = min(mov_values) if mov_values else 8
+
+    for pid, p in participants.items():
+        if not isinstance(p, dict):
+            continue
+        p.setdefault("actor_id", str(pid))
+        mov = max(1, int(p.get("mov", 8)))
+        p["mov"] = mov
+        raw_dex = p.get("dex")
+        p["dex"] = max(1, min(99, int(raw_dex))) if raw_dex is not None else 50
+        derived_max_ap = 1 + max(0, mov - min_mov)
+        raw_max_ap = p.get("max_action_points")
+        if raw_max_ap is None or int(raw_max_ap) < 1:
+            raw_ap = int(p.get("action_points", 0)) if p.get("action_points") is not None else 0
+            p["max_action_points"] = max(derived_max_ap, raw_ap)
+        if p.get("action_points") is None:
+            p["action_points"] = int(p["max_action_points"])
+        p.setdefault("hazard_skill", 50)
+        p.setdefault("status", "active")
+
+    if not chase.get("turn_order") and participants:
+        order_tuples = [
+            (int(p.get("dex", 50)), int(p.get("mov", 8)), str(pid))
+            for pid, p in participants.items()
+            if isinstance(p, Mapping)
+        ]
+        order_tuples.sort(key=lambda item: (-item[0], -item[1], item[2]))
+        chase["turn_order"] = [pid for _, _, pid in order_tuples]
+        chase["turn_index"] = 0
+
+    chase.setdefault("round", 1)
+    chase.setdefault("turn_index", 0)
+    chase.setdefault("acted_this_round", [])
+    chase.setdefault("outcome", "ongoing" if chase.get("active") else "ended_manually")
+
+    if chase.get("active"):
+        _sync_current_runner(chase)
+    else:
+        chase.setdefault("current_actor_id", None)
+    return chase
+
+
 def available_chase_actions(
     chase: Mapping[str, Any] | None,
     viewer_id: str,
@@ -199,10 +253,11 @@ def available_chase_actions(
     """Compute server-authoritative available chase actions for one viewer."""
     if not isinstance(chase, Mapping) or not chase.get("active"):
         return []
-    participants = chase.get("participants")
+    work = normalize_chase_state(deepcopy(dict(chase)))
+    participants = work.get("participants")
     if not isinstance(participants, Mapping):
         return []
-    current_id = str(chase.get("current_actor_id") or "")
+    current_id = str(work.get("current_actor_id") or "")
     if not current_id:
         return []
     if not is_gm and viewer_id != current_id:
@@ -232,12 +287,14 @@ def move_chase_participant(
     actor_id: str,
     steps: int = 1,
     hazard_skill_value: int | None = None,
+    hazard_skill_resolver: Callable[[str], int] | None = None,
     hazard_roll: int | None = None,
 ) -> dict[str, Any]:
     """Advance the current chase participant, deducting AP and updating encounter state."""
     chase = coc_state.get("chase")
     if not isinstance(chase, dict) or not chase.get("active"):
         raise ValueError("no active chase")
+    normalize_chase_state(chase)
     participants = chase.get("participants") or {}
     actor = participants.get(actor_id)
     if not isinstance(actor, dict):
@@ -274,10 +331,7 @@ def move_chase_participant(
     pos = from_pos
     t_len = int(chase["track_length"])
     hazards = chase.get("hazards") or {}
-    effective_skill = max(
-        1,
-        min(99, int(hazard_skill_value if hazard_skill_value is not None else actor.get("hazard_skill", 50))),
-    )
+    default_hazard_skill = max(1, min(99, int(actor.get("hazard_skill", 50))))
     hazard_event: dict[str, Any] | None = None
     hazards_triggered: list[dict[str, Any]] = []
     ap_spent = 0
@@ -290,6 +344,14 @@ def move_chase_participant(
         next_pos = min(t_len, pos + 1)
         hz = hazards.get(str(next_pos))
         if isinstance(hz, Mapping):
+            skill_key = str(hz.get("skill_key") or "")
+            if hazard_skill_value is not None:
+                step_skill = int(hazard_skill_value)
+            elif hazard_skill_resolver is not None and skill_key:
+                step_skill = int(hazard_skill_resolver(skill_key))
+            else:
+                step_skill = default_hazard_skill
+            effective_skill = max(1, min(99, step_skill))
             roll = int(hazard_roll) if hazard_roll is not None else dice_rng.roll_die(100)
             if not 1 <= roll <= 100:
                 raise ValueError("d100 roll must be between 1 and 100")
@@ -381,6 +443,7 @@ def pass_chase_turn(coc_state: dict[str, Any], *, actor_id: str) -> dict[str, An
     chase = coc_state.get("chase")
     if not isinstance(chase, dict) or not chase.get("active"):
         raise ValueError("no active chase")
+    normalize_chase_state(chase)
     participants = chase.get("participants") or {}
     actor = participants.get(actor_id)
     if not isinstance(actor, dict):

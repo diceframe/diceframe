@@ -25,7 +25,7 @@ export type PeerGameOperation =
   | 'character.ritual' | 'character.ritual.options' | 'character.spells'
   | 'character.advancement.preview' | 'character.advancement.apply'
   | 'investigation.read' | 'investigation.notes' | 'investigation.hypotheses' | 'investigation.preview' | 'investigation.share'
-  | 'perception.read' | 'perception.mode' | 'coc7.status' | 'coc7.carryover' | 'coc7.combined' | 'coc7.contacts'
+  | 'perception.read' | 'perception.mode' | 'coc7.status' | 'coc7.carryover' | 'coc7.combined' | 'coc7.contacts' | 'coc7.encounter'
   | 'party.read' | 'party.send'
   | 'game.epilogue' | 'puzzle.read' | 'puzzle.attempt'
   | 'asset.read'
@@ -177,6 +177,7 @@ export const PLAYER_OPERATION_SPECS: readonly PlayerOperationSpec[] = [
   op('coc7.carryover', 'GET', '/coc7/carryover/:uid', 'ruleset'),
   op('coc7.combined', 'POST', '/coc7/combined-roll', 'ruleset', ['skill_keys', 'mode', 'difficulty', 'label']),
   op('coc7.contacts', 'POST', '/coc7/contacts', 'ruleset', ['domain', 'tier', 'preferred_skill', 'contact_name']),
+  op('coc7.encounter', 'POST', '/coc7/encounter', 'ruleset', ['action', 'payload']),
   op('party.read', 'GET', '/party-splits', 'core'),
   op('party.send', 'POST', '/party-splits/messages', 'chat', ['recipient_uid', 'text', 'channel', 'delay_minutes']),
   op('game.epilogue', 'GET', '/epilogue', 'core'),

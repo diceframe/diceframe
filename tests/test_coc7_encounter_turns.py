@@ -405,3 +405,276 @@ def test_adversarial_edge_cases_stabilize_chase_roles_and_zero_hp_death():
         attacker_damage=12,
     )
     assert inst.is_dead("player_fast")
+
+
+def test_legacy_active_combat_and_chase_saves_normalize_without_deadlock():
+    """P1-2: Old saves with active combat/chase missing new turn/AP/ammo fields normalize cleanly."""
+    from src.engine.modules import ruleset_runtime
+
+    inst, rt = _make_inst()
+    coc_state = ruleset_runtime.state(inst)["coc7"]
+
+    # Legacy active combat missing current_actor_id, outcome, pending_defense, and max_ammo
+    coc_state["combat"] = {
+        "combat_id": "cbt_legacy",
+        "active": True,
+        "round": 1,
+        "turn_order": ["player_fast", "cultist"],
+        "turn_index": 0,
+        "participants": {
+            "player_fast": {
+                "actor_id": "player_fast",
+                "name": "Fast Investigator",
+                "side": "player",
+                "dex": 75,
+                "effective_dex": 75,
+                "firearm_ready": False,
+                "hp": 12,
+                "max_hp": 12,
+                "major_wound": False,
+                "unconscious": False,
+                "dying": False,
+                "dead": False,
+                "stabilized": False,
+                "ammo": 2,
+                "malfunction": 100,
+                "jammed": False,
+            },
+            "cultist": {
+                "actor_id": "cultist",
+                "name": "Cultist",
+                "side": "enemy",
+                "dex": 50,
+                "effective_dex": 50,
+                "firearm_ready": False,
+                "hp": 10,
+                "max_hp": 10,
+                "major_wound": False,
+                "unconscious": False,
+                "dying": False,
+                "dead": False,
+                "stabilized": False,
+                "ammo": 0,
+                "malfunction": 100,
+                "jammed": False,
+            },
+        },
+        "log": [],
+    }
+
+    # Read-only projection derives current_actor_id and max_ammo fallback without mutating raw state
+    p_view = rt.gameplay_view(inst, viewer_id="player_fast", viewer_is_gm=False)["combat"]
+    assert p_view["current_actor_id"] == "player_fast"
+    assert p_view["participants"]["player_fast"]["max_ammo"] == 6
+    assert "combat_reload" in [a["action"] for a in p_view["available_actions"]]
+    assert "current_actor_id" not in coc_state["combat"]
+
+    # Write path normalizes in-place and reloads to max_ammo (6)
+    reloaded = rt.reload_weapon(inst, actor_id="player_fast")
+    assert reloaded["ok"] is True
+    assert reloaded["ammo_remaining"] == 6
+    assert coc_state["combat"]["current_actor_id"] == "cultist"
+
+    # Legacy active chase missing turn_order, turn_index, current_actor_id, max_action_points, dex
+    coc_state["chase"] = {
+        "chase_id": "chs_legacy",
+        "active": True,
+        "mode": "on_foot",
+        "track_length": 6,
+        "round": 1,
+        "participants": {
+            "player_fast": {
+                "actor_id": "player_fast",
+                "name": "Fast Investigator",
+                "role": "quarry",
+                "mov": 8,
+                "position": 2,
+                "action_points": 1,
+                "status": "active",
+            },
+            "hound": {
+                "actor_id": "hound",
+                "name": "Hound",
+                "role": "pursuer",
+                "mov": 10,
+                "position": 0,
+                "action_points": 3,
+                "status": "active",
+            },
+        },
+        "hazards": {},
+        "outcome": "ongoing",
+        "log": [],
+    }
+
+    gm_chase = rt.gameplay_view(inst, viewer_id="gm_owner", viewer_is_gm=True)["chase"]
+    # Both default dex=50, so higher mov (hound=10) goes first
+    assert gm_chase["turn_order"] == ["hound", "player_fast"]
+    assert gm_chase["current_actor_id"] == "hound"
+    assert gm_chase["participants"]["hound"]["max_action_points"] == 3
+    assert gm_chase["participants"]["player_fast"]["max_action_points"] == 1
+    assert "turn_order" not in coc_state["chase"]
+
+    moved = rt.move_chase(inst, actor_id="hound", steps=1)
+    assert moved["ok"] is True
+    assert moved["new_position"] == 1
+    assert coc_state["chase"]["turn_order"] == ["hound", "player_fast"]
+
+
+def test_external_hp_loss_incapacitation_advances_combat_turn_without_deadlock():
+    """P1-3: Dropping current actor to 0 HP externally advances turn in both read view and write path."""
+    from copy import deepcopy
+    from src.engine.character_utils import set_hp
+    from src.engine.modules import ruleset_runtime
+
+    inst, rt = _make_inst()
+    rt.start_combat(inst, [
+        {"actor_id": "player_fast", "side": "player"},
+        {"actor_id": "player_slow", "side": "player"},
+    ])
+    assert rt.gameplay_view(inst, viewer_id="player_fast", viewer_is_gm=False)["combat"]["current_actor_id"] == "player_fast"
+
+    # Externally drop player_fast to 0 HP on sheet
+    sheet = deepcopy(inst.get_character_sheet("player_fast"))
+    set_hp(sheet, 0)
+    inst.set_character_sheet("player_fast", sheet)
+
+    # Read view immediately skips incapacitated player_fast and unlocks player_slow
+    slow_view = rt.gameplay_view(inst, viewer_id="player_slow", viewer_is_gm=False)["combat"]
+    assert slow_view["current_actor_id"] == "player_slow"
+    assert slow_view["viewer_role"] == "acting"
+    assert any(a["action"] == "combat_pass" for a in slow_view["available_actions"])
+
+    # Even if incapacitated player_fast attempts an action (rejected), turn advance persists
+    rejected = rt.pass_combat_turn(inst, actor_id="player_fast")
+    assert rejected["ok"] is False and rejected["reason"] == "attacker_incapacitated"
+    coc_state = ruleset_runtime.state(inst)["coc7"]
+    assert coc_state["combat"]["current_actor_id"] == "player_slow"
+
+    # player_slow can now act cleanly
+    passed = rt.pass_combat_turn(inst, actor_id="player_slow")
+    assert passed["ok"] is True
+
+
+def test_chase_multi_step_move_resolves_distinct_hazard_skills_per_slot():
+    """P1-6: Multi-step chase movement resolves each hazard's own skill_key from the sheet."""
+    inst, rt = _make_inst()
+    # Give player_fast Climb=85, Jump=20
+    inst.players["player_fast"]["character_sheet"]["skills"] = [
+        {"key": "climb", "name": "Climb", "value": 85},
+        {"key": "jump", "name": "Jump", "value": 20},
+    ]
+    rt.start_chase(
+        inst,
+        mode="on_foot",
+        track_length=6,
+        participants=[
+            {"actor_id": "player_fast", "role": "quarry", "mov": 10, "dex": 75, "position": 1},
+            {"actor_id": "pursuer_1", "role": "pursuer", "mov": 8, "dex": 50, "position": 0},
+        ],
+        hazards={
+            "2": {"label": "Brick Wall", "skill_key": "climb", "difficulty": "regular", "delay_steps": 1},
+            "3": {"label": "Alley Chasm", "skill_key": "jump", "difficulty": "regular", "delay_steps": 1},
+        },
+    )
+    # Roll 50 passes Climb (85) at slot 2, but MUST fail Jump (20) at slot 3!
+    res = rt.move_chase(inst, actor_id="player_fast", steps=2, hazard_roll=50)
+    assert res["ok"] is True
+    assert len(res["hazards_triggered"]) == 2
+    assert res["hazards_triggered"][0]["slot"] == 2
+    assert res["hazards_triggered"][0]["skill_key"] == "climb"
+    assert res["hazards_triggered"][0]["passed"] is True
+    assert res["hazards_triggered"][1]["slot"] == 3
+    assert res["hazards_triggered"][1]["skill_key"] == "jump"
+    assert res["hazards_triggered"][1]["passed"] is False
+    assert res["new_position"] == 2
+
+
+def test_non_gm_encounter_log_redaction_and_multi_hazard_reveal():
+    """P2: Non-GM views redact enemy combat log secrets and pursuer AP, and reveal all triggered hazards."""
+    inst, rt = _make_inst()
+    rt.start_combat(inst, [
+        {"actor_id": "player_fast", "side": "player", "dex": 75, "ammo": 6, "max_ammo": 6},
+        {"actor_id": "cultist", "name": "Cultist", "side": "enemy", "dex": 50, "con": 45, "hp": 10, "max_hp": 10, "ammo": 3, "max_ammo": 6},
+    ])
+    # Player hits cultist for 10? Hit for 6 (major wound triggers CON check with threshold 45)
+    rt.resolve_firearm(
+        inst,
+        attacker_id="player_fast",
+        defender_id="cultist",
+        firearm_skill=80,
+        roll_value=30,
+        base_damage=6,
+        con_roll=20,
+    )
+    # Cultist shoots player_fast (leaves ammo_remaining=2 in log)
+    rt.resolve_firearm(
+        inst,
+        attacker_id="cultist",
+        defender_id="player_fast",
+        firearm_skill=60,
+        roll_value=80,
+        base_damage=5,
+    )
+    # Drop cultist to dying (0 HP with major wound) and stabilize via GM so log has stabilize entry
+    rt.resolve_firearm(
+        inst,
+        attacker_id="player_fast",
+        defender_id="cultist",
+        firearm_skill=80,
+        roll_value=30,
+        base_damage=4,
+    )
+    rt.stabilize_combatant(inst, target_id="cultist", check_passed=True)
+
+    player_combat = rt.gameplay_view(inst, viewer_id="player_fast", viewer_is_gm=False)["combat"]
+    gm_combat = rt.gameplay_view(inst, viewer_id="gm_owner", viewer_is_gm=True)["combat"]
+
+    # Enemy damage_report in log: before_hp, after_hp, con_check.threshold redacted for player, kept for GM
+    p_hit_dr = player_combat["log"][0]["damage_report"]
+    gm_hit_dr = gm_combat["log"][0]["damage_report"]
+    assert p_hit_dr["damage"] == 6
+    assert "before_hp" not in p_hit_dr and "after_hp" not in p_hit_dr
+    assert "threshold" not in p_hit_dr["con_check"]
+    assert gm_hit_dr["before_hp"] == 10 and gm_hit_dr["after_hp"] == 4
+    assert gm_hit_dr["con_check"]["threshold"] == 45
+
+    # Player's own firearm ammo_remaining kept; enemy's ammo_remaining stripped
+    assert player_combat["log"][0]["ammo_remaining"] == 5
+    assert "ammo_remaining" not in player_combat["log"][1]
+    assert gm_combat["log"][1]["ammo_remaining"] == 2
+
+    # Enemy stabilize target detail redacted for player
+    p_stab = player_combat["log"][3]
+    assert p_stab["kind"] == "stabilize"
+    assert "hp" not in p_stab["target"] and "con" not in p_stab["target"] and "max_hp" not in p_stab["target"]
+    assert gm_combat["log"][3]["target"]["hp"] == 1
+
+    # Chase: pursuer triggers two hazards in one multi-step move; quarry log hides pursuer AP and reveals BOTH slots
+    rt.start_chase(
+        inst,
+        mode="on_foot",
+        track_length=6,
+        participants=[
+            {"actor_id": "pursuer_1", "name": "Hound", "role": "pursuer", "mov": 10, "dex": 80, "position": 1},
+            {"actor_id": "player_fast", "role": "quarry", "mov": 8, "dex": 60, "position": 5},
+        ],
+        hazards={
+            "2": {"label": "Gate", "skill_key": "climb", "difficulty": "regular"},
+            "3": {"label": "Ditch", "skill_key": "jump", "difficulty": "regular"},
+            "6": {"label": "Secret Trap", "skill_key": "climb", "difficulty": "regular"},
+        },
+    )
+    # Also test when quarry is BEHIND slot 3 (e.g. quarry at 1, pursuer passes slots 2 and 3)
+    from src.engine.modules import ruleset_runtime
+    chs = ruleset_runtime.state(inst)["coc7"]["chase"]
+    chs["participants"]["player_fast"]["position"] = 1
+    chs["participants"]["pursuer_1"]["position"] = 1
+    move_res = rt.move_chase(inst, actor_id="pursuer_1", steps=2, hazard_skill_value=80, hazard_roll=20)
+    assert [h["slot"] for h in move_res["hazards_triggered"]] == [2, 3]
+    assert move_res["hazard"]["slot"] == 3
+
+    p_chase = rt.gameplay_view(inst, viewer_id="player_fast", viewer_is_gm=False)["chase"]
+    assert "action_points_remaining" not in p_chase["log"][0]
+    assert "2" in p_chase["hazards"] and "3" in p_chase["hazards"]
+    assert "6" not in p_chase["hazards"]

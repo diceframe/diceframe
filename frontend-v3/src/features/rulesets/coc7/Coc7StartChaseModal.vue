@@ -31,15 +31,15 @@ interface HazardDraftRow {
   difficulty: 'regular' | 'hard' | 'extreme'
 }
 
+const open = defineModel<boolean>('open', { required: true })
+
 const props = defineProps<{
-  open: boolean
   players: PlayerSeat[]
   submitting: boolean
 }>()
 
 const emit = defineEmits<{
   close: []
-  'update:open': [value: boolean]
   submit: [payload: Record<string, unknown>]
 }>()
 
@@ -89,9 +89,9 @@ function initDraft() {
   hazards.value = []
 }
 
-watch(() => props.open, (isOpen) => {
+watch(open, (isOpen) => {
   if (isOpen) initDraft()
-})
+}, { immediate: true })
 
 function addRunner() {
   const idx = extraCounter++
@@ -163,11 +163,10 @@ function onSubmit() {
 
 <template>
   <DfModal
-    :open="open"
+    v-model:open="open"
     size="lg"
     :title="t('coc7StartChaseTitle')"
     :subtitle="t('coc7StartChaseSubtitle')"
-    @update:open="emit('update:open', $event)"
     @close="emit('close')"
   >
     <div class="space-y-4">
@@ -272,7 +271,7 @@ function onSubmit() {
 
     <template #footer>
       <div class="flex items-center justify-end gap-2">
-        <DfButton size="sm" variant="ghost" :disabled="submitting" @click="emit('close')">
+        <DfButton size="sm" variant="ghost" :disabled="submitting" @click="open = false; emit('close')">
           {{ t('cancel') }}
         </DfButton>
         <DfButton

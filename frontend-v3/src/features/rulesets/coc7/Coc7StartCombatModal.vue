@@ -22,15 +22,15 @@ interface CombatDraftRow {
   ammo: number
 }
 
+const open = defineModel<boolean>('open', { required: true })
+
 const props = defineProps<{
-  open: boolean
   players: PlayerSeat[]
   submitting: boolean
 }>()
 
 const emit = defineEmits<{
   close: []
-  'update:open': [value: boolean]
   submit: [participants: Array<Record<string, unknown>>]
 }>()
 
@@ -84,9 +84,9 @@ function initRows() {
   rows.value = [...playerRows, defaultEnemy]
 }
 
-watch(() => props.open, (isOpen) => {
+watch(open, (isOpen) => {
   if (isOpen) initRows()
-})
+}, { immediate: true })
 
 function addEnemy() {
   const idx = enemyCounter++
@@ -129,7 +129,9 @@ function onSubmit() {
     side: r.side,
     dex: Math.max(1, Math.min(99, Number(r.dex) || 50)),
     hp: Math.max(1, Number(r.hp) || 10),
-    max_hp: Math.max(1, Number(r.max_hp) || Number(r.hp) || 10),
+    max_hp: r.side === 'enemy'
+      ? Math.max(1, Number(r.hp) || 10)
+      : Math.max(1, Number(r.max_hp) || Number(r.hp) || 10),
     firearm_ready: r.firearm_ready,
     ammo: Math.max(0, Number(r.ammo) || 0),
     max_ammo: Math.max(0, Number(r.ammo) || 0),
@@ -140,11 +142,10 @@ function onSubmit() {
 
 <template>
   <DfModal
-    :open="open"
+    v-model:open="open"
     size="lg"
     :title="t('coc7StartCombatTitle')"
     :subtitle="t('coc7StartCombatSubtitle')"
-    @update:open="emit('update:open', $event)"
     @close="emit('close')"
   >
     <div class="space-y-4">
@@ -215,7 +216,7 @@ function onSubmit() {
 
     <template #footer>
       <div class="flex items-center justify-end gap-2">
-        <DfButton size="sm" variant="ghost" :disabled="submitting" @click="emit('close')">
+        <DfButton size="sm" variant="ghost" :disabled="submitting" @click="open = false; emit('close')">
           {{ t('cancel') }}
         </DfButton>
         <DfButton

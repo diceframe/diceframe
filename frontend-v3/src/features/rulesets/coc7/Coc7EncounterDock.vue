@@ -52,6 +52,7 @@ const startChaseOpen = ref(false)
 const lastHandledCommandSeq = ref(0)
 
 let epoch = 0
+let actionEpoch = 0
 let unmounted = false
 
 function dismissStorageKey(gameKey: string): string {
@@ -140,9 +141,14 @@ async function refresh() {
 
 async function runAction(action: string, payload: Record<string, unknown> = {}) {
   if (!props.gameKey || busy.value) return
+  const reqGameKey = props.gameKey
+  const myActionEpoch = ++actionEpoch
+  epoch += 1
   busy.value = true
   try {
-    const res = await coc7Api.encounterAction(props.gameKey, action, payload, props.viewerQuery)
+    const res = await coc7Api.encounterAction(reqGameKey, action, payload, props.viewerQuery)
+    if (unmounted || myActionEpoch !== actionEpoch || props.gameKey !== reqGameKey) return
+    epoch += 1
     if (res.coc7) {
       combat.value = res.coc7.combat ?? null
       chase.value = res.coc7.chase ?? null
@@ -157,6 +163,7 @@ async function runAction(action: string, payload: Record<string, unknown> = {}) 
       syncActiveTab()
     } else {
       await refresh()
+      if (unmounted || myActionEpoch !== actionEpoch || props.gameKey !== reqGameKey) return
     }
     if (action === 'combat_start') {
       startCombatOpen.value = false
@@ -169,10 +176,13 @@ async function runAction(action: string, payload: Record<string, unknown> = {}) 
     }
     emit('refresh')
   } catch (err) {
+    if (unmounted || myActionEpoch !== actionEpoch || props.gameKey !== reqGameKey) return
     toast.error(errorMessage(err))
     await refresh()
   } finally {
-    busy.value = false
+    if (!unmounted && myActionEpoch === actionEpoch) {
+      busy.value = false
+    }
   }
 }
 
@@ -253,8 +263,14 @@ watch(highlightActive, (active) => {
 
 watch(
   [() => props.gameKey, () => props.viewerQuery?.user, () => props.viewerQuery?.share],
-  ([nextGameKey]) => {
+  ([nextGameKey], prev) => {
+    const prevGameKey = prev?.[0]
     epoch += 1
+    actionEpoch += 1
+    busy.value = false
+    if (nextGameKey !== prevGameKey) {
+      lastHandledCommandSeq.value = 0
+    }
     combat.value = null
     chase.value = null
     startCombatOpen.value = false
@@ -279,7 +295,11 @@ watch(
   () => props.command?.seq,
   () => {
     const cmd = props.command
-    if (!cmd || cmd.seq <= lastHandledCommandSeq.value) return
+    if (!cmd) {
+      lastHandledCommandSeq.value = 0
+      return
+    }
+    if (cmd.seq <= lastHandledCommandSeq.value) return
     lastHandledCommandSeq.value = cmd.seq
     if (!props.isGm || props.readonly) return
     if (cmd.id === 'open_combat') startCombatOpen.value = true
@@ -301,6 +321,7 @@ watch(
 onBeforeUnmount(() => {
   unmounted = true
   epoch += 1
+  actionEpoch += 1
 })
 </script>
 
@@ -405,19 +426,17 @@ onBeforeUnmount(() => {
   </div>
 
   <Coc7StartCombatModal
-    :open="startCombatOpen"
+    v-model:open="startCombatOpen"
     :players="players"
     :submitting="busy"
-    @update:open="startCombatOpen = $event"
     @close="startCombatOpen = false"
     @submit="participants => runAction('combat_start', { participants })"
   />
 
   <Coc7StartChaseModal
-    :open="startChaseOpen"
+    v-model:open="startChaseOpen"
     :players="players"
     :submitting="busy"
-    @update:open="startChaseOpen = $event"
     @close="startChaseOpen = false"
     @submit="payload => runAction('chase_start', payload)"
   />

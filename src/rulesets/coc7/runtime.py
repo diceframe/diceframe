@@ -234,14 +234,47 @@ def _with_chase_sheet_defaults(instance: Any, actor: Mapping[str, Any], mode: st
     return merged
 
 
+def _sync_combat_for_read(instance: Any, combat: Any) -> dict[str, Any] | None:
+    """Build a read-only normalized combat copy synced with live player sheet HP/dead."""
+    if not isinstance(combat, Mapping):
+        return None
+    from src.rulesets.coc7.combat import normalize_combat_state
+
+    work = deepcopy(dict(combat))
+    participants = work.get("participants")
+    players = getattr(instance, "players", None) or {}
+    if isinstance(participants, dict) and work.get("active"):
+        for uid, actor in list(participants.items()):
+            if uid in players and isinstance(actor, Mapping):
+                sheet = instance.get_character_sheet(uid)
+                if isinstance(sheet, Mapping) and type(sheet.get("hp")) is int and type(sheet.get("max_hp")) is int:
+                    participants[uid] = _with_sheet_hp(instance, actor)
+    return normalize_combat_state(work)
+
+
 def _combat_action(instance: Any, action: Callable[..., dict[str, Any]], **kwargs: Any) -> dict[str, Any]:
     """Stage combat separately so failed actions cannot spend ammo or change sheets."""
+    from src.rulesets.coc7.combat import normalize_combat_state
+
     state = _require_coc7_state(instance)
     combat = state.get("combat")
     if not isinstance(combat, dict) or not combat.get("active"):
         raise ValueError("no active combat")
-    roster = {uid: _with_sheet_hp(instance, actor) for uid, actor in combat["participants"].items()}
-    staged = {**combat, "participants": roster, "log": list(combat.get("log", []))}
+    staged = deepcopy(combat)
+    staged["participants"] = {uid: _with_sheet_hp(instance, actor) for uid, actor in (combat.get("participants") or {}).items()}
+    staged["log"] = list(combat.get("log", []))
+    prev_actor_id = combat.get("current_actor_id")
+    prev_turn_index = combat.get("turn_index")
+    prev_round = combat.get("round")
+    normalize_combat_state(staged)
+    if (
+        staged.get("current_actor_id") != prev_actor_id
+        or staged.get("turn_index") != prev_turn_index
+        or staged.get("round") != prev_round
+    ):
+        _ensure_before_round(state)
+        state["combat"] = deepcopy(staged)
+    roster = staged["participants"]
     result = action({"combat": staged}, **kwargs)
     if result.get("ok") is False:
         return result
@@ -258,28 +291,53 @@ def _combat_action(instance: Any, action: Callable[..., dict[str, Any]], **kwarg
     return result
 
 
+def _public_enemy_summary(cid: str, p: Mapping[str, Any]) -> dict[str, Any]:
+    summary: dict[str, Any] = {
+        "actor_id": p.get("actor_id", cid),
+        "name": p.get("name", cid),
+        "side": p.get("side", "enemy"),
+        "major_wound": bool(p.get("major_wound", False)),
+        "unconscious": bool(p.get("unconscious", False)),
+        "dying": bool(p.get("dying", False)),
+        "dead": bool(p.get("dead", False)),
+        "jammed": bool(p.get("jammed", False)),
+    }
+    if "stabilized" in p:
+        summary["stabilized"] = bool(p.get("stabilized", False))
+    return summary
+
+
 def _project_combat_for_viewer(combat: Any, viewer_id: str, viewer_is_gm: bool) -> dict[str, Any] | None:
     if not isinstance(combat, Mapping):
         return None
-    from src.rulesets.coc7.combat import available_combat_actions
+    from src.rulesets.coc7.combat import available_combat_actions, normalize_combat_state
 
-    actions = available_combat_actions(combat, viewer_id, is_gm=viewer_is_gm)
-    pending = combat.get("pending_defense")
+    work = normalize_combat_state(deepcopy(dict(combat)))
+    actions = available_combat_actions(work, viewer_id, is_gm=viewer_is_gm)
+    pending = work.get("pending_defense")
     if viewer_is_gm:
         viewer_role = "gm"
     elif isinstance(pending, Mapping) and str(pending.get("defender_id") or "") == viewer_id:
         viewer_role = "defending"
-    elif not isinstance(pending, Mapping) and str(combat.get("current_actor_id") or "") == viewer_id:
+    elif not isinstance(pending, Mapping) and str(work.get("current_actor_id") or "") == viewer_id:
         viewer_role = "acting"
     else:
         viewer_role = "waiting"
 
     if viewer_is_gm:
-        out = deepcopy(dict(combat))
-        out["available_actions"] = actions
-        out["viewer_role"] = viewer_role
-        return out
-    out = deepcopy(dict(combat))
+        work["available_actions"] = actions
+        work["viewer_role"] = viewer_role
+        return work
+
+    raw_participants = work.get("participants") if isinstance(work.get("participants"), Mapping) else {}
+
+    def _is_hidden_combatant(cid: str) -> bool:
+        row = raw_participants.get(cid)
+        if not isinstance(row, Mapping):
+            return False
+        return row.get("side") != "player" and cid != viewer_id
+
+    out = deepcopy(work)
     participants = out.get("participants")
     if isinstance(participants, dict):
         scrubbed: dict[str, Any] = {}
@@ -289,24 +347,34 @@ def _project_combat_for_viewer(combat: Any, viewer_id: str, viewer_is_gm: bool) 
             if p.get("side") == "player" or cid == viewer_id:
                 scrubbed[cid] = deepcopy(dict(p))
             else:
-                scrubbed[cid] = {
-                    "actor_id": p.get("actor_id", cid),
-                    "name": p.get("name", cid),
-                    "side": p.get("side", "enemy"),
-                    "major_wound": bool(p.get("major_wound", False)),
-                    "unconscious": bool(p.get("unconscious", False)),
-                    "dying": bool(p.get("dying", False)),
-                    "dead": bool(p.get("dead", False)),
-                    "jammed": bool(p.get("jammed", False)),
-                }
+                scrubbed[cid] = _public_enemy_summary(cid, p)
         out["participants"] = scrubbed
     if isinstance(out.get("pending_defense"), dict):
         pd = out["pending_defense"]
         attacker_id = str(pd.get("attacker_id") or "")
-        attacker_row = (combat.get("participants") or {}).get(attacker_id)
-        if isinstance(attacker_row, Mapping) and attacker_row.get("side") != "player" and attacker_id != viewer_id:
+        if _is_hidden_combatant(attacker_id):
             pd.pop("attacker_skill", None)
             pd.pop("attacker_damage", None)
+    if isinstance(out.get("log"), list):
+        for entry in out["log"]:
+            if not isinstance(entry, dict):
+                continue
+            dr = entry.get("damage_report")
+            if isinstance(dr, dict):
+                target_id = str(dr.get("target_id") or "")
+                if _is_hidden_combatant(target_id):
+                    dr.pop("before_hp", None)
+                    dr.pop("after_hp", None)
+                    if isinstance(dr.get("con_check"), dict):
+                        dr["con_check"].pop("threshold", None)
+            if entry.get("kind") == "stabilize" and isinstance(entry.get("target"), Mapping):
+                target_id = str(entry.get("target_id") or entry["target"].get("actor_id") or "")
+                if _is_hidden_combatant(target_id):
+                    entry["target"] = _public_enemy_summary(target_id, entry["target"])
+            if "ammo_remaining" in entry:
+                shooter_id = str(entry.get("attacker_id") or entry.get("actor_id") or "")
+                if _is_hidden_combatant(shooter_id):
+                    entry.pop("ammo_remaining", None)
     out["available_actions"] = actions
     out["viewer_role"] = viewer_role
     return out
@@ -315,22 +383,31 @@ def _project_combat_for_viewer(combat: Any, viewer_id: str, viewer_is_gm: bool) 
 def _project_chase_for_viewer(chase: Any, viewer_id: str, viewer_is_gm: bool) -> dict[str, Any] | None:
     if not isinstance(chase, Mapping):
         return None
-    from src.rulesets.coc7.chase import available_chase_actions
+    from src.rulesets.coc7.chase import available_chase_actions, normalize_chase_state
 
-    actions = available_chase_actions(chase, viewer_id, is_gm=viewer_is_gm)
+    work = normalize_chase_state(deepcopy(dict(chase)))
+    actions = available_chase_actions(work, viewer_id, is_gm=viewer_is_gm)
     if viewer_is_gm:
         viewer_role = "gm"
-    elif str(chase.get("current_actor_id") or "") == viewer_id:
+    elif str(work.get("current_actor_id") or "") == viewer_id:
         viewer_role = "acting"
     else:
         viewer_role = "waiting"
 
     if viewer_is_gm:
-        out = deepcopy(dict(chase))
-        out["available_actions"] = actions
-        out["viewer_role"] = viewer_role
-        return out
-    out = deepcopy(dict(chase))
+        work["available_actions"] = actions
+        work["viewer_role"] = viewer_role
+        return work
+
+    raw_participants = work.get("participants") if isinstance(work.get("participants"), Mapping) else {}
+
+    def _is_hidden_runner(pid: str) -> bool:
+        row = raw_participants.get(pid)
+        if not isinstance(row, Mapping):
+            return False
+        return row.get("role") != "quarry" and pid != viewer_id
+
+    out = deepcopy(work)
     participants = out.get("participants")
     max_revealed_slot = -1
     if isinstance(participants, dict):
@@ -351,11 +428,19 @@ def _project_chase_for_viewer(chase: Any, viewer_id: str, viewer_is_gm: bool) ->
                     "status": p.get("status", "active"),
                 }
         out["participants"] = scrubbed
-    revealed_from_log = {
-        str(entry["hazard"]["slot"])
-        for entry in (out.get("log") or [])
-        if isinstance(entry, Mapping) and isinstance(entry.get("hazard"), Mapping) and "slot" in entry["hazard"]
-    }
+    revealed_from_log: set[str] = set()
+    if isinstance(out.get("log"), list):
+        for entry in out["log"]:
+            if not isinstance(entry, dict):
+                continue
+            hz = entry.get("hazard")
+            if isinstance(hz, Mapping) and "slot" in hz:
+                revealed_from_log.add(str(hz["slot"]))
+            for h_item in (entry.get("hazards_triggered") or ()):
+                if isinstance(h_item, Mapping) and "slot" in h_item:
+                    revealed_from_log.add(str(h_item["slot"]))
+            if "action_points_remaining" in entry and _is_hidden_runner(str(entry.get("actor_id") or "")):
+                entry.pop("action_points_remaining", None)
     hazards = out.get("hazards")
     if isinstance(hazards, dict):
         out["hazards"] = {
@@ -519,7 +604,11 @@ class Coc7AdvancedRuntime:
             "combined_rolls": combined[-10:],
             "group_luck_rolls": group_luck[-10:],
             "growth_evaluations": growth_evals[-20:],
-            "combat": _project_combat_for_viewer(coc_state.get("combat"), viewer_id, viewer_is_gm),
+            "combat": _project_combat_for_viewer(
+                _sync_combat_for_read(instance, coc_state.get("combat")),
+                viewer_id,
+                viewer_is_gm,
+            ),
             "chase": _project_chase_for_viewer(coc_state.get("chase"), viewer_id, viewer_is_gm),
         }
 
@@ -1117,21 +1206,20 @@ class Coc7AdvancedRuntime:
         _ensure_before_round(coc_state)
         call_kwargs = dict(kwargs)
         actor_id = str(call_kwargs.get("actor_id") or "")
-        if call_kwargs.get("hazard_skill_value") is None and actor_id in instance.players:
+        if (
+            call_kwargs.get("hazard_skill_value") is None
+            and call_kwargs.get("hazard_skill_resolver") is None
+            and actor_id in instance.players
+        ):
             chase = coc_state.get("chase")
-            if isinstance(chase, Mapping):
-                actor = (chase.get("participants") or {}).get(actor_id)
-                hazards = chase.get("hazards") or {}
-                if isinstance(actor, Mapping):
-                    next_slot = min(int(chase.get("track_length", 8)), int(actor.get("position", 0)) + 1)
-                    hz = hazards.get(str(next_slot))
-                    if isinstance(hz, Mapping) and hz.get("skill_key"):
-                        sheet = instance.get_character_sheet(actor_id)
-                        call_kwargs["hazard_skill_value"] = _sheet_skill(
-                            sheet,
-                            (str(hz["skill_key"]),),
-                            int(actor.get("hazard_skill", 20)),
-                        )
+            actor = (chase.get("participants") or {}).get(actor_id) if isinstance(chase, Mapping) else None
+            fallback_skill = int(actor.get("hazard_skill", 20)) if isinstance(actor, Mapping) else 20
+            sheet = instance.get_character_sheet(actor_id)
+            call_kwargs["hazard_skill_resolver"] = lambda skill_key: _sheet_skill(
+                sheet,
+                (str(skill_key),),
+                fallback_skill,
+            )
         return move_chase_participant(coc_state, **call_kwargs)
 
     def pass_chase_turn(self, instance: Any, *, actor_id: str) -> dict[str, Any]:

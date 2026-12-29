@@ -329,16 +329,16 @@ async def api_coc7_encounter_action(request: web.Request) -> web.Response:
                 res = _RUNTIME.cast_spell(inst, **payload)
             else:
                 raise ValueError(f"unknown encounter action: {action}")
+            projected = _RUNTIME.gameplay_view(
+                inst,
+                viewer_id=viewer.uid if viewer.is_member else "",
+                viewer_is_gm=viewer.is_gm,
+            )
     except (ValueError, TypeError, Coc7StateError):
         return web.json_response(
             {"ok": False, "error": t("webui.routes.table_chronicle.invalid_request"), "error_code": "invalid_encounter_action"},
             status=400,
         )
-    projected = _RUNTIME.gameplay_view(
-        inst,
-        viewer_id=viewer.uid if viewer.is_member else "",
-        viewer_is_gm=viewer.is_gm,
-    )
     if res.get("ok") is False:
         return web.json_response(
             {

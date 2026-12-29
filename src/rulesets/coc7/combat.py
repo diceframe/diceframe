@@ -174,6 +174,57 @@ def start_combat(
     return deepcopy(combat)
 
 
+def normalize_combat_state(combat: dict[str, Any]) -> dict[str, Any]:
+    """Backfill turn/ammo fields on legacy combat saves and skip incapacitated actors."""
+    participants = combat.get("participants")
+    if not isinstance(participants, dict):
+        participants = {}
+        combat["participants"] = participants
+
+    for cid, p in participants.items():
+        if not isinstance(p, dict):
+            continue
+        p.setdefault("actor_id", str(cid))
+        dex = max(1, min(99, int(p.get("dex", 50))))
+        p.setdefault("dex", dex)
+        p.setdefault("con", 50)
+        p.setdefault("effective_dex", dex + (50 if p.get("firearm_ready") else 0))
+        ammo = max(0, int(p.get("ammo", 0))) if p.get("ammo") is not None else 0
+        p["ammo"] = ammo
+        if p.get("max_ammo") is None:
+            p["max_ammo"] = max(ammo, 6) if ammo > 0 else 0
+        p.setdefault("melee_skill", 50)
+        p.setdefault("dodge_skill", max(1, dex // 2))
+        p.setdefault("firearm_skill", 50)
+        p.setdefault("first_aid_skill", 30)
+
+    if not combat.get("turn_order") and participants:
+        order_pairs = [
+            (
+                int(p.get("effective_dex", int(p.get("dex", 50)) + (50 if p.get("firearm_ready") else 0))),
+                str(cid),
+            )
+            for cid, p in participants.items()
+            if isinstance(p, Mapping)
+        ]
+        order_pairs.sort(key=lambda pair: (-pair[0], pair[1]))
+        combat["turn_order"] = [cid for _, cid in order_pairs]
+        combat["turn_index"] = 0
+
+    combat.setdefault("round", 1)
+    combat.setdefault("turn_index", 0)
+    combat.setdefault("acted_this_round", [])
+    combat.setdefault("pending_defense", None)
+    combat.setdefault("outcome", "ongoing" if combat.get("active") else "ended_manually")
+
+    if combat.get("active"):
+        if not isinstance(combat.get("pending_defense"), Mapping) or not combat.get("current_actor_id"):
+            _sync_current_actor(combat)
+    else:
+        combat.setdefault("current_actor_id", None)
+    return combat
+
+
 def available_combat_actions(
     combat: Mapping[str, Any] | None,
     viewer_id: str,
@@ -183,11 +234,12 @@ def available_combat_actions(
     """Compute server-authoritative available combat actions for one viewer."""
     if not isinstance(combat, Mapping) or not combat.get("active"):
         return []
-    participants = combat.get("participants")
+    work = normalize_combat_state(deepcopy(dict(combat)))
+    participants = work.get("participants")
     if not isinstance(participants, Mapping):
         return []
 
-    pending = combat.get("pending_defense")
+    pending = work.get("pending_defense")
     if isinstance(pending, Mapping):
         defender_id = str(pending.get("defender_id") or "")
         if not defender_id:
@@ -202,7 +254,7 @@ def available_combat_actions(
             }]
         return []
 
-    current_id = str(combat.get("current_actor_id") or "")
+    current_id = str(work.get("current_actor_id") or "")
     if not current_id:
         return []
     if not is_gm and viewer_id != current_id:
@@ -370,6 +422,7 @@ def declare_melee_attack(
     combat = coc_state.get("combat")
     if not isinstance(combat, dict) or not combat.get("active"):
         raise ValueError("no active combat")
+    normalize_combat_state(combat)
     participants = combat.get("participants") or {}
     if attacker_id not in participants or defender_id not in participants or attacker_id == defender_id:
         raise ValueError("invalid combatants")
@@ -453,6 +506,7 @@ def respond_melee_defense(
     combat = coc_state.get("combat")
     if not isinstance(combat, dict) or not combat.get("active"):
         raise ValueError("no active combat")
+    normalize_combat_state(combat)
     pending = combat.get("pending_defense")
     if not isinstance(pending, Mapping):
         return {"ok": False, "reason": "no_pending_defense"}
@@ -592,6 +646,7 @@ def resolve_firearm_attack(
     combat = coc_state.get("combat")
     if not isinstance(combat, dict) or not combat.get("active"):
         raise ValueError("no active combat")
+    normalize_combat_state(combat)
     participants = combat.get("participants") or {}
     attacker = participants.get(attacker_id)
     if not isinstance(attacker, dict):
@@ -677,6 +732,7 @@ def clear_weapon_jam(coc_state: dict[str, Any], *, actor_id: str) -> dict[str, A
     combat = coc_state.get("combat")
     if not isinstance(combat, dict) or not combat.get("active"):
         raise ValueError("no active combat")
+    normalize_combat_state(combat)
     actor = (combat.get("participants") or {}).get(actor_id)
     if not isinstance(actor, dict):
         raise ValueError(f"unknown combatant: {actor_id}")
@@ -706,6 +762,7 @@ def reload_weapon(coc_state: dict[str, Any], *, actor_id: str) -> dict[str, Any]
     combat = coc_state.get("combat")
     if not isinstance(combat, dict) or not combat.get("active"):
         raise ValueError("no active combat")
+    normalize_combat_state(combat)
     actor = (combat.get("participants") or {}).get(actor_id)
     if not isinstance(actor, dict):
         raise ValueError(f"unknown combatant: {actor_id}")
@@ -737,6 +794,7 @@ def pass_combat_turn(coc_state: dict[str, Any], *, actor_id: str) -> dict[str, A
     combat = coc_state.get("combat")
     if not isinstance(combat, dict) or not combat.get("active"):
         raise ValueError("no active combat")
+    normalize_combat_state(combat)
     actor = (combat.get("participants") or {}).get(actor_id)
     if not isinstance(actor, dict):
         raise ValueError(f"unknown combatant: {actor_id}")
@@ -771,6 +829,7 @@ def stabilize_dying(
     combat = coc_state.get("combat")
     if not isinstance(combat, dict) or not combat.get("active"):
         raise ValueError("no active combat")
+    normalize_combat_state(combat)
     participants = combat.get("participants") or {}
     target = participants.get(target_id)
     if not isinstance(target, dict):

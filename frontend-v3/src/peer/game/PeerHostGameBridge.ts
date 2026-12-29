@@ -4,6 +4,7 @@ import {
   type PeerGameOperation,
 } from '@/peer/game/operationRegistry'
 import {
+  COC7_PLAYER_ENCOUNTER_ACTIONS,
   JOIN_CHARACTER_FIELDS,
   MUTATING_OPERATIONS,
   lobbyDetail,
@@ -237,6 +238,16 @@ export class PeerHostGameBridge {
     if (operation === 'coc7.status') return read('/coc7/status')
     if (operation === 'coc7.combined') return write('/coc7/combined-roll', payload)
     if (operation === 'coc7.contacts') return write('/coc7/contacts', payload)
+    if (operation === 'coc7.encounter') {
+      const action = requiredIdentifier(payload.action, 'action').trim().toLowerCase()
+      if (!COC7_PLAYER_ENCOUNTER_ACTIONS.has(action)) {
+        throw new Error('coc7_encounter_action_forbidden')
+      }
+      const actionPayload = payload.payload && typeof payload.payload === 'object' && !Array.isArray(payload.payload)
+        ? payload.payload
+        : {}
+      return write('/coc7/encounter', { action, payload: actionPayload })
+    }
     if (operation === 'party.read') return read('/party-splits')
     if (operation === 'party.send') return write('/party-splits/messages', payload)
     if (operation === 'game.epilogue') return read('/epilogue')
