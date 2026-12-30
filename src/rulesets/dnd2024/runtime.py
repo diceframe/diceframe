@@ -1674,7 +1674,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
             # 光照字段；掩蔽加值与来源同理。
             "weapon_ref", "sacred_weapon_bonus", "bright_light_radius",
             "dim_light_beyond", "light_automation",
-            "cover_bonus", "cover_sources",
+            "cover_bonus", "cover_sources", "cover_ignored", "cover_ignored_by", "ability_check_bonus",
             # 不屈勇武只改写总值：公开 feed 需要能说明"这个 18 来自属性而非骰面"，
             # 所以三个审计数字与原天然骰并存，任何一方都不覆盖另一方。
             "ordinary_total", "replacement_score", "total_replaced",

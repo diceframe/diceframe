@@ -87,6 +87,17 @@ def _worn_check_bonus(canonical: Mapping[str, Any], bundle: Any) -> int:
         list(equipment.get("item_refs") or [])
         if isinstance(equipment, Mapping) else []
     )
+    forms = canonical.get("forms")
+    active_form = forms.get("active") if isinstance(forms, Mapping) else None
+    if isinstance(active_form, Mapping) and item_refs:
+        from .forms import FormState, FormStateError, inactive_refs_for
+
+        try:
+            state = FormState.from_payload(dict(active_form))
+        except FormStateError:
+            return 0
+        inactive = set(inactive_refs_for(state, item_refs))
+        item_refs = [ref for ref in item_refs if str(ref) not in inactive]
     return int(character_worn_effects(canonical, item_refs, bundle).ability_check_bonus)
 
 

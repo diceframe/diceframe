@@ -653,7 +653,8 @@ class Dnd2024CombatEngine(
         view = self._initiative_view(instance, str(user_id), canonical)
         modifier = self._initiative_modifier(canonical, view)
         rolled = self._initiative_roll(
-            canonical, modifier, rng if rng is not None else server_rng(), worn=view.get("worn"),
+            canonical, modifier, rng if rng is not None else server_rng(),
+            worn=(view or {}).get("worn"),
         )
         expected_version = int(state.get("version", 0) or 0)
         intent = {

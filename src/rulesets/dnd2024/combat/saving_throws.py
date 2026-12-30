@@ -1258,13 +1258,15 @@ class CombatSavingThrowsMixin:
         medicine = int(actor["skill_values"].get("medicine", 0) or 0)
         floor, floor_sources = self._skill_check_floor(actor, "medicine")
         effective = max(roll, floor) if floor else roll
-        total, revive_penalty = penalized_total(actor, effective + medicine)
+        item_bonus = worn_ability_check_bonus(actor)
+        total, revive_penalty = penalized_total(actor, effective + medicine + item_bonus)
         success = total >= 10
         check: dict[str, Any] = {
             "type": "check.resolved", "kind": "medicine", "actor_id": actor["actor_id"],
             "target_id": target_id, "rolls": [roll], "natural": effective,
             "modifier": medicine, "total": total, "target": 10,
             "success": success,
+            **({"ability_check_bonus": item_bonus} if item_bonus else {}),
             **({"revive_penalty": revive_penalty} if revive_penalty else {}),
         }
         if floor:

@@ -952,3 +952,189 @@ def test_armor_proficiency_and_attunement_are_mutually_exclusive_at_load(bundle)
 
     # 现有精灵链甲免同调声明照常通过
     assert _raw_item(ELVEN_ID).get("requires_attunement") is False
+
+
+def test_stone_boosts_initiative_and_survives_heroic_reroll(runtime, bundle) -> None:
+    attuned_sheet = _reconciled(
+        runtime, bundle, "curious_arcanist", equipment=(_equip(STONE),), attuned=(STONE,),
+    )
+    plain_sheet = _reconciled(
+        runtime, bundle, "curious_arcanist", equipment=(_equip(STONE),), attuned=(),
+    )
+    engine_a, inst_a = _combat(runtime, bundle, attuned_sheet)
+    combat_a = ruleset_runtime.state(inst_a)["combat"]
+    started_a = next(
+        e for batch in ruleset_runtime.read_event_ledger(inst_a)
+        for e in (batch.get("events") or ())
+        if e.get("type") == "dnd2024.combat.started"
+    )
+    init_a = next(r for r in started_a["initiative_rolls"] if r["actor_id"] == PLAYER)
+    assert init_a["ability_check_bonus"] == 1
+    assert init_a["total"] == init_a["roll"] + init_a["modifier"] + 1
+
+    # 未同调时不加值也不写入键
+    _engine_p, inst_p = _combat(runtime, bundle, plain_sheet)
+    started_p = next(
+        e for batch in ruleset_runtime.read_event_ledger(inst_p)
+        for e in (batch.get("events") or ())
+        if e.get("type") == "dnd2024.combat.started"
+    )
+    init_p = next(r for r in started_p["initiative_rolls"] if r["actor_id"] == PLAYER)
+    assert "ability_check_bonus" not in init_p
+    assert init_p["total"] == init_p["roll"] + init_p["modifier"]
+
+    # 英雄灵感重掷先攻：保留 ability_check_bonus 且不重复叠加
+    decision = {
+        "settlement": {
+            "actor_id": PLAYER,
+            "context": {
+                "intent": {"enemies": [], "player_positions": {}},
+                "initiatives": [{
+                    "actor_id": PLAYER, "kind": "player", "modifier": 2,
+                    "ability_check_bonus": 1, "rolls": [4], "roll": 4,
+                    "total": 7, "advantage_mode": "",
+                }],
+                "enemies": {}, "positions": {}, "dead_actor_ids": [],
+                "companions": {}, "offered": [PLAYER],
+            },
+        },
+    }
+    out = engine_a._heroic_finish_initiative(
+        inst_a, combat_a, decision, [],
+        {
+            "spent": True, "rolls": [15], "die_index": 0,
+            "window_id": "w1", "stamp_suffix": "hi",
+        },
+        SequenceRng([10]),
+    )
+    updated_init = next(
+        e for e in out if e.get("type") == "dnd2024.combat.started"
+    )["initiative_rolls"][0]
+    assert updated_init["ability_check_bonus"] == 1
+    assert updated_init["total"] == 15 + 2 + 1
+
+    # 迟到加入战斗掷先攻同样享受幸运石 +1
+    late_sheet = _reconciled(
+        runtime, bundle, "curious_arcanist", equipment=(_equip(STONE),), attuned=(STONE,),
+    )
+    inst_p.players["late"] = {"character_name": "Late Hero", "character_sheet": late_sheet}
+    joined = engine_a.add_player_to_active_combat(inst_p, "late", rng=SequenceRng([12]))
+    assert joined["ok"] is True, joined
+    join_evt = next(
+        e for batch in reversed(ruleset_runtime.read_event_ledger(inst_p))
+        for e in (batch.get("events") or ())
+        if e.get("type") == "dnd2024.combat.player_joined"
+    )
+    assert join_evt["ability_check_bonus"] == 1
+    assert join_evt["total"] == 12 + join_evt["modifier"] + 1
+
+
+def test_stone_boosts_escape_and_stabilize_checks(runtime, bundle) -> None:
+    attuned_sheet = _reconciled(
+        runtime, bundle, "curious_arcanist", equipment=(_equip(STONE),), attuned=(STONE,),
+    )
+    plain_sheet = _reconciled(
+        runtime, bundle, "curious_arcanist", equipment=(_equip(STONE),), attuned=(),
+    )
+    engine_a, inst_a = _combat(runtime, bundle, attuned_sheet)
+    combat_a = ruleset_runtime.state(inst_a)["combat"]
+    actor_a = engine_a._actor_view(inst_a, combat_a, PLAYER)
+    esc_a = engine_a._ability_only_escape_check(
+        actor_a, PLAYER, "str", 12, [], SequenceRng([9]),
+    )
+    assert esc_a["ability_check_bonus"] == 1
+    assert esc_a["total"] == 9 + esc_a["modifier"] + 1
+
+    engine_p, inst_p = _combat(runtime, bundle, plain_sheet)
+    combat_p = ruleset_runtime.state(inst_p)["combat"]
+    actor_p = engine_p._actor_view(inst_p, combat_p, PLAYER)
+    esc_p = engine_p._ability_only_escape_check(
+        actor_p, PLAYER, "str", 12, [], SequenceRng([9]),
+    )
+    assert "ability_check_bonus" not in esc_p
+    assert esc_p["total"] == 9 + esc_p["modifier"]
+
+    # Medicine DC 10 稳定检定边界：roll = 9 - medicine 需要 +1 才能过
+    med_a = int(actor_a["skill_values"]["medicine"])
+    stab_a = engine_a._stabilize_events(
+        inst_a, combat_a, {"actor_id": PLAYER, "target_id": PLAYER},
+        SequenceRng([9 - med_a, 1]),
+    )
+    chk_a = next(e for e in stab_a if e.get("type") == "check.resolved")
+    assert chk_a["ability_check_bonus"] == 1
+    assert chk_a["total"] == 10
+    assert chk_a["success"] is True
+
+    med_p = int(actor_p["skill_values"]["medicine"])
+    stab_p = engine_p._stabilize_events(
+        inst_p, combat_p, {"actor_id": PLAYER, "target_id": PLAYER},
+        SequenceRng([9 - med_p]),
+    )
+    chk_p = next(e for e in stab_p if e.get("type") == "check.resolved")
+    assert "ability_check_bonus" not in chk_p
+    assert chk_p["total"] == 9
+    assert chk_p["success"] is False
+
+
+def test_stone_passive_perception_and_wild_shape_filter(runtime, bundle) -> None:
+    from src.rulesets.dnd2024.checks import settle_ability_check
+
+    base_sheet = _reconciled(runtime, bundle, "curious_arcanist")
+    base_passive = int(base_sheet["ruleset_character"]["derived"]["passive_perception"])
+    attuned_sheet = _reconciled(
+        runtime, bundle, "curious_arcanist", equipment=(_equip(STONE),), attuned=(STONE,),
+    )
+    assert attuned_sheet["ruleset_character"]["derived"]["passive_perception"] == base_passive + 1
+
+    # 取消同调后协调器必须把被动察觉降回原值（覆盖幂等比较分支）
+    attuned_sheet["ruleset_character"]["attunement"] = {"refs": []}
+    summary = Dnd2024CharacterStateReconciler(bundle).reconcile(
+        attuned_sheet, frozenset({"equipment"}),
+    )
+    assert summary is not None
+    assert attuned_sheet["ruleset_character"]["derived"]["passive_perception"] == base_passive
+
+    # Wild Shape 合并/掉落装备时 checks._worn_check_bonus 不得再吃幸运石
+    ws_sheet = _reconciled(
+        runtime, bundle, "curious_arcanist", equipment=(_equip(STONE),), attuned=(STONE,),
+    )
+    canonical = ws_sheet["ruleset_character"]
+    assert settle_ability_check(
+        canonical, {"ability": "wis", "dc": 10}, SequenceRng([10]), bundle=bundle,
+    )["ability_check_bonus"] == 1
+
+    for mode in ("merge", "drop"):
+        canonical["forms"] = {
+            "active": {
+                "form_ref": "monster:wolf", "effect_id": "wild_shape",
+                "equipment_modes": {STONE: mode},
+            },
+        }
+        res = settle_ability_check(
+            canonical, {"ability": "wis", "dc": 10}, SequenceRng([10]), bundle=bundle,
+        )
+        assert "ability_check_bonus" not in res
+
+    canonical["forms"]["active"]["equipment_modes"] = {STONE: "wear"}
+    res_wear = settle_ability_check(
+        canonical, {"ability": "wis", "dc": 10}, SequenceRng([10]), bundle=bundle,
+    )
+    assert res_wear["ability_check_bonus"] == 1
+
+
+def test_recent_combat_events_projects_it27a_audit_fields(runtime, bundle) -> None:
+    sheet = _reconciled(
+        runtime, bundle, "curious_arcanist", equipment=(_equip(STONE),), attuned=(STONE,),
+    )
+    _engine, instance = _combat(runtime, bundle, sheet)
+    ruleset_runtime.event_ledger(instance).append({"events": [{
+        "type": "check.resolved", "kind": "spell_attack", "actor_id": PLAYER,
+        "target_id": GOBLIN, "natural": 12, "modifier": 5, "total": 17,
+        "target": 12, "success": True, "ability_check_bonus": 1,
+        "cover_ignored": "half", "cover_ignored_by": WANDS[0],
+    }]})
+    feed = Dnd2024Runtime._recent_combat_events(instance)
+    evt = next(e for e in reversed(feed) if e.get("kind") == "spell_attack")
+    assert evt["ability_check_bonus"] == 1
+    assert evt["cover_ignored"] == "half"
+    assert evt["cover_ignored_by"] == WANDS[0]
