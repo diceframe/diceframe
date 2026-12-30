@@ -13,7 +13,7 @@ from src.plugin_host.package_limits import MAX_PLUGIN_PACKAGE_BYTES
 from src.plugin_host.store_catalog import (
     MAX_STORE_BYTES, StoreSelection, invalid, parse_store, validate_store_url,
 )
-from .store_interactions import StoreInteractions, project_interactions
+from src.plugin_host.store_interactions import StoreInteractions, project_interactions
 
 
 class ContentStores:

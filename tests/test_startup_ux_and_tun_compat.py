@@ -73,7 +73,7 @@ def test_validate_public_http_url_allows_https_public_domain_via_tun_fake_ip_onl
     def fake_getaddrinfo_tun(host, port, type=0):
         return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("198.18.0.161", port))]
 
-    monkeypatch.setattr(mirrors.socket, "getaddrinfo", fake_getaddrinfo_tun)
+    monkeypatch.setattr(socket, "getaddrinfo", fake_getaddrinfo_tun)
 
     # Public HTTPS domain resolving to Clash/Mihomo TUN Fake-IP (198.18.0.0/15) is allowed
     assert (
@@ -92,7 +92,7 @@ def test_validate_public_http_url_allows_https_public_domain_via_tun_fake_ip_onl
     # True RFC 1918 / loopback / link-local addresses remain strictly blocked even over HTTPS
     for private_ip in ("127.0.0.1", "10.0.0.1", "172.16.0.5", "192.168.1.1", "169.254.169.254"):
         monkeypatch.setattr(
-            mirrors.socket,
+            socket,
             "getaddrinfo",
             lambda host, port, type=0, ip=private_ip: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, port))],
         )

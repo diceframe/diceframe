@@ -9,7 +9,7 @@ from yarl import URL
 
 from src.localization.messages import t
 from .downloads import read_response_bytes, small_fetch_timeout, streaming_timeout
-from .mirrors import validate_public_http_url
+from .public_urls import validate_public_http_url
 
 
 class PublicStoreResolver(ThreadedResolver):

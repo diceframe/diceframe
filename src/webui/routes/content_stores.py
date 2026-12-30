@@ -12,7 +12,7 @@ from src.webui.access_control import SEAT_TOKEN_HEADER
 from src.plugin_host.store_catalog import StoreError
 from src.webui.services.modules import ModuleInUse
 from src.webui.services.module_validation import ModulePackageError
-from src.webui.services.store_interactions import StoreInteractionError
+from src.plugin_host.store_interactions import StoreInteractionError
 from ._common import _get_api, _require_confirmed_request, is_owner_or_local_host
 
 
