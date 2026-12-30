@@ -161,9 +161,46 @@ def apply_safe_fixes(plan: Mapping[str, Any]) -> tuple[dict[str, Any], list[dict
                 req_list.append({"id": sid, "minimum_version": "1.0"})
                 deps.add(sid)
                 applied.append({"fix": "explicit_requires_plugins_entries", "path": "$.requires_plugins"})
+        raw_rs = fixed.get("ruleset") if isinstance(fixed.get("ruleset"), dict) else {}
+        eff_rt = str(raw_rs.get("runtime_id") or "core:dnd2024")
+        raw_min_rt = raw_rs.get("minimum_runtime_version", 1)
+        eff_min_rt = raw_min_rt if type(raw_min_rt) is int and raw_min_rt >= 1 else 1
+        default_target = {
+            "scope": "ruleset",
+            "runtime_id": eff_rt,
+            "minimum_runtime_version": eff_min_rt,
+        }
+        reserved_cids = {
+            str(ck["contribution_id"])
+            for ck in (fixed.get("custom_kinds") or [])
+            if isinstance(ck, dict) and isinstance(ck.get("contribution_id"), str)
+        } if isinstance(fixed.get("custom_kinds"), list) else set()
+        used_cids: set[str] = set(reserved_cids)
+        default_cid_by_target: dict[str, str] = {}
+        for patch in raw_patches:
+            if isinstance(patch, dict) and isinstance(patch.get("contribution_id"), str) and patch["contribution_id"]:
+                used_cids.add(patch["contribution_id"])
         for idx, patch in enumerate(raw_patches):
             if isinstance(patch, dict) and "contribution_id" not in patch:
-                patch["contribution_id"] = "patches"
+                raw_target = patch.get("target")
+                eff_target = raw_target if isinstance(raw_target, dict) else default_target
+                try:
+                    tkey = json.dumps(eff_target, sort_keys=True, ensure_ascii=False)
+                except (TypeError, ValueError):
+                    tkey = f"__invalid_{idx}"
+                if tkey in default_cid_by_target:
+                    cid = default_cid_by_target[tkey]
+                else:
+                    if "patches" not in used_cids:
+                        cid = "patches"
+                    else:
+                        n = 2
+                        while f"patches_{n}" in used_cids:
+                            n += 1
+                        cid = f"patches_{n}"
+                    used_cids.add(cid)
+                    default_cid_by_target[tkey] = cid
+                patch["contribution_id"] = cid
                 applied.append({"fix": "explicit_patch_contribution_id", "path": f"$.patches[{idx}].contribution_id"})
     if isinstance(fixed.get("requires_plugins"), list) and fixed["requires_plugins"]:
         fixed["requires_plugins"] = sorted(
@@ -236,9 +273,11 @@ def run_doctor(
     license_file_label: str = "",
     fix: bool = False,
     plan_path: Path | None = None,
+    source_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Run the unique local gate and persist `doctor.json` for every outcome."""
     from tools.df_content.generate import build_package, render_package
+    from tools.df_content.guest_template import has_mechanics
     from tools.df_content.plan_schema import check_plan_shape
 
     work_dir = Path(work_dir)
@@ -257,7 +296,7 @@ def run_doctor(
         if shape_after:
             fix_errors.append(_issue("fix_not_written_shape_invalid", "$", "safe --fix does not repair license/schema shape errors; Plan file left unchanged"))
         else:
-            if plan_path is not None and plan_path.exists() and not plan_path.is_symlink():
+            if applied_fixes and plan_path is not None and plan_path.exists() and not plan_path.is_symlink():
                 _write_plan_atomic(plan_path, fixed_copy)
                 fix_written = True
             active_plan = fixed_copy
@@ -279,7 +318,7 @@ def run_doctor(
         extra_warnings.append(_issue("license_file_missing", "LICENSE", "no LICENSE file bytes supplied; local package still declares plugin.license but never gets fabricated LICENSE text"))
 
     build_result = build_package(
-        active_plan, work_dir, extra_plugin_dirs=extra_plugin_dirs, extra_files=extra_files,
+        active_plan, work_dir, extra_plugin_dirs=extra_plugin_dirs, extra_files=extra_files, source_dir=source_dir,
     )
     errors: list[dict[str, Any]] = list(fix_errors) + list(build_result.get("errors") or [])
     warnings: list[dict[str, Any]] = extra_warnings + list(build_result.get("warnings") or [])
@@ -297,7 +336,7 @@ def run_doctor(
         if pkg_sha:
             archive_smoke, smoke_errors = _run_archive_smoke(active_plan, pkg_dir, work_dir)
             errors.extend(smoke_errors)
-            if active_plan.get("mechanics"):
+            if has_mechanics(active_plan):
                 from tools.df_content.guest_build import run_mechanics_smoke
 
                 mech_smoke = run_mechanics_smoke(active_plan, pkg_dir)

@@ -28,8 +28,6 @@ from tools.df_content.guest_template import (
 from tools.df_content.package import run_package
 from tools.df_content.plan_schema import PLAN_TOP_KEYS, check_plan_shape
 
-pytest.importorskip("wasmtime")
-
 ROOT = Path(__file__).resolve().parents[1]
 CLI = ROOT / "scripts" / "df_content.py"
 
@@ -214,6 +212,7 @@ def test_abi_rng_gate_and_scaffold_preserves_author_lib(tmp_path: Path) -> None:
 
 @requires_rust
 def test_mechanics_rust_pipeline_full_sandbox_ingame_and_package(tmp_path: Path) -> None:
+    pytest.importorskip("wasmtime")
     plan = _mech_plan("clockwork-rust-e2e")
     plan["entries"] = [{
         "kind": "item",
@@ -284,6 +283,7 @@ def test_mechanics_rust_pipeline_full_sandbox_ingame_and_package(tmp_path: Path)
 
 @requires_rust
 def test_mechanics_author_edit_recompiles_and_bad_lib_keeps_last_good_build(tmp_path: Path) -> None:
+    pytest.importorskip("wasmtime")
     plan = _mech_plan("clockwork-inc-build")
     ws = tmp_path / "ws"
     b1 = build_package(plan, ws)
@@ -325,6 +325,7 @@ def test_mechanics_author_edit_recompiles_and_bad_lib_keeps_last_good_build(tmp_
 
 @requires_rust
 def test_mechanics_negative_guest_float_and_invalid_effect_block_doctor_and_package(tmp_path: Path) -> None:
+    pytest.importorskip("wasmtime")
     plan = _mech_plan("clockwork-negative-guest")
     ws = tmp_path / "ws"
     b1 = build_package(plan, ws)
@@ -368,7 +369,7 @@ def test_mechanics_negative_guest_float_and_invalid_effect_block_doctor_and_pack
 
 @requires_rust
 def test_mechanics_no_rng_capability_produces_zero_import_module(tmp_path: Path) -> None:
-    import wasmtime
+    wasmtime = pytest.importorskip("wasmtime")
 
     plan = _base_plan("clockwork-no-rng")
     plan["mechanics"] = {
@@ -464,6 +465,7 @@ def test_non_mechanics_malformed_build_package_and_plan_check_skip_cli(tmp_path:
 
 @requires_rust
 def test_mechanics_offline_multi_file_crate_and_cli_source_dir(tmp_path: Path) -> None:
+    pytest.importorskip("wasmtime")
     from tools.df_content.guest_build import compile_mechanics
 
     plan = _mech_plan("offline-multi-t3")
@@ -521,3 +523,53 @@ def test_mechanics_offline_multi_file_crate_and_cli_source_dir(tmp_path: Path) -
     assert sm.returncode == 0, sm.stderr or sm.stdout[-2000:]
     sm_data = json.loads(sm.stdout)
     assert sm_data["ok"] is True
+
+
+def test_empty_mechanics_rejected_and_skip_compile_keeps_non_mechanics_checks(tmp_path: Path) -> None:
+    from tools.df_content.guest_template import has_mechanics
+
+    empty_plan = _base_plan("empty-mech")
+    empty_plan["mechanics"] = {}
+    assert has_mechanics(empty_plan) is True
+    assert any(e["code"] == "mechanics_plan_empty" for e in check_mechanics_shape({}))
+    assert any(e["code"] == "mechanics_plan_empty" for e in check_plan_shape(empty_plan))
+    assert has_mechanics(_base_plan("no-mech")) is False
+    assert has_mechanics({**_base_plan("null-mech"), "mechanics": None}) is False
+
+    # Empty mechanics must fail doctor instead of bypassing WASM smoke.
+    doc = run_doctor(empty_plan, tmp_path / "ws-empty")
+    assert doc["ok"] is False
+    assert "mechanics_plan_empty" in _codes(doc)
+
+    # abi.rs uses unsigned_abs (safe for i64::MIN) and includes structured error on serialize failure.
+    abi_src = render_abi_rs(starter_mechanics())
+    assert "i.unsigned_abs()" in abi_src
+    assert "i.abs()" not in abi_src
+    assert '"error"' in abi_src and "serialize_failed" in abi_src
+
+    # plan-check --skip-guest-compile still validates non-mechanics entries against product validators.
+    bad_entry_plan = _mech_plan("skip-keeps-checks")
+    bad_entry_plan["entries"] = [{"kind": "item", "record": {"item_id": "bad", "name": "Bad", "category": "not_a_real_category"}}]
+    plan_path = tmp_path / "bad_entry.plan.json"
+    plan_path.write_text(json.dumps(bad_entry_plan), encoding="utf-8")
+    env = {**os.environ, "DF_CONTENT_CARGO": "Z:/definitely-missing-cargo.exe"}
+    proc = subprocess.run(
+        [sys.executable, str(CLI), "plan-check", str(plan_path), "--skip-guest-compile"],
+        cwd=str(ROOT), env=env, capture_output=True, text=True, encoding="utf-8", timeout=120,
+    )
+    assert proc.returncode == 1
+    data = json.loads(proc.stdout)
+    assert data["ok"] is False and data["stage"] == "static-only-guest-compile-skipped"
+    assert "ruleset_catalog_invalid" in _codes(data)
+    assert any(w.get("code") == "mechanics_compile_skipped" for w in data["warnings"])
+
+    # doctor CLI accepts --source-dir cleanly.
+    doc_ws = tmp_path / "doc-ws"
+    src_dir = tmp_path / "missing-src"
+    proc_d = subprocess.run(
+        [sys.executable, str(CLI), "doctor", str(plan_path), "--work-dir", str(doc_ws), "--source-dir", str(src_dir)],
+        cwd=str(ROOT), env=env, capture_output=True, text=True, encoding="utf-8", timeout=120,
+    )
+    assert proc_d.returncode == 1
+    d_data = json.loads(proc_d.stdout)
+    assert d_data["ok"] is False and d_data["errors"]

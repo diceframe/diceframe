@@ -59,9 +59,14 @@ def _error(code: str, message: str, path: str = "$") -> dict[str, str]:
 
 def _has_cross_module_patches(plan: Mapping[str, Any]) -> bool:
     pid = str(plan["plugin"]["id"])
-    for patch in plan.get("patches") or []:
+    raw_patches = plan.get("patches")
+    if not isinstance(raw_patches, list):
+        return False
+    for patch in raw_patches:
+        if not isinstance(patch, Mapping):
+            continue
         ref = patch.get("target_ref") or {}
-        if ref.get("source_kind") == "module" and ref.get("source_id") and ref.get("source_id") != pid:
+        if isinstance(ref, Mapping) and ref.get("source_kind") == "module" and ref.get("source_id") and ref.get("source_id") != pid:
             return True
     return False
 
@@ -84,6 +89,7 @@ def run_package(
     """Verify doctor.json digests and package `build/<plugin_id>` into `.dfplugin`."""
     from scripts.package_plugin import make_zip, smoke_test_zip
     from scripts.validate_content_module import validate_package_archive
+    from tools.df_content.plan_schema import PLUGIN_ID_RE, VERSION_RE
 
     work_dir = Path(work_dir)
     report: dict[str, Any] = {
@@ -93,6 +99,21 @@ def run_package(
     if work_dir.is_symlink():
         report["errors"] = [_error("work_dir_invalid", "work_dir must not be a symlink", str(work_dir))]
         return report
+
+    if not isinstance(plan, Mapping) or not isinstance(plan.get("plugin"), Mapping):
+        report["errors"] = [_error("plan_root_not_object", "plan and plan.plugin must be JSON objects")]
+        write_json_atomic(work_dir / "package_report.json", report)
+        return report
+
+    plugin_obj = plan["plugin"]
+    raw_pid = plugin_obj.get("id")
+    if not isinstance(raw_pid, str) or not PLUGIN_ID_RE.fullmatch(raw_pid):
+        report["errors"] = [_error("plugin_id_invalid", "plugin.id must be a valid plugin id", "$.plugin.id")]
+        write_json_atomic(work_dir / "package_report.json", report)
+        return report
+    pid = raw_pid
+    raw_version = plugin_obj.get("version")
+    version = raw_version if isinstance(raw_version, str) and VERSION_RE.fullmatch(raw_version) else "0.0.0"
 
     doctor_path = work_dir / "doctor.json"
     try:
@@ -104,8 +125,6 @@ def run_package(
         write_json_atomic(work_dir / "package_report.json", report)
         return report
 
-    pid = str((plan.get("plugin") or {}).get("id") or "")
-    version = str((plan.get("plugin") or {}).get("version") or "0.0.0")
     pkg_dir = work_dir / "build" / pid
     report["package_dir"] = str(pkg_dir)
 
@@ -114,6 +133,14 @@ def run_package(
         errors.append(_error("doctor_report_invalid", "doctor.json schema_version must be 1"))
     elif doctor_data.get("ok") is not True:
         errors.append(_error("doctor_not_passed", "doctor.json reports ok=false; fix doctor blockers before packaging"))
+    if not errors:
+        doc_pkg_dir = doctor_data.get("package_dir")
+        if not isinstance(doc_pkg_dir, str) or not doc_pkg_dir.strip():
+            errors.append(_error("doctor_report_invalid", "doctor.json package_dir must be a non-empty string"))
+        elif not Path(doc_pkg_dir).is_dir():
+            errors.append(_error("doctor_stale_build", f"doctor.json package_dir does not exist: {doc_pkg_dir}"))
+        elif Path(doc_pkg_dir).resolve() != pkg_dir.resolve():
+            errors.append(_error("doctor_stale_build", "doctor.json package_dir does not match current build directory"))
     if not errors:
         current_plan_digest = plan_digest(plan)
         if doctor_data.get("plan_sha256") != current_plan_digest:
@@ -138,44 +165,63 @@ def run_package(
         report["errors"] = [_error("output_symlink_refused", f"refusing symlink output path: {out}")]
         write_json_atomic(work_dir / "package_report.json", report)
         return report
+    if out.exists() and not overwrite:
+        report["errors"] = [_error("package_overwrite_refused", f"Output already exists: {out}")]
+        write_json_atomic(work_dir / "package_report.json", report)
+        return report
 
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp_out = out.with_name(f".{out.name}.{uuid.uuid4().hex}.tmp.dfplugin")
     try:
-        make_zip(pkg_dir, out, overwrite=overwrite)
-        smoke_test_zip(out)
-    except SystemExit as exc:
-        msg = str(exc)
-        code = "package_overwrite_refused" if "Output already exists" in msg else "package_make_failed"
-        report["errors"] = [_error(code, msg)]
-        write_json_atomic(work_dir / "package_report.json", report)
-        return report
-    except (OSError, ValueError) as exc:
-        report["errors"] = [_error("package_make_failed", str(exc))]
-        write_json_atomic(work_dir / "package_report.json", report)
-        return report
-
-    archive_report = validate_package_archive(out)
-    allow_skip = _has_cross_module_patches(plan)
-    eff_errors = archive_effective_errors(archive_report, allow_external_context_skip=allow_skip)
-    skipped_context = [
-        str(e) for e in (archive_report.get("errors") or [])
-        if allow_skip and e == "definition_context_unavailable"
-    ]
-    archive_summary = {
-        "ok": not eff_errors,
-        "effective_errors": eff_errors,
-        "context_only_skipped": skipped_context,
-        "archive_sha256": (archive_report.get("package") or {}).get("sha256"),
-    }
-    report["archive_check"] = archive_summary
-    if eff_errors:
-        # Never leave an unverified artifact on disk looking valid.
         try:
-            out.unlink()
-        except OSError:
-            pass
-        report["errors"] = [_error("archive_validation_failed", e) for e in eff_errors]
-        write_json_atomic(work_dir / "package_report.json", report)
-        return report
+            make_zip(pkg_dir, tmp_out, overwrite=True)
+            smoke_test_zip(tmp_out)
+        except SystemExit as exc:
+            msg = str(exc)
+            code = "package_overwrite_refused" if "Output already exists" in msg else "package_make_failed"
+            report["errors"] = [_error(code, msg)]
+            write_json_atomic(work_dir / "package_report.json", report)
+            return report
+        except (OSError, ValueError) as exc:
+            report["errors"] = [_error("package_make_failed", str(exc))]
+            write_json_atomic(work_dir / "package_report.json", report)
+            return report
+
+        archive_report = validate_package_archive(tmp_out)
+        allow_skip = _has_cross_module_patches(plan)
+        eff_errors = archive_effective_errors(archive_report, allow_external_context_skip=allow_skip)
+        skipped_context = [
+            str(e) for e in (archive_report.get("errors") or [])
+            if allow_skip and e == "definition_context_unavailable"
+        ]
+        archive_summary = {
+            "ok": not eff_errors,
+            "effective_errors": eff_errors,
+            "context_only_skipped": skipped_context,
+            "archive_sha256": (archive_report.get("package") or {}).get("sha256"),
+        }
+        report["archive_check"] = archive_summary
+        if eff_errors:
+            # Never touch an existing valid output archive when validation fails.
+            report["errors"] = [_error("archive_validation_failed", e) for e in eff_errors]
+            write_json_atomic(work_dir / "package_report.json", report)
+            return report
+
+        if out.is_symlink():
+            report["errors"] = [_error("output_symlink_refused", f"refusing symlink output path: {out}")]
+            write_json_atomic(work_dir / "package_report.json", report)
+            return report
+        if out.exists() and not overwrite:
+            report["errors"] = [_error("package_overwrite_refused", f"Output already exists: {out}")]
+            write_json_atomic(work_dir / "package_report.json", report)
+            return report
+        os.replace(tmp_out, out)
+    finally:
+        if tmp_out.exists():
+            try:
+                tmp_out.unlink()
+            except OSError:
+                pass
 
     payload = out.read_bytes()
     report["ok"] = True

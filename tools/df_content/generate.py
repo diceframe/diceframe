@@ -8,14 +8,26 @@ from __future__ import annotations
 
 import json
 import os
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 import re
 import shutil
 from typing import Any, Mapping
 import uuid
 
-from tools.df_content.guest_template import mechanics_manifest_item, mechanics_readme_lines, normalize_mechanics, write_mechanics_scaffold
-from tools.df_content.plan_schema import CUSTOM_KIND_CONTRIBUTION_KEYS, PATCH_CONTRIBUTION_PATCH_KEYS, check_plan_shape
+from tools.df_content.guest_template import (
+    has_mechanics,
+    mechanics_manifest_item,
+    mechanics_readme_lines,
+    normalize_mechanics,
+    write_mechanics_scaffold,
+)
+from tools.df_content.plan_schema import (
+    CUSTOM_KIND_CONTRIBUTION_KEYS,
+    PATCH_CONTRIBUTION_PATCH_KEYS,
+    check_plan_shape,
+    is_safe_relative_directory,
+    is_safe_relative_file_path,
+)
 
 DEFAULT_CATALOG_ROOT = "packs"
 
@@ -97,12 +109,16 @@ def catalog_directory(runtime_id: str) -> str:
 
 def _patch_groups(plan: Mapping[str, Any], default_rt: str, min_rt: int) -> list[dict[str, Any]]:
     groups: dict[tuple[str, str], dict[str, Any]] = {}
+    cid_targets: dict[str, str] = {}
     for patch in plan.get("patches") or []:
         target = dict(patch.get("target") or {
             "scope": "ruleset", "runtime_id": default_rt, "minimum_runtime_version": min_rt,
         })
         cid = str(patch.get("contribution_id") or "patches")
         tkey = json.dumps(target, sort_keys=True, ensure_ascii=False)
+        if cid in cid_targets and cid_targets[cid] != tkey:
+            raise ValueError(f"contribution_id {cid!r} conflicts across different patch targets")
+        cid_targets[cid] = tkey
         key = (cid, tkey)
         if key not in groups:
             groups[key] = {"contribution_id": cid, "target": target, "patches": []}
@@ -193,7 +209,10 @@ def render_package(
     custom_records_written = 0
     for ck in plan.get("custom_kinds") or []:
         c_kind = str(ck["content_kind"])
-        directory = str(ck.get("directory") or f"content/{c_kind}").strip("/").replace("\\", "/")
+        raw_dir = ck.get("directory")
+        directory = f"content/{c_kind}" if raw_dir is None else raw_dir
+        if not is_safe_relative_directory(directory):
+            raise ValueError(f"unsafe package relative directory: {directory!r}")
         contrib = {
             "kind": "content",
             "contribution_id": str(ck.get("contribution_id") or f"ck_{c_kind}"),
@@ -225,7 +244,7 @@ def render_package(
         files[f"locales/views/{tag}.json"] = json_bytes({
             "locale_schema_version": 1, "locale": tag, "strings": dict(plan["view_locales"][tag]),
         })
-    if isinstance(plan.get("mechanics"), Mapping):
+    if has_mechanics(plan):
         mech_norm = normalize_mechanics(plan)
         wasm_raw = (extra_files or {}).get(mech_norm["entry"])
         wasm_bytes = bytes(wasm_raw) if isinstance(wasm_raw, (bytes, bytearray)) else None
@@ -260,8 +279,8 @@ def render_package(
 
     files["README.md"] = _render_readme(plan, manifest, custom_records_written).encode("utf-8")
     for rel, data in sorted((extra_files or {}).items()):
-        pure = PurePosixPath(rel)
-        if pure.is_absolute() or ".." in pure.parts or "\\" in rel or rel == "plugin.json":
+        _assert_safe_rel_path(rel)
+        if rel == "plugin.json":
             raise ValueError(f"unsafe extra package file path: {rel!r}")
         files[rel] = bytes(data)
     return manifest, files
@@ -300,17 +319,44 @@ def _render_readme(plan: Mapping[str, Any], manifest: Mapping[str, Any], custom_
     return "\n".join(lines + mechanics_readme_lines(plan))
 
 
+def _assert_safe_rel_path(rel: str) -> PurePosixPath:
+    if (
+        not is_safe_relative_file_path(rel)
+        or Path(rel).anchor
+        or PureWindowsPath(rel).anchor
+    ):
+        raise ValueError(f"unsafe package relative path: {rel!r}")
+    pure = PurePosixPath(rel)
+    if pure.is_absolute() or ".." in pure.parts or "\\" in rel or not pure.parts:
+        raise ValueError(f"unsafe package relative path: {rel!r}")
+    return pure
+
+
+def _assert_no_symlink_components(root: Path, parts: tuple[str, ...]) -> None:
+    current = root
+    for part in parts:
+        current = current / part
+        if current.is_symlink():
+            raise ValueError(f"refusing symlink path inside package root: {current}")
+
+
 def write_package_files(root: Path, manifest: Mapping[str, Any], files: Mapping[str, bytes]) -> None:
     if root.exists() and any(root.iterdir()):
         raise FileExistsError(f"staging directory is not empty: {root}")
     root.mkdir(parents=True, exist_ok=True)
+    root_resolved = root.resolve()
     all_files = {"plugin.json": json_bytes(dict(manifest)), **files}
     for rel, data in sorted(all_files.items()):
-        pure = PurePosixPath(rel)
-        if pure.is_absolute() or ".." in pure.parts or "\\" in rel:
-            raise ValueError(f"unsafe package relative path: {rel!r}")
+        pure = _assert_safe_rel_path(rel)
+        _assert_no_symlink_components(root, pure.parts)
         target = root / Path(*pure.parts)
+        target_resolved = target.resolve()
+        if target_resolved == root_resolved or not target_resolved.is_relative_to(root_resolved):
+            raise ValueError(f"package path escapes root: {rel!r}")
         target.parent.mkdir(parents=True, exist_ok=True)
+        _assert_no_symlink_components(root, pure.parts)
+        if not target.resolve().is_relative_to(root_resolved):
+            raise ValueError(f"package path escapes root after mkdir: {rel!r}")
         target.write_bytes(data)
 
 
@@ -352,7 +398,7 @@ def scaffold_workspace(work_dir: Path, *, overwrite: bool = False, plan: Mapping
     if plan_path.exists() and not overwrite:
         raise FileExistsError(f"{plan_path} already exists (pass --overwrite to replace)")
     plan_obj = json.loads(json_bytes(dict(plan) if plan is not None else STARTER_PLAN).decode("utf-8"))
-    if isinstance(plan_obj.get("mechanics"), Mapping):
+    if has_mechanics(plan_obj):
         shape_errors = check_plan_shape(plan_obj)
         if shape_errors:
             return {"ok": False, "stage": "plan-shape", "errors": shape_errors}
@@ -363,7 +409,7 @@ def scaffold_workspace(work_dir: Path, *, overwrite: bool = False, plan: Mapping
             return {"ok": False, "stage": "starter_check", "errors": check["errors"]}
         check_ok = True
     plan_path.write_bytes(json_bytes(plan_obj))
-    mech_files = write_mechanics_scaffold(work_dir, plan_obj) if plan_obj.get("mechanics") else []
+    mech_files = write_mechanics_scaffold(work_dir, plan_obj) if has_mechanics(plan_obj) else []
     readme = (
         "# df_content workspace\n\n"
         "Plan is the single source of truth (`content.plan.json`).\n\n"
