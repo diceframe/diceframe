@@ -311,7 +311,8 @@ class GameInstance:
         if task is not None and self._authority_owner is task:
             self._authority_depth += 1
             try:
-                yield True
+                with module_hooks.write_scope(self, administrative=administrative):
+                    yield True
             finally:
                 self._authority_depth -= 1
             return
@@ -324,7 +325,11 @@ class GameInstance:
         try:
             # A queued writer may resume after a rewrite. At that point the
             # rewrite is committed and the caller must revalidate identity.
-            yield administrative or self.run_writable()
+            if not (administrative or self.run_writable()):
+                yield False
+                return
+            with module_hooks.write_scope(self, administrative=administrative):
+                yield True
         finally:
             self._authority_depth = 0
             self._authority_owner = None
@@ -351,7 +356,8 @@ class GameInstance:
             previous = self._rewrite_in_progress
             self._rewrite_in_progress = True
             try:
-                yield True
+                with module_hooks.write_scope(self, administrative=False):
+                    yield True
             finally:
                 self._rewrite_in_progress = previous
             return
@@ -363,7 +369,11 @@ class GameInstance:
         self._authority_depth = 1
         self._rewrite_in_progress = True
         try:
-            yield self.run_writable()
+            if not self.run_writable():
+                yield False
+                return
+            with module_hooks.write_scope(self, administrative=False):
+                yield True
         finally:
             self._rewrite_in_progress = False
             self._authority_depth = 0

@@ -444,6 +444,9 @@ class RoundProcessor:
         instance = self.registry.get(instance.game_key)
         if not instance or instance.state != GameState.ACTIVE_JUDGMENT:
             raise RoundNotProcessed("not_judging")
+        run_writable = getattr(instance, "run_writable", None)
+        if callable(run_writable) and not run_writable():
+            raise RoundNotProcessed("run_read_only")
         progression.require_writable(instance)
         session_stats.require_writable(instance)
         checks.require_writable(instance)
@@ -628,13 +631,16 @@ class RoundProcessor:
             instance = self.registry.get(game_key)
             if not instance:
                 return
-            result = await (
-                instance.system_decline_push(check_id) if push
-                else instance.system_decline_luck(check_id)
-            )
-            if not result.get("ok"):
-                return  # 玩家已手动决定，或检定已过期
-            await self.registry.save(instance)
+            async with instance.authoritative_write() as entered:
+                if not entered:
+                    return
+                result = await (
+                    instance.system_decline_push(check_id) if push
+                    else instance.system_decline_luck(check_id)
+                )
+                if not result.get("ok"):
+                    return  # 玩家已手动决定，或检定已过期
+                await self.registry.save(instance)
             if result.get("declined_all") and instance.state == GameState.ACTIVE_JUDGMENT:
                 logger.info("检定选择超时全部决定，继续生成叙事: %s", game_key)
                 try:

@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "stone_shape"
+  },
+  "fields": {
+    "hint": "把触摸的中型或更小石物、或任一维度不超过 5 尺的石段塑成任意形状（雕像、武器、箱匣、穿过不超过 5 尺厚石墙的通道或封死的门框）。最多有两个铰链和一个闩，不能有更精细的机械结构。瞬时生效——请在答复中确认成形与门/通道状态。"
+  }
+}

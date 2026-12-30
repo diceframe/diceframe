@@ -86,6 +86,10 @@ export interface RulesetCombatActor {
   name: string
   kind?: string
   side?: string
+  /** Summon rows only: actor id of the caster who controls this summon. */
+  owner_actor_id?: string
+  /** Summon rows only: source spell ref (e.g. `spell:animate_dead`). */
+  source_spell_ref?: string
   hp?: number
   max_hp?: number
   temp_hp?: number

@@ -40,6 +40,8 @@ def _classify_generate_error(exc: BaseException) -> tuple[str, str]:
         return "RUN_STORY_INSTRUCTIONS_TOO_LONG", t("webui.routes.run_story.run_story_instructions_too_long")
     if "stale finale preparation" in lower or "frozen run changed" in lower:
         return "RUN_STORY_FINALE_NOT_PREPARED", t("webui.routes.run_story.run_story_finale_not_prepared")
+    if "read-only because content packs changed" in lower:
+        return "RUN_READ_ONLY", t("webui.run_write_admission.run_read_only")
     if "changed during generation" in lower or "read-only during generation" in lower:
         return "run_story_conflict", t("webui.routes.run_story.run_story_conflict")
     if (

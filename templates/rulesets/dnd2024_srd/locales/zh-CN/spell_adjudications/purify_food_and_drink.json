@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "purify_food_and_drink"
+  },
+  "fields": {
+    "hint": "净化以 10 尺内指定点为中心、5 尺半径球内的非魔法食物与饮水，去除毒素与腐坏（可仪式）。瞬时完成：立即结算并在答复中说明哪些已洁净、哪些未受影响（魔法性污染由 GM 裁定）。"
+  }
+}

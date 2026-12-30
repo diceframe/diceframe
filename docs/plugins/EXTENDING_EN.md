@@ -1,40 +1,226 @@
-# Plugin Extension Paths
+# Building DiceFrame plugins
 
-Use this page to decide where a new capability belongs. The full publishing, marketplace, and review contract remains in the [DiceFrame Content plugin development guide](https://github.com/diceframe/diceframe-content/blob/main/docs/en/plugin-development.md).
+For worlds, reference material and adventures, [build your first pack](#build-your-first-pack).
 
-Every plugin starts with `plugin.json`. `schema_version`, `id`, `name`, `version`, and `plugin_type` form its core identity. The host validates the manifest, permissions, and runtime descriptors before application code consumes them. A TypedDict is not runtime validation.
+For other plugins, jump to [tools](#b-tool-plugin), [providers](#c-provider-capability), [chat extensions](#d-bot-extension), [rules engines](#e-ruleset-runtime-external-rules-engine) or [themes](#g-themes).
+
+Every plugin needs a `plugin.json` file. Give the plugin a stable `id` and a display `name`. Set `version` for the plugin, `schema_version` for the manifest format and `plugin_type` for the way DiceFrame loads it.
 
 ## A. Content Pack
 
-1. Use `plugin_type: "content-pack"`; new packages should prefer `content_schema_version: 2` and typed locales.
-2. Declare relative paths for rules, world templates, characters, NPCs, items, spells, classes, or maps under `contributes`.
-3. Keep canonical IDs separate from display names. Locales translate display fields and never change identity or mechanics.
-4. Declare rule currency through `currency_system` (`schema_version: 2`): `base_unit` is what the canonical integer counts (its rate must be 1), `display_unit` is the default display unit, and unit rates are positive integers. Loading/installing validates through `RuleBundleLoader` -> `validate_currency_system` and fails closed on bad declarations; rules carrying only a `currency` label keep legacy rate=1 semantics and are never reinterpreted by name. See `plugins/examples/starter-content-v2/content/rules/moonlight.json` for an example.
-5. Follow `plugins/examples/starter-content-v2/` and test content validation, locale fallback, and duplicate-ID rejection.
-6. Cover (optional): declare `cover: "assets/cover.webp"` in the manifest. Only webp/png/jpg under the package's own `assets/` are accepted, up to 512 KB with the short side at least 360px; the validator uses Pillow to check decodability and dimensions. The cover ships inside the package and is served from the local install afterwards, so no third-party URL is involved.
-7. The repository (flat) export ships its own `LICENSE` plus a manifest `license` field (CC BY-NC 4.0 by default): the index requires a license file at the repository root, and authors can replace that file to use another license.
-8. Content languages (optional but recommended): declare `supported_locales: ["zh-CN", "en"]` with BCP-47 tags to say which languages the worlds, lorebooks and adventures in this package can actually be read in. The store shows a language badge and filters on it; without the field the store shows "not declared" instead of guessing. This is not the same as `default_locale`: `default_locale` is the primary language of the bundled text, `supported_locales` is the set of languages a reader can use. The engine only parses semantics for zh-CN/en/ja/de/ru, but content itself may be written in any language.
-9. You can author, validate, playtest, and export `.dfplugin` packages directly in the WebUI under **Content → Creator Studio**; when authoring by hand in a repository, validate and package with:
+**Making your first pack?** Open **Content → Creator Studio** to edit, validate and playtest it. Export a `.dfplugin` file to share it. For a world or adventure, you can do all of this in the editor.
+
+If you prefer working with files, pick a starting point.
+
+| Goal | Where to start |
+|---|---|
+| Add a world, character or reference entry | Copy the [starter pack](../../plugins/examples/starter-content-v2/) and list file paths in `contributes` |
+| Give a relic a rarity and charges | See `content` in the [relic example](../../plugins/examples/views-demo/plugin.json) |
+| Show the relic on a character sheet | See `views` in the same example |
+| Spend a charge when a player acts | Check ruleset support before trying the [sandbox example](../../plugins/examples/mechanics-demo/) |
+| Keep the original wolf and add a stronger pack leader | [Variants and patches](#variants-and-patches) |
+
+**Publishing to the store?** Check [registry compatibility](https://github.com/diceframe/diceframe-plugins/blob/main/CONTRIBUTING_EN.md#check-compatibility-before-submitting) first. This guide covers the host on `main`. The registry still rejects `variant`, `composition`, `definition_patch` and `requires.rulesets[].maximum_version`.
+
+### Build your first pack
+
+Run these commands from the root of the DiceFrame repository. They check the source directory, build the package and check the archive against the installer’s rules.
 
 ```bash
-python scripts/validate_content_module.py path/to/plugin --json
-python scripts/package_plugin.py path/to/plugin
-python scripts/validate_content_module.py dist/plugins/plugin-id-1.0.0.dfplugin --json
+python scripts/validate_content_module.py plugins/examples/starter-content-v2 --json
+python scripts/package_plugin.py plugins/examples/starter-content-v2
+python scripts/validate_content_module.py dist/plugins/starter-content-v2-0.1.0.dfplugin --json
 ```
 
-The last command unpacks the built package with the same rules as an install (size, paths, top-level directory matching the plugin ID) and validates it. The report's `package` field gives the sha256, the version, and whether the package has a LICENSE and a README. `--extract-to DIR` copies the module directory out once validation passes.
+Look for `ok` in the report. If it is `false`, address the entries in `errors` before continuing. For example, the starter pack passes with a warning about missing `supported_locales`. The store cannot display a language badge for that pack.
 
-10. The machine-readable **top-level shape** index lives in `docs/rulesets/dnd2024/content_pack/schema/` (`index.json` plus six `<kind>.schema.json` files). Inspect it offline with `python scripts/content_contract.py describe-schema [kind]`, regenerate it with `describe-schema --write` after changing a descriptor, and run the contract cases with `python scripts/content_contract.py conformance`. It constrains top-level keys, required fields and enums only (`{}` under `properties` means the nested value is unconstrained here); it is not full record validation — nested mechanics are decided by the runtime validators and the conformance fixtures. Monster and npc_statblock `base`/`overrides` variants take a separate minimal-shape branch. Six built-in kinds are `supported` today: monster, npc_statblock, item, encounter_profile, event_table and spell; `declared_only` kinds such as class are still vocabulary placeholders not yet consumed by the engine. Like `item`, `spell` keeps the existing lore-entry import route (which still writes to the lorebook); native `spell` catalog records and lore-entry are two separate authorities.
-11. Unified `declared_contributions` (additive): a `content-pack` may declare capability contributions explicitly with a `declared_contributions` array (the key is deliberately different from the legacy `contributes` content-path map; mistyping a near-miss top-level key such as `contributions` / `contribution` / `mechanics` emits a `manifest_key_typo_suspected:<key>` warning without blocking install). Each entry has a `kind` and a unique `contribution_id` (`^[a-z][a-z0-9_-]{1,63}$`, must not start with the reserved `legacy-` prefix). Only `kind: "mechanics"` is open today (author mechanics declaration: `entry`, `sha256`, `api_version: 1`, `hooks` (`derive`/`available_actions`/`resolve`/`on_event`), `capabilities` (`rng`/`state`), `state_schema_version`, optional `limits`) and it requires the effective `mechanics.execute` permission. Packs with an explicit `mechanics` contribution carry the `sandbox` trust tier and a `notify` update policy (never auto-update): once the declaration validates, the server-side WASM sandbox executes it (see item 13), enabling requires explicit confirmation, and the host needs the optional `wasmtime` runtime. `kind: "views"` is supported (declarative view contract, see `VIEWS_CONTRACT_EN.md`): `templates` and `views` bind to the fixed component vocabulary and standard surfaces; `static` trust tier, no execution permission, and package code never runs in the browser. Of the 8 `VIEW_SURFACES` vocabulary entries, only `character_sheet_block`, `action_bar`, `ledger_card` and `choice_dialog` currently have in-game hosts mounted; `game_views` marks every surface row with `in_game_mounted` (`false` for the other four, which are preview-only on the module detail page). Contribution `owner` values are singular domain nouns (`content_module`, `adventure`, `theme`, `voice`, `tool`, `provider`, `bot`, `channel`, `ruleset_runtime`, `mechanics`, `view`). Legacy `plugin_type` / `contributes` / `content_profile` fields keep working and are listed as implicit contributions (`source: "implicit"`; explicit entries use `source: "explicit"`); reports and plugin details gain additive `contributions` and `trust_tier` fields, and explicit ones appear in plugin detail under `declared_contributions`.
-12. Custom content kinds (L2, additive): a `content-pack` may declare `kind: "content"` entries in `declared_contributions` to define its own kind name and top-level record shape (`content_kind`, `record_id_field`, `keys`, `required_keys`, `enums`, `ref_fields`, `directory`; `schema_version` defaults to 1; reserved keys `base`/`overrides`/`kind` cannot be field names). Each `content` contribution owns one pack-relative data directory where every `*.json` file is one JSON object record (id from `record_id_field`); records keep only the declared `keys`, and fields listed in `ref_fields` are validated as ContentRefs referencing built-in `CONTENT_KINDS` or custom kinds declared by **this pack** (unknown kinds from other packs are rejected). This version only validates declarations/records and exposes them read-only (`/api/modules/{id}/resources`); it **executes no mechanics, defines no variants/overrides, merges nothing across packs and renders no custom kind in the frontend**. `python scripts/content_contract.py describe-schema --module <dir> [kind]` prints the pack custom kind top-level shapes. Limits: one record ≤ 256 KiB, one kind ≤ 1000 records, `keys` ≤ 64, at most 32 values per enum (each ≤ 64 chars), `ref_fields` ≤ 8. The "no variants" limitation above applies to plain L2 entries without extension fields; custom variants and Patches are covered in items 14–15.
-13. Sandboxed mechanics contributions (`kind: "mechanics"`, additive): a `content-pack` may declare a `mechanics` contribution in `declared_contributions` so the server-side WASM sandbox executes author mechanics at four hooks (`derive`, `available_actions`, `resolve`, `on_event`). It requires the `mechanics.execute` permission and a `.wasm` entry with a matching `sha256`; its risk level is `sandbox` and its update policy is `notify` (never auto-update). Enabling requires an explicit `"confirm_sandbox": true` (missing confirmation returns `mechanics_enable_confirmation_required`), and a host without the optional `wasmtime` runtime refuses both enabling and execution (`mechanics_host_unavailable`). The guest only sees a hook/viewer-trimmed snapshot plus its own pack state, has no network, file system or clock, and draws randomness solely through `df.rng_i32`, which is recorded for replay. Effects are validated against the owning ruleset enable matrix and applied atomically as one batch (v1 enables seven neutral ops for dnd2024). Read-only hooks only contribute additive `mechanics_derived` / `mechanics_actions` projections and never write saves. **v1 runtime binding scope**: sandboxed `mechanics` currently has a live runtime binding only for `core:dnd2024` (`mechanics_binding` returns a binding solely for `core:dnd2024`). Declaring `mechanics` for any other ruleset can pass structural validation, but in-game hooks will not run and neither actions nor effects will take effect; do not assume CoC or external rulesets are supported. Direct `action_bar` surfacing: when `available_actions` offers actions that carry no `view` template and no rendered entry shares their `view_id`, `game_views` on the `action_bar` surface synthesizes standard declarative panels — only actions with an empty `intent_schema.required` get a one-click `button` (`action` is `{"type": "mechanics.action", "action": <offered id>, "params": {}}`, with the idempotency `action_id` generated by the frontend host), while actions with required parameters are shown as label-only text and never receive fabricated values such as `target`. Every synthesized button still passes through server-side `authorize_action` (`offered` membership and `admit_ok=True`). See `docs/plugins/MECHANICS_ABI_EN.md` for the contract, `plugins/examples/mechanics-demo/` for a fully synthetic example (WAT source plus `mechanics/build.py` rebuild/digest check), and `tests/test_plugin_mechanics_conformance.py` for conformance coverage.
-14. Definition variants and `definition_patch` (L5b2, additive, `content-pack` only): custom `content` entries may add `variant` (such as `allowed_keys` and `override_keys`) and `composition` (`patch_fields`, `patch_operations`, plus an optional `target`) extension blocks, with records deriving from `base` plus `overrides`; variants are expanded into full records before Patches run. To modify existing definitions inside or across packages, declare a `kind: "definition_patch"` entry (`target`, `patches`); each patch carries `patch_id`, `target_ref` (`source_kind`/`source_id`/`kind`/`id`), `operations`, and a required `expected` (`schema_version` or `digest`). Only four top-level operations exist — `set`, `unset`, `append_unique`, and `remove_value` — with no nested deep merge; the host applies Patches in dependency-topological and priority order, and each kind's `CompositionPolicy` (the six built-in `supported` kinds, or a custom kind's `composition` block) further restricts allowed fields and operations. Patchable built-in kinds are `monster`, `npc_statblock`, `item`, `encounter_profile`, `event_table` and `spell` (six `supported` kinds), plus custom kinds that declare `composition`. Native `spell` records have 17 allowed fields (14 SRD row fields with optional `material_text`, plus `name`, `description` and `effect`); 14 keys are required (including `name` and boolean `ritual`/`concentration`, with `class_refs` elements shaped as `class:<id>`). `effect` is optional and holds one whole combat-automation effect object: Patches may only `set`/`unset` the whole `effect` (no nested partial Patch inside `effect`); `unset effect` returns the spell to `not_automated`, while `unset` on required keys is rejected. `spell` has `base_allowed=False` in this first slice (no `variant`). New native spells are loaded from `ruleset_catalogs` directories as records with `"kind": "spell"` (custom `content` declarations cannot declare `content_kind: "spell"`; third-party `source_ref` uses the pack identity, not `srd-5.2.1:p...`).
-15. Patch install gate, runtime consumption, and fallback: non-`optional` cross-package Patches must declare the target package and `minimum_version` in `requires.plugins`; missing declarations, version mismatches, or a disabled target package are rejected in both preview and the install transaction with identical blockers. Missing `expected`, missing target records, or out-of-policy fields also block install; `optional: true` cross-package Patches can be skipped when their target is missing and are listed in `definition_composition.excluded_optional_patches` (an explicitly declared `requires.plugins` version range is still enforced). Preview output and the `validate_content_module.py --json` report expose the same `definition_composition` field (`{}` for pure L2 packs). Once enabled, Patches on the first five built-in D&D `supported` kinds reach `Dnd2024Runtime.content_catalog` and `WebAPI.module_catalog`: Patches to `core:srd` replace the default core source at the tail of the lookup chain (`adventure-local → owning module → other modules → core:srd`), and custom kinds never enter the D&D catalog. New and patched `spell` records reach spell selection, builder options, and combat/exploration engines' `spell_catalog`, `spell_descriptions` and `spell_effects` through a derived read-only bundle view: on-disk SRD files are untouched and pure `load_bundle` keeps its strict 339-row, `srd-5.2.1:p` prefix and exact `labels`/`descriptions` coverage checks. Entry points without an `instance` (character builder, card normalization, stateless advancement/rest) read the global enabled-package view (`module:<id>` sorted lexicographically → `core:srd`), whereas bound-game entry points with an `instance` (combat, exploration, live rest, live preparation options, and their `locale_loader`) prioritize the bound adventure's `owning module` first (adventure-local spells are out of scope in this first slice). When multiple enabled packs define the same bare `spell:<id>`, selecting, preparing, advancing, or repairing a third-party (non-`core:srd`) spell records its canonical provider source label (such as `module:aa-custom`) in canonical `spell_sources` (omitted for pure-SRD characters to preserve save compatibility): subsequent combat casting, slot deduction, rest preparation, and save/reload resolve that character's spell and `spell_effects` against its pinned source rather than silently switching to another pack's same-ID spell; if the pinned source pack is later disabled or uninstalled, the spell fails closed (refused for casting/normalization and flagged `spell_source_unavailable` rather than falling back to another pack's same-ID definition) and recovers when the source pack is re-enabled. Composed `monster` records (additions and Patches) reach the same derived read-only bundle's `monster_catalog` entity entries: on a given game `DndContentCatalog`, `monster_records(bundle)`, `EncounterPricing`, scene views and the combat engine's `bundle` read consistent HP/stats, and both `ref` presets and SRD `creature` presets expand from that snapshot. For `item`, the derived bundle mapping is limited to name/description metadata: only when a composed record **explicitly declares `ruleset_item_ref`** (with `item:` stripped) and that id already exists in base `entities["item"]` does the highest-priority matching source overwrite the derived row's explicitly changed non-empty `name`/`description`; pure reward wrapper `item` records without `ruleset_item_ref` never alter built-in equipment (even when `item_id` matches a built-in item id) and never create fake equipment rows in `entities["item"]` (they stay only in the `DndContentCatalog` reward-reference chain), and because the `item` contract has no AC/damage fields, `item` Patches cannot change armor class or weapon damage. If tampered on-disk files break strict runtime composition or cross-record validation, the host logs a warning and falls back as one batch to base catalogs plus default core sources (spell, monster and item bundle views all fall back to the pure SRD bundle together); disabling or uninstalling a patch pack immediately restores original values without rewriting source JSON on disk. In live games, `game_views` renders custom `content` kind `pack:<id>:<kind>` target views from L5b-composed custom kind records (including variant expansion and cross-package Patches, keyed by the declared `record_id_field`), falling back to raw per-pack records when the game composition takes the fast path or fails over. Note that `ModuleResources` (`/api/modules/{id}/resources`) and module-detail `module_views` still read a single pack's raw content, not cross-package merged output.
-16. Version ranges and per-kind schema versions (C3, additive): the optional top-level `kind_schema_versions` object declares which per-kind contract version this package targets (e.g. `{"monster": 1}`; at most 32 keys matching `^[a-z][a-z0-9_]{0,63}$`, positive integer values). Unlisted kinds use the host contract version, so bumping one kind never forces the whole pack to bump. Declared built-in kinds must resolve to a `supported` KindContract on the target ruleset runtime (`requires.rulesets[0].id` or the default runtime) whose `schema_version` equals the declared value; `declared_only` kinds (such as `class`), unknown kinds and version mismatches produce `kind_schema_version_kind_unsupported:<kind>`, `kind_schema_version_kind_unknown:<kind>` and `kind_schema_version_unsupported:<kind>:<ver>` blockers. Entries naming this pack's own `kind: "content"` custom kind must equal that contribution's `schema_version`, otherwise `kind_schema_version_conflict:<kind>` is reported. `requires.rulesets` entries accept an optional `maximum_version` (positive integer, closed upper bound, must be >= `minimum_version`): `{"id": "core:dnd2024", "minimum_version": 1, "maximum_version": 1}` accepts only runtime version 1. Entries without `maximum_version` keep their exact legacy shape and read semantics (`minimum_version` is always present, defaulting to 1 when omitted). Missing or older runtimes still emit `ruleset_runtime_missing:<id>>=<min>`; runtimes meeting the minimum but exceeding the maximum emit `ruleset_runtime_version_above_maximum:<id><=<max>`. `compatible_rulesets` remains a ruleset attribution label only (marketplace filtering/display), never a runtime dependency. Legacy entries omitting `minimum_version` or custom `content` contributions omitting `schema_version` get non-blocking warnings `deprecated_implicit_ruleset_minimum_version:<id>` / `deprecated_implicit_content_schema_version:<kind>` and still install. Preview, install transactions (including the zip chain reused by marketplace install) and marketplace reads are synchronized: `preview()`/`ModulePackageValidation` and `scripts/validate_content_module.py` (including archive reports) return `kind_schema_versions`, `requires`/`ruleset_requires` include `maximum_version`, and market items expose tolerant-read `ruleset_requirements` and `kind_schema_versions` (invalid remote sub-entries are dropped without failing the whole listing). Scope: ranges apply only to plugin manifest `requires.rulesets` here, leaving `requires.plugins` string `minimum_version`, Adventure `required_runtime` and save `RulesetBinding` unchanged; save version locking belongs to C7/L5d1.
+The last command checks size, paths and whether the top directory matches the plugin ID. The `package` section lists the version, SHA-256 and presence of README and LICENSE files. Append `--extract-to destination` to inspect the extracted files.
 
-Adventure content stays a `content-pack`: declare `content_profile: "adventure-module"`, `content_delivery_mode: "catalog"` and `adventure_packages`. Catalog mode rejects `entrypoint`; it registers data for deliberate use rather than starting a program or importing into every game. A legacy pack with no delivery fields retains its existing behavior and, if executable, its process risk. The deep validator checks declared adventures/catalogues and runtime requirements; packaging alone does not prove gameplay compatibility.
+For your own pack, replace the directory in the first two commands. Use the actual filename printed by the packaging command in the third.
 
-This path does not require a `PluginHost` edit.
+### Fill in the manifest
+
+Use `"plugin_type": "content-pack"`. For new packs, choose `"content_schema_version": 2`. Paths in `contributes` are relative to the pack root. The starter pack loads worlds with `"world_templates": ["content/worlds/*.json"]`.
+
+- **Languages**. Set `default_locale` to the original language and `supported_locales` to the available translations, including the original. Use BCP-47 tags such as `["zh-CN", "en"]`. Authors can write in any language. Built-in semantic parsing covers Chinese, English, Japanese, German and Russian. Keep IDs and rules unchanged across translations. Test fallback and duplicate IDs.
+- **Cover**. Set `"cover": "assets/cover.webp"`. Ship a WebP, PNG or JPG under `assets/`, at most 512 KB and at least 360 pixels on its shorter side. The app reads it locally.
+- **License**. Flat repository exports include a root `LICENSE` and a `license` field, both defaulting to CC BY-NC 4.0. Update both if you choose another license.
+- **Currency**. Follow the [Moonlight example](../../plugins/examples/starter-content-v2/content/rules/moonlight.json). Use `currency_system` version 2. Store amounts in `base_unit` at rate 1 and display them in `display_unit`. All rates must be positive integers. Legacy rules with only `currency` use rate 1.
+- **Adventures**. Set `"content_profile": "adventure-module"` and `"content_delivery_mode": "catalog"`. List adventures in `adventure_packages`. Catalog mode rejects `entrypoint`. Players choose the adventure when starting a game. Older packs without a delivery mode keep their existing behavior, including process checks.
+
+### Find the fields for a monster
+
+To add a monster, look up its fields first. Then validate the whole pack with the commands above.
+
+```bash
+python scripts/content_contract.py describe-schema monster
+```
+
+Replace `monster` with any of the following types to see its required fields, allowed keys and enum values.
+
+| Content | Type |
+|---|---|
+| Monsters and NPC stat blocks | `monster`, `npc_statblock` |
+| Items and spells | `item`, `spell` |
+| Encounter profiles and event tables | `encounter_profile`, `event_table` |
+
+A `declared_only` type such as `class` reserves a name for future use. Importing an item or spell as a `lore-entry` adds text to the lorebook. Supply a ruleset catalog record for the engine to use it in play.
+
+This command describes the **top-level shape** of a record. An empty `{}` in `properties` leaves nested values to runtime validation. Variants of monsters and NPCs have separate checks for `base` and `overrides`.
+
+Maintainers can find the index and six schema files under [`docs/rulesets/dnd2024/content_pack/schema/`](../rulesets/dnd2024/content_pack/schema/). After changing a descriptor, regenerate the files and check the examples.
+
+```bash
+python scripts/content_contract.py describe-schema --write
+python scripts/content_contract.py conformance
+```
+
+### Declare a capability
+
+Use `contributes` for file paths. Put custom data types, views, mechanics and patches in the `declared_contributions` array.
+
+Each entry needs a `kind` and a `contribution_id` unique within the pack. Use 2–64 characters, starting with a lowercase letter. Subsequent characters can be lowercase letters, digits, underscores or hyphens. The prefix `legacy-` is reserved.
+
+If you see `manifest_key_typo_suspected`, check for a top-level key such as `contributions`, `contribution` or `mechanics`. This warning allows installation to continue.
+
+The report lists detected capabilities in `contributions` and the required trust level in `trust_tier`. A `source` of `explicit` means the entry came from the array. An `implicit` entry comes from existing plugin, path or profile settings.
+
+### Describe a relic · `kind: "content"`
+
+Open the [manifest](../../plugins/examples/views-demo/plugin.json) and [Sun Relic record](../../plugins/examples/views-demo/content/relics/sun_relic.json). The manifest defines a type named `relic`. This shortened record describes a rare relic with two charges left.
+
+```json
+{
+  "id": "sun_relic",
+  "name": "Sun Relic",
+  "rarity": "rare",
+  "charges": 2
+}
+```
+
+Change `charges` to 1 to show one remaining charge. A data declaration **executes no mechanics**. Spending a charge automatically requires game logic.
+
+| Manifest field | How the example uses it |
+|---|---|
+| `content_kind`, `schema_version` | Names the type `relic` and uses format version 1 |
+| `directory` | Stores one JSON file per relic under `content/relics` |
+| `record_id_field` | Identifies each relic by `id` even when its name changes |
+| `keys`, `required_keys` | Keeps declared fields only. Both `id` and `name` are required |
+| `enums` | Restricts `rarity` to `common` or `rare` |
+| `ref_fields` | Allows references to built-in types or custom types declared in this pack |
+
+Inspect the actual fields with this command.
+
+```bash
+python scripts/content_contract.py describe-schema --module plugins/examples/views-demo relic
+```
+
+Each record can occupy up to 256 KiB. Each type allows up to 1,000 records, 64 keys and 8 reference fields. Each enum allows 32 values of up to 64 characters each. The names `base`, `overrides` and `kind` are reserved.
+
+### Show the relic on a character sheet · `kind: "views"`
+
+The [same example](../../plugins/examples/views-demo/README_EN.md) shows the relic in two places. The `templates` define the cards. The `views` bindings choose where to display them. Both cards read from `pack:views-demo:relic`.
+
+- `compendium_entry` previews the card on the module detail page.
+- `character_sheet_block` shows it on the character sheet during play.
+
+**Does the card appear only in preview?** Check `in_game_mounted` in `game_views`. Only surfaces marked `true` appear during play. These are the character sheet, `action_bar`, `ledger_card` and `choice_dialog`.
+
+Views use [built-in components](VIEWS_CONTRACT_EN.md) and need no execution permission. The browser never runs pack code.
+
+### Let a player take an action · `kind: "mechanics"`
+
+Only `core:dnd2024` currently runs sandbox mechanics in play. Other rulesets may pass file validation but will neither offer these actions nor apply their effects.
+
+1. Follow the [mechanics example](../../plugins/examples/mechanics-demo/). Provide a `.wasm` file, its `entry` path and `sha256` digest. Declare `mechanics.execute`.
+2. Enable the pack on a server with `wasmtime` installed. The user must confirm separately. The `notify` policy prompts users about updates.
+3. Return available actions from `available_actions`. An action without its own view appears in the `action_bar` unless already displayed. Actions with no required parameters get buttons. An action that requires a target displays only its name until you provide an input view.
+
+The server rechecks every action. `derive` and `available_actions` read data, `resolve` handles actions and `on_event` responds to events. The sandbox sees only a filtered snapshot and its own state, with no file, network or clock access. Random draws use `df.rng_i32` and are recorded. The host applies allowed effects as a batch.
+
+For `mechanics_enable_confirmation_required`, check for `confirm_sandbox: true` in the enable request. For `mechanics_host_unavailable`, check the server’s `wasmtime` installation. See the [sandbox interface](MECHANICS_ABI_EN.md) for details.
+
+### Variants and patches
+
+Suppose you want a wolf with more hit points.
+
+- **Keep the wolf and add a stronger pack leader.** Create a record with `base` pointing to the wolf and list differences in `overrides`. Custom types use `variant` to declare allowed keys and overrides.
+- **Change the existing wolf.** Target its record with `definition_patch`. Disabling the patch restores the original definition. The source file stays intact.
+
+The host expands variants first and applies patches in dependency and priority order. All six built-in types above support patches. Custom types opt in through `composition` with `patch_fields`, `patch_operations` and an optional `target`.
+
+#### What goes in a patch?
+
+Set `target` and `patches` on the `definition_patch` entry. Each patch needs the following fields.
+
+| Field | Purpose |
+|---|---|
+| `patch_id` | Identifies this patch |
+| `target_ref` | Locates the record by `source_kind`, `source_id`, `kind` and `id` |
+| `expected` | Checks the target’s `schema_version` or `digest` to avoid editing the wrong version |
+| `operations` | Replace with `set`, delete with `unset`, add a unique value with `append_unique` or remove one with `remove_value` |
+
+Only permitted top-level fields can change. Nested objects cannot be merged and required fields cannot be deleted.
+
+#### Why does preview block installation?
+
+1. For cross-pack edits, declare the target and its `minimum_version` in `requires.plugins`. Check that the target is enabled and meets the version requirement.
+2. Check `target_ref` if a record is missing. Use `optional: true` only when a missing target is acceptable. Skipped patches appear in `definition_composition.excluded_optional_patches`. Explicit dependencies still have to match.
+3. Check for missing `expected` or unsupported fields. Compare `definition_composition` in the preview and CLI report.
+
+#### Why does the game differ from the file?
+
+- **Custom records**. Module details and `/api/modules/{id}/resources` show raw data from one pack. In-game views targeting `pack:<id>:<kind>` can show the result after variants and patches.
+- **Monsters**. Encounter pricing, scenes and combat share the updated values. Lookup checks adventure-local records, the owning module, other modules and finally `core:srd`.
+- **Items**. To change a built-in item’s name or description, point `ruleset_item_ref` to existing equipment. A reward with the same ID cannot overwrite it by accident. Item patches cannot change armor class or weapon damage.
+- **Spells**. Put a `"kind": "spell"` record in a `ruleset_catalogs` directory. Spells cannot use `base` or be declared as a custom type. Use `class:<id>` in `class_refs` and a pack-specific `source_ref`. Replace or remove `effect` as a whole. Removing it disables automatic resolution.
+
+During character creation, spells are looked up in enabled modules by module ID, then in the built-in catalog. In a game the adventure’s module takes priority. Once selected, a third-party spell keeps its origin in `spell_sources`. If you see `spell_source_unavailable`, re-enable the original pack. A spell with the same ID cannot take its place.
+
+If manual file edits break validation, the host logs a warning and falls back to the unpatched catalog. Check the logs and revalidate the edited pack.
+
+### Set version requirements
+
+Use `compatible_rulesets` to help players filter the store. Use `requires.rulesets` when the pack needs a particular runtime.
+
+This `plugin.json` fragment requires exactly runtime version 1 and checks monsters against format version 1. The two versions are independent.
+
+```json
+{
+  "requires": {
+    "rulesets": [
+      { "id": "core:dnd2024", "minimum_version": 1, "maximum_version": 1 }
+    ]
+  },
+  "kind_schema_versions": { "monster": 1 }
+}
+```
+
+- **Runtime version**. Bounds are positive integers and include both endpoints. The minimum defaults to 1. Omit the maximum for an open upper bound. These limits apply only to `requires.rulesets`. Plugin dependencies, adventure `required_runtime` and save bindings have separate rules.
+- **Record format**. `kind_schema_versions` accepts up to 32 types with positive integer versions. Omitted entries use the current host format. Built-in types use the first required runtime or the default. Custom types must match their declared `schema_version`.
+
+| Preview message | What to check |
+|---|---|
+| `ruleset_runtime_missing` | Check installation and minimum runtime version |
+| `ruleset_runtime_version_above_maximum` | Test compatibility with the newer runtime before raising the ceiling |
+| `kind_schema_version_kind_unknown` or `kind_schema_version_kind_unsupported` | Check spelling and runtime support |
+| `kind_schema_version_unsupported` or `kind_schema_version_conflict` | Check the host or custom format version |
+| `deprecated_implicit_ruleset_minimum_version` or `deprecated_implicit_content_schema_version` | Installation can continue. Specify the missing version explicitly |
+
+### Why is my save read-only after a pack update?
+
+If you can open the game but cannot advance a turn, check whether a pack used by the save was disabled, removed or updated. **Restore and enable the original version with its original content** to clear this lock automatically.
+
+On the first write, the game records the version and digest of enabled packs relevant to the game's ruleset in `modules["content_pack_lock"]`. It omits this entry when no packs apply.
+
+- Changes to pack versions, catalogs, `content` records, `definition_patch` or `mechanics` declarations can make the save read-only.
+- Edits limited to README files, views or translations, host upgrades and enabling unrelated packs do not trigger this lock.
+
+#### Adopt the new content as GM
+
+1. If a write returns HTTP 409 `RUN_READ_ONLY`, inspect `content_pack_lock.diffs`. Use `GET /api/games/{game_key}/content-pack-lock` to review the changes.
+2. To adopt the current content for this save, send `POST /api/games/{game_key}/content-pack-lock/restamp` with the header `X-TRPG-Confirm: true`. Set `expected_fingerprint` in the JSON body to the `stamp_fingerprint` returned by the previous request.
+3. HTTP 409 `STALE_GUARD` means the record changed. Review the differences again. For HTTP 403, check GM access and the confirmation header.
 
 ## B. Tool Plugin
 

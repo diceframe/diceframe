@@ -55,6 +55,20 @@ E2_NOT_COMBAT_REFS = (
 SPECIES_NARRATIVE_NOT_COMBAT_REFS = (
     "spell:dancing_lights", "spell:druidcraft", "spell:thaumaturgy",
 )
+S5_COMBAT_REFS = (
+    "spell:comprehend_languages", "spell:detect_evil_and_good",
+    "spell:detect_poison_and_disease", "spell:knock", "spell:rope_trick",
+    "spell:meld_into_stone", "spell:secret_chest", "spell:stone_shape",
+)
+S5_NOT_COMBAT_REFS = (
+    "spell:elementalism", "spell:mage_hand", "spell:message",
+    "spell:create_or_destroy_water", "spell:floating_disk",
+    "spell:purify_food_and_drink", "spell:darkvision",
+    "spell:create_food_and_water", "spell:tongues",
+    "spell:water_breathing", "spell:water_walk", "spell:private_sanctum",
+    "spell:heroes_feast", "spell:instant_summons",
+    "spell:magnificent_mansion", "spell:demiplane",
+)
 
 
 @pytest.fixture(scope="module")
@@ -74,7 +88,7 @@ def _sheet(runtime: Dnd2024Runtime) -> dict[str, Any]:
     for ref in (
         ADJUDICATION_REFS + S2_COMBAT_REFS + S2_NOT_COMBAT_REFS
         + E1_COMBAT_REFS + E1_NOT_COMBAT_REFS + E2_NOT_COMBAT_REFS
-        + SPECIES_NARRATIVE_NOT_COMBAT_REFS
+        + SPECIES_NARRATIVE_NOT_COMBAT_REFS + S5_COMBAT_REFS + S5_NOT_COMBAT_REFS
     ):
         if ref not in refs:
             refs.append(ref)
@@ -319,10 +333,11 @@ def test_combat_available_spells_include_only_supported_adjudications(runtime, b
         "spell:speak_with_animals", "spell:speak_with_plants",
         "spell:find_traps", "spell:disguise_self", "spell:arcane_lock",
         "spell:locate_object", "spell:mislead", "spell:project_image",
+        *S5_COMBAT_REFS,
     }
-    for ref in S2_COMBAT_REFS + E1_COMBAT_REFS:
+    for ref in S2_COMBAT_REFS + E1_COMBAT_REFS + S5_COMBAT_REFS:
         assert ref in adjudications
-    for ref in S2_NOT_COMBAT_REFS + E1_NOT_COMBAT_REFS + E2_NOT_COMBAT_REFS:
+    for ref in S2_NOT_COMBAT_REFS + E1_NOT_COMBAT_REFS + E2_NOT_COMBAT_REFS + S5_NOT_COMBAT_REFS:
         assert ref not in adjudications
     for ref in E1_COMBAT_REFS:
         assert adjudications[ref]["target_kind"] == "self"

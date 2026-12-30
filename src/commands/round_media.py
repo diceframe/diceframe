@@ -235,7 +235,11 @@ async def infer_storyboard_draft_background(
             return
 
         current = media.registry.get(game_key)
-        if current is None or current.run_id != expected_run_id:
+        if (
+            current is None
+            or current.run_id != expected_run_id
+            or (callable(getattr(current, "run_writable", None)) and not current.run_writable())
+        ):
             return
         entry = next(
             (
@@ -422,7 +426,11 @@ async def generate_scene_image_background(
 ) -> None:
     try:
         current = media.registry.get(game_key)
-        if current is None or current.run_id != expected_run_id:
+        if (
+            current is None
+            or current.run_id != expected_run_id
+            or (callable(getattr(current, "run_writable", None)) and not current.run_writable())
+        ):
             return
         if not any(
             log_round(item, -1) == round_number
@@ -496,7 +504,11 @@ async def generate_scene_image_background(
             # before writing the draft so an old analysis cannot attach
             # itself to a newer narrative.
             current = media.registry.get(game_key)
-            if current is None or current.run_id != expected_run_id:
+            if (
+                current is None
+                or current.run_id != expected_run_id
+                or (callable(getattr(current, "run_writable", None)) and not current.run_writable())
+            ):
                 return
             entry = next(
                 (
@@ -586,7 +598,11 @@ async def generate_scene_image_background(
         # 重开/重置可能发生在生图 await 期间。旧任务不得写入新一局，
         # 同一局的 swipe 也可能已经删除或替换目标回合。
         current = media.registry.get(game_key)
-        if current is None or current.run_id != expected_run_id:
+        if (
+            current is None
+            or current.run_id != expected_run_id
+            or (callable(getattr(current, "run_writable", None)) and not current.run_writable())
+        ):
             return
         entry = next(
             (

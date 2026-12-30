@@ -73,9 +73,18 @@ E2_IDS = frozenset({
 })
 SPECIES_NARRATIVE_IDS = frozenset({"dancing_lights", "druidcraft", "thaumaturgy"})
 E3_IDS = frozenset({"wish"})
+S5_IDS = frozenset({
+    "elementalism", "mage_hand", "message", "comprehend_languages",
+    "create_or_destroy_water", "detect_evil_and_good",
+    "detect_poison_and_disease", "floating_disk", "purify_food_and_drink",
+    "darkvision", "knock", "rope_trick", "create_food_and_water",
+    "meld_into_stone", "tongues", "water_breathing",
+    "water_walk", "private_sanctum", "secret_chest", "stone_shape",
+    "heroes_feast", "instant_summons", "magnificent_mansion", "demiplane",
+})
 PG_IDS = frozenset({"plant_growth"})
 ALL_ADJUDICATION_IDS = (
-    frozenset(ADJUDICATION_IDS) | S2_IDS | E1_IDS | E2_IDS | SPECIES_NARRATIVE_IDS | GNOME_IDS | COMM_IDS | E3_IDS | PG_IDS
+    frozenset(ADJUDICATION_IDS) | S2_IDS | E1_IDS | E2_IDS | SPECIES_NARRATIVE_IDS | GNOME_IDS | COMM_IDS | E3_IDS | S5_IDS | PG_IDS
 )
 
 
@@ -274,12 +283,12 @@ def test_scope_explicit_entry_and_resolve_intent(bundle, wizard) -> None:
     )
     assert fallback.kind == UNSUPPORTED
     assert fallback.code == SPELL_NOT_DECLARED_FOR_FIELD
-    message = classify(
-        {"type": "cast_spell", "spell_ref": "spell:message"},
+    guidance = classify(
+        {"type": "cast_spell", "spell_ref": "spell:guidance"},
         adjudication_spells=ids, **kwargs,
     )
-    assert message.kind == UNSUPPORTED
-    assert message.code == SPELL_NOT_DECLARED_FOR_FIELD
+    assert guidance.kind == UNSUPPORTED
+    assert guidance.code == SPELL_NOT_DECLARED_FOR_FIELD
     resolve = classify(
         {"type": RESOLVE_INTENT_TYPE, "adjudication_id": "sa_x"},
         adjudication_spells=ids, **kwargs,

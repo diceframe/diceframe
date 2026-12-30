@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "water_walk"
+  },
+  "fields": {
+    "hint": "Grants willing creatures within 30 ft movement across any liquid surface (water, acid, mud, snow, quicksand, lava — lava heat still damages) for 1 hour (ritual option). Affected targets use a Bonus Action to pass from surface into liquid and back; falling in drops it below surface. Original text allows 10 creatures; declaration chips cap at 8 — list extras in your reply."
+  }
+}

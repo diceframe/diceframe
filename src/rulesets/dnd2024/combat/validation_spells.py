@@ -32,7 +32,7 @@ from .polymorph import carries_form_ref, validate_form_target
 from .summoning import has_summon_cast_input, validate_summon_cast
 from .spell_constructs import validate_construct_cast
 from .preserve_remains import has_preserve_cast_input, validate_preserve_cast
-from .revive_window import revive_window_refusal
+from .revive_window import revive_remains_refusal, revive_window_refusal
 from .adjudication_spells import (
     REFUSAL_MODIFIER_KEYS,
     AdjudicationCombatRefusal,
@@ -186,6 +186,9 @@ class CombatValidationSpellsMixin:
                     raise CombatIntentError("revive spells target players only")
                 if "dead" not in target.get("conditions", {}):
                     raise CombatIntentError("revive spells require a dead target")
+                remains_refusal = revive_remains_refusal(combat, target_id)
+                if remains_refusal:
+                    raise CombatIntentError(remains_refusal[1], code=remains_refusal[0])
                 max_dead = effect.get("max_dead_minutes")
                 if isinstance(max_dead, int) and not isinstance(max_dead, bool):
                     # S0-SP revive：有效死亡时长要扣掉遗体防腐暂停的分钟数。

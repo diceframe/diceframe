@@ -26,7 +26,7 @@ from src.engine.game_instance import GameInstance, GameState
 from src.engine.game_registry import GameRegistry
 from src.engine.health import record_health_event
 from src.engine.module_state import ModuleStateError
-from src.engine.modules import checks, media, room_access
+from src.engine.modules import checks, media, room_access, run_finale
 from src.compat.saves import normalize_save_payload
 from src.compat.save_paths import save_path
 from src.localization.messages import t
@@ -235,74 +235,97 @@ async def save(registry: GameRegistry, instance: GameInstance) -> None:
         except (OSError, ValueError, json.JSONDecodeError):
             persisted_run_id = None
 
-    replace_history = False
-    if persisted_run_id is not None:
-        replace_history = persisted_run_id != instance.run_id
+    should_prepare_save = (
+        module_hooks.admin_write_depth(instance) == 0
+        and (module_hooks.non_admin_write_depth(instance) > 0 or not target_state.exists())
+        and instance.state != GameState.ENDED
+        and run_finale.writable(instance)
+    )
+    added_module_keys: set[str] = set()
+    if should_prepare_save:
+        modules_before = (
+            set(instance.modules.keys())
+            if isinstance(getattr(instance, "modules", None), dict)
+            else set()
+        )
+        module_hooks.run(module_hooks.SAVE_BEFORE_PERSIST, instance)
+        if isinstance(getattr(instance, "modules", None), dict):
+            added_module_keys = set(instance.modules.keys()) - modules_before
 
-    # If this is the same run, make sure any pending promotion completes BEFORE appending;
-    # let OSError propagate to fail closed!
-    if not replace_history and persisted_run_id:
-        _promote_pending_chatlog(sp, persisted_run_id)
+    try:
+        replace_history = False
+        if persisted_run_id is not None:
+            replace_history = persisted_run_id != instance.run_id
 
-    pending: Path | None = None
-    persisted_count = 0
-    old_chatlog_bytes: bytes | None = None
-    if replace_history:
-        # Preserve old run's chatlog for backup recovery before switching
-        if persisted_run_id:
-            old_source = resolve_chatlog_path(sp, persisted_run_id)
-            if old_source.exists():
+        # If this is the same run, make sure any pending promotion completes BEFORE appending;
+        # let OSError propagate to fail closed!
+        if not replace_history and persisted_run_id:
+            _promote_pending_chatlog(sp, persisted_run_id)
+
+        pending: Path | None = None
+        persisted_count = 0
+        old_chatlog_bytes: bytes | None = None
+        if replace_history:
+            # Preserve old run's chatlog for backup recovery before switching
+            if persisted_run_id:
+                old_source = resolve_chatlog_path(sp, persisted_run_id)
+                if old_source.exists():
+                    try:
+                        old_chatlog_bytes = old_source.read_bytes()
+                    except OSError:
+                        logger.warning("Failed to read old run chatlog: %s", old_source)
+                        old_chatlog_bytes = None
+                else:
+                    old_chatlog_bytes = b""
+
+                old_per_run = _run_chatlog_path(sp, persisted_run_id)
+                if old_per_run is not None and not old_per_run.exists() and old_chatlog_bytes is not None:
+                    try:
+                        _atomic_write_bytes(old_per_run, old_chatlog_bytes)
+                    except OSError:
+                        logger.warning("Failed to persist per-run chatlog for the old run: %s", old_per_run)
+
+            # Run switch commit protocol: state.json is the single commit point.
+            # 1. write the new run's full history to a run-tagged pending file
+            #    (old state.json + chatlog.jsonl stay a consistent pair);
+            # 2. atomically replace state.json (now names the new run_id);
+            # 3. promote the pending file over chatlog.jsonl. If we crash between
+            #    2 and 3, load()/save() roll forward by run_id match, so the old
+            #    run's chatlog.jsonl is never read as the new run's history.
+            pending = _pending_chatlog_path(sp, instance.run_id)
+            if pending is not None:
+                entries = list(instance.log)
+                persisted_count = len(entries)
+                lines = "\n".join(json.dumps(entry, ensure_ascii=False) for entry in entries)
+                # Atomic write: a torn pending file must never become the source of
+                # truth if state.json is committed next.
+                _atomic_write_text(pending, lines + ("\n" if lines else ""))
+        else:
+            _append_chatlog(registry, instance)
+
+        data = instance.to_dict()
+        tmp = sp.with_name("state.tmp.json")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        # Update state.backup.json and chatlog.backup.jsonl without unlinking sp!
+        if sp.exists():
+            backup_tmp = backup.with_name("state.backup.tmp.json")
+            backup_tmp.write_bytes(sp.read_bytes())
+            backup_tmp.replace(backup)
+            if old_chatlog_bytes is not None:
                 try:
-                    old_chatlog_bytes = old_source.read_bytes()
+                    backup_chat_tmp = sp.with_name("chatlog.backup.tmp.jsonl")
+                    backup_chat_tmp.write_bytes(old_chatlog_bytes)
+                    backup_chat_tmp.replace(sp.with_name("chatlog.backup.jsonl"))
                 except OSError:
-                    logger.warning("Failed to read old run chatlog: %s", old_source)
-                    old_chatlog_bytes = None
-            else:
-                old_chatlog_bytes = b""
+                    logger.warning("Failed to back up old chatlog: %s", sp.with_name("chatlog.backup.jsonl"))
 
-            old_per_run = _run_chatlog_path(sp, persisted_run_id)
-            if old_per_run is not None and not old_per_run.exists() and old_chatlog_bytes is not None:
-                try:
-                    _atomic_write_bytes(old_per_run, old_chatlog_bytes)
-                except OSError:
-                    logger.warning("Failed to persist per-run chatlog for the old run: %s", old_per_run)
-
-        # Run switch commit protocol: state.json is the single commit point.
-        # 1. write the new run's full history to a run-tagged pending file
-        #    (old state.json + chatlog.jsonl stay a consistent pair);
-        # 2. atomically replace state.json (now names the new run_id);
-        # 3. promote the pending file over chatlog.jsonl. If we crash between
-        #    2 and 3, load()/save() roll forward by run_id match, so the old
-        #    run's chatlog.jsonl is never read as the new run's history.
-        pending = _pending_chatlog_path(sp, instance.run_id)
-        if pending is not None:
-            entries = list(instance.log)
-            persisted_count = len(entries)
-            lines = "\n".join(json.dumps(entry, ensure_ascii=False) for entry in entries)
-            # Atomic write: a torn pending file must never become the source of
-            # truth if state.json is committed next.
-            _atomic_write_text(pending, lines + ("\n" if lines else ""))
-    else:
-        _append_chatlog(registry, instance)
-
-    data = instance.to_dict()
-    tmp = sp.with_name("state.tmp.json")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-
-    # Update state.backup.json and chatlog.backup.jsonl without unlinking sp!
-    if sp.exists():
-        backup_tmp = backup.with_name("state.backup.tmp.json")
-        backup_tmp.write_bytes(sp.read_bytes())
-        backup_tmp.replace(backup)
-        if old_chatlog_bytes is not None:
-            try:
-                backup_chat_tmp = sp.with_name("chatlog.backup.tmp.jsonl")
-                backup_chat_tmp.write_bytes(old_chatlog_bytes)
-                backup_chat_tmp.replace(sp.with_name("chatlog.backup.jsonl"))
-            except OSError:
-                logger.warning("Failed to back up old chatlog: %s", sp.with_name("chatlog.backup.jsonl"))
-
-    tmp.replace(sp)
+        tmp.replace(sp)
+    except BaseException:
+        if added_module_keys and isinstance(getattr(instance, "modules", None), dict):
+            for key in added_module_keys:
+                instance.modules.pop(key, None)
+        raise
 
     if pending is not None:
         # state.json is committed: the cursor now describes the new run.
@@ -588,7 +611,7 @@ async def recover_all(registry: GameRegistry) -> list[GameInstance]:
                         break
             game_key = tuple(parts[:3])
             instance = await load(registry, game_key)
-            if instance and not instance.run_writable():
+            if instance and (instance.state == GameState.ENDED or not run_finale.writable(instance)):
                 # Frozen preparation / ended archive stays registered and
                 # readable; never normalize its source phase or schedule it.
                 continue

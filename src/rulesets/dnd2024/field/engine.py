@@ -47,7 +47,11 @@ from ..combat.invocation_effects import cast_route_refusal
 from ..combat.ongoing_effects import drop_world_clock_conditions
 from ..combat.primitives import CombatIntentError, actor_kind, world_minutes
 from ..combat.check_modes import condition_flags
-from ..combat.revive_window import effective_dead_minutes, revive_window_refusal
+from ..combat.revive_window import (
+    effective_dead_minutes,
+    revive_remains_refusal,
+    revive_window_refusal,
+)
 from ..combat.reducer_common import canonical_actor_character
 from ..features.attack_declarations import validate_uses
 from ..features.combat import species_capability_projection
@@ -1014,6 +1018,9 @@ class Dnd2024FieldMixin:
             conditions = self._canonical_for_actor(instance, target_id).get("conditions") or {}
             if "dead" not in conditions:
                 raise CombatIntentError(f"{spell_name} requires a dead ally")
+            remains_refusal = revive_remains_refusal(combat, target_id)
+            if remains_refusal:
+                raise _FieldRefusal(remains_refusal[0], remains_refusal[1])
             max_dead = effect.get("max_dead_minutes") if isinstance(effect, dict) else None
             if max_dead is None:
                 max_dead = revive.get("max_dead_minutes")

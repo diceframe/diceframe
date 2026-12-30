@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "comprehend_languages"
+  },
+  "fields": {
+    "hint": "持续 1 小时、非专注（可仪式：施法时间加 10 分钟、不占法术位）。施法者听懂听到或看到手语的字面含义，以及触摸表面上的文字（约 1 分钟读一页）。GM：在对话中给出平白字面意思；本法术不能破解符号、密码或密文。"
+  }
+}

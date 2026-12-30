@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "water_breathing"
+  },
+  "fields": {
+    "hint": "Grants willing creatures within 30 ft the ability to breathe underwater for 24 hours while keeping their normal respiration (ritual option). Original text allows up to 10 creatures; declaration chips are capped at 8 by schema — record any remaining named targets from your reply. Note all beneficiaries in your answer."
+  }
+}

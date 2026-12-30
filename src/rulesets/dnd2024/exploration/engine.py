@@ -49,7 +49,7 @@ from src.rulesets.dnd2024.combat.action_adapter import (
 )
 from src.rulesets.dnd2024.combat.catalog import Dnd2024CombatCatalog
 from src.rulesets.dnd2024.combat.check_modes import condition_flags
-from src.rulesets.dnd2024.combat.revive_window import revive_window_refusal
+from src.rulesets.dnd2024.combat.revive_window import revive_remains_refusal, revive_window_refusal
 from src.rulesets.dnd2024.combat.conditions import (
     worn_item_expired_codes,
     world_clock_expired_codes,
@@ -664,6 +664,9 @@ class Dnd2024ExplorationEngine:
             conditions = self._canonical_of(instance, target_id).get("conditions") or {}
             if "dead" not in conditions:
                 raise ExplorationIntentError(f"{spell_name} requires a dead ally")
+            remains_refusal = revive_remains_refusal(state.get("combat") or {}, target_id)
+            if remains_refusal:
+                raise ExplorationIntentError(remains_refusal[1], code=remains_refusal[0])
             max_dead = effect.get("max_dead_minutes") if isinstance(effect, dict) else None
             if max_dead is None:
                 max_dead = revive.get("max_dead_minutes")

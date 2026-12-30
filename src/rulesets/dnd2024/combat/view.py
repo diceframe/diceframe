@@ -1264,11 +1264,13 @@ class CombatViewMixin(CombatFormViewMixin):
                 "name": str(self._companion(instance, companion_id).get("name") or companion_id),
                 "is_dead": "dead" in view.get("conditions", {}),
             })
-        for summon_id in sorted(self._active_summons(instance)):
-            actor_id = str(self._active_summons(instance)[summon_id]["actor_id"])
+        for summon_id, record in sorted(self._active_summons(instance).items()):
+            actor_id = str(record["actor_id"])
             view = self._actor_view(instance, combat, actor_id)
             targets.append({
                 "actor_id": view["actor_id"], "kind": "summon", "side": "party",
+                "owner_actor_id": str(record.get("owner_actor_id") or ""),
+                "source_spell_ref": str(record.get("source_spell_ref") or ""),
                 "hp": view["hp"], "max_hp": view["max_hp"],
                 "position": self._position(combat, view["actor_id"]),
                 "name": str(view.get("name") or summon_id),

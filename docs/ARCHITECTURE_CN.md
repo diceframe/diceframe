@@ -88,6 +88,7 @@ service 之间互相 import 形成环
 | 世界时间 / 定时事件 | `src/engine/world_events.py` | `world_state.scheduled_events` | WorldState |
 | 长期记忆 | `src/memory/delta.py` | `src/engine/memory_outbox.py` | MemoryStore |
 | D&D 2024 Runtime | `src/rulesets/dnd2024/runtime.py` | 各 domain | D&D Runtime |
+| CoC 7e 进阶 | `src/rulesets/coc7/runtime.py` | `Coc7AdvancedRuntime` | `coc7:advanced` v1 |
 | D&D 战斗 | `src/rulesets/dnd2024/combat/` | validate / resolve / reducer | D&D Combat State |
 | D&D Campaign / Session 0 | `src/rulesets/dnd2024/campaign/` | EventBatch / reducer | D&D Ruleset State |
 | D&D 角色 | `src/rulesets/dnd2024/character/` | ruleset character lifecycle | `ruleset_character` |
@@ -2969,7 +2970,8 @@ src/rulesets/
 ```text
 RulesetRuntimeRegistry
 ├─ LegacyRulesetAdapter
-└─ Dnd2024Runtime
+├─ Dnd2024Runtime
+└─ Coc7AdvancedRuntime
 ```
 
 规则 template 的 binding：
@@ -5071,6 +5073,8 @@ registry 再加一个 if
 
 `src/plugin_host/views/` 是规则中立的声明式视图层（11 个组件词表与 8 个标准表面，含 `manifest.py`、`template.py`、`vocabulary.py`、`locales.py`、`render.py`，零 ruleset/webui/wasmtime 依赖；见 [VIEWS_CONTRACT_CN.md](plugins/VIEWS_CONTRACT_CN.md)）。`src/webui/services/view_projection.py` 经 `GET /api/modules/{module_id}/views`（`src/webui/routes/modules.py`）与 `GET /api/games/{game_key}/views`（`src/webui/routes/games.py`）提供服务端只读投影，统一执行 `owner|gm|player` 可见性裁剪、i18n 解析与查看者动作再鉴权，并在对局视图接口中将静态 `views` 贡献与 `mechanics` 的 `derive` / `available_actions` / `actions[].view` 合并输出。前端 V3（`frontend-v3/src/features/views/`）由 `ViewNode.vue` / `ViewSurface.vue` 仅按固定组件词表渲染、不在浏览器执行包代码；对局内通过 `game/GameSurfaceHost.vue` 挂载各标准表面，由 `game/useGameViews.ts` 按 `(gameKey, language, revision)` 将多个表面宿主合并为单次全量 `GET /api/games/{game_key}/views` 请求（避免按表面放大沙箱调用），动作点击统一提交到 `POST /api/games/{game_key}/intents` 并经 `game/gameViewsBus.ts` 推进视图 revision。
 
+对局中实际挂载的表面以 `in_game_mounted` 为准。模组详情读取单包记录，对局投影则可读取变体展开、补丁应用后的自定义记录。
+
 ---
 
 # 37. Bot / Channel Adapter 边界
@@ -5999,6 +6003,7 @@ inventory
 ```text
 core:legacy
 core:dnd2024
+coc7:advanced
 ```
 
 这是一种有意的 compatibility architecture。
@@ -6135,6 +6140,7 @@ flowchart TB
       RS[Ruleset Runtime Registry]
       LEG[core:legacy]
       DND[core:dnd2024]
+      COC7[coc7:advanced]
       ECO[Economy]
       CHECK[Checks / Dice]
       COMBAT[Combat Primitives]
@@ -6176,6 +6182,7 @@ flowchart TB
 
     RS --> LEG
     RS --> DND
+    RS --> COC7
 
     DND --> COMBAT
 

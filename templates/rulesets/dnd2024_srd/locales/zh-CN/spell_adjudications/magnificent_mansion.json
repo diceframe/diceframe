@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "magnificent_mansion"
+  },
+  "fields": {
+    "hint": "在 300 尺内出现一扇 5×10 尺闪亮入口门，通向异次元宅邸，持续 24 小时。只有施法者与施法时指定的生物可进入；施法者在 30 尺内可自由开关门（关闭时不可见）。GM：记录准入名单与门位置；宅内房间、陈设、饮食与隐形仆从按原文由 GM 裁定。"
+  }
+}

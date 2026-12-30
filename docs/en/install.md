@@ -4,6 +4,16 @@ English | [简体中文](../zh/install.md) · [Documentation](../README.md)
 
 Choose an installation below, then follow [First game](content-and-play.md#first-game). Before upgrading, read [application updates](updates.md), including the [AI configuration contract](updates.md#ai-configuration-contract).
 
+## Mobile App
+
+On a 64-bit ARM device (`arm64-v8a`) running Android 8.0 or later, open the [stable Android release](https://github.com/diceframe/diceframe-android/releases/latest). Download the `.apk` file under **Assets** and install it.
+
+Use the built-in engine to host a game on your phone. To continue a game on your computer, keep DiceFrame running there, open the app’s Control Center and connect to the remote host using an address your phone can reach. Remote games stay on the server.
+
+To keep playing after turning off your computer, check that both devices support **System → Settings → Cross-Device Handoff**. Transfer the latest save to your phone using an offline package, a direct LAN connection or WebDAV. Transfer it back before resuming on the computer to avoid conflicting changes.
+
+For source code and Android-specific issues, see [diceframe-android](https://github.com/diceframe/diceframe-android).
+
 ## Windows Portable
 
 Download the latest `DiceFrame-vX.Y.Z-windows-portable.zip` from [Releases](https://github.com/diceframe/diceframe/releases/latest), extract it, and run `DiceFrame.exe`. Open **System → Settings → Model API**, pick a built-in preset or add an AI provider with its name, API format, Base URL, API key, and model catalog, then open **System → Settings → Model Routing** to assign the main model, check planner, fallbacks, embedding, TTS, ASR, and image-generation roles.
@@ -82,10 +92,6 @@ npm run build:standalone
 ```
 
 See the [standalone WebUI deployment guide](https://diceframe.com/en/docs?doc=standalone) for Cloudflare Pages settings, backend HTTPS, the CORS allowlist, security guidance, and troubleshooting. Packaged Windows builds, Docker, and the server-served WebUI keep using the default same-origin mode and need no standalone configuration.
-
-## Mobile App
-
-DiceFrame offers a dedicated Android client. Its source lives in the [diceframe-mobile](https://github.com/diceframe/diceframe-mobile) repository and installers are published on its [Releases](https://github.com/diceframe/diceframe-mobile/releases) page; please direct usage questions, feature requests, and contributions there. Since 4.0.0 the minimum client version is 0.7.0, so older clients must upgrade first.
 
 ## Docker
 
