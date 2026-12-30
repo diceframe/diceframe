@@ -431,3 +431,20 @@ def test_balor_ally_teleport_is_sighted_by_the_balor_and_measured_from_the_ally(
     assert rejected["ok"] is False
     assert "not visible" in str(rejected.get("error") or "")
 
+
+def test_availability_projects_willing_ally_targets_within_distance() -> None:
+    engine, instance = _instance()
+    balor = _enemy(_action("Teleport", BALOR_TELEPORT), enemy_id="balor", position=30)
+    near = _enemy(enemy_id="near-demon", position=35)
+    far = _enemy(enemy_id="far-demon", position=55)
+    _start(engine, instance, [balor, near, far])
+
+    visible = [
+        entry for entry in engine.available_intents(instance, "gm")
+        if entry.get("type") == "teleport"
+    ]
+    assert len(visible) == 1
+    assert visible[0]["willing_ally_within_ft"] == 10
+    assert visible[0]["targets"] == ["enemy:near-demon"]
+
+

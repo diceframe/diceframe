@@ -73,7 +73,7 @@ from .enemy_spellcasting_view import enemy_spellcasting_rows
 from .enemy_spellcasting_ai import automatic_enemy_spellcasting
 from .legendary_window_view import legendary_window_rows
 from .legendary_action_ai import automatic_legendary_action
-from .teleport_projection import attach_teleport_rows
+from .teleport_projection import attach_teleport_rows, companion_candidates
 from .spell_origin import cast_origins
 from .readiness import required_encounter_player_ids
 from .hit_triggers import HIT_TRIGGER_DECISION
@@ -651,8 +651,15 @@ class CombatAvailabilityMixin:
                         (declaration.get("distance") or {}).get("feet") or 0,
                     )
                     if declaration.get("willing_ally_within_ft") is not None:
-                        entry["willing_ally_within_ft"] = int(
-                            declaration["willing_ally_within_ft"],
+                        within = int(declaration["willing_ally_within_ft"])
+                        entry["willing_ally_within_ft"] = within
+                        entry["targets"] = companion_candidates(
+                            combat, actor, {"companions": {"within_ft": within}},
+                            roster=[
+                                str(t["actor_id"])
+                                for t in self._all_targets(instance, combat)
+                            ],
+                            view_of=lambda tid: self._actor_view(instance, combat, tid),
                         )
                 if kind == "save_action":
                     excluded = [
