@@ -36,6 +36,7 @@ _REWARD_CATEGORY_BY_ITEM_CATEGORY = {
     "tool": "misc",
     "key_item": "key_item",
 }
+_MAX_DESCRIPTION_CHARS = 500
 
 
 class RewardIntentError(ValueError):
@@ -85,6 +86,9 @@ def reward_intent_from_ref(
     ruleset_item_ref = str(record.get("ruleset_item_ref") or "")
     if ruleset_item_ref:
         intent["item_ref"] = ruleset_item_ref
+    description = str(record.get("description") or "").strip()
+    if description:
+        intent["description"] = description[:_MAX_DESCRIPTION_CHARS]
     return intent
 
 

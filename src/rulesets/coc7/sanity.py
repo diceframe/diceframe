@@ -126,7 +126,10 @@ def apply_coc7_sanity_loss(
     indefinite_threshold = max(1, day_start // 5)
 
     triggered = "none"
-    int_value = int((sheet.get("attributes") or {}).get("INT", 50) or 50)
+    from src.rulesets.coc7.creation import read_attribute
+
+    raw_int = read_attribute(sheet.get("attributes"), "INT", 50)
+    int_value = int(50 if isinstance(raw_int, bool) or raw_int is None else (raw_int or 50))
     int_check_used: dict[str, Any] | None = None
 
     if after_san <= 0:

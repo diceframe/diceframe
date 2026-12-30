@@ -39,14 +39,16 @@ def _find_skill(sheet: Mapping[str, Any], skill_key: str) -> dict[str, Any]:
                 "skill_name": str(row.get("name") or skill_key),
                 "threshold": threshold,
             }
-    from src.rulesets.coc7.creation import DEFAULT_SKILL_BASES
+    from src.rulesets.coc7.creation import DEFAULT_SKILL_BASES, read_attribute
 
     attrs = sheet.get("attributes") or {}
     base = DEFAULT_SKILL_BASES.get(target)
     if target == "own_language":
-        base = attrs.get("EDU")
-    elif target == "dodge" and type(attrs.get("DEX")) is int:
-        base = attrs["DEX"] // 2
+        base = read_attribute(attrs, "EDU")
+    elif target == "dodge":
+        dex = read_attribute(attrs, "DEX")
+        if type(dex) is int:
+            base = dex // 2
     if type(base) is not int:
         raise ValueError("unknown skill")
     return {"skill_key": target, "skill_name": target, "threshold": base}

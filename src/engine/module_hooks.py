@@ -118,6 +118,8 @@ TABLE_SPEECH = "table_speech"
 # Read-only combat turn view (combat_state / combat_active / initiative_order /
 # initiative_current); read with ``combat_view``.
 COMBAT_VIEW = "combat_view"  # dict | None
+# Read-only active opposing combatants list for generic scene tooling.
+COMBAT_ROSTER = "combat_roster"  # list[dict] | None
 # Portable adventure scene-image reference and the map-background selection.
 SCENE_IMAGE = "scene_image"  # dict | None
 MAP_BACKGROUND = "map_background"  # dict | None
@@ -327,3 +329,9 @@ def combat_view(instance: Any) -> dict[str, Any]:
     """A fresh combat turn view; neutral when no module projects one."""
     view = read_value(instance, COMBAT_VIEW)
     return {**neutral_combat_view(), **view} if view is not None else neutral_combat_view()
+
+
+def combat_roster(instance: Any) -> list[dict[str, Any]]:
+    """A fresh list of active opposing combatants; empty when none are projected."""
+    rows = read(instance, COMBAT_ROSTER)
+    return [dict(item) for item in rows if isinstance(item, dict)]

@@ -339,6 +339,35 @@ def _l5b_composition_error(
     return err
 
 
+def _has_applicable_rule_contribution(rt: Any, save_rt: str) -> bool:
+    """True when an unstamped pack contributes patches, catalogs, or mechanics affecting ``save_rt``."""
+    manifest = getattr(rt, "manifest", None)
+    if not isinstance(manifest, Mapping):
+        return False
+    reqs = _ruleset_reqs(manifest)
+    ruleset_matches = (not reqs) or (bool(save_rt) and save_rt in reqs)
+    raw_contribs = manifest.get("declared_contributions")
+    for entry in (raw_contribs if isinstance(raw_contribs, list) else []):
+        if not isinstance(entry, Mapping):
+            continue
+        kind = entry.get("kind")
+        if kind == "definition_patch" and _target_matches_save(entry.get("target"), save_rt):
+            return True
+        if kind == "mechanics":
+            target = entry.get("target")
+            if target is not None:
+                if _target_matches_save(target, save_rt):
+                    return True
+            elif ruleset_matches:
+                return True
+    catalogs = manifest.get("ruleset_catalogs")
+    if isinstance(catalogs, list) and any(str(item or "").strip() for item in catalogs) and ruleset_matches:
+        return True
+    if getattr(rt, "ruleset_catalogs_root", None) is not None and bool(getattr(rt, "ruleset_catalog_directories", None)) and ruleset_matches:
+        return True
+    return False
+
+
 def _environment_drift(instance: Any, stamped_pids: set[str]) -> list[dict[str, Any]]:
     from src.engine.modules.ruleset_runtime import bound_runtime_id
 
@@ -356,7 +385,7 @@ def _environment_drift(instance: Any, stamped_pids: set[str]) -> list[dict[str, 
         pid = str(manifest.get("id") or "")
         if not pid or pid in stamped_pids:
             continue
-        if _has_applicable_definition_patch(rt, save_rt):
+        if _has_applicable_rule_contribution(rt, save_rt):
             added_patches.append((pid, str(manifest.get("version") or "")))
     for pid, ver in sorted(added_patches):
         diffs.append({"id": pid, "change": "patch_added", "actual_version": ver})

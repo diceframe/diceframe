@@ -65,7 +65,7 @@ from src.rulesets.dnd2024.content.provider import (
     adventure_local_records,
 )
 from src.rulesets.dnd2024.content.rewards import reward_intents_from_outcome
-from src.rulesets.dnd2024.encounters import EncounterPricing, scene_card, scene_narrative_context
+from src.rulesets.dnd2024.encounters import EncounterPricing, scene_card
 import src.rulesets.dnd2024.encounters.preview as encounter_preview
 from src.rulesets.dnd2024.exploration import (
     EXPLORATION_INTENT_TYPES, Dnd2024ExplorationEngine,
@@ -1837,16 +1837,9 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
             instance, str(getattr(instance, "gm_uid", "") or ""), True,
         )
         director = self.director_proposal(instance, gameplay.get("campaign"))
-        event_ledger = ruleset_runtime.read_event_ledger(instance)
-        state["ruleset_authority"] = {
-            "runtime_id": self.runtime_id, "state_version": gameplay["state_version"],
-            "combat": gameplay["combat"],
-            "campaign": gameplay["campaign"],
-            "latest_event_batch": deepcopy(event_ledger[-1]) if event_ledger else None,
-            "director": director,
-            "policy": "Narrate resolved events only; never invent or mutate mechanics.",
-            **scene_narrative_context(gameplay.get("scene"), ruleset_runtime.read_state(instance), instance),
-        }
+        from src.rulesets.dnd2024.play.llm_projection import project_ruleset_authority
+
+        state["ruleset_authority"] = project_ruleset_authority(instance, self.runtime_id, gameplay, director)
         return state
 
     def character_narrative_profile(
@@ -2166,3 +2159,4 @@ def project_combat_view(instance: Any) -> dict[str, Any] | None:
 # Registered where the runtime is defined: any code path that can hold this
 # runtime also gets its combat view, with no dependency from src/engine.
 legacy_combat.register_combat_projector(Dnd2024Runtime.runtime_id, project_combat_view)
+legacy_combat.register_combat_roster_projector(Dnd2024Runtime.runtime_id, combat_view.project_combat_roster)

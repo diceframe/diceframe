@@ -73,8 +73,19 @@ def hosted_intent_choices(engine: Any, instance: Any, uid: str, *, limit: int = 
                 add(kind, capability_id=action["capability_id"], **({"target_id": target["actor_id"]} if target else {}))
         elif kind == "move":
             movement = int(action["movement_remaining"])
-            for distance in dict.fromkeys((5, -5, movement, -movement)):
-                add(kind, distance=distance)
+            state = ruleset_runtime.read_state(instance)
+            combat = state.get("combat") if isinstance(state, Mapping) else None
+            if isinstance(combat, Mapping) and combat.get("position_mode") == "grid":
+                from src.rulesets.dnd2024.combat.terrain import reachable_cells
+
+                cells = reachable_cells(combat, actor, budget_ft=movement, instance=instance)
+                for (tx, ty), _cost in sorted(cells.items()):
+                    if len(options) >= limit:
+                        break
+                    add(kind, target_cell={"x": int(tx), "y": int(ty)})
+            else:
+                for distance in dict.fromkeys((5, -5, movement, -movement)):
+                    add(kind, distance=distance)
     # Deduplicate equivalent operations while keeping the safe fallback first.
     result, seen = [], set()
     for intent in options:

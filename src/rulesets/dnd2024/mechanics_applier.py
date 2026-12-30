@@ -44,6 +44,7 @@ class _Actor:
     health: dict[str, Any]
     conditions_owner: dict[str, Any]
     resources: Mapping[str, Any] | None = None
+    sheet: dict[str, Any] | None = None
 
     @property
     def conditions(self) -> dict[str, Any]:
@@ -373,8 +374,22 @@ def _target_actor(staged: Any, target: Any) -> _Actor:
         players = getattr(staged, "players", None)
         if not isinstance(players, Mapping):
             raise ValueError("effect target player store is missing")
-        canonical = _player_sheet(players, raw_id)
-        actor = _character_actor(kind, raw_id, canonical) if canonical is not None else None
+        player = players.get(raw_id)
+        sheet = player.get("character_sheet") if isinstance(player, Mapping) else None
+        canonical = sheet.get("ruleset_character") if isinstance(sheet, Mapping) else None
+        base = _character_actor(kind, raw_id, canonical) if isinstance(canonical, Mapping) else None
+        actor = (
+            _Actor(
+                kind=base.kind,
+                raw_id=base.raw_id,
+                health=base.health,
+                conditions_owner=base.conditions_owner,
+                resources=base.resources,
+                sheet=sheet if isinstance(sheet, dict) else None,
+            )
+            if base is not None
+            else None
+        )
     elif kind == "companion":
         companions = _party_block(state).get("companions")
         companion = companions.get(raw_id) if isinstance(companions, Mapping) else None
@@ -413,12 +428,21 @@ def _effect_runtime() -> Any:
     return Dnd2024Runtime()
 
 
-def _apply_deal_damage(instance: Any, actor: _Actor, effect: Mapping[str, Any]) -> None:
+def _sync_actor_display(actor: _Actor) -> None:
+    if actor.sheet is not None:
+        from src.rulesets.dnd2024.character.health_display import sync_health_display
+
+        sync_health_display(actor.sheet, actor.conditions_owner)
+
+
+def _apply_deal_damage(
+    instance: Any, actor: _Actor, effect: Mapping[str, Any], *, runtime: Any = None,
+) -> None:
     amount = _strict_int(effect, "amount")
     damage_type = str(effect.get("damage_type") or "")
     target_id = f"{actor.kind}:{actor.raw_id}"
-    runtime = _effect_runtime()
-    engine = runtime._combat_engine(instance, locale=str(getattr(instance, "language", "") or ""))
+    resolved_runtime = runtime if runtime is not None else _effect_runtime()
+    engine = resolved_runtime._combat_engine(instance, locale=str(getattr(instance, "language", "") or ""))
     state = engine.read_state(instance)
     combat = state["combat"]
 
@@ -447,7 +471,7 @@ def _apply_deal_damage(instance: Any, actor: _Actor, effect: Mapping[str, Any]) 
 
     version = int(state.get("version", 0) or 0)
     intent = {"intent_id": f"mechanics-damage:{version}", "type": "mechanics.damage"}
-    result = runtime.apply_event_batch(instance, {
+    result = resolved_runtime.apply_event_batch(instance, {
         "batch_id": stable_batch_id(intent, version),
         "intent_id": intent["intent_id"], "intent_type": intent["type"],
         "expected_version": version, "result_version": version + 1,
@@ -470,6 +494,7 @@ def _apply_heal(actor: _Actor, effect: Mapping[str, Any]) -> None:
         conditions.pop("stable", None)
         if isinstance(conditions.get("death_saves"), dict):
             conditions["death_saves"] = {"successes": 0, "failures": 0}
+    _sync_actor_display(actor)
 
 
 def _condition_name(effect: Mapping[str, Any]) -> str:
@@ -486,11 +511,15 @@ def _apply_apply_condition(actor: _Actor, effect: Mapping[str, Any]) -> None:
         rounds = _strict_int(effect, "duration_rounds")
         meta["turns_remaining"] = rounds
     actor.conditions[condition] = meta
+    if condition == "dead":
+        _sync_actor_display(actor)
 
 
 def _apply_remove_condition(actor: _Actor, effect: Mapping[str, Any]) -> None:
     condition = _condition_name(effect)
     actor.conditions.pop(condition, None)
+    if condition == "dead":
+        _sync_actor_display(actor)
 
 
 def _resource_pool(actor: _Actor, effect: Mapping[str, Any]) -> dict[str, Any]:
@@ -544,14 +573,18 @@ _APPLIERS = {
 }
 
 
-def apply_dnd2024_effect(staged: Any, effect: Mapping[str, Any]) -> None:
+def apply_dnd2024_effect(
+    staged: Any, effect: Mapping[str, Any], *, runtime: Any = None,
+) -> None:
     """Apply one validated neutral effect to ``staged`` (raises ``ValueError``)."""
 
     if not isinstance(effect, Mapping):
         raise ValueError("effect must be an object")
     op = effect.get("op")
     if op == "deal_damage":
-        _apply_deal_damage(staged, _target_actor(staged, effect.get("target")), effect)
+        _apply_deal_damage(
+            staged, _target_actor(staged, effect.get("target")), effect, runtime=runtime,
+        )
         return
     handler = _APPLIERS.get(str(op or ""))
     if handler is None:
@@ -560,11 +593,11 @@ def apply_dnd2024_effect(staged: Any, effect: Mapping[str, Any]) -> None:
     handler(actor, effect)
 
 
-def dnd2024_effect_applier() -> Any:
+def dnd2024_effect_applier(runtime: Any = None) -> Any:
     """Return an ``EffectApplier`` callable for the staged transaction runner."""
 
     def apply(staged: Any, effect: Mapping[str, Any]) -> None:
-        apply_dnd2024_effect(staged, effect)
+        apply_dnd2024_effect(staged, effect, runtime=runtime)
 
     return apply
 

@@ -20,6 +20,13 @@ from ..item_condition import (
 _AUTHORING_NS = "rulesets.dnd2024.character.authoring"
 
 
+def _bundle(runtime: Any, locale: str, instance: Any = None) -> Any:
+    loader = getattr(runtime, "_content_bundle", None)
+    if callable(loader):
+        return loader(locale, instance)
+    return runtime.load_bundle(locale)
+
+
 def _text(key: str, locale: str, **params: Any) -> str:
     return t(f"{_AUTHORING_NS}.{key}", locale, **params)
 
@@ -119,6 +126,8 @@ def _plan(
     rule: Any,
     request: Any,
     target_character: dict[str, Any] | None,
+    *,
+    instance: Any = None,
 ) -> dict[str, Any]:
     from .contracts import (
         PlanRequest,
@@ -144,7 +153,7 @@ def _plan(
     rule_id = _rule_id_of(rule)
 
     if parsed.mode.value == "creation":
-        bundle = runtime.load_bundle(locale)
+        bundle = _bundle(runtime, locale, instance)
         content_version = bundle.manifest.content_version
         projection = projection_revision(bundle)
         inputs = extract_plan_inputs(draft)
@@ -207,7 +216,7 @@ def _plan(
             locale,
             message=_text("advancement_target_level", locale),
         )
-    bundle = runtime.load_bundle(locale)
+    bundle = _bundle(runtime, locale, instance)
     content_version = bundle.manifest.content_version
     projection = projection_revision(bundle)
     inputs = extract_plan_inputs(draft)
@@ -267,6 +276,8 @@ def _evaluate_creation(
     rule: Any,
     rule_id: str,
     parsed: Any,
+    *,
+    instance: Any = None,
 ) -> dict[str, Any]:
     from .contracts import (
         EvaluateResponse,
@@ -285,7 +296,7 @@ def _evaluate_creation(
 
     draft = parsed.draft
     locale = str(draft.get("locale") or "")
-    bundle = runtime.load_bundle(locale)
+    bundle = _bundle(runtime, locale, instance)
     content_version = bundle.manifest.content_version
     projection = projection_revision(bundle)
     inputs = extract_plan_inputs(draft)
@@ -376,6 +387,8 @@ def _evaluate_advancement(
     rule_id: str,
     parsed: Any,
     target_character: dict[str, Any] | None,
+    *,
+    instance: Any = None,
 ) -> dict[str, Any]:
     from .contracts import (
         EvaluateResponse,
@@ -402,7 +415,7 @@ def _evaluate_advancement(
     if not isinstance(canonical, dict):
         return _error("ruleset_workbench_unavailable", draft_locale)
     locale = str(canonical.get("locale") or target_character.get("language") or "")
-    bundle = runtime.load_bundle(locale)
+    bundle = _bundle(runtime, locale, instance)
     content_version = bundle.manifest.content_version
     projection = projection_revision(bundle)
     binding = canonical.get("rule_binding")
@@ -518,6 +531,8 @@ def _evaluate(
     rule: Any,
     request: Any,
     target_character: dict[str, Any] | None,
+    *,
+    instance: Any = None,
 ) -> dict[str, Any]:
     from .contracts import EvaluateRequest
 
@@ -532,13 +547,13 @@ def _evaluate(
         return _invalid_request(exc, raw_locale)
     rule_id = _rule_id_of(rule)
     if parsed.target is None:
-        return _evaluate_creation(runtime, rule, rule_id, parsed)
+        return _evaluate_creation(runtime, rule, rule_id, parsed, instance=instance)
     return _evaluate_advancement(
-        runtime, rule, rule_id, parsed, target_character,
+        runtime, rule, rule_id, parsed, target_character, instance=instance,
     )
 
 
-def _sheet(runtime: Any, rule: Any, request: Any) -> dict[str, Any]:
+def _sheet(runtime: Any, rule: Any, request: Any, *, instance: Any = None) -> dict[str, Any]:
     from .contracts import SheetRequest, SheetResponse
     from .evaluate import canonical_ability_status, validation_error_text
     from .sheet import project_sheet, projection_revision
@@ -561,7 +576,7 @@ def _sheet(runtime: Any, rule: Any, request: Any) -> dict[str, Any]:
     character = parsed.character
     canonical = character.get("ruleset_character")
     locale = str(canonical.get("locale") or character.get("language") or "")
-    bundle = runtime.load_bundle(locale)
+    bundle = _bundle(runtime, locale, instance)
     content_version = bundle.manifest.content_version
     projection = projection_revision(bundle)
     binding = canonical.get("rule_binding")
@@ -622,6 +637,8 @@ def _commit_creation(
     rule: Any,
     rule_id: str,
     parsed: Any,
+    *,
+    instance: Any = None,
 ) -> dict[str, Any]:
     from .contracts import (
         CommitResponse,
@@ -651,7 +668,7 @@ def _commit_creation(
                 detail="expected_revision must be omitted for creation commits",
             ),
         )
-    bundle = runtime.load_bundle(locale)
+    bundle = _bundle(runtime, locale, instance)
     content_version = bundle.manifest.content_version
     projection = projection_revision(bundle)
     inputs = extract_plan_inputs(draft)
@@ -725,6 +742,8 @@ def _commit_advancement(
     rule_id: str,
     parsed: Any,
     target_character: dict[str, Any] | None,
+    *,
+    instance: Any = None,
 ) -> dict[str, Any]:
     from .contracts import (
         CommitResponse,
@@ -747,7 +766,7 @@ def _commit_advancement(
     if not isinstance(canonical, Mapping):
         return _error("ruleset_workbench_unavailable", draft_locale)
     locale = str(canonical.get("locale") or target_character.get("language") or "")
-    bundle = runtime.load_bundle(locale)
+    bundle = _bundle(runtime, locale, instance)
     content_version = bundle.manifest.content_version
     projection = projection_revision(bundle)
     binding = canonical.get("rule_binding")
@@ -842,6 +861,8 @@ def _commit(
     rule: Any,
     request: Any,
     target_character: dict[str, Any] | None,
+    *,
+    instance: Any = None,
 ) -> dict[str, Any]:
     from .contracts import CommitRequest
 
@@ -856,12 +877,14 @@ def _commit(
         return _invalid_request(exc, raw_locale)
     rule_id = _rule_id_of(rule)
     if parsed.target is None:
-        return _commit_creation(runtime, rule, rule_id, parsed)
-    return _commit_advancement(runtime, rule, rule_id, parsed, target_character)
+        return _commit_creation(runtime, rule, rule_id, parsed, instance=instance)
+    return _commit_advancement(
+        runtime, rule, rule_id, parsed, target_character, instance=instance,
+    )
 
 
 def _refresh_adjusted_character(
-    runtime: Any, canonical: dict[str, Any], sheet: dict[str, Any],
+    runtime: Any, canonical: dict[str, Any], sheet: dict[str, Any], *, instance: Any = None,
 ) -> None:
     """Recompute ``derived.carrying`` after a generic GM adjustment."""
 
@@ -874,7 +897,7 @@ def _refresh_adjusted_character(
     from ..species_rules import SpeciesTraitResolver
     from ...features.resources import effective_character_size
 
-    bundle = runtime.load_bundle(str(canonical.get("locale") or ""))
+    bundle = _bundle(runtime, str(canonical.get("locale") or ""), instance)
     abilities = canonical.get("abilities")
     equipment = canonical.get("equipment")
     equipment_map = equipment if isinstance(equipment, Mapping) else {}
@@ -913,26 +936,31 @@ class CharacterRuntimeMixin:
     """Character workbench and adjustment hooks implemented by the runtime."""
 
     def refresh_adjusted_character(
-        self, canonical: dict[str, Any], sheet: dict[str, Any],
+        self, canonical: dict[str, Any], sheet: dict[str, Any], *,
+        instance: Any = None,
     ) -> None:
         """Recompute ruleset-owned derived fields after a generic adjustment."""
 
-        _refresh_adjusted_character(self, canonical, sheet)
+        _refresh_adjusted_character(self, canonical, sheet, instance=instance)
 
     def workbench_plan(
         self, rule: Any, request: dict[str, Any], *,
         target_character: dict[str, Any] | None = None,
+        instance: Any = None,
     ) -> dict[str, Any]:
-        return _plan(self, rule, request, target_character)
+        return _plan(self, rule, request, target_character, instance=instance)
 
     def workbench_evaluate(
         self, rule: Any, request: dict[str, Any], *,
         target_character: dict[str, Any] | None = None,
+        instance: Any = None,
     ) -> dict[str, Any]:
-        return _evaluate(self, rule, request, target_character)
+        return _evaluate(self, rule, request, target_character, instance=instance)
 
-    def workbench_sheet(self, rule: Any, request: dict[str, Any]) -> dict[str, Any]:
-        return _sheet(self, rule, request)
+    def workbench_sheet(
+        self, rule: Any, request: dict[str, Any], *, instance: Any = None,
+    ) -> dict[str, Any]:
+        return _sheet(self, rule, request, instance=instance)
 
     def workbench_roll(self, rule: Any, request: dict[str, Any]) -> dict[str, Any]:
         return _roll(self, rule, request)
@@ -940,8 +968,9 @@ class CharacterRuntimeMixin:
     def workbench_commit(
         self, rule: Any, request: dict[str, Any], *,
         target_character: dict[str, Any] | None = None,
+        instance: Any = None,
     ) -> dict[str, Any]:
-        return _commit(self, rule, request, target_character)
+        return _commit(self, rule, request, target_character, instance=instance)
 
     def resolve_item_reference(self, item_ref: str, locale: str = "") -> str | None:
         """Return the catalog display name for a canonical ``item:<id>`` ref."""
@@ -981,5 +1010,9 @@ class CharacterRuntimeMixin:
         canonical = sheet.get("ruleset_character") if isinstance(sheet, dict) else None
         if not isinstance(canonical, dict):
             return False
-        changed = clear_instance_broken(canonical, str(instance_id or ""))
-        return sync_live_row_conditions(sheet) or changed
+        target_id = str(instance_id or "")
+        changed = clear_instance_broken(canonical, target_id)
+        return (
+            sync_live_row_conditions(sheet, cleared_instance_ids=(target_id,))
+            or changed
+        )

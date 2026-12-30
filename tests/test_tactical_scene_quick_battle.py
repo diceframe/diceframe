@@ -46,14 +46,11 @@ async def test_quick_battle_atomically_creates_active_scene_with_bound_party_and
         save_instance=_save,
     )
     viewer = Viewer("gm", "gm-1")
-    fake_combat = {
-        "combat_active": True,
-        "enemies": [
-            {"id": "goblin-1", "name": "哥布林斥候", "hp": 7},
-            {"id": "goblin-dead", "name": "倒下哥布林", "hp": 0},
-        ],
-    }
-    with patch("src.webui.services.tactical_scene_ops.module_hooks.combat_view", return_value=fake_combat):
+    fake_roster = [
+        {"id": "goblin-1", "name": "哥布林斥候", "hp": 7},
+        {"id": "goblin-dead", "name": "倒下哥布林", "hp": 0},
+    ]
+    with patch("src.webui.services.tactical_scene_ops.module_hooks.combat_roster", return_value=fake_roster):
         result = await create_quick_battle_scene(
             deps,
             "web|quick-battle-1|bot",
