@@ -10,6 +10,7 @@ import DfTextarea from '@/components/ui/DfTextarea.vue'
 import PortraitImage from '@/components/PortraitImage.vue'
 import CreateAiSeatConfig from './CreateAiSeatConfig.vue'
 import CreateSeatEditorModal from './CreateSeatEditorModal.vue'
+import { CREATE_SECTION_PANEL_CLASS } from './createSectionPanel'
 import type { AiProvider, CharacterCard, CharacterPortrait } from '@/api/types'
 import type { CreateAiSeatDraft } from '@/features/create/createAiSeat'
 import { canonicalHasCompatibleRule, syncSeatBackstory } from '@/features/create/createDraftStorage'
@@ -153,11 +154,11 @@ function onPickSt(e: Event) {
 </script>
 
 <template>
-  <div class="space-y-5">
+  <div class="space-y-4">
     <input ref="stInput" type="file" accept=".json,.png,application/json,image/png" class="hidden" @change="onPickSt" />
 
     <!-- Solo vs Multiplayer Room Setting -->
-    <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/50 p-4 space-y-3">
+    <div :class="[CREATE_SECTION_PANEL_CLASS, 'space-y-3']">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <span class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('playMode') }}</span>
         <div class="grid grid-cols-2 gap-2 w-full sm:w-auto sm:min-w-[260px]">
@@ -216,6 +217,8 @@ function onPickSt(e: Event) {
       </div>
     </div>
 
+    <!-- Roster Panel -->
+    <section :class="[CREATE_SECTION_PANEL_CLASS, 'space-y-3']">
     <!-- Roster Toolbar -->
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h3 class="text-sm font-semibold text-[var(--text-primary)]">{{ t('party') }} ({{ party.length }})</h3>
@@ -406,6 +409,7 @@ function onPickSt(e: Event) {
         />
       </article>
     </div>
+    </section>
 
     <CreateSeatEditorModal
       :open="editorState.open"
