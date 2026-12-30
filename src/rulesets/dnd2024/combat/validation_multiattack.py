@@ -18,7 +18,9 @@ from typing import Any
 from .action_adapter import validate_damage_formula
 from .afflictions import validate_condition_affliction
 from .effect_items import SAVE_ACTION_ROW_FIELDS, validate_effect_item
+from .usage_limits import validate_usage_limits as validate_usage_limits
 from .primitives import (
+    CONDITION_CODES,
     SIZE_CODES,
     UNTIL_GRAPPLE_ENDS_DURATION,
     validate_statblock_text,
@@ -278,6 +280,10 @@ def validate_save_action(action: dict[str, Any], label: str) -> None:
         # S0-MM14 Weakening：已被同一龙息影响的目标不在本次豁免范围内
         # （"each creature that isn't currently affected by this breath"）。
         "exclude_conditions",
+        # S0-MM21：只对已经处于某状态的目标生效（"one creature … that has
+        # the Prone condition"）。与 `exclude_conditions` 相反方向：前者排除，
+        # 后者要求。只接受规范条件码，错一个字就会变成永远不成立的动作。
+        "requires_target_conditions",
     }
     if set(action) - allowed:
         raise CombatIntentError(f"{label} save action has unknown field(s)")
@@ -323,6 +329,19 @@ def validate_save_action(action: dict[str, Any], label: str) -> None:
         ):
             raise CombatIntentError(
                 f"{label} save action exclude_conditions is invalid"
+            )
+    required_conditions = action.get("requires_target_conditions")
+    if required_conditions is not None:
+        if (
+            not isinstance(required_conditions, list) or not required_conditions
+            or any(
+                not isinstance(code, str) or code not in CONDITION_CODES
+                for code in required_conditions
+            )
+            or len(set(required_conditions)) != len(required_conditions)
+        ):
+            raise CombatIntentError(
+                f"{label} save action requires_target_conditions is invalid"
             )
     for key in ("on_fail", "on_success"):
         if key not in action:
@@ -414,30 +433,3 @@ def _validate_save_action_area(area: Any, label: str) -> None:
         isinstance(height, bool) or not isinstance(height, int) or not 5 <= height <= 200
     ):
         raise CombatIntentError(f"{label} area height is invalid")
-
-
-def validate_usage_limits(limits: Any, label: str) -> None:
-    """S0-MM3c / MC-S0: ``recharge`` or ``per_day`` — the two the engine can answer."""
-
-    if limits is None:
-        return
-    if not isinstance(limits, dict) or len(limits) != 1:
-        raise CombatIntentError(f"{label} usage_limits must name one limit")
-    if "recharge" in limits:
-        window = limits["recharge"]
-        if not isinstance(window, dict) or set(window) - {"from", "to"}:
-            raise CombatIntentError(f"{label} recharge window is invalid")
-        start = window.get("from")
-        end = window.get("to", 6)
-        if (
-            isinstance(start, bool) or not isinstance(start, int) or not 2 <= start <= 6
-            or isinstance(end, bool) or not isinstance(end, int) or not start <= end <= 6
-        ):
-            raise CombatIntentError(f"{label} recharge window is invalid")
-        return
-    if "per_day" in limits:
-        count = limits["per_day"]
-        if isinstance(count, bool) or not isinstance(count, int) or not 1 <= count <= 10:
-            raise CombatIntentError(f"{label} per_day limit is invalid")
-        return
-    raise CombatIntentError(f"{label} usage_limits must name recharge or per_day")

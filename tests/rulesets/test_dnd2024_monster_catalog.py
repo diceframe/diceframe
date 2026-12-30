@@ -70,12 +70,15 @@ def test_every_creature_loads_through_the_combat_contract(catalog) -> None:
     # 前提的附赠动作曾被误读成无条件 6d6 酸伤 + 倒地），两条退回 skipped；
     # S0-MM19 吞下切片把 Swallow 落成独立动作，Behir / Purple Worm 转正，
     # Giant Frog / Giant Toad 也清掉 Swallow 缺口 = 239。S0-MM20 失败链与
-    # 疾病段把 Basilisk / Medusa / Otyugh 转正 = 242。只收零缺口条目。
-    assert len(entries) == 242
+    # 疾病段把 Basilisk / Medusa / Otyugh 转正 = 242。S0-MM21 附赠动作前提与
+    # 条件型存活动作把 Elephant / Gorgon（CR 5）/ Mammoth（CR 6）的 Trample
+    # 落成带目标前提的附赠动作，并把 Dust Mephit / Lion / Pirate 的无伤害
+    # 条件型存活动作补全 = 245。只收零缺口条目。
+    assert len(entries) == 245
     low = [entry for entry in entries if float(cr_value(entry["cr"])) <= 1]
     high = [entry for entry in entries if float(cr_value(entry["cr"])) > 1]
     assert len(low) == 135, "既有 CR 0–1 条目一条都不许少"
-    assert len(high) == 107
+    assert len(high) == 110
     five = {entry["id"] for entry in high if float(cr_value(entry["cr"])) == 5}
     assert five == {
         # S0-MM11A：giant-crocodile 的 Hold Breath 现在作为声明入库。
@@ -84,6 +87,8 @@ def test_every_creature_loads_through_the_combat_contract(catalog) -> None:
         "gladiator", "hill-giant", "triceratops", "unicorn", "werebear", "xorn",
         # S0-MM20：Bite 的 Poisoned 疾病段落成 affliction 元数据。
         "otyugh",
+        # S0-MM21：Petrifying Breath（失败链）+ Trample（目标须已 Prone）。
+        "gorgon",
     }, five
     beyond = {
         entry["id"] for entry in entries
@@ -98,7 +103,7 @@ def test_every_creature_loads_through_the_combat_contract(catalog) -> None:
         "ancient-gold-dragon", "ancient-green-dragon", "ancient-red-dragon",
         "ancient-silver-dragon", "ancient-white-dragon",
         "behir", "chimera", "deva", "dragon-turtle", "drider",
-        "giant-ape", "ice-devil", "medusa", "purple-worm", "spirit-naga", "stone-golem",
+        "giant-ape", "ice-devil", "mammoth", "medusa", "purple-worm", "spirit-naga", "stone-golem",
         "wyvern", "young-black-dragon", "young-blue-dragon",
         "young-brass-dragon", "young-bronze-dragon", "young-copper-dragon",
         "young-gold-dragon", "young-green-dragon", "young-red-dragon",
@@ -120,8 +125,12 @@ def test_the_gap_tables_name_what_each_entry_is_missing(catalog) -> None:
     incomplete = catalog.incomplete()
     skipped = catalog.skipped()
     assert incomplete and skipped
-    # 已入库的洞：CR 0–1 里有名字的、带一次小能力的条目。
-    assert incomplete["dust-mephit"] == ["Blinding Breath"]
+    # 已入库的洞：S0-MM21 起 dust-mephit / lion / pirate 的无伤害条件型
+    # 存活动作补齐，不再记缺口；仍缺的条目照实列名。
+    assert "dust-mephit" not in incomplete
+    assert "lion" not in incomplete
+    assert "pirate" not in incomplete
+    assert incomplete["sahuagin-warrior"] == ["Blood Frenzy"]
     # S0-MM13：Bloodied Fury 已由规则行兑现，不再记在已入库的缺口里。
     assert not any(
         "Bloodied Fury" in reasons for reasons in incomplete.values()
@@ -288,8 +297,8 @@ def test_s0mm7_only_admits_cr5_creatures_that_need_nothing_new(catalog) -> None:
     传奇动作要新的动作预算，再生/复原要新的维护者。剩下的才轮得到内容。
     """
 
-    assert len(catalog.find(cr_max="5")) == 200
-    assert len(catalog.find(cr_max="4")) == 190
+    assert len(catalog.find(cr_max="5")) == 202
+    assert len(catalog.find(cr_max="4")) == 191
     by_id = {entry["id"]: entry for entry in catalog.all()}
     for monster_id in ("giant-shark", "hill-giant", "triceratops"):
         entry = by_id[monster_id]
@@ -369,9 +378,15 @@ def test_s0mm7_only_admits_cr5_creatures_that_need_nothing_new(catalog) -> None:
         "blocks_max_hp_recovery": True,
     }
     assert "death-dog" not in catalog.incomplete()
-    # Gorgon 只剩 Trample（目标前提条件）仍 skipped；vampire-familiar 的
-    # 0 HP → Stable/Paralyzed 联动不在 S0-MM20。
-    assert catalog.skipped()["gorgon"] == ["Trample (Bonus Action: save)"]
+    # S0-MM21：Gorgon 的 Trample 落成带目标前提的附赠动作后转正；vampire-familiar
+    # 的 0 HP → Stable/Paralyzed 联动仍不在范围。
+    assert "gorgon" in by_id and "gorgon" not in catalog.skipped()
+    gorgon_trample = next(
+        row for row in by_id["gorgon"]["actions"]
+        if row["name"] == "Trample"
+    )
+    assert gorgon_trample["requires_target_conditions"] == ["prone"]
+    assert gorgon_trample["cost"] == "bonus_action"
     assert catalog.skipped()["vampire-familiar"] == [
         "Umbral Dagger (condition without a stated duration)",
     ]

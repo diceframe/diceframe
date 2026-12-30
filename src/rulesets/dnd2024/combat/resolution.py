@@ -1255,7 +1255,7 @@ class CombatResolutionMixin(
         resource = CombatResolutionMixin._spend_action_resource(
             combat, str(declared.get("cost") or "action"), verb=intent_type,
         )
-        return convert_spend_events(actor_id, resource)
+        return convert_spend_events(actor_id, resource, declared)
 
     @staticmethod
     def _basic_action_events(
