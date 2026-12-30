@@ -110,11 +110,9 @@ def _stage_author_sources(src_root: Path, dst_src: Path) -> tuple[str, str]:
         return f"author Rust source is a symlink or larger than 1 MiB: {bad}", ""
     texts = [f.read_text(encoding="utf-8") for f in files]
     for f, text in zip(files, texts):
-        rel = f.relative_to(src_root)
-        if rel.as_posix() != "abi.rs":
-            out = dst_src / rel
-            out.parent.mkdir(parents=True, exist_ok=True)
-            out.write_text(text, encoding="utf-8", newline="\n")
+        out = dst_src / f.relative_to(src_root)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(text, encoding="utf-8", newline="\n")
     return "", "\n".join(texts)
 
 
