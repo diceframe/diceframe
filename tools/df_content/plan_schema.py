@@ -141,11 +141,16 @@ def check_plan_shape(plan: Any, *, default_runtime_id: str = "core:dnd2024") -> 
     errors.extend(_check_entries(plan.get("entries", [])))
     errors.extend(_check_custom_kinds(plan.get("custom_kinds", [])))
     errors.extend(_check_lorebooks(plan.get("lorebooks", [])))
-    errors.extend(_check_patches(plan.get("patches", [])))
+    custom_cids = _custom_kind_contribution_ids(plan.get("custom_kinds"))
+    errors.extend(_check_patches(plan.get("patches", []), custom_contrib_ids=custom_cids))
     errors.extend(_check_views(plan.get("views", []), plan.get("view_locales")))
     if "mechanics" in plan:
         errors.extend(check_mechanics_shape(plan["mechanics"]))
     return errors
+
+
+def _custom_kind_contribution_ids(raw: Any) -> set[str]:
+    return {i["contribution_id"] for i in raw if isinstance(i, Mapping) and isinstance(i.get("contribution_id"), str)} if isinstance(raw, list) else set()
 
 
 def _check_plugin(raw: Any) -> list[dict[str, str]]:
@@ -285,10 +290,12 @@ def _check_custom_kinds(raw: Any) -> list[dict[str, str]]:
                             errors.append(_err("custom_record_missing_field", f"{rpath}.{rk}", f"required field {rk!r} is missing"))
                     if isinstance(rid_field, str) and rid_field in rec:
                         rid_val = rec[rid_field]
-                        if isinstance(rid_val, str):
-                            if not CANONICAL_ID_RE.fullmatch(rid_val):
-                                errors.append(_err("custom_record_id_invalid", f"{rpath}.{rid_field}", "record id must be lowercase canonical id ^[a-z][a-z0-9_-]{0,95}$"))
-                            elif rid_val in seen_ids:
+                        if not isinstance(rid_val, str):
+                            errors.append(_err("custom_record_id_invalid", f"{rpath}.{rid_field}", "record id must be a string matching ^[a-z][a-z0-9_-]{0,95}$"))
+                        elif not CANONICAL_ID_RE.fullmatch(rid_val):
+                            errors.append(_err("custom_record_id_invalid", f"{rpath}.{rid_field}", "record id must be lowercase canonical id ^[a-z][a-z0-9_-]{0,95}$"))
+                        else:
+                            if rid_val in seen_ids:
                                 errors.append(_err("custom_record_duplicate_id", f"{rpath}.{rid_field}", f"duplicate record id {rid_val}"))
                             seen_ids.add(rid_val)
     return errors
@@ -343,12 +350,13 @@ def _check_lorebooks(raw: Any) -> list[dict[str, str]]:
     return errors
 
 
-def _check_patches(raw: Any) -> list[dict[str, str]]:
+def _check_patches(raw: Any, *, custom_contrib_ids: set[str] | None = None) -> list[dict[str, str]]:
     if not isinstance(raw, list):
         return [_err("patches_not_list", "$.patches", "patches must be a list")]
     errors: list[dict[str, str]] = []
     seen_pids: set[str] = set()
     seen_contribs: set[str] = set()
+    custom_ids = custom_contrib_ids or set()
     for idx, item in enumerate(raw):
         path = f"$.patches[{idx}]"
         if not isinstance(item, Mapping):
@@ -366,6 +374,8 @@ def _check_patches(raw: Any) -> list[dict[str, str]]:
             errors.extend(_valid_contribution_id(item["contribution_id"], f"{path}.contribution_id"))
             cid = item.get("contribution_id")
             if isinstance(cid, str) and cid in seen_contribs:
+                errors.append(_err("contribution_id_duplicate", f"{path}.contribution_id", f"duplicate contribution_id {cid} within patches"))
+            elif isinstance(cid, str) and cid in custom_ids:
                 errors.append(_err("contribution_id_duplicate", f"{path}.contribution_id", f"contribution_id {cid} also used by a custom kind"))
             elif isinstance(cid, str):
                 seen_contribs.add(cid)
@@ -409,8 +419,8 @@ def _check_views(raw_views: Any, raw_locales: Any) -> list[dict[str, str]]:
             errors.append(_err("views_templates_invalid", f"{path}.templates", "templates must be a JSON object (may be empty only if views list is empty)"))
         if "views" not in item or not isinstance(item["views"], list):
             errors.append(_err("views_bindings_invalid", f"{path}.views", "views must be a list of view binding objects"))
-        elif isinstance(item.get("views"), list) and not isinstance(item.get("templates"), Mapping) and item["views"]:
-            errors.append(_err("views_templates_required", path, "non-empty views bindings require templates"))
+        elif isinstance(item.get("views"), list) and item["views"] and isinstance(item.get("templates"), Mapping) and not item["templates"]:
+            errors.append(_err("views_templates_required", path, "non-empty views bindings require non-empty templates"))
     if raw_locales is not None:
         if not isinstance(raw_locales, Mapping):
             errors.append(_err("view_locales_invalid", "$.view_locales", "view_locales must map locale tags to string tables"))
@@ -464,16 +474,10 @@ PLAN_JSON_SCHEMA: dict[str, Any] = {
         },
         "entries": {"type": "array", "items": _PLAN_RECORD_SCHEMA},
         "patches": { "type": "array",
-            "items": {
-                "type": "object", "additionalProperties": False, "required": ["patch_id", "target_ref", "operations"],
-                "properties": { "patch_id": {"type": "string"},
-                    "contribution_id": {"type": "string"}, "target": {"type": "object"},
-                    "target_ref": { "type": "object", "additionalProperties": False,
-                        "required": ["source_kind", "source_id", "kind", "id"],
-                        "properties": { "source_kind": {"enum": ["core", "module"]},
-                            "source_id": {"type": "string"}, "kind": {"type": "string"},
-                            "id": {"type": "string"},
-                        },
+            "items": { "type": "object", "additionalProperties": False, "required": ["patch_id", "target_ref", "operations"],
+                "properties": { "patch_id": {"type": "string"}, "contribution_id": {"type": "string"}, "target": {"type": "object"},
+                    "target_ref": { "type": "object", "additionalProperties": False, "required": ["source_kind", "source_id", "kind", "id"],
+                        "properties": { "source_kind": {"enum": ["core", "module"]}, "source_id": {"type": "string"}, "kind": {"type": "string"}, "id": {"type": "string"} },
                     },
                     "expected": {"type": "object"},
                     "operations": {"type": "array", "minItems": 1, "items": {"type": "object"}},

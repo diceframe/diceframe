@@ -390,3 +390,134 @@ def test_mechanics_no_rng_capability_produces_zero_import_module(tmp_path: Path)
     assert imports == [], imports
     pk = run_package(plan, ws)
     assert pk["ok"] is True, pk
+
+
+def test_cargo_lock_pin_offline_flags_and_multi_file_staging(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    import tools.df_content.guest_build as gb
+    from tools.df_content.guest_template import render_cargo_toml
+
+    assert 'version = "=1.0.157"' in render_cargo_toml()
+    lock_bytes = (Path(gb.__file__).with_name("cargo_lock_template.txt")).read_bytes()
+    assert b'name = "serde_json"\nversion = "1.0.157"' in lock_bytes and b'checksum = "' in lock_bytes
+
+    fake_cargo = tmp_path / "cargo-fake"
+    fake_cargo.write_bytes(b"")
+    monkeypatch.setattr(gb, "toolchain_status", lambda: (True, str(fake_cargo), "", ""))
+    calls: list[list[str]] = []
+
+    def fake_run(cmd: list[str], **_kw: Any) -> subprocess.CompletedProcess[str]:
+        calls.append(list(cmd))
+        tdir = Path(cmd[cmd.index("--target-dir") + 1]) / "wasm32-unknown-unknown" / "release"
+        tdir.mkdir(parents=True, exist_ok=True)
+        (tdir / "df_guest.wasm").write_bytes(b"\x00asm\x01\x00\x00\x00")
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(gb.subprocess, "run", fake_run)
+    author = tmp_path / "author"
+    (author / "src" / "sub").mkdir(parents=True)
+    (author / "src" / "lib.rs").write_text("mod helper;\nmod sub;\n", encoding="utf-8")
+    (author / "src" / "helper.rs").write_text("pub fn h() -> u8 { 1 }\n", encoding="utf-8")
+    (author / "src" / "sub" / "deep.rs").write_text("pub fn d() -> u8 { 2 }\n", encoding="utf-8")
+    (author / "src" / "abi.rs").write_text("AUTHOR_BAD_ABI = true;\n", encoding="utf-8")
+
+    ws = tmp_path / "ws"
+    comp = gb.compile_mechanics(_mech_plan(), ws, source_dir=author, offline=True)
+    assert comp["ok"] and comp["offline"] is True, comp
+    assert "--locked" in calls[-1] and "--offline" in calls[-1]
+    crate = ws / "guest_build_crate"
+    assert (crate / "Cargo.lock").read_bytes() == lock_bytes
+    assert (crate / "src" / "helper.rs").is_file() and (crate / "src" / "sub" / "deep.rs").is_file()
+    assert "AUTHOR_BAD_ABI" not in (crate / "src" / "abi.rs").read_text(encoding="utf-8")
+
+    # Removed module is cleaned from build crate on rebuild; offline=None honours DF_CONTENT_CARGO_OFFLINE=1.
+    (author / "src" / "helper.rs").unlink()
+    monkeypatch.setenv("DF_CONTENT_CARGO_OFFLINE", "1")
+    comp2 = gb.compile_mechanics(_mech_plan(), ws, source_dir=author)
+    assert comp2["ok"] and comp2["offline"] is True and "--offline" in calls[-1]
+    assert not (crate / "src" / "helper.rs").exists()
+
+    monkeypatch.setenv("DF_CONTENT_CARGO_OFFLINE", "0")
+    comp3 = gb.compile_mechanics(_mech_plan(), ws, source_dir=author)
+    assert comp3["ok"] and comp3["offline"] is False and "--offline" not in calls[-1]
+
+
+def test_non_mechanics_malformed_build_package_and_plan_check_skip_cli(tmp_path: Path) -> None:
+    for bad in ({"plugin": "bad-string"}, {"plugin": {"id": "x"}}, {"plugin": {"id": "../../x"}, "entries": "bad"}, {"plugin": {"id": "ok"}, "custom_kinds": [1]}):
+        res = build_package(bad, tmp_path / "bad-ws")
+        assert res["ok"] is False and res["published"] is False and res["errors"]
+        saved = json.loads((tmp_path / "bad-ws" / "build_report.json").read_text(encoding="utf-8"))
+        assert saved["ok"] is False and Path(saved["package_dir"]).parent == tmp_path / "bad-ws" / "build"
+
+    env = {**os.environ, "DF_CONTENT_CARGO": "Z:/definitely-missing-cargo.exe"}
+    plan_path = tmp_path / "plan" / "content.plan.json"
+    plan_path.parent.mkdir()
+    plan_path.write_text(json.dumps(_mech_plan("skip-cargo-check")), encoding="utf-8")
+    proc = subprocess.run(
+        [sys.executable, str(CLI), "plan-check", str(plan_path), "--skip-guest-compile"],
+        cwd=str(ROOT), env=env, capture_output=True, text=True, encoding="utf-8", timeout=120,
+    )
+    assert proc.returncode == 0, proc.stderr
+    data = json.loads(proc.stdout)
+    assert data["stage"] == "static-only-guest-compile-skipped" and data["ok"] is True
+    assert any(w.get("code") == "mechanics_compile_skipped" for w in data["warnings"])
+
+
+@requires_rust
+def test_mechanics_offline_multi_file_crate_and_cli_source_dir(tmp_path: Path) -> None:
+    from tools.df_content.guest_build import compile_mechanics
+
+    plan = _mech_plan("offline-multi-t3")
+    ws = tmp_path / "ws"
+    write_mechanics_scaffold(ws, plan)
+    src_dir = ws / "mechanics-src"
+    eff_json = json.dumps(plan["mechanics"]["actions"][0]["effects"], separators=(",", ":"), sort_keys=True)
+    (src_dir / "src" / "amounts.rs").write_text(
+        f'pub fn effects() -> serde_json::Value {{ serde_json::from_str(r#"{eff_json}"#).unwrap() }}\n',
+        encoding="utf-8",
+    )
+    lib_p = src_dir / "src" / "lib.rs"
+    lib_txt = lib_p.read_text(encoding="utf-8")
+    lines = [
+        "    let effects = fill_target(&amounts::effects(), default_target);"
+        if ln.strip().startswith("let effects = fill_target(&parse_static(") else ln
+        for ln in lib_txt.splitlines()
+    ]
+    assert any("amounts::effects()" in ln for ln in lines)
+    lib_txt = ("\n".join(lines) + "\n").replace("mod abi;", "mod abi;\nmod amounts;", 1)
+    lib_p.write_text(lib_txt, encoding="utf-8")
+
+    comp = compile_mechanics(plan, ws, offline=True)
+    assert comp["ok"] and comp["offline"] is True, comp.get("errors")
+
+    # build_package + full sandbox/game smoke with multi-file crate.
+    b = build_package(plan, ws)
+    assert b["ok"] is True and b["published"] is True, b.get("errors")
+
+    # plan-check --source-dir must compile the author's lib.rs (scan warning proves custom source used),
+    # and smoke --source-dir must accept and pass source_dir.
+    custom_lib_dir = tmp_path / "custom_crate"
+    (custom_lib_dir / "src").mkdir(parents=True)
+    default_lib = lib_txt
+    (custom_lib_dir / "src" / "lib.rs").write_text("// std::fs custom author marker\n" + default_lib, encoding="utf-8")
+    (custom_lib_dir / "src" / "amounts.rs").write_text((src_dir / "src" / "amounts.rs").read_text(encoding="utf-8"), encoding="utf-8")
+    plan_path = tmp_path / "plan_source_check.json"
+    plan_path.write_text(json.dumps(plan), encoding="utf-8")
+    env = {**os.environ}
+    env.pop("DF_CONTENT_CARGO_OFFLINE", None)
+    pc = subprocess.run(
+        [sys.executable, str(CLI), "plan-check", str(plan_path), "--source-dir", str(custom_lib_dir)],
+        cwd=str(ROOT), env=env, capture_output=True, text=True, encoding="utf-8", timeout=420,
+    )
+    assert pc.returncode == 0, pc.stderr
+    pc_data = json.loads(pc.stdout)
+    assert pc_data["ok"] is True, pc_data
+    assert any(w.get("code") == "guest_forbidden_std_api" for w in pc_data["warnings"]), pc_data["warnings"]
+
+    # smoke --source-dir: reuse author workspace src dir explicitly and verify smoke report ok.
+    sm = subprocess.run(
+        [sys.executable, str(CLI), "smoke", str(plan_path), "--work-dir", str(tmp_path / "smoke-ws"), "--source-dir", str(src_dir)],
+        cwd=str(ROOT), env=env, capture_output=True, text=True, encoding="utf-8", timeout=600,
+    )
+    assert sm.returncode == 0, sm.stderr or sm.stdout[-2000:]
+    sm_data = json.loads(sm.stdout)
+    assert sm_data["ok"] is True

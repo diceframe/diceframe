@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path, PurePosixPath
+import re
 import shutil
 from typing import Any, Mapping
 import uuid
@@ -381,6 +382,12 @@ def scaffold_workspace(work_dir: Path, *, overwrite: bool = False, plan: Mapping
     return {"ok": True, "work_dir": str(work_dir), "plan": str(plan_path), "starter_check_ok": check_ok, "mechanics_scaffold_files": mech_files}
 
 
+def _safe_pid_label(plan: Any) -> str:
+    plugin = plan.get("plugin") if isinstance(plan, Mapping) else None
+    raw = plugin.get("id") if isinstance(plugin, Mapping) else None
+    return raw if isinstance(raw, str) and re.fullmatch(r"[a-z0-9-]{1,64}", raw) else "invalid-plan"
+
+
 def build_package(
     plan: Mapping[str, Any],
     work_dir: Path,
@@ -399,8 +406,12 @@ def build_package(
     eff_extra: dict[str, bytes] = dict(extra_files or {})
     mech_info: dict[str, Any] = {}
     mech_warnings: list[dict[str, Any]] = []
+    build_root = work_dir / "build"
+    if build_root.is_symlink():
+        raise ValueError(f"refusing symlink build root: {build_root}")
+    pre_pid = _safe_pid_label(plan)
+    pre_dir = build_root / pre_pid
     if "mechanics" in plan:
-        pre_dir = work_dir / "build" / str((plan.get("plugin") or {}).get("id") or "unknown")
         shape_errors = check_plan_shape(plan)
         from tools.df_content.guest_build import compile_mechanics, validate_declarative_effects
 
@@ -419,24 +430,20 @@ def build_package(
             return rep
         eff_extra[str(comp["entry"])] = comp["wasm_bytes"]
 
-    manifest, files = render_package(plan, default_rt=default_rt, extra_files=eff_extra)
-    pid = str(manifest["id"])
-    build_root = work_dir / "build"
-    if build_root.is_symlink():
-        raise ValueError(f"refusing symlink build root: {build_root}")
-    build_root.mkdir(parents=True, exist_ok=True)
-    staging = build_root / f".staging-{pid}-{uuid.uuid4().hex}"
-
+    # Validate before rendering: malformed non-mechanics plans must return a structured report.
     report = check_plan(plan, extra_plugin_dirs=extra_plugin_dirs, default_rt=default_rt, extra_files=eff_extra)
     if not report["ok"]:
-        if staging.exists():
-            shutil.rmtree(staging)
         full = {
             **report, "stage": "plan-check", "build_report_version": 1,
-            "published": False, "package_dir": str(build_root / pid),
+            "published": False, "package_dir": str(pre_dir),
         }
         _write_json_atomic(work_dir / "build_report.json", full)
         return full
+
+    manifest, files = render_package(plan, default_rt=default_rt, extra_files=eff_extra)
+    pid = str(manifest["id"])
+    build_root.mkdir(parents=True, exist_ok=True)
+    staging = build_root / f".staging-{pid}-{uuid.uuid4().hex}"
 
     try:
         write_package_files(staging, manifest, files)

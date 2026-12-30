@@ -284,7 +284,7 @@ def render_cargo_toml() -> str:
         '[lib]\nname = "df_guest"\ncrate-type = ["cdylib"]\n\n'
         '# BTreeMap-backed Map (preserve_order NOT enabled) => sorted canonical keys.\n'
         '# No serde derive proc-macro needed; pure serde_json::Value API.\n'
-        '[dependencies]\nserde_json = { version = "1.0", default-features = false, features = ["std"] }\n\n'
+        '[dependencies]\nserde_json = { version = "=1.0.157", default-features = false, features = ["std"] }\n\n'
         '[profile.release]\npanic = "abort"\nlto = true\nopt-level = "s"\nstrip = true\ncodegen-units = 1\n'
     )
 
@@ -478,6 +478,7 @@ def mechanics_readme_lines(plan: Mapping[str, Any]) -> list[str]:
     lines = [
         f"- `mechanics` contribution `{mech['contribution_id']}` (`{mech['entry']}`, api_version 1): sandbox WASM hooks {', '.join(mech['hooks'])}; capabilities {', '.join(mech['capabilities']) or 'none'}.",
         "- Sandboxed plugins need explicit enable confirmation (`confirm_sandbox: true`); only declared hooks and host-enabled effects run.",
+        "- Guest build uses pinned serde_json and bundled Cargo.lock (`cargo build --locked`); set `DF_CONTENT_CARGO_OFFLINE=1` for `--offline` builds once crates are cached. Sibling `.rs` modules under `mechanics-src/src/` are compiled too (`abi.rs` is regenerated).",
     ]
     notes = mech.get("unautomated_notes") or []
     lines += ["", "## GM manual adjudication notes (not automated)", ""]
