@@ -105,6 +105,7 @@ def test_every_magic_item_declares_a_mechanism_channel(bundle) -> None:
             "ac_bonus": "ac_bonus" in item,
             "permanent_effect": item.get("permanent_effect") is not None,
             "weapon_riders": bool(item.get("weapon_riders")),
+            "armor_overrides": item.get("armor_overrides") is not None,
             "reference": item.get("automation_level") == "reference",
         }
         assert any(channels.values()), item["id"]
@@ -257,7 +258,7 @@ def test_every_srd_book_sourced_magic_item_declares_srd_scope(bundle) -> None:
     # + IT-20 的 2 件附伤魔法武器（vicious_weapon / sword_of_life_stealing）
     # + IT-21 的 2 件矮人魔法物品（belt_of_dwarvenkind / dwarven_thrower）
     # + IT-26 的 1 件状态附伤魔法武器（flame_tongue）
-    assert len(scoped) == 249
+    assert len(scoped) == 251
     for item in scoped:
         scope = item.get("srd_scope")
         assert isinstance(scope, str) and SRD_SCOPE_RE.fullmatch(scope), item["id"]

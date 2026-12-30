@@ -211,6 +211,11 @@ def derive_armor_class(
     # 不同。它仍然经过上面的同调门控，所以未同调时这里是 0。（``staff`` 是
     # IT-15 的持握加值载体，例如 Staff of Power 的 +2 AC。）
     extra_bonus = 0
+    # IT-29：Bracers of Defense「未穿戴护甲且未使用盾牌时 +2 AC」。盾必须按
+    # 「是否装备了盾」判，不能用 ``shield_bonus == 0``——未受训盾不给加值但
+    # 仍是一面被使用的盾。
+    shield_equipped = False
+    unarmored_item_ac = 0
     bound = _bound_refs(attuned_refs)
     for raw_ref in equipped_item_refs:
         ref, base_ref = entry_item_refs(raw_ref)
@@ -241,6 +246,7 @@ def derive_armor_class(
                     warnings.append(f"extra armor ignored by armor class: {ref}")
                 best_armor = max(best_armor, candidate)
         elif item_type == "shield":
+            shield_equipped = True
             # 盾牌必须先受训，否则它不给护甲等级加值（Armor Training 条款）。
             if "armor_category:shield" not in armor_category_refs:
                 continue
@@ -266,6 +272,19 @@ def derive_armor_class(
             # 时 ``magic_bonus`` 会被算出来又丢掉，而加载期是合法的——数据写对
             # 了却永远不生效，是比报错更难查的失效。
             extra_bonus += magic_bonus
+        if (
+            item_type not in {"armor", "shield"} and not pending_attunement
+            and isinstance(item.get("worn"), list)
+        ):
+            for row in item["worn"]:
+                if not isinstance(row, Mapping) or row.get("mode") != "unarmored_ac_bonus":
+                    continue
+                amount = row.get("value")
+                if (
+                    isinstance(amount, int) and not isinstance(amount, bool)
+                    and 1 <= amount <= 3
+                ):
+                    unarmored_item_ac += amount
     if best_armor is None:
         for ability in unarmored_ability_bonuses:
             unarmored = max(
@@ -277,6 +296,8 @@ def derive_armor_class(
         # "While you're wearing Light, Medium, or Heavy armor" 是硬前提：没有
         # 选中任何护甲时，被动加值一律不加，也不看是否持盾。
         base += _passive_armor_class_bonus(bundle, feat_refs, feat_definitions)
+    elif not shield_equipped:
+        base += unarmored_item_ac
     return base + shield_bonus + extra_bonus
 
 

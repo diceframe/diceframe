@@ -47,6 +47,7 @@ WORN_MODES = frozenset({
     "advantage", "weapon_proficiency", "speed_grant",
     "difficult_terrain_immune", "speed_reduction_immune",
     "ability_check_bonus", "ignore_cover", "armor_proficiency",
+    "unarmored_ac_bonus",
 })
 # ``ignore_cover`` 本期只支持法术攻击无视半掩护（战法师魔杖），作用域显式声明。
 WORN_IGNORE_COVER_APPLIES_TO = frozenset({"spell_attack"})
@@ -77,6 +78,11 @@ WORN_MODE_KEYS: dict[str, frozenset[str]] = {
     "ability_check_bonus": frozenset({"mode", "value"}),
     "ignore_cover": frozenset({"mode", "applies_to", "value"}),
     "armor_proficiency": frozenset({"mode"}),
+    # IT-29（防御护腕）：仅无甲无盾时生效的 AC 加值。刻意不进 ``VALUE_MODES``
+    # （``worn_effects`` 的 VALUE_MODES 末尾 else 会累加进 ``save_bonus``），
+    # 也不进 ``WornEffects`` payload：唯一消费者是 AC 唯一公式
+    # ``derive_armor_class``，它直接读解析后物品的 ``worn`` 行。
+    "unarmored_ac_bonus": frozenset({"mode", "value"}),
 }
 #: ``advantage`` 的两条固定轴：先攻，以及对法术的豁免。技能轴写成
 #: ``skill:<skill_id>``，id 属于内容包的技能目录（加载期查，运行期只判形状）。
