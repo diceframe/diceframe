@@ -4,24 +4,30 @@ from __future__ import annotations
 
 import json
 import re
+from difflib import SequenceMatcher
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
+import unicodedata
 
 
 @lru_cache(maxsize=1)
-def _lexicon() -> dict[str, tuple[str, ...]]:
+def _raw_lexicon() -> dict[str, Any]:
     path = Path(__file__).with_name("command_lexicon.json")
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    if not isinstance(raw, dict):
-        return {}
+    return raw if isinstance(raw, dict) else {}
+
+
+@lru_cache(maxsize=1)
+def _lexicon() -> dict[str, tuple[str, ...]]:
+    raw = _raw_lexicon()
     return {
-        str(key): tuple(str(item) for item in value if str(item))
+        str(key): tuple(str(item) for item in value if isinstance(item, str) and item)
         for key, value in raw.items()
-        if isinstance(value, list)
+        if isinstance(value, list) and all(isinstance(item, str) for item in value)
     }
 
 
@@ -31,7 +37,28 @@ def lexicon_terms(name: str) -> tuple[str, ...]:
 
 
 def is_help(text: str) -> bool:
-    return text.strip().lower() in {"帮助", "help", "?", "？", "怎么玩", "新手", "开始", "指令"}
+    normalized = str(text or "").strip().lstrip("/\uff0f").strip().lower()
+    return normalized in {term.lower() for term in lexicon_terms("help_commands")}
+
+
+def is_roster(text: str) -> bool:
+    normalized = re.sub(r"\s+", " ", str(text or "").strip().lstrip("/\uff0f").strip().lower())
+    return normalized in {term.lower() for term in lexicon_terms("roster_commands")}
+
+
+def parse_avatar_command(text: str) -> str | None:
+    """Parse avatar generation commands.
+
+    Returns target character name (possibly empty string when targeting self),
+    or ``None`` when ``text`` is not an avatar command.
+    """
+    cleaned = str(text or "").strip().lstrip("/\uff0f").strip()
+    if not cleaned:
+        return None
+    matched = _strip_command_prefix(cleaned, lexicon_terms("avatar_prefixes"), allow_colon=True)
+    if matched is None:
+        return None
+    return matched[1]
 
 
 def is_character_create(text: str) -> bool:
@@ -382,3 +409,74 @@ def is_rollback(text: str) -> bool:
     normalized = re.sub(r"\s+", " ", str(text or "").strip().lower())
     return normalized in {term.lower() for term in lexicon_terms("rollback_commands")}
 
+
+def _suggestion_catalog() -> tuple[tuple[str, str, tuple[str, ...], frozenset[str]], ...]:
+    raw_entries = _raw_lexicon().get("suggestion_entries")
+    if not isinstance(raw_entries, list):
+        return ()
+    out: list[tuple[str, str, tuple[str, ...], frozenset[str]]] = []
+    for item in raw_entries:
+        if not isinstance(item, dict):
+            continue
+        zh = str(item.get("zh") or "").strip()
+        en = str(item.get("en") or "").strip()
+        if not zh or not en:
+            continue
+        aliases = tuple(str(a) for a in (item.get("aliases") or []) if isinstance(a, str) and a)
+        scopes = frozenset(str(s) for s in (item.get("scopes") or []) if isinstance(s, str) and s)
+        out.append((zh, en, aliases, scopes))
+    return tuple(out)
+
+
+def _compact_token(text: str) -> str:
+    return re.sub(r"\s+", "", unicodedata.normalize("NFKC", str(text or "")).strip().lstrip("/\uff0f").casefold())
+
+
+def suggest_commands(
+    text: str,
+    *,
+    language: str = "zh-CN",
+    scope: str = "group",
+    limit: int = 3,
+    extra_commands: tuple[tuple[str, str, tuple[str, ...]], ...] = (),
+) -> list[str]:
+    """Suggest up to ``limit`` closest known commands locally without invoking any LLM."""
+    raw = str(text or "").strip().lstrip("/\uff0f").strip()
+    if not raw or len(raw) > 120 or "\n" in raw:
+        return []
+    head = _compact_token(re.split(r"[\s:\uff1a]+", raw, maxsplit=1)[0])[:24]
+    if not head:
+        return []
+    is_en = not str(language or "zh-CN").strip().lower().startswith("zh")
+    scope_key = "private" if scope == "private" else "group"
+    scored: dict[str, float] = {}
+
+    entries: list[tuple[str, tuple[str, ...]]] = [
+        (en_cmd if is_en else zh_cmd, (zh_cmd, en_cmd, *aliases))
+        for zh_cmd, en_cmd, aliases, scopes in _suggestion_catalog()
+        if scope_key in scopes
+    ]
+    for zh_cmd, en_cmd, aliases in extra_commands:
+        entries.append((en_cmd if is_en else zh_cmd, (zh_cmd, en_cmd, *aliases)))
+
+    for canonical, aliases in entries:
+        best = 0.0
+        for alias in aliases:
+            token = _compact_token(alias)
+            if not token:
+                continue
+            if head == token:
+                score = 1.0
+            elif len(head) >= 2 and token.startswith(head):
+                score = 0.88
+            elif len(token) >= 2 and head.startswith(token):
+                score = 0.90
+            else:
+                score = SequenceMatcher(None, head, token).ratio()
+            if score > best:
+                best = score
+        if best >= 0.58:
+            scored[canonical] = max(best, scored.get(canonical, 0.0))
+
+    ranked = sorted(scored, key=lambda name: (-scored[name], name))
+    return ranked[: max(1, int(limit))]

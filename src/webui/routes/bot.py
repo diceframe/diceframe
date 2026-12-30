@@ -78,11 +78,15 @@ async def api_apply_bridge_extensions(request: web.Request) -> web.Response:
     if not isinstance(payload, dict):
         return web.json_response({"ok": False, "error": t("webui.routes.bot.payload_not_object"), "error_code": "route_bot_payload_not_object"}, status=400)
     caller = request.get("plugin_authenticated")
+    caller_type = str((caller or {}).get("plugin_type") or "").strip()
     payload = dict(payload)
-    payload["_caller"] = {
+    caller_info: dict[str, object] = {
         "plugin_id": str((caller or {}).get("plugin_id") or "external"),
-        "managed": bool(caller),
+        "managed": bool(caller) and caller_type == "channel-adapter",
     }
+    if caller_type:
+        caller_info["plugin_type"] = caller_type
+    payload["_caller"] = caller_info
     result = await _get_api(request).apply_bot_extensions(str(body.get("stage") or ""), payload)
     return web.json_response(result, status=200 if result.get("ok") else 400)
 

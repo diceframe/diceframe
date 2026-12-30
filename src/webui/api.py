@@ -2932,6 +2932,7 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
         recipient_uid: str = "",
         items: list[str] | None = None,
         source: str = "gm_manual",
+        idempotency_key: str = "",
     ) -> dict[str, Any]:
         return await characters.create_payment_proposal(
             self._character_dependencies,
@@ -2942,6 +2943,7 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
             recipient_uid=recipient_uid,
             items=items,
             source=source,
+            idempotency_key=idempotency_key,
         )
 
     async def _drain_economy_outbox(self, instance: Any) -> bool:

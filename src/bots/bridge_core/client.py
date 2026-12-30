@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import secrets
 import uuid
 from collections.abc import AsyncIterator, Iterator
@@ -16,8 +17,11 @@ import aiohttp
 
 from src.bots.bridge_core.errors import DiceFrameHTTPError
 from src.bots.bridge_core.models import SseEvent
+from src.localization.messages import t
 
 _request_language: ContextVar[str] = ContextVar("diceframe_bridge_request_language", default="")
+BRIDGE_EXTENSION_HTTP_TIMEOUT_SEC = 120.0
+_GENERATED_ASSET_ID_RE = re.compile(r"^[a-f0-9]{64}$")
 
 
 @contextmanager
@@ -60,31 +64,48 @@ class DiceFrameClient:
         return await self._request("GET", "/api/bot/ping")
 
     async def apply_bridge_extensions(self, stage: str, payload: dict[str, Any]) -> dict[str, Any]:
+        # Keep the client HTTP timeout strictly above the server stage budget (90s)
+        # so the client does not fall back to built-in logic while extensions still run.
+        ext_timeout = aiohttp.ClientTimeout(total=max(self.timeout_sec, BRIDGE_EXTENSION_HTTP_TIMEOUT_SEC))
         return await self._request(
             "POST",
             "/api/bot/bridge/extensions",
             json={"stage": stage, "payload": payload},
+            timeout=ext_timeout,
         )
 
     async def download_bridge_asset(self, asset_url: str, target_dir: Path) -> Path:
+        lang = _request_language.get() or None
         asset_url = str(asset_url or "").strip()
-        if not asset_url.startswith(("/api/bot/plugin-assets/", "/api/bot/bridge-cards/")):
-            raise DiceFrameHTTPError("Bot Bridge 图片地址无效")
+        if (
+            not asset_url.startswith(("/api/bot/plugin-assets/", "/api/bot/bridge-cards/"))
+            or ".." in asset_url
+            or "%2e" in asset_url.lower()
+            or "\\" in asset_url
+        ):
+            raise DiceFrameHTTPError(t("bots.bridge_core.card_renderer.err_bridge_asset_url_invalid", lang))
         if self._session is None or self._session.closed:
             timeout = aiohttp.ClientTimeout(total=self.timeout_sec)
             self._session = aiohttp.ClientSession(timeout=timeout)
         target_dir.mkdir(parents=True, exist_ok=True)
         suffix = Path(asset_url.split("?", 1)[0]).suffix.lower()
         if suffix not in {".png", ".jpg", ".jpeg", ".webp", ".gif"}:
-            raise DiceFrameHTTPError("Bot Bridge 图片格式不受支持")
+            raise DiceFrameHTTPError(t("bots.bridge_core.card_renderer.err_bridge_asset_format_unsupported", lang))
         target = target_dir / f"plugin-{secrets.token_hex(8)}{suffix}"
         headers = {"X-Bot-Token": self.bot_token}
-        async with self._session.get(self.base_url + asset_url, headers=headers) as response:
-            if response.status >= 400:
-                raise DiceFrameHTTPError(f"Bot Bridge 图片下载失败：HTTP {response.status}")
-            data = await response.read()
-        if not data or len(data) > 10 * 1024 * 1024:
-            raise DiceFrameHTTPError("Bot Bridge 图片为空或超过 10 MB")
+        async with self._session.get(self.base_url + asset_url, headers=headers, allow_redirects=False) as response:
+            if response.status >= 400 or response.status in {301, 302, 303, 307, 308}:
+                raise DiceFrameHTTPError(
+                    t("bots.bridge_core.card_renderer.err_bridge_asset_download_failed", lang, status=response.status),
+                    status=response.status,
+                )
+            data = bytearray()
+            async for chunk in response.content.iter_chunked(64 * 1024):
+                data.extend(chunk)
+                if len(data) > 10 * 1024 * 1024:
+                    raise DiceFrameHTTPError(t("bots.bridge_core.card_renderer.err_bridge_asset_size_invalid", lang))
+        if not data:
+            raise DiceFrameHTTPError(t("bots.bridge_core.card_renderer.err_bridge_asset_size_invalid", lang))
         target.write_bytes(data)
         return target
 
@@ -183,12 +204,127 @@ class DiceFrameClient:
             json={"spend": bool(spend)},
         )
 
-    async def update_character(self, game_key: str, actor: str, updates: dict[str, Any]) -> dict[str, Any]:
+    async def update_character(
+        self,
+        game_key: str,
+        actor: str,
+        updates: dict[str, Any],
+        *,
+        target_uid: str = "",
+    ) -> dict[str, Any]:
+        uid = str(target_uid or actor)
         return await self._request(
             "PUT",
-            f"/api/games/{quote(game_key, safe='')}/character/{quote(actor, safe='')}",
+            f"/api/games/{quote(game_key, safe='')}/character/{quote(uid, safe='')}",
             actor=actor,
             json=updates,
+        )
+
+    async def update_character_profile(
+        self,
+        game_key: str,
+        actor: str,
+        updates: dict[str, Any],
+        *,
+        target_uid: str = "",
+    ) -> dict[str, Any]:
+        uid = str(target_uid or actor)
+        return await self._request(
+            "PATCH",
+            f"/api/games/{quote(game_key, safe='')}/character/{quote(uid, safe='')}/profile",
+            actor=actor,
+            json=updates,
+        )
+
+    async def generate_image(
+        self,
+        game_key: str,
+        actor: str,
+        prompt: str,
+        *,
+        purpose: str = "avatar",
+        aspect_ratio: str = "1:1",
+    ) -> dict[str, Any]:
+        return await self._request(
+            "POST",
+            f"/api/games/{quote(game_key, safe='')}/generated-images",
+            actor=actor,
+            json={
+                "purpose": str(purpose or "avatar"),
+                "prompt": str(prompt or ""),
+                "aspect_ratio": str(aspect_ratio or "1:1"),
+            },
+        )
+
+    async def download_generated_image(
+        self,
+        game_key: str,
+        actor: str,
+        asset_id: str,
+        target_dir: Path,
+    ) -> Path:
+        lang = _request_language.get() or None
+        clean_id = str(asset_id or "").strip()
+        if not _GENERATED_ASSET_ID_RE.fullmatch(clean_id):
+            raise DiceFrameHTTPError(t("bots.bridge_core.sheet_renderer.err_image_id_invalid", lang))
+        if self._session is None or self._session.closed:
+            self._session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=self.timeout_sec))
+        url = f"{self.base_url}/api/games/{quote(game_key, safe='')}/generated-images/{quote(clean_id, safe='')}"
+        headers = {"X-Bot-Token": self.bot_token, "X-Bot-Actor": str(actor or "")}
+        async with self._session.get(url, headers=headers, allow_redirects=False) as response:
+            if response.status != 200:
+                raise DiceFrameHTTPError(
+                    t("bots.bridge_core.sheet_renderer.err_image_download_failed", lang, status=response.status),
+                    status=response.status,
+                )
+            suffix = {
+                "image/png": ".png",
+                "image/jpeg": ".jpg",
+                "image/webp": ".webp",
+                "image/gif": ".gif",
+            }.get(response.content_type)
+            if not suffix:
+                raise DiceFrameHTTPError(t("bots.bridge_core.sheet_renderer.err_image_format_unsupported", lang))
+            data = bytearray()
+            async for chunk in response.content.iter_chunked(64 * 1024):
+                data.extend(chunk)
+                if len(data) > 10 * 1024 * 1024:
+                    raise DiceFrameHTTPError(t("bots.bridge_core.sheet_renderer.err_image_too_large", lang))
+        if not data:
+            raise DiceFrameHTTPError(t("bots.bridge_core.sheet_renderer.err_image_empty", lang))
+        target_dir.mkdir(parents=True, exist_ok=True)
+        target = target_dir / f"portrait-{secrets.token_hex(8)}{suffix}"
+        target.write_bytes(data)
+        return target
+
+    async def create_payment_proposal(
+        self,
+        game_key: str,
+        actor: str,
+        *,
+        payer_uid: str,
+        amount: int,
+        reason: str = "",
+        recipient_uid: str = "",
+        items: list[str] | None = None,
+        source: str = "player_self",
+        idempotency_key: str = "",
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {
+            "payer_uid": str(payer_uid),
+            "recipient_uid": str(recipient_uid or payer_uid),
+            "amount": int(amount),
+            "reason": str(reason or ""),
+            "source": str(source or "player_self"),
+            "items": list(items or []),
+        }
+        if idempotency_key:
+            body["idempotency_key"] = str(idempotency_key)
+        return await self._request(
+            "POST",
+            f"/api/games/{quote(game_key, safe='')}/payments",
+            actor=actor,
+            json=body,
         )
 
     async def generate_character(self, prompt: str, *, game_key: str = "", rule_id: str = "") -> dict[str, Any]:

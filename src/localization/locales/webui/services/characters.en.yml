@@ -42,3 +42,6 @@
   skills_must_be_list: "Skills must be a list"
   skill_identity_ambiguous: "Skill identity changed or is ambiguous; reload the character and retry"
   settled_skill_locked: "A marked skill cannot be removed or renamed before settlement"
+  idempotency_key_invalid: "Invalid idempotency_key format"
+  idempotency_conflict: "The same idempotency_key was already used with different payment parameters"
+  too_many_pending_payments: "You have too many pending payment requests (max %{max_pending}); resolve existing ones first"
