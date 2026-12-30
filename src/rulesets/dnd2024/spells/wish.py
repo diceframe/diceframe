@@ -43,6 +43,7 @@ REPLICATE_FORBIDDEN_KEYS = frozenset({
 })
 ITEM_REPLICATE_ALLOWED_KEYS = frozenset({
     "spell_ref", "target_id", "target_ids", "damage_type", "resist_type",
+    "remove_condition",
 })
 _ABILITIES = frozenset({"str", "dex", "con", "int", "wis", "cha"})
 

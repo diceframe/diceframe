@@ -16,6 +16,7 @@ import FieldSpellForm from '../../field/FieldSpellForm.vue'
 import { buildCastPayload } from '../../combat/spellPayload'
 import { itemActivationPayload } from '../../combat/combatSupport'
 import { fieldSpellPayload } from '../../field/fieldPanelHelpers'
+import { buildSimpleReplicate, initialWishBranchState } from '../../wish/wishContract'
 import type { GridCombat } from '../../combat/useGridCombat'
 import type {
   RulesetCombatAction,
@@ -216,5 +217,141 @@ describe('CombatSpellPane / FieldSpellForm / CombatItemPanel integration', () =>
     expect(wrapper.emitted('stage')?.[0]?.[0]).toMatchObject({
       type: 'activate_item', spell: 'lesser_restoration', remove_condition: 'poisoned',
     })
+  })
+
+  it('clears remove_condition when switching from a removal item or spell to an ordinary one', async () => {
+    const action = {
+      type: 'activate_item', actor_id: 'player:u1', label: 'Use item',
+      targets: [CASTER, ALLY_POISONED, ALLY_HEALTHY],
+      items: [
+        {
+          item_ref: 'item:staff_of_healing', item_target: 'inst:staff', name: 'Staff of Healing',
+          target: 'ally', charges: 5,
+          spells: [
+            { spell: 'lesser_restoration', charge_cost: 2, remove_condition_choices: CHOICES },
+            { spell: 'cure_wounds', charge_cost: 1 },
+          ],
+        },
+        {
+          item_ref: 'item:lantern', item_target: 'inst:lantern', name: 'Lantern',
+          target: 'ally', charges: 1,
+        },
+      ],
+    } as unknown as RulesetCombatAction
+    const wrapper = mount(CombatItemPanel, {
+      props: { action, busy: false },
+      global: GLOBAL_I18N,
+    })
+    await flushPromises()
+    await wrapper.find('#combat-dock-item-target').setValue('player:u2')
+    await flushPromises()
+    await wrapper.find('[data-testid="remove-condition-select"]').setValue('poisoned')
+    await flushPromises()
+
+    // Switch spell on the same item -> remove_condition omitted.
+    const spellSelect = wrapper.find('[data-testid="item-spell-select"]')
+    expect(spellSelect.exists()).toBe(true)
+    await spellSelect.setValue('cure_wounds@0')
+    await flushPromises()
+    const btnSpell = wrapper.findAll('button').find(b => b.text().includes('Activate'))!
+    await btnSpell.trigger('click')
+    const stagedSpell = wrapper.emitted('stage')?.at(-1)?.[0] as Record<string, unknown>
+    expect(stagedSpell.spell).toBe('cure_wounds')
+    expect(stagedSpell).not.toHaveProperty('remove_condition')
+    await spellSelect.setValue('lesser_restoration@0')
+    await flushPromises()
+    await wrapper.find('[data-testid="remove-condition-select"]').setValue('poisoned')
+    await flushPromises()
+
+    // Switch to ordinary magic item -> remove_condition must NOT leak.
+    await wrapper.find('#combat-dock-item-select').setValue('inst:lantern')
+    await flushPromises()
+    const btn = wrapper.findAll('button').find(b => b.text().includes('Activate'))!
+    expect(btn.attributes('disabled')).toBeUndefined()
+    await btn.trigger('click')
+    const staged = wrapper.emitted('stage')?.at(-1)?.[0] as Record<string, unknown>
+    expect(staged.item_ref).toBe('inst:lantern')
+    expect(staged).not.toHaveProperty('remove_condition')
+  })
+
+  it('passes remove_condition when Field or Item Wish duplicates lesser_restoration', async () => {
+    const branches = [
+      { id: 'duplicate_spell', route: 'duplicate_spell', max_spell_level: 8 },
+    ]
+    const wishSpell: RulesetCombatSpell = {
+      spell_ref: 'spell:wish', name: 'Wish', level: 9, casting_time: 'Action',
+      available_slot_levels: [9], adjudication: true, required_targets: false,
+      branches, replicate_options: [LR_SPELL],
+    }
+
+    // Helper contract
+    const s = { ...initialWishBranchState(), branch: 'duplicate_spell', replicateRef: LR_SPELL.spell_ref, targetId: 'player:u2' }
+    expect(buildSimpleReplicate(s, LR_SPELL, 'player:u1')).toBeNull()
+    expect(buildSimpleReplicate({ ...s, removeCondition: 'unconscious' }, LR_SPELL, 'player:u1')).toBeNull()
+    expect(buildSimpleReplicate({ ...s, removeCondition: 'poisoned' }, LR_SPELL, 'player:u1')).toEqual({
+      spell_ref: 'spell:lesser_restoration', target_id: 'player:u2', remove_condition: 'poisoned',
+    })
+
+    // Field Wish
+    const fieldAction: RulesetCombatAction = {
+      type: 'cast_spell', label: 'Cast', actor_id: 'player:u1',
+      spells: [wishSpell], targets: [CASTER, ALLY_POISONED, ALLY_HEALTHY],
+    } as RulesetCombatAction
+    const fieldWrapper = mount(FieldSpellForm, {
+      props: {
+        spellAction: fieldAction, selectedSpell: wishSpell,
+        targets: [CASTER, ALLY_POISONED, ALLY_HEALTHY],
+        spellRef: wishSpell.spell_ref, targetId: '', busy: false,
+      },
+      global: GLOBAL_I18N,
+    })
+    await flushPromises()
+    await fieldWrapper.find('[data-testid="wish-replicate-target-select"]').setValue('player:u2')
+    await flushPromises()
+    await fieldWrapper.find('[data-testid="remove-condition-select"]').setValue('poisoned')
+    await flushPromises()
+    const submitBtn = fieldWrapper.find('button')
+    expect(submitBtn.attributes('disabled')).toBeUndefined()
+    await submitBtn.trigger('click')
+    expect(fieldWrapper.emitted('submit')?.at(-1)?.[0]).toMatchObject({
+      type: 'cast_spell', spell_ref: 'spell:wish', branch: 'duplicate_spell',
+      replicate: { spell_ref: 'spell:lesser_restoration', target_id: 'player:u2', remove_condition: 'poisoned' },
+    })
+
+    await fieldWrapper.find('[data-testid="wish-replicate-target-select"]').setValue('player:u3')
+    await flushPromises()
+    expect(submitBtn.attributes('disabled')).toBeDefined()
+    fieldWrapper.unmount()
+
+    // Item Wish
+    const itemAction = {
+      type: 'activate_item', actor_id: 'player:u1', label: 'Use item',
+      targets: [CASTER, ALLY_POISONED, ALLY_HEALTHY],
+      items: [{
+        item_ref: 'item:ring', item_target: 'inst:ring', name: 'Ring of Three Wishes',
+        charges: 3, spells: [{ spell: 'wish', charge_cost: 1, branches, replicate_options: [LR_SPELL] }],
+      }],
+    } as unknown as RulesetCombatAction
+    const itemWrapper = mount(CombatItemPanel, {
+      props: { action: itemAction, busy: false },
+      global: GLOBAL_I18N,
+    })
+    await flushPromises()
+    await itemWrapper.find('[data-testid="wish-replicate-target-select"]').setValue('player:u2')
+    await flushPromises()
+    await itemWrapper.find('[data-testid="remove-condition-select"]').setValue('blinded')
+    await flushPromises()
+    const activateBtn = itemWrapper.findAll('button').find(b => b.text().includes('Activate'))!
+    expect(activateBtn.attributes('disabled')).toBeUndefined()
+    await activateBtn.trigger('click')
+    expect(itemWrapper.emitted('stage')?.at(-1)?.[0]).toMatchObject({
+      type: 'activate_item', item_ref: 'inst:ring', spell: 'wish', branch: 'duplicate_spell',
+      replicate: { spell_ref: 'spell:lesser_restoration', target_id: 'player:u2', remove_condition: 'blinded' },
+    })
+
+    await itemWrapper.find('[data-testid="wish-replicate-target-select"]').setValue('player:u3')
+    await flushPromises()
+    expect(activateBtn.attributes('disabled')).toBeDefined()
+    itemWrapper.unmount()
   })
 })

@@ -66,6 +66,7 @@ const canSubmit = computed(() => {
     return wishBranchStateValid(
       wishState.value, props.selectedSpell.branches,
       props.selectedSpell.replicate_options, 'field',
+      props.targets, String(props.spellAction.actor_id || ''),
     )
   }
   if (!props.selectedSpell.available_slot_levels.includes(slotLevel.value)) return false

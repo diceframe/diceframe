@@ -5,6 +5,7 @@ import DfInput from '@/components/ui/DfInput.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import DfTextarea from '@/components/ui/DfTextarea.vue'
 import { useAppLocale } from '@/lib/i18n'
+import RemoveConditionSelect from '../removal/RemoveConditionSelect.vue'
 import type {
   WishBranchOption,
   WishBranchState,
@@ -92,11 +93,13 @@ watch(() => [
   if (branchChanged) {
     next.targetId = row?.target_scope === 'self' ? (props.actorId || '') : ''
     next.declarationLabel = ''
+    next.removeCondition = ''
   }
   if (spellChanged) {
     next.declarationLabel = ''
     next.resistType = row?.resist_choice?.[0] || ''
     next.damageType = row?.damage_type_choice?.[0] || ''
+    next.removeCondition = ''
   } else {
     if (row?.damage_type_choice?.length && !row.damage_type_choice.includes(next.damageType)) {
       next.damageType = row.damage_type_choice[0] || ''
@@ -107,6 +110,13 @@ watch(() => [
       next.resistType = row.resist_choice[0] || ''
     } else if (!row?.resist_choice?.length && next.resistType) {
       next.resistType = ''
+    }
+    if (row?.remove_condition_choices?.length) {
+      if (next.removeCondition && !row.remove_condition_choices.includes(next.removeCondition)) {
+        next.removeCondition = ''
+      }
+    } else if (next.removeCondition) {
+      next.removeCondition = ''
     }
   }
   if (row?.target_scope === 'self') {
@@ -189,6 +199,15 @@ function branchOptionLabel(option: WishBranchOption): string {
           </DfSelect>
         </template>
       </DfField>
+
+      <RemoveConditionSelect
+        v-if="context !== 'combat' && replicateSpell?.remove_condition_choices?.length"
+        :model-value="model.removeCondition"
+        :choices="replicateSpell.remove_condition_choices"
+        :target-id="replicateSpell.target_scope === 'self' ? actorId : model.targetId"
+        :targets="targets"
+        @update:model-value="patch({ removeCondition: String($event) })"
+      />
 
       <DfField
         v-if="replicateSpell?.mode === 'adjudication' && replicateSpell.required_targets"

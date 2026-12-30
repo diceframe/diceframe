@@ -791,3 +791,107 @@ def test_wish_duplicate_lesser_restoration_removes_chosen_condition() -> None:
     conds = _actor_conditions(instance, ALLY)
     assert "poisoned" not in conds and "blinded" in conds
     assert _slots(instance)["9"] == 0
+
+
+def test_lesser_restoration_exploration_rejects_dead_target_before_remove_condition() -> None:
+    from src.rulesets.dnd2024.exploration import Dnd2024ExplorationEngine
+
+    runtime, instance = _field_setup()
+    ally_conds = _canonical(instance, "ally").setdefault("conditions", {})
+    ally_conds["dead"] = {"died_at": 0}
+    engine = Dnd2024ExplorationEngine(runtime.load_bundle("en"), locale="en")
+    intent = {
+        "type": "exploration.cast_spell", "actor_id": PLAYER, "submitted_by": "gm",
+        "spell_ref": "spell:lesser_restoration", "slot_level": 2, "target_ids": [ALLY],
+        "expected_version": _version(instance), "intent_id": _next_id("ex-dead"),
+    }
+    verdict = engine.validate_intent(instance, intent)
+    assert verdict["ok"] is False, verdict
+    assert "dead" in str(verdict.get("error") or "").lower()
+    assert verdict.get("code") != "remove_condition_invalid"
+
+
+def test_field_wish_duplicate_lesser_restoration_projects_and_removes() -> None:
+    from src.rulesets.dnd2024.field.availability import _field_wish_replicate_options
+    from src.rulesets.dnd2024.field.engine import Dnd2024FieldEngine
+
+    runtime, instance = _field_setup()
+    field_engine = Dnd2024FieldEngine(BUNDLE, EncounterAccess.sandbox())
+    canon = _canonical(instance)
+    magic = canon["spellcasting"]["class"]
+    magic.setdefault("prepared_spell_refs", []).append("spell:wish")
+    magic["slots_current"]["9"] = 1
+    _canonical(instance, "ally")["conditions"] = {
+        "poisoned": {"source": "test"}, "blinded": {"source": "test"},
+    }
+    actor_view = field_engine._actor_view(instance, field_engine.read_state(instance)["combat"], PLAYER)
+    options = _field_wish_replicate_options(field_engine, actor_view)
+    lr_opt = next(o for o in options if o["spell_ref"] == "spell:lesser_restoration")
+    assert lr_opt["remove_condition_choices"] == list(REMOVE_CONDITION_CHOICES)
+
+    base = {
+        "type": "cast_spell", "actor_id": PLAYER, "submitted_by": "gm",
+        "spell_ref": "spell:wish", "slot_level": 9, "branch": "duplicate_spell",
+    }
+    missing = dict(
+        base,
+        replicate={"spell_ref": "spell:lesser_restoration", "target_id": ALLY},
+        expected_version=_version(instance), intent_id=_next_id("fw-miss"),
+    )
+    v_miss = runtime.validate_intent(instance, missing)
+    assert v_miss["ok"] is False and v_miss["code"] == "remove_condition_invalid", v_miss
+
+    good = dict(
+        base,
+        replicate={
+            "spell_ref": "spell:lesser_restoration",
+            "target_id": ALLY, "remove_condition": "poisoned",
+        },
+        expected_version=_version(instance), intent_id=_next_id("fw-ok"),
+    )
+    res = runtime.resolve_intent(instance, good, FixedRng())
+    assert res["ok"] is True, res
+    assert runtime.apply_event_batch(instance, res["event_batch"])["applied"] is True
+    conds = _canonical(instance, "ally").get("conditions", {})
+    assert "poisoned" not in conds and "blinded" in conds
+
+
+def test_item_wish_duplicate_lesser_restoration_projects_and_removes() -> None:
+    from src.rulesets.dnd2024.combat.item_cast import item_wish_row_projection
+    from tests.rulesets.test_dnd2024_wish import RING_REF, _carry, _set_charges
+
+    runtime, instance = _healer_party()
+    bundle = runtime.load_bundle("en")
+    catalog = Dnd2024CombatCatalog.from_bundle(bundle)
+    engine = Dnd2024CombatEngine(bundle, EncounterAccess.sandbox())
+    proj = item_wish_row_projection(bundle, "wish", catalog.spell_effects, engine.spells)
+    lr_opt = next(o for o in proj["replicate_options"] if o["spell_ref"] == "spell:lesser_restoration")
+    assert lr_opt["remove_condition_choices"] == list(REMOVE_CONDITION_CHOICES)
+
+    _carry(runtime, instance, "gm", {RING_REF: 1})
+    _set_charges(instance, "gm", RING_REF, 3)
+    _run(engine, instance, type="combat.start", enemies=[_goblin(position=10)], player_positions={"gm": 5, "ally": 5})
+    _ally_with_conditions(engine, instance, "poisoned", "blinded")
+    _set_turn(engine, instance)
+
+    bad = _resolve(
+        engine, instance, (),
+        type="activate_item", actor_id=PLAYER, item_ref=RING_REF,
+        spell="wish", branch="duplicate_spell",
+        replicate={"spell_ref": "spell:lesser_restoration", "target_id": ALLY},
+    )
+    assert bad["ok"] is False and bad["code"] == "remove_condition_invalid", bad
+
+    ok = _resolve(
+        engine, instance, (),
+        type="activate_item", actor_id=PLAYER, item_ref=RING_REF,
+        spell="wish", branch="duplicate_spell",
+        replicate={
+            "spell_ref": "spell:lesser_restoration",
+            "target_id": ALLY, "remove_condition": "poisoned",
+        },
+    )
+    assert ok["ok"] is True, ok
+    assert engine.apply_batch(instance, ok["event_batch"])["applied"] is True
+    conds = _actor_conditions(instance, ALLY)
+    assert "poisoned" not in conds and "blinded" in conds

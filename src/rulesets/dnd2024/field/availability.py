@@ -351,6 +351,8 @@ def _field_wish_replicate_options(
                 row["resist_choice"] = list(effect["resist_choice"])
             if effect.get("damage_type_choice"):
                 row["damage_type_choice"] = list(effect["damage_type_choice"])
+            if effect.get("remove_condition_choices"):
+                row["remove_condition_choices"] = list(effect["remove_condition_choices"])
             options.append(row)
             continue
         if not isinstance(entry, dict) or has_branch(entry) or comm_part(entry) is not None:

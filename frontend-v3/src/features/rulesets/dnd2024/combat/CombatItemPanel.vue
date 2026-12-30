@@ -67,10 +67,19 @@ watch(selectedItem, (item, prev) => {
   }
 }, { immediate: true })
 
+watch([selectedItemKey, selectedItemSpellRef], () => {
+  if (!selectedItemSpell.value?.remove_condition_choices?.length) {
+    removeCondition.value = ''
+  }
+})
+
 const canStageItem = computed(() => {
   if (hasWishBranches.value) {
     const row = selectedItemSpell.value
-    return wishBranchStateValid(wishState.value, row?.branches, row?.replicate_options, 'item')
+    return wishBranchStateValid(
+      wishState.value, row?.branches, row?.replicate_options, 'item',
+      props.action?.targets || [], String(props.action?.actor_id || ''),
+    )
   }
   const row = selectedItemSpell.value
   if (row?.remove_condition_choices?.length && !removeConditionSelectionValid(
@@ -104,7 +113,9 @@ function stageItem(): void {
     branch: branchFields?.branch || null,
     replicate: branchFields?.replicate || null,
     wishText: branchFields && 'wish_text' in branchFields ? branchFields.wish_text : undefined,
-    removeCondition: !hasWishBranches.value ? removeCondition.value : undefined,
+    removeCondition: !hasWishBranches.value && chosenSpell?.remove_condition_choices?.length
+      ? removeCondition.value
+      : undefined,
   })
   if (payload) emit('stage', payload)
 }

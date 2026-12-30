@@ -703,6 +703,8 @@ class Dnd2024ExplorationEngine:
                 if target_id not in party_ids:
                     raise ExplorationIntentError("spell target must be a party member")
                 target_conditions = self._canonical_of(instance, target_id).get("conditions") or {}
+                if revive is None and "dead" in target_conditions:
+                    raise ExplorationIntentError("dead targets require a resurrection effect")
                 removal_refusal = remove_condition_refusal(effect, intent, target_conditions)
                 if removal_refusal is not None:
                     raise ExplorationIntentError(removal_refusal[1], code=removal_refusal[0])
