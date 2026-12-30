@@ -227,7 +227,7 @@ def test_kind_schema_version_support_custom_independence_and_declared_only(tmp_p
     vu = validate_module_package(undeclared_custom, deps=deps, directory=None)
     assert "kind_schema_version_kind_unknown:undeclared_kind" in vu.blockers
 
-    # spell is now a supported native kind (C4a), while class remains declared_only.
+    # spell and class are now supported native kinds (C4/C5); class_extension remains declared_only.
     spell_ok = validate_module_package(
         json.loads(_base_files(kind_schema_versions={"spell": 1})["plugin.json"].decode("utf-8")),
         deps=deps, directory=None,
@@ -239,7 +239,7 @@ def test_kind_schema_version_support_custom_independence_and_declared_only(tmp_p
     bad_version = int(supported_contract.schema_version) + 1
     for versions, expected_token in [
         ({"monster": bad_version}, f"kind_schema_version_unsupported:monster:{bad_version}"),
-        ({"class": 1}, "kind_schema_version_kind_unsupported:class"),
+        ({"class_extension": 1}, "kind_schema_version_kind_unsupported:class_extension"),
     ]:
         manifest = json.loads(_base_files(kind_schema_versions=versions)["plugin.json"].decode("utf-8"))
         res = validate_module_package(manifest, deps=deps, directory=None)

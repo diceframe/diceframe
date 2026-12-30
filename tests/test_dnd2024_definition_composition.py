@@ -137,7 +137,10 @@ def _legacy_resolved(label: str, mapping: dict[str, dict[str, Any]]) -> dict[tup
 
 def test_dnd_policies_match_approved_whitelists() -> None:
     by_kind = {c.kind: c for c in SUPPORTED}
-    assert set(by_kind) == {"monster", "npc_statblock", "item", "encounter_profile", "event_table", "spell"}
+    assert set(by_kind) == {
+        "monster", "npc_statblock", "item", "encounter_profile", "event_table", "spell",
+        "class", "subclass", "class_feature", "feat", "species", "background",
+    }
     assert set(by_kind["spell"].composition.patch_fields) == set(by_kind["spell"].keys) - {"id", "source_ref"}
     assert by_kind["monster"].composition.patch_fields == tuple(sorted(set(STATBLOCK_OVERRIDE_KEYS) | {"name", "description"}))  # type: ignore[union-attr]
     assert by_kind["npc_statblock"].composition.patch_fields == by_kind["monster"].composition.patch_fields  # type: ignore[union-attr]

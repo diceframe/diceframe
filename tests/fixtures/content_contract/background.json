@@ -1,0 +1,96 @@
+{
+  "kind": "background",
+  "cases": [
+    {
+      "name": "valid_standard_background",
+      "record": {
+        "id": "contract_sage",
+        "name": "Contract Sage",
+        "ability_refs": [
+          "ability:int",
+          "ability:wis",
+          "ability:cha"
+        ],
+        "skill_refs": [
+          "skill:arcana",
+          "skill:history"
+        ],
+        "feat_ref": "feat:magic_initiate_wizard",
+        "source_ref": "module:contract-pack"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "valid_background_without_feat_ref",
+      "record": {
+        "id": "contract_nomads",
+        "name": "Contract Nomads",
+        "ability_refs": [
+          "ability:str",
+          "ability:dex",
+          "ability:con"
+        ],
+        "skill_refs": [
+          "skill:athletics",
+          "skill:survival"
+        ],
+        "equipment_package_refs": [
+          "equipment_package:custom_nomads"
+        ],
+        "source_ref": "module:contract-pack"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "not_an_object",
+      "record": null,
+      "expect": {
+        "ok": false,
+        "code": "record_not_object"
+      }
+    },
+    {
+      "name": "unknown_field_hp_bonus",
+      "record": {
+        "id": "contract_bg_hp",
+        "name": "X",
+        "hp_bonus": 5,
+        "source_ref": "module:contract-pack"
+      },
+      "expect": {
+        "ok": false,
+        "code": "unknown_field"
+      }
+    },
+    {
+      "name": "missing_name",
+      "record": {
+        "id": "contract_no_name",
+        "source_ref": "module:contract-pack"
+      },
+      "expect": {
+        "ok": false,
+        "code": "field_required"
+      }
+    },
+    {
+      "name": "non_ability_ref_in_ability_refs",
+      "record": {
+        "id": "contract_bad_bg_ability",
+        "name": "X",
+        "ability_refs": [
+          "skill:stealth"
+        ],
+        "source_ref": "module:contract-pack"
+      },
+      "expect": {
+        "ok": false,
+        "code": "catalog_contract_invalid"
+      }
+    }
+  ]
+}

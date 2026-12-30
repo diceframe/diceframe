@@ -21,32 +21,52 @@ adventure local catalog  （Adventure Bundle 自带内容）
 from __future__ import annotations
 
 import copy
+from functools import lru_cache
 import json
 import logging
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 from src.content_modules.refs import ContentRef, ContentRefChain, parse_content_ref
+from src.rulesets.bundle import LoadedRulesetBundle, RulesetBundleLoader
+from src.rulesets.dnd2024.character.species import validate_species_declarations
+from src.rulesets.dnd2024.features.feat_models import load_feat_definitions
+from src.rulesets.dnd2024.features.resolver import Dnd2024ClassFeatureResolver
+from src.rulesets.dnd2024.progression.catalog import Dnd2024ProgressionCatalog
+from src.rulesets.dnd2024.content.growth_compose import (
+    build_growth_entities,
+    core_growth_records,
+    growth_grouped_from_sources,
+)
 from src.rulesets.dnd2024.content.contracts import (
     CATALOG_KINDS,
+    GROWTH_KINDS,
     CatalogContractError,
     apply_encounter_overrides,
     build_core_spell_records,
     build_variant_statblock,
+    validate_background_prototype,
+    validate_class_feature_prototype,
+    validate_class_prototype,
     validate_encounter_profile,
     validate_event_table,
+    validate_feat_prototype,
     validate_item_record,
     validate_monster_profile,
     validate_npc_statblock,
+    validate_species_prototype,
     validate_spell_record,
+    validate_subclass_prototype,
 )
 
 logger = logging.getLogger(__name__)
 
 VARIANT_KINDS = ("monster", "npc_statblock")
+_SOURCE_AWARE_KINDS = frozenset({"spell", *GROWTH_KINDS})
 MAX_VARIANT_CHAIN_DEPTH = 8
+_SRD_RULESETS_DIR = Path(__file__).resolve().parents[4] / "templates" / "rulesets"
 
 _VALIDATORS = {
     "monster": validate_monster_profile,
@@ -55,6 +75,12 @@ _VALIDATORS = {
     "encounter_profile": validate_encounter_profile,
     "event_table": validate_event_table,
     "spell": validate_spell_record,
+    "class": validate_class_prototype,
+    "subclass": validate_subclass_prototype,
+    "class_feature": validate_class_feature_prototype,
+    "feat": validate_feat_prototype,
+    "species": validate_species_prototype,
+    "background": validate_background_prototype,
 }
 
 _RECORD_ID_FIELDS = {
@@ -64,6 +90,12 @@ _RECORD_ID_FIELDS = {
     "encounter_profile": "encounter_id",
     "event_table": "event_id",
     "spell": "id",
+    "class": "id",
+    "subclass": "subclass_id",
+    "class_feature": "prototype_id",
+    "feat": "id",
+    "species": "id",
+    "background": "id",
 }
 
 
@@ -92,7 +124,7 @@ def _run_validator(
     """Validate one raw record; stat-block validators receive the owning label."""
 
     validator = _VALIDATORS[kind]
-    if kind in VARIANT_KINDS or kind == "spell":
+    if kind in VARIANT_KINDS or kind in _SOURCE_AWARE_KINDS:
         return validator(record, owner_source=owner_source)
     return validator(record)
 
@@ -416,6 +448,9 @@ def validate_catalog_source(
     catalog = DndContentCatalog([*merged, *core_catalog_sources()])
     for item in merged:
         _validate_encounter_overrides(catalog, item)
+    validate_growth_projection(
+        _core_growth_base_bundle(), growth_grouped_from_sources(sources),
+    )
 
 
 def validate_composed_catalog_records(
@@ -436,6 +471,58 @@ def validate_composed_catalog_records(
     catalog = DndContentCatalog(catalog_sources)
     for source in catalog_sources:
         _validate_encounter_overrides(catalog, source)
+    validate_growth_projection(_core_growth_base_bundle(), sources)
+
+
+@lru_cache(maxsize=1)
+def _core_growth_base_bundle() -> LoadedRulesetBundle:
+    """Lazy, cached pure SRD English bundle used only for read-only projection checks."""
+
+    return RulesetBundleLoader(_SRD_RULESETS_DIR).load("dnd2024_srd", "en")
+
+
+@lru_cache(maxsize=1)
+def _core_growth_source_records() -> dict[tuple[str, str], dict[str, Any]]:
+    base_bundle = _core_growth_base_bundle()
+    protos = core_growth_records(base_bundle.entities)
+    return {
+        (kind, record_id): record
+        for kind, bucket in protos.items()
+        for record_id, record in bucket.items()
+    }
+
+
+def validate_growth_projection(
+    base_bundle: LoadedRulesetBundle,
+    grouped: Mapping[str, Mapping[str, Mapping[str, Mapping[str, Any]]]],
+) -> None:
+    """Validate the assembled growth projection on a derived bundle (fail closed).
+
+    Uses the exact same ``build_growth_entities`` as the runtime bundle projection,
+    then runs native catalog/character parsers against the resulting entities.
+    """
+
+    try:
+        growth_entities = build_growth_entities(base_bundle.entities, grouped)
+        candidate = replace(
+            base_bundle,
+            entities={**base_bundle.entities, **growth_entities},
+        )
+        Dnd2024ProgressionCatalog.from_bundle(candidate)
+        Dnd2024ClassFeatureResolver(candidate)
+        feats = load_feat_definitions(candidate)
+        validate_species_declarations(candidate)
+        for bg in candidate.list("background"):
+            feat_ref = str(bg.get("feat_ref") or "")
+            if feat_ref and feat_ref.removeprefix("feat:") not in feats:
+                raise ValueError(
+                    f"background {bg.get('id')} references unknown feat {feat_ref}"
+                )
+    except Exception as exc:
+        raise CatalogLoadError(
+            f"growth projection validation failed: {exc}",
+            code="catalog_contract_invalid",
+        ) from exc
 
 
 def _source_from_prevalidated(
@@ -476,14 +563,27 @@ def core_spell_catalog_source() -> CatalogSource:
 
 
 def core_catalog_sources() -> list[CatalogSource]:
-    """The first-party ``core:srd`` source as loaded :class:`CatalogSource` objects."""
+    """First-party ``core:srd`` sources: pure monster source plus growth prototypes.
+
+    Both share label ``core:srd`` (same pattern as ``core_spell_catalog_source``)
+    so L5b base-source builders merge records by ``(kind, record_id)`` without
+    altering the 239-row monster source contract or its non-aliasing cache test.
+    """
 
     from src.rulesets.dnd2024.content.core_sources import core_source_records
 
-    return [
+    sources = [
         _source_from_prevalidated(label, records)
         for label, records in core_source_records()
     ]
+    sources.append(CatalogSource(
+        label="core:srd",
+        records={
+            key: copy.deepcopy(value)
+            for key, value in _core_growth_source_records().items()
+        },
+    ))
+    return sources
 
 
 class DndContentCatalog:
@@ -694,4 +794,6 @@ __all__ = [
     "load_catalog_dir",
     "validate_catalog_record",
     "validate_catalog_source",
+    "validate_composed_catalog_records",
+    "validate_growth_projection",
 ]

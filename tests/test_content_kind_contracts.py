@@ -30,6 +30,18 @@ from src.content_modules.refs import CONTENT_KINDS, CONTENT_KIND_REGISTRY
 import src.rulesets.dnd2024  # noqa: F401 - triggers kind-contract registration
 from src.rulesets.dnd2024.content.catalog import _RECORD_ID_FIELDS
 from src.rulesets.dnd2024.content.contracts import (
+    BACKGROUND_PROTOTYPE_REQUIRED,
+    CLASS_FEATURE_PROTOTYPE_REQUIRED,
+    CLASS_PROTOTYPE_REQUIRED,
+    FEAT_PROTOTYPE_REQUIRED,
+    SPECIES_PROTOTYPE_REQUIRED,
+    SUBCLASS_PROTOTYPE_REQUIRED,
+    validate_background_prototype,
+    validate_class_feature_prototype,
+    validate_class_prototype,
+    validate_feat_prototype,
+    validate_species_prototype,
+    validate_subclass_prototype,
     CATALOG_KINDS,
     SPELL_REQUIRED_KEYS,
     validate_spell_record,
@@ -58,8 +70,11 @@ from src.rulesets.dnd2024.statblock_schema import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
-SUPPORTED_KINDS = {"monster", "npc_statblock", "item", "encounter_profile", "event_table", "spell"}
-DECLARED_ONLY_KINDS = {"class", "class_extension", "feature", "hazard", "trap", "reward"}
+SUPPORTED_KINDS = {
+    "monster", "npc_statblock", "item", "encounter_profile", "event_table", "spell",
+    "class", "subclass", "class_feature", "feat", "species", "background",
+}
+DECLARED_ONLY_KINDS = {"class_extension", "feature", "hazard", "trap", "reward"}
 
 
 def _dnd_contracts() -> dict[str, KindContract]:
@@ -108,6 +123,12 @@ def test_supported_contracts_source_keys_and_validators_from_contracts() -> None
         "encounter_profile": validate_encounter_profile,
         "event_table": validate_event_table,
         "spell": validate_spell_record,
+        "class": validate_class_prototype,
+        "subclass": validate_subclass_prototype,
+        "class_feature": validate_class_feature_prototype,
+        "feat": validate_feat_prototype,
+        "species": validate_species_prototype,
+        "background": validate_background_prototype,
     }
     expected_required = {
         "monster": ("profile_id", "name", "abilities"),
@@ -116,12 +137,18 @@ def test_supported_contracts_source_keys_and_validators_from_contracts() -> None
         "encounter_profile": ("encounter_id", "name", "difficulty", "enemies"),
         "event_table": ("event_id", "environments"),
         "spell": tuple(sorted(SPELL_REQUIRED_KEYS)),
+        "class": CLASS_PROTOTYPE_REQUIRED,
+        "subclass": SUBCLASS_PROTOTYPE_REQUIRED,
+        "class_feature": CLASS_FEATURE_PROTOTYPE_REQUIRED,
+        "feat": FEAT_PROTOTYPE_REQUIRED,
+        "species": SPECIES_PROTOTYPE_REQUIRED,
+        "background": BACKGROUND_PROTOTYPE_REQUIRED,
     }
     for kind in SUPPORTED_KINDS:
         contract = contracts[kind]
         assert contract.validator is validators[kind]
         assert contract.support_level == "supported"
-        assert contract.record_id_field == _RECORD_ID_FIELDS[kind]
+        assert _RECORD_ID_FIELDS.get(kind, contract.record_id_field) == contract.record_id_field
         assert contract.record_id_field in contract.keys
         assert contract.keys == tuple(sorted(contract.keys))
         assert len(set(contract.keys)) == len(contract.keys)
@@ -214,7 +241,7 @@ def test_lookup_requires_owner_runtime() -> None:
     contract = kind_contract("item", owner_runtime="core:dnd2024")
     assert contract.kind == "item"
     assert kind_contract("spell", owner_runtime="core:dnd2024").support_level == "supported"
-    assert kind_contract("class", owner_runtime="core:dnd2024").support_level == "declared_only"
+    assert kind_contract("class", owner_runtime="core:dnd2024").support_level == "supported"
     with pytest.raises(TypeError):
         kind_contract("item")  # type: ignore[call-arg]
     with pytest.raises(KeyError):
@@ -492,6 +519,6 @@ def test_a_fresh_registry_starts_empty_and_registration_is_explicit() -> None:
 def test_module_contracts_table_is_stable() -> None:
     kinds = [contract.kind for contract in DND2024_KIND_CONTRACTS]
     assert kinds == sorted(kinds)
-    assert len(kinds) == 12
+    assert len(kinds) == len(SUPPORTED_KINDS | DECLARED_ONLY_KINDS)
     assert set(kinds) == SUPPORTED_KINDS | DECLARED_ONLY_KINDS
     assert neutral.SUPPORT_LEVELS == ("supported", "declared_only")

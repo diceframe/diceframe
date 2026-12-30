@@ -37,8 +37,11 @@ from src.rulesets.dnd2024.statblock_schema import STATBLOCK_OVERRIDE_KEYS
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_DIR = ROOT / "docs" / "rulesets" / "dnd2024" / "content_pack" / "schema"
-SUPPORTED = ("monster", "npc_statblock", "item", "encounter_profile", "event_table", "spell")
-DECLARED_ONLY = ("class", "class_extension", "feature", "hazard", "reward", "trap")
+SUPPORTED = (
+    "monster", "npc_statblock", "item", "encounter_profile", "event_table", "spell",
+    "class", "subclass", "class_feature", "feat", "species", "background",
+)
+DECLARED_ONLY = ("class_extension", "feature", "hazard", "reward", "trap")
 EXPECTED_FILES = {INDEX_FILENAME, *(schema_filename(kind) for kind in SUPPORTED)}
 
 
@@ -205,10 +208,10 @@ def test_variant_index_follows_derived_statblock_whitelist_and_s0_keys() -> None
 
 def test_declared_only_has_no_schema_and_unknown_runtime_fails_closed() -> None:
     with pytest.raises(ValueError):
-        kind_json_schema(_contract("class"))
+        kind_json_schema(_contract("class_extension"))
     with pytest.raises(ValueError):
         contract_index("core:unknown-runtime")
-    assert not (SCHEMA_DIR / schema_filename("class")).exists()
+    assert not (SCHEMA_DIR / schema_filename("class_extension")).exists()
     assert (SCHEMA_DIR / schema_filename("spell")).is_file()
 
 

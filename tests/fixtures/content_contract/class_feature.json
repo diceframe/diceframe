@@ -1,0 +1,90 @@
+{
+  "kind": "class_feature",
+  "cases": [
+    {
+      "name": "valid_subclass_feature_prototype",
+      "record": {
+        "prototype_id": "contract_shroud",
+        "class_ref": {
+          "source": "core:srd",
+          "kind": "class",
+          "id": "fighter"
+        },
+        "name": "Shroud",
+        "summary": "Gain initiative advantage.",
+        "minimum_level": 3,
+        "parameters": {
+          "initiative_advantage": true
+        },
+        "source_ref": "module:contract-pack"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "valid_explicit_local_id_and_omit_summary",
+      "record": {
+        "prototype_id": "contract_surge_proto",
+        "local_id": "contract_surge",
+        "class_ref": "class:fighter",
+        "name": "Surge",
+        "minimum_level": 6,
+        "source_ref": "module:contract-pack"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "not_an_object",
+      "record": null,
+      "expect": {
+        "ok": false,
+        "code": "record_not_object"
+      }
+    },
+    {
+      "name": "explicit_owner_field_rejected",
+      "record": {
+        "prototype_id": "contract_bad_cf",
+        "class_ref": "class:fighter",
+        "name": "X",
+        "minimum_level": 3,
+        "owner": "subclass:champion",
+        "source_ref": "module:contract-pack"
+      },
+      "expect": {
+        "ok": false,
+        "code": "unknown_field"
+      }
+    },
+    {
+      "name": "missing_minimum_level",
+      "record": {
+        "prototype_id": "contract_no_level",
+        "class_ref": "class:fighter",
+        "name": "X",
+        "source_ref": "module:contract-pack"
+      },
+      "expect": {
+        "ok": false,
+        "code": "field_required"
+      }
+    },
+    {
+      "name": "minimum_level_over_20",
+      "record": {
+        "prototype_id": "contract_lvl25",
+        "class_ref": "class:fighter",
+        "name": "X",
+        "minimum_level": 25,
+        "source_ref": "module:contract-pack"
+      },
+      "expect": {
+        "ok": false,
+        "code": "catalog_contract_invalid"
+      }
+    }
+  ]
+}

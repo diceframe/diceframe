@@ -41,19 +41,112 @@
   },
   "generated_by": "scripts/content_contract.py describe-schema --write",
   "kinds": {
+    "background": {
+      "base_allowed": false,
+      "composition": {
+        "allow_tombstone": false,
+        "patch_fields": [
+          "ability_refs",
+          "description",
+          "equipment_package_refs",
+          "feat_ref",
+          "name",
+          "persona_suggestions",
+          "skill_refs",
+          "summary",
+          "tool_proficiency_refs"
+        ],
+        "patch_operations": [
+          "set",
+          "unset"
+        ]
+      },
+      "enums": {},
+      "keys": [
+        "ability_refs",
+        "description",
+        "equipment_package_refs",
+        "feat_ref",
+        "id",
+        "name",
+        "persona_suggestions",
+        "skill_refs",
+        "source_ref",
+        "summary",
+        "tool_proficiency_refs"
+      ],
+      "kind_namespace": "core:dnd2024:background",
+      "owner_runtime": "core:dnd2024",
+      "record_id_field": "id",
+      "required_keys": [
+        "id",
+        "name"
+      ],
+      "schema": "background.schema.json",
+      "schema_version": 1,
+      "support_level": "supported",
+      "validator": "src.rulesets.dnd2024.content.contracts.validate_background_prototype",
+      "variant": null
+    },
     "class": {
       "base_allowed": false,
-      "composition": null,
+      "composition": {
+        "allow_tombstone": false,
+        "patch_fields": [
+          "armor_proficiencies",
+          "description",
+          "equipment_package_refs",
+          "experience",
+          "fixed_hp_per_level",
+          "hit_die",
+          "level_1_feature_ids",
+          "name",
+          "primary_ability_refs",
+          "recommended_standard_array",
+          "saving_throw_refs",
+          "skill_choice",
+          "summary",
+          "weapon_proficiencies"
+        ],
+        "patch_operations": [
+          "set",
+          "unset"
+        ]
+      },
       "enums": {},
-      "keys": [],
+      "keys": [
+        "armor_proficiencies",
+        "description",
+        "equipment_package_refs",
+        "experience",
+        "fixed_hp_per_level",
+        "hit_die",
+        "id",
+        "level_1_feature_ids",
+        "name",
+        "primary_ability_refs",
+        "recommended_standard_array",
+        "saving_throw_refs",
+        "skill_choice",
+        "source_ref",
+        "summary",
+        "weapon_proficiencies"
+      ],
       "kind_namespace": "core:dnd2024:class",
       "owner_runtime": "core:dnd2024",
-      "record_id_field": "",
-      "required_keys": [],
-      "schema": null,
+      "record_id_field": "id",
+      "required_keys": [
+        "hit_die",
+        "id",
+        "name",
+        "primary_ability_refs",
+        "saving_throw_refs",
+        "skill_choice"
+      ],
+      "schema": "class.schema.json",
       "schema_version": 1,
-      "support_level": "declared_only",
-      "validator": null,
+      "support_level": "supported",
+      "validator": "src.rulesets.dnd2024.content.contracts.validate_class_prototype",
       "variant": null
     },
     "class_extension": {
@@ -69,6 +162,60 @@
       "schema_version": 1,
       "support_level": "declared_only",
       "validator": null,
+      "variant": null
+    },
+    "class_feature": {
+      "base_allowed": false,
+      "composition": {
+        "allow_tombstone": false,
+        "patch_fields": [
+          "capabilities",
+          "check_modifiers",
+          "choice",
+          "effect_items",
+          "equipment_requirement",
+          "local_id",
+          "minimum_level",
+          "name",
+          "parameters",
+          "resource_id",
+          "summary"
+        ],
+        "patch_operations": [
+          "set",
+          "unset"
+        ]
+      },
+      "enums": {},
+      "keys": [
+        "capabilities",
+        "check_modifiers",
+        "choice",
+        "class_ref",
+        "effect_items",
+        "equipment_requirement",
+        "local_id",
+        "minimum_level",
+        "name",
+        "parameters",
+        "prototype_id",
+        "resource_id",
+        "source_ref",
+        "summary"
+      ],
+      "kind_namespace": "core:dnd2024:class_feature",
+      "owner_runtime": "core:dnd2024",
+      "record_id_field": "prototype_id",
+      "required_keys": [
+        "class_ref",
+        "minimum_level",
+        "name",
+        "prototype_id"
+      ],
+      "schema": "class_feature.schema.json",
+      "schema_version": 1,
+      "support_level": "supported",
+      "validator": "src.rulesets.dnd2024.content.contracts.validate_class_feature_prototype",
       "variant": null
     },
     "encounter_profile": {
@@ -150,6 +297,63 @@
       "schema_version": 1,
       "support_level": "supported",
       "validator": "src.rulesets.dnd2024.content.contracts.validate_event_table",
+      "variant": null
+    },
+    "feat": {
+      "base_allowed": false,
+      "composition": {
+        "allow_tombstone": false,
+        "patch_fields": [
+          "ability_increase",
+          "automation_level",
+          "capabilities",
+          "category",
+          "choice",
+          "description",
+          "labels",
+          "minimum_level",
+          "name",
+          "parameters",
+          "passive_effects",
+          "repeatable",
+          "requires",
+          "summary"
+        ],
+        "patch_operations": [
+          "set",
+          "unset"
+        ]
+      },
+      "enums": {},
+      "keys": [
+        "ability_increase",
+        "automation_level",
+        "capabilities",
+        "category",
+        "choice",
+        "description",
+        "id",
+        "labels",
+        "minimum_level",
+        "name",
+        "parameters",
+        "passive_effects",
+        "repeatable",
+        "requires",
+        "source_ref",
+        "summary"
+      ],
+      "kind_namespace": "core:dnd2024:feat",
+      "owner_runtime": "core:dnd2024",
+      "record_id_field": "id",
+      "required_keys": [
+        "category",
+        "id"
+      ],
+      "schema": "feat.schema.json",
+      "schema_version": 1,
+      "support_level": "supported",
+      "validator": "src.rulesets.dnd2024.content.contracts.validate_feat_prototype",
       "variant": null
     },
     "feature": {
@@ -551,6 +755,80 @@
       "validator": null,
       "variant": null
     },
+    "species": {
+      "base_allowed": false,
+      "composition": {
+        "allow_tombstone": false,
+        "patch_fields": [
+          "automation_level",
+          "choice_specs",
+          "creature_type",
+          "description",
+          "descriptions",
+          "feat_choice",
+          "guided_choice",
+          "hint",
+          "hp_per_level_bonus",
+          "labels",
+          "name",
+          "persona_suggestions",
+          "recommendation_reason",
+          "senses",
+          "size_options",
+          "skill_choice",
+          "speed",
+          "summaries",
+          "summary",
+          "text",
+          "trait_rules",
+          "traits",
+          "tutorial"
+        ],
+        "patch_operations": [
+          "set",
+          "unset"
+        ]
+      },
+      "enums": {},
+      "keys": [
+        "automation_level",
+        "choice_specs",
+        "creature_type",
+        "description",
+        "descriptions",
+        "feat_choice",
+        "guided_choice",
+        "hint",
+        "hp_per_level_bonus",
+        "id",
+        "labels",
+        "name",
+        "persona_suggestions",
+        "recommendation_reason",
+        "senses",
+        "size_options",
+        "skill_choice",
+        "source_ref",
+        "speed",
+        "summaries",
+        "summary",
+        "text",
+        "trait_rules",
+        "traits",
+        "tutorial"
+      ],
+      "kind_namespace": "core:dnd2024:species",
+      "owner_runtime": "core:dnd2024",
+      "record_id_field": "id",
+      "required_keys": [
+        "id"
+      ],
+      "schema": "species.schema.json",
+      "schema_version": 1,
+      "support_level": "supported",
+      "validator": "src.rulesets.dnd2024.content.contracts.validate_species_prototype",
+      "variant": null
+    },
     "spell": {
       "base_allowed": false,
       "composition": {
@@ -631,6 +909,44 @@
       "schema_version": 1,
       "support_level": "supported",
       "validator": "src.rulesets.dnd2024.content.contracts.validate_spell_record",
+      "variant": null
+    },
+    "subclass": {
+      "base_allowed": false,
+      "composition": {
+        "allow_tombstone": false,
+        "patch_fields": [
+          "description",
+          "feature_ids_by_level",
+          "name"
+        ],
+        "patch_operations": [
+          "set",
+          "unset"
+        ]
+      },
+      "enums": {},
+      "keys": [
+        "class_ref",
+        "description",
+        "feature_ids_by_level",
+        "name",
+        "source_ref",
+        "subclass_id"
+      ],
+      "kind_namespace": "core:dnd2024:subclass",
+      "owner_runtime": "core:dnd2024",
+      "record_id_field": "subclass_id",
+      "required_keys": [
+        "class_ref",
+        "feature_ids_by_level",
+        "name",
+        "subclass_id"
+      ],
+      "schema": "subclass.schema.json",
+      "schema_version": 1,
+      "support_level": "supported",
+      "validator": "src.rulesets.dnd2024.content.contracts.validate_subclass_prototype",
       "variant": null
     },
     "trap": {

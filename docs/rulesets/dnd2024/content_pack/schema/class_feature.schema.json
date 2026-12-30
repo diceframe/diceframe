@@ -1,0 +1,34 @@
+{
+  "$id": "diceframe:content-pack:dnd2024:class_feature:v1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "capabilities": {},
+    "check_modifiers": {},
+    "choice": {},
+    "class_ref": {},
+    "effect_items": {},
+    "equipment_requirement": {},
+    "local_id": {},
+    "minimum_level": {},
+    "name": {},
+    "parameters": {},
+    "prototype_id": {},
+    "resource_id": {},
+    "source_ref": {},
+    "summary": {}
+  },
+  "required": [
+    "class_ref",
+    "minimum_level",
+    "name",
+    "prototype_id"
+  ],
+  "title": "DiceFrame content-pack dnd2024 class_feature top-level shape (not full record validation)",
+  "type": "object",
+  "x-diceframe-note": "Top-level shape only: fields mapped to {} accept any value here; nested mechanics are validated by the runtime validator, see conformance fixtures.",
+  "x-diceframe-owner-runtime": "core:dnd2024",
+  "x-diceframe-record-id-field": "prototype_id",
+  "x-diceframe-scope": "top-level-keys-only",
+  "x-diceframe-validator": "src.rulesets.dnd2024.content.contracts.validate_class_feature_prototype"
+}
