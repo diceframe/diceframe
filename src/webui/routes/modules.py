@@ -285,7 +285,9 @@ async def api_module_marketplace_install(request: web.Request) -> web.Response:
 
 
 def register_modules(app: web.Application) -> None:
+    from src.webui.routes.content_stores import register as register_stores
     from src.webui.routes.module_resources import register
+    register_stores(app)
     register(app)
     app.router.add_get("/api/modules", api_modules)
     # 先注册静态段：``/api/modules/{module_id}`` 会吞掉 ``marketplace``。

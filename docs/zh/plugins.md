@@ -54,4 +54,6 @@ Bot 会跟随绑定对局的语言显示帮助和主要操作提示；中文与�
 
 DiceFrame Hub 为插件市场提供审核信息、版本状态、下载/评分统计和详情。Hub 暂时不可用时，已安装插件和本地游戏不受影响。匿名使用统计默认关闭，可以在 **系统 → 设置 → 安全与隐私** 中的「DiceFrame Hub 与隐私」管理。
 
+如果当前版本提供「第三方商店」，可在 **内容 → 内容包 → 第三方商店** 添加目录。请查看[开店与订阅指南](https://github.com/diceframe/diceframe-content/blob/main/docs/zh/community-store.md)。
+
 如果你想开发或发布插件，请阅读[插件开发指南](https://github.com/diceframe/diceframe-content/blob/main/docs/zh/plugin-development.md)和[插件索引与审核规则](https://github.com/diceframe/diceframe-content/blob/main/docs/zh/plugin-registry.md)。

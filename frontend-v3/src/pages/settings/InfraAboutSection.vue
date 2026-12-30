@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { Download, Heart, Star, Trash2 } from 'lucide-vue-next'
 import BrandLogo from '@/components/BrandLogo.vue'
 import DfButton from '@/components/ui/DfButton.vue'
+import StoreCoverCache from './StoreCoverCache.vue'
 import AppUpdateCard from './AppUpdateCard.vue'
 import UiBundleCard from './UiBundleCard.vue'
 import { systemApi } from '@/api/endpoints'
@@ -180,6 +181,7 @@ onMounted(() => { void loadRuntimeLogs() })
           <DfButton size="xs" variant="danger" @click="clearLogs"><Trash2 class="h-3.5 w-3.5" /><span>{{ t('runtimeLogsClearAction') }}</span></DfButton>
         </div>
       </div>
+      <StoreCoverCache />
     </section>
 
     <UiBundleCard />

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import StoreCover from './StoreCover.vue'
 import { canApplyMarketVersion, isMarketVersionBlocked } from './marketActions'
 import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
@@ -15,6 +16,7 @@ import type { ModuleMarketItem } from './api'
 import ModuleMarketLanguagePreview from './ModuleMarketLanguagePreview.vue'
 
 const props = defineProps<{
+  installedUrl?: string
   item: ModuleMarketItem | null
   busy?: boolean
 }>()
@@ -168,6 +170,7 @@ async function setRating(stars: number | null) {
 <template>
   <DfModal :open="Boolean(item)" :title="item?.name || ''" width="max-w-3xl" @close="emit('close')">
     <div v-if="item" class="space-y-4 text-xs">
+      <StoreCover class="rounded-xl" :row="item" :installed-url="installedUrl" />
       <!-- Badges & Telemetry -->
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex flex-wrap items-center gap-2">
