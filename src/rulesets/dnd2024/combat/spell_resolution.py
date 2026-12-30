@@ -1420,44 +1420,27 @@ class CombatSpellResolutionMixin:
                             continue
                     owner = str(meta.get("concentration_owner") or "")
                     if not owner:
-                        events.append({
-                            "type": "condition.removed", "target_id": target_id,
-                            "condition": condition_id, "reason": "dispelled",
-                        })
+                        events.append({"type": "condition.removed", "target_id": target_id, "condition": condition_id, "reason": "dispelled"})
                     elif owner not in dispelled_owners:
-                        events.append({
-                            "type": "dnd2024.concentration.ended", "actor_id": owner,
-                            "reason": "dispelled",
-                        })
+                        events.append({"type": "dnd2024.concentration.ended", "actor_id": owner, "reason": "dispelled"})
                         dispelled_owners.add(owner)
             elif remove_condition_choices_of(effect):
                 events.append(condition_removal_event(target_id, intent))
                 succeeded = True
             elif mode == "stabilize":
-                # Spare the Dying 的落点与稳定动作同一支形状（见 `revive.py`）。
                 events.extend(stabilize_spell_events(instance, target_id, actor_id, rng))
                 succeeded = True
             elif mode == "revive":
                 events.extend(revive_spell_events(target_id))
                 succeeded = True
             elif mode in {"buff", "debuff"}:
-                # 标记类法术也走这条分支：它们不造成伤害、不施加条件，只把
-                # "谁是我的目标"写进施法者的专注实例（已在上方落地）。
                 succeeded = True
                 if effect.get("cast_dash"):
-                    # S0-SP10：原文第一句是"You take the Dash action"。施法本身
-                    # 花了附赠动作，所以这一次必须白给——否则规则被吃掉一半。
-                    # 速度取施放**当刻**的 `effective_speed`。注意此刻新状态还没
-                    # 落进 `conditions`（`condition.applied` 在这之后才发），所以
-                    # 量到的是施放**之前**那份：Expeditious Retreat 自己不改速度，
-                    # 两者相等；哪天有一条状态同时给速度和 Dash，就得先落地再量。
                     events.append({
                         "type": "dnd2024.movement.granted", "actor_id": target_id,
                         "amount": effective_speed(
-                            self.catalog.conditions, target.get("conditions") or {},
-                            int(target.get("speed", 0) or 0),
-                            zone_halved=zone_speed_halved(combat, target_id),
-                            worn=target.get("worn"),
+                            self.catalog.conditions, target.get("conditions") or {}, int(target.get("speed", 0) or 0),
+                            zone_halved=zone_speed_halved(combat, target_id), worn=target.get("worn"),
                         ),
                     })
             # S0-SP2：`condition` 可以是字符串，也可以是 {choices, picked} 对象
