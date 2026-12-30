@@ -523,8 +523,13 @@ async def test_swipe_invalid_snapshot_clears_staged_current_without_leaking_on_f
         assert instance.to_dict() == before
         raise GenerationStopped
 
+    prompt = SimpleNamespace(
+        load_swipe_rule_context=lambda *_: SimpleNamespace(
+            combat_model=None, world_data={}, rule=None,
+        ),
+    )
     generator = SwipeGenerator(
-        llm_client=None, matcher=None, prompt=None, state_applier=None,
+        llm_client=None, matcher=None, prompt=prompt, state_applier=None,
         load_world_template=lambda *args: None, ensure_matcher_for_world=lambda *args: None,
         narrative_max_tokens=100, lore_retriever=SimpleNamespace(retrieve=check_restored_stage),
     )
