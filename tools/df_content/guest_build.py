@@ -129,7 +129,6 @@ def compile_mechanics(
     if not ok_tc:
         return {"ok": False, "errors": [_issue(tc_code, "mechanics", tc_hint)], "warnings": [], "entry": entry}
     use_offline = offline if offline is not None else os.environ.get("DF_CONTENT_CARGO_OFFLINE", "").strip().lower() in ("1", "true", "yes")
-
     src_root: Path | None = None
     lib_text = ""
     if source_dir is not None:
@@ -149,7 +148,6 @@ def compile_mechanics(
         if work_dir is not None:
             from tools.df_content.guest_template import write_mechanics_scaffold
             write_mechanics_scaffold(work_dir, plan)
-
     crate_dir = (work_dir / "guest_build_crate") if work_dir is not None else Path(tempfile.mkdtemp(prefix="dfc-guest-crate-"))
     target_dir = (work_dir / ".cargo-target") if work_dir is not None else Path(tempfile.mkdtemp(prefix="dfc-guest-target-"))
     try:
@@ -175,14 +173,14 @@ def compile_mechanics(
             hint = " (offline mode: warm cache once online or unset DF_CONTENT_CARGO_OFFLINE)" if use_offline else ""
             stderr_tail = (proc.stderr or proc.stdout or "").strip()[-2500:]
             return {"ok": False, "errors": [_issue("guest_compile_failed", "mechanics", f"cargo build failed (exit {proc.returncode}){hint}: {stderr_tail}")], "warnings": scan_warnings, "entry": entry}
-
         wasm_path = target_dir / "wasm32-unknown-unknown" / "release" / "df_guest.wasm"
         data = wasm_path.read_bytes() if wasm_path.is_file() else b""
-        if not data or len(data) > MAX_WASM_BYTES:
-            return {"ok": False, "errors": [_issue("guest_module_too_large" if data else "guest_compile_failed", entry, f"compiled wasm size {len(data)} invalid (limit {MAX_WASM_BYTES} bytes)")], "warnings": scan_warnings, "entry": entry}
-        return {"ok": True, "wasm_bytes": data, "entry": entry, "sha256": "sha256:" + hashlib.sha256(data).hexdigest(),
-                "size_bytes": len(data), "warnings": scan_warnings, "errors": [], "offline": use_offline,
-                "compile_elapsed_ms": round((time.monotonic() - started) * 1000.0, 1)}
+        if len(data) > MAX_WASM_BYTES:
+            return {"ok": False, "errors": [_issue("guest_module_too_large", entry, f"compiled wasm {len(data)} > {MAX_WASM_BYTES} bytes")], "warnings": scan_warnings, "entry": entry}
+        if not data:
+            return {"ok": False, "errors": [_issue("guest_compile_failed", entry, "expected cdylib artifact df_guest.wasm missing or empty")], "warnings": scan_warnings, "entry": entry}
+        return {"ok": True, "wasm_bytes": data, "entry": entry, "sha256": "sha256:" + hashlib.sha256(data).hexdigest(), "size_bytes": len(data),
+                "warnings": scan_warnings, "errors": [], "offline": use_offline, "compile_elapsed_ms": round((time.monotonic() - started) * 1000.0, 1)}
     finally:
         for p in ((crate_dir, target_dir) if work_dir is None else ()):
             shutil.rmtree(p, ignore_errors=True)
