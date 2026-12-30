@@ -355,6 +355,7 @@ async def test_extension_in_game_matrix(tmp_path: Path) -> None:
             r_restamp = await lock_client.post(
                 f"{lock_base}/content-pack-lock/restamp",
                 json={"expected_fingerprint": lock_state["stamp_fingerprint"]},
+                headers={"X-TRPG-Confirm": "true"},
             )
             assert r_restamp.status == 200, await r_restamp.text()
             assert inst.run_writable() is True

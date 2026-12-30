@@ -937,6 +937,7 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
         gameplay_registry=DEFAULT_GAMEPLAYS,
     )
 
+    from src.webui import content_sources
     from src.webui.services import content_pack_lock as content_pack_lock_service
     from src.webui.services.module_composition import (
         ModuleCompositionContext, compose_materials_strict, has_l5b_composition,
@@ -956,12 +957,14 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
         if not enabled_l5b:
             return ""
         getter = getattr(ruleset_registry, "get", None)
-        runtime_for = (lambda rid: getter(rid)) if callable(getter) else (lambda _rid: None)
+        runtime_for = (lambda rid: getter(rid) if rid else None) if callable(getter) else (lambda _rid: None)
         context = ModuleCompositionContext(
             installed_plugins=runtimes,
             ruleset_registry=ruleset_registry,
             core_sources_provider=lambda rid: (
-                hook() if callable(hook := getattr(runtime_for(rid), "core_content_sources", None)) else ()
+                content_sources.core_l5b_base_sources() if rid and rid == default_rt else (
+                    hook() if callable(hook := getattr(runtime_for(rid), "core_content_sources", None)) else ()
+                )
             ),
             post_validate_provider=lambda rid: (
                 hook() if callable(hook := getattr(runtime_for(rid), "composed_catalog_validator", None)) else None
