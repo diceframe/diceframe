@@ -268,7 +268,7 @@ def test_every_i0b_item_is_packaged_guided_and_localized(runtime) -> None:
     # 4 golden items + the 93 remaining landed here + ring_of_free_action (IT-17)
     # + IT-21 的 belt_of_dwarvenkind / dwarven_thrower（2 件 guided）
     # + 其余 IT 线 guided 件（IT-27a 又转 5 件），合计 97。
-    assert len(guided) == 97
+    assert len(guided) == 96
     assert set(I0B_IDS) <= set(guided)
     for item_id in I0B_IDS:
         item = en.get("item", item_id)

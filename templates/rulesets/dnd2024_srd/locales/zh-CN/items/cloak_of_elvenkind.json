@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "cloak_of_elvenkind"
+  },
+  "fields": {
+    "name": "精灵斗篷",
+    "description": "精灵斗篷：需同调；穿戴这件斗篷时，为感知你而进行的感知（察觉）检定具有劣势，且你的敏捷（隐匿）检定具有优势。"
+  }
+}

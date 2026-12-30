@@ -6,7 +6,13 @@ One of the validation mixins: the engine assembles them into
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
-from .primitives import slot_available, CombatIntentError
+from .primitives import (
+    ability_check_actor_id,
+    ability_check_perceive_id,
+    ability_check_skill,
+    slot_available,
+    CombatIntentError,
+)
 from .check_windows import LUCKY_RESOURCE
 
 
@@ -24,6 +30,7 @@ class CombatValidationChoicesMixin:
         _window_pool_available: Any
         _self_restoration_choice: Any
         _declared_action: Any
+        _actor_view: Any
         catalog: Any
 
     @staticmethod
@@ -112,17 +119,20 @@ class CombatValidationChoicesMixin:
         return ""
 
     def _validate_ability_check(
-        self, intent: dict[str, Any], combat: dict[str, Any],
+        self, instance: Any, intent: dict[str, Any], combat: dict[str, Any],
     ) -> None:
-        """A bare ability check: ability, DC and what it costs.
+        """An ability check (or a skill check about perceiving a creature), with cost.
 
         The cost is *declared* rather than implied, because the same arithmetic
         serves a check paid with an action, one paid with a bonus action, and one
         that costs nothing at all (a contest, a failed-window consequence).
+        ``skill`` is mutually exclusive with ``ability``; ``perceive_actor_id``
+        names the creature a Perception check is trying to perceive (IT-30).
         """
 
         ability = str(intent.get("ability") or "")
-        if ability not in {"str", "dex", "con", "int", "wis", "cha"}:
+        skill = ability_check_skill(intent)
+        if not skill and ability not in {"str", "dex", "con", "int", "wis", "cha"}:
             raise CombatIntentError("ability check needs a canonical ability")
         dc = intent.get("dc")
         if isinstance(dc, bool) or not isinstance(dc, int) or not 1 <= dc <= 40:
@@ -133,6 +143,23 @@ class CombatValidationChoicesMixin:
         economy = combat.get("economy") or {}
         if cost != "none" and not slot_available(economy, cost):
             raise CombatIntentError(f"the {cost.replace('_', ' ')} has already been spent")
+        if skill and ability:
+            raise CombatIntentError(
+                "ability check takes either ability or skill, not both"
+            )
+        if skill:
+            known_skills = (self.features.bundle.entities or {}).get("skill") or {}
+            if skill not in known_skills:
+                raise CombatIntentError("ability check skill is not a known skill")
+        perceive_id = ability_check_perceive_id(intent)
+        if perceive_id:
+            if skill != "perception":
+                raise CombatIntentError(
+                    "perceive_actor_id is only allowed on a perception check"
+                )
+            if perceive_id == ability_check_actor_id(intent):
+                raise CombatIntentError("perceive_actor_id must name another creature")
+            self._actor_view(instance, combat, perceive_id)
 
     @staticmethod
     def _choice_limit_text(limit: list[str]) -> str:

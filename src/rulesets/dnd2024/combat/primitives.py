@@ -1236,6 +1236,34 @@ def save_action_target_ids(payload: Mapping[str, Any]) -> list[str]:
     return [single] if single else []
 
 
+def ability_check_skill(payload: Mapping[str, Any]) -> str:
+    """Optional ``skill`` field of a structured ``ability_check`` (``""`` if none)."""
+
+    raw = payload.get("skill")
+    return raw.strip() if isinstance(raw, str) else ""
+
+
+def ability_check_perceive_id(payload: Mapping[str, Any]) -> str:
+    """Creature a ``perception`` ``ability_check`` is trying to perceive."""
+
+    raw = payload.get("perceive_actor_id")
+    return raw.strip() if isinstance(raw, str) else ""
+
+
+def ability_check_actor_id(payload: Mapping[str, Any]) -> str:
+    """Submitting actor of an ``ability_check`` payload."""
+
+    raw = payload.get("actor_id")
+    return raw.strip() if isinstance(raw, str) else ""
+
+
+def ability_check_intent_id(payload: Mapping[str, Any]) -> str:
+    """Intent id of an ``ability_check`` payload."""
+
+    raw = payload.get("intent_id")
+    return raw.strip() if isinstance(raw, str) else ""
+
+
 def designated_unaffected(payload: Mapping[str, Any]) -> list[str]:
     """The creatures a cast designates as unaffected by its area.
 

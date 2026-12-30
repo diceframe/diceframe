@@ -12,7 +12,8 @@ from src.rulesets.dnd2024.character.builder import ability_modifier
 from src.rulesets.dnd2024.character.species_rules import SpeciesTraitResolver
 from ..features.resources import long_effect_active
 from ..items.worn import (
-    worn_ability_check_bonus, worn_advantage_sources, worn_save_bonus,
+    worn_ability_check_bonus, worn_advantage_sources, worn_disadvantage_sources,
+    worn_save_bonus,
 )
 from .effect_items import (
     ORDER_APPLICATION,
@@ -29,6 +30,9 @@ from .invocation_effects import concentration_advantage
 from .primitives import (
     LEGENDARY_RESISTANCE_DEFAULT_PER_DAY,
     CombatIntentError,
+    ability_check_intent_id,
+    ability_check_perceive_id,
+    ability_check_skill,
     save_action_target_ids,
     trait_ids,
     trait_params,
@@ -500,6 +504,25 @@ class CombatSavingThrowsMixin:
                 "type": "dnd2024.action.spent", "actor_id": actor_id,
                 "resource": cost, "amount": 1,
             })
+        skill = ability_check_skill(intent)
+        if skill:
+            # IT-30：带技能的 ability_check 委托给唯一技能检定结算，不复制第二套
+            # 修正/条件/重掷窗口逻辑；被观察者的 worn 劣势只进本次 sources。
+            perceive_id = ability_check_perceive_id(intent)
+            sources: list[dict[str, str]] = []
+            if perceive_id and instance is not None:
+                subject = self._actor_view(instance, combat, perceive_id)
+                sources = worn_disadvantage_sources(
+                    subject.get("worn"), f"skill:{skill}",
+                )
+            settled, check = self._skill_check_events(
+                instance, combat, actor, rng,
+                skill=skill, dc=dc, kind="ability_check", events=events,
+                sources=sources, intent_id=ability_check_intent_id(intent),
+            )
+            if check is not None:
+                settled.append(check)
+            return settled
         modifier = ability_modifier(int((actor.get("abilities") or {}).get(ability, 10)))
         # 条件施加的检定劣势/罚骰都读有效条件集：被光环压制的条件不能让
         # 本次检定多一个劣势或罚骰（与攻击/法术检定同一口径）。

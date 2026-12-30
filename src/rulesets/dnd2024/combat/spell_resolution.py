@@ -842,7 +842,7 @@ class CombatSpellResolutionMixin:
                     extra_sources=extra_sources, combat=strike_combat,
                     ranged=spell_attack_is_ranged(effect),
                     space=strike_space, observer=origin.observer,
-                    ability=str(visible_actor.get("spell_ability") or ""),
+                    ability=str(visible_actor.get("spell_ability") or ""), spell_attack=True,
                 )
                 defer_ctx = defer_context_of(rng)
                 defer_seq = None

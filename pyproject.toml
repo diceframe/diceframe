@@ -193,6 +193,7 @@ files = [
     "src/rulesets/dnd2024/combat/hit_resolution.py",
     "src/rulesets/dnd2024/combat/item_save_effects.py",
     "src/rulesets/dnd2024/items/activation_save.py",
+    "src/rulesets/dnd2024/items/activation_composite.py",
     "src/rulesets/dnd2024/combat/hit_mastery.py",
     "src/rulesets/dnd2024/combat/enemy_forms.py",
     "src/rulesets/dnd2024/combat/validation_traits.py",

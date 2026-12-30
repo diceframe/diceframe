@@ -274,10 +274,10 @@ def test_new_items_and_counts_after_it20(runtime, bundle) -> None:
     ]
 
     # IT-21 新落的两件矮人魔法物品均为 guided。
-    assert len(items) == 366
-    assert len(magic) == 251
-    assert len(scoped) == 251
-    assert tiers == {"deterministic": 165, "guided": 97, "reference": 104}
+    assert len(items) == 368
+    assert len(magic) == 253
+    assert len(scoped) == 253
+    assert tiers == {"deterministic": 168, "guided": 96, "reference": 104}
 
     en = runtime.load_bundle("en")
     zh = runtime.load_bundle("zh-CN")

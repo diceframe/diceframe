@@ -68,9 +68,7 @@ _EFFECT_PAYLOAD_KEYS: dict[str, frozenset[str]] = {
 #: ``condition`` 的载荷是可选的组合（时长 / 摘除即止 / 触发即止），所以不放进
 #: 严格等值的 ``_EFFECT_PAYLOAD_KEYS``：键闭集在这里，必填与至少一种结束方式
 #: 在分支里判。
-_CONDITION_EFFECT_KEYS = frozenset({
-    "condition", "duration_minutes", "ends_on", "while_worn",
-})
+_CONDITION_EFFECT_KEYS = frozenset({"condition", "duration_minutes", "ends_on", "while_worn", "temp_hp"})
 #: ``weapon_state`` 与 ``condition`` 同型：时长与结束方式至少给一种，键闭集
 #: 在这里，必填在分支里判。``bright_light_radius`` / ``dim_light_beyond`` 是
 #: 随状态一起消失的光照事实（与 Sacred Weapon / 法术光同键名，只报不判）。
@@ -236,7 +234,7 @@ def validate_worn_declaration(
         WORN_MODE_KEYS, WORN_MODES, advantage_skill_id, is_advantage_scope,
         is_weapon_bonus_scope, normalise_ability_bonus,
         normalise_set_ability, normalise_worn_speed_grant,
-        validate_armor_proficiency_row, weapon_scope_target,
+        validate_armor_proficiency_row, validate_disadvantage_row, weapon_scope_target,
     )
 
     if not isinstance(item, Mapping):
@@ -416,6 +414,8 @@ def validate_worn_declaration(
         elif mode == "armor_proficiency":
             validate_armor_proficiency_row(item, item_type)
             key = (str(mode), "")
+        elif mode == "disadvantage":
+            key = (str(mode), validate_disadvantage_row(row))
         elif mode == "unarmored_ac_bonus":
             amount = row.get("value")
             if (
@@ -697,6 +697,9 @@ def validate_item_declarations(bundle: Any) -> None:
     # 读不到（没写 conditions 段、或替身 bundle 不实现该 kind）就是 ``None``，
     # 那一轴不校验——不能用"我们内置表里没有"去否决别人的物品。
     condition_ids: list[str] | None = None
+    # ``activation.effect.condition`` 还可挂 `condition_effects`（如祝福术 blessed）；
+    # 而 condition_immunity / 武器附状态只认核心 conditions 白名单。
+    effect_condition_ids: list[str] | None = None
     # 法术**名**来自内容包自己的法术目录（``spell_catalog``）：写错一个 id 是
     # 加载期就该拒绝的声明。这里**故意不查** ``spell_effects``——战斗目录允许是
     # 部分表（大量用例用 ``catalog_bundle`` 只塞一条效应），拿部分表去判"这个
@@ -716,6 +719,9 @@ def validate_item_declarations(bundle: Any) -> None:
         declared = catalog.get("conditions")
         if isinstance(declared, Mapping):
             condition_ids = [str(code) for code in declared]
+        effects_sec = catalog.get("condition_effects")
+        if condition_ids is not None and isinstance(effects_sec, Mapping):
+            effect_condition_ids = list(condition_ids) + [str(k) for k in effects_sec]
         declared_weapons = catalog.get("weapons")
         if isinstance(declared_weapons, Mapping):
             weapon_ids = {str(key) for key in declared_weapons}
@@ -761,7 +767,7 @@ def validate_item_declarations(bundle: Any) -> None:
         item_id = str(item.get("id") or "<unknown>")
         activation = validate_activation_declaration(
             item, spell_ids=spell_ids, spell_levels=spell_levels,
-            condition_ids=condition_ids,
+            condition_ids=condition_ids, effect_condition_ids=effect_condition_ids,
         )
         _validate_attunement_declaration(
             item, class_ids=class_ids, species_ids=species_ids, item_ids=item_ids,
@@ -1101,6 +1107,7 @@ def validate_activation_declaration(
     item: Mapping[str, Any], *, spell_ids: Iterable[str] | None = None,
     spell_levels: Mapping[str, int] | None = None,
     condition_ids: Iterable[str] | None = None,
+    effect_condition_ids: Iterable[str] | None = None,
 ) -> dict[str, Any] | None:
     """Validate ``item.activation`` and return a normalised copy.
 
@@ -1124,6 +1131,8 @@ def validate_activation_declaration(
     部分表（大量用例只塞一条效应），拿部分表判机制会把合法物品判死。那一轴由
     运行期入口（动作坞与战斗校验）拿完整表判，拒绝时给的是可读消息。
     """
+
+    from .activation_composite import condition_id_code, condition_temp_hp_grant, flat_temp_hp_grant
 
     if not isinstance(item, Mapping):
         raise ItemActivationError("item must be an object")
@@ -1208,13 +1217,8 @@ def validate_activation_declaration(
             f"{mode}: {allowed}"
         )
     if mode == "condition":
-        code = effect.get("condition")
-        if not isinstance(code, str) or not code:
-            raise ItemActivationError(
-                "activation.effect.condition must be a condition id"
-            )
-        if condition_ids is not None and code not in frozenset(condition_ids):
-            raise ItemActivationError(f"unknown condition: {code!r}")
+        allowed = condition_ids if effect_condition_ids is None else effect_condition_ids
+        code = condition_id_code(effect.get("condition"), allowed)
         minutes = effect.get("duration_minutes")
         if minutes is not None and (
             isinstance(minutes, bool) or not isinstance(minutes, int) or minutes < 1
@@ -1246,6 +1250,9 @@ def validate_activation_declaration(
                 "activation.effect.ends_on must list attack_roll, damage_dealt or spell_cast"
             )
         normalised = {"mode": "condition", "condition": code}
+        temp_hp = condition_temp_hp_grant(effect)
+        if temp_hp is not None:
+            normalised["temp_hp"] = temp_hp
         if minutes is not None:
             normalised["duration_minutes"] = minutes
         if ends_on is not None:
@@ -1389,16 +1396,10 @@ def validate_activation_declaration(
             "duration_minutes": minutes,
         }
     else:
-        # 剩下的就是 temp_hp：mode 已在闭集里、载荷键也已按 mode 核对过，
-        # 所以这里只做数值检查，不再问一次「是不是 temp_hp」——那句
-        # ``mode == "temp_hp"`` 会被 mode 名棘轮记成表分派之外的又一处分派。
-        # 临时生命值不是治疗：0 或负数不是"取消效果"的写法，是数据错误。
-        grant = effect.get("temp_hp")
-        if isinstance(grant, bool) or not isinstance(grant, int) or grant < 1:
-            raise ItemActivationError(
-                "activation.effect.temp_hp must be a positive integer"
-            )
-        normalised = {"mode": "temp_hp", "temp_hp": grant}
+        # 剩下的就是 temp_hp：载荷数值与 condition 伴随临时生命共用同一校验。
+        normalised = {"mode": "temp_hp", "temp_hp": flat_temp_hp_grant(
+            effect.get("temp_hp"), label="activation.effect.temp_hp",
+        )}
     charge_cost = declaration.get("charge_cost")
     if charge_cost is not None and (
         isinstance(charge_cost, bool)
