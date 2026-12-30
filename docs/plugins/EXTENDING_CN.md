@@ -1,97 +1,342 @@
-# Plugin 扩展路径
+# DiceFrame 插件开发指南
 
-本文用于快速判断“一个新能力应该接在哪里”。完整的发布、商店和审核规则仍以 [DiceFrame Content 插件开发指南](https://github.com/diceframe/diceframe-content/blob/main/docs/zh/plugin-development.md) 为准。
+想做一份世界设定、一本资料册或一场冒险？从[第一个内容包](#跑通第一个包)开始。
 
-所有插件都从 `plugin.json` 开始。`schema_version`、`id`、`name`、`version` 和 `plugin_type` 是核心身份；由宿主先校验 manifest、权限和运行时 descriptor，再将数据交给应用。不要把 TypedDict 当作运行时校验。
+其他插件可以直接跳到[工具](#b-工具插件)、[外部服务](#c-接入外部服务)、[群聊机器人](#d-扩展群聊机器人)、[规则运行时](#e-外部规则运行时)或[主题](#g-制作主题)。
 
-## A. Content Pack
+每个插件都需要一份 `plugin.json`。用 `id` 标识插件，用 `name` 显示名称。`version` 是插件版本，`schema_version` 是清单格式版本，`plugin_type` 决定宿主如何加载插件。
 
-> 本节描述主仓 `main` 的能力。面向商店发布前，请按[插件收录指南](https://github.com/diceframe/diceframe-plugins/blob/main/CONTRIBUTING.md)核对索引校验器和目标正式版。当前索引不接受 `definition_patch`、自定义类型的 `variant` / `composition` 或 `requires.rulesets[].maximum_version`。
+## A. 内容包
 
-1. 使用 `plugin_type: "content-pack"`，新包优先使用 `content_schema_version: 2` 和 typed locale。
-2. 在 `contributes` 中声明 rules、world templates、characters、NPC、items、spells、classes 或 maps 的相对路径。
-3. canonical ID 与显示名分离；Locale 只翻译展示字段，不改 identity 和 mechanics。
-4. 规则货币结构用 `currency_system`（`schema_version: 2`）声明：`base_unit` 是 canonical 整数的计数单位（rate 必须为 1），`display_unit` 是默认展示单位，units 的 rate 为正整数。加载/安装时经 `RuleBundleLoader` → `validate_currency_system` 校验，非法声明直接失败；只有 `currency` 名称的旧规则按 legacy rate=1 兼容，不按名称猜单位。示例见 `plugins/examples/starter-content-v2/content/rules/moonlight.json`。
-5. 参考 `plugins/examples/starter-content-v2/`，并为内容校验、locale fallback 和重复 ID 行为添加测试。
-6. 封面（可选）：manifest 写 `cover: "assets/cover.webp"`，只接受包内 `assets/` 下的 webp/png/jpg，不超过 512 KB、短边 ≥ 360；校验器会用 Pillow 检查可解码性与尺寸。封面随包分发，安装后由本机接口读取，不涉及任何第三方地址。
-7. 仓库格式（flat）导出会自动附带 `LICENSE` 与 manifest 的 `license` 字段（默认 CC BY-NC 4.0）：索引的自动检查要求仓库根目录存在许可证，作者替换该文件即可换成别的许可。
-8. 内容语言（可选但建议）：manifest 写 `supported_locales: ["zh-CN", "en"]`，用 BCP-47 标签声明这个包里的世界/资料册/模组能用哪些语言阅读。商店按它展示语言徽章并支持按语言筛选；不写时商店只能显示「未标注」，也不会去猜。它和 `default_locale` 不同：`default_locale` 是包内主文本语言，`supported_locales` 是这个包**能被读懂**的语言集合。引擎自身只在 zh-CN/en/ja/de/ru 上做语义解析，但内容可以用任何语言编写。
-9. 可直接使用 WebUI **内容 → 创作工坊** 的图形化工作台完成搭建、校验、试玩与 `.dfplugin` 导出；手工在仓库中开发时，打包前运行：
+**第一次做内容包**，打开 **内容 → 创作工坊**，在里面编辑、校验和试玩。确认效果后，导出 `.dfplugin` 文件就能分享。只想分享冒险或世界设定，做到这一步就够了。
+
+如果你打算手写文件，先看自己要做什么。
+
+| 我想做什么 | 从哪里开始 |
+|---|---|
+| 添加世界、角色或资料 | 复制[入门包](../../plugins/examples/starter-content-v2/)，在 `contributes` 填文件路径 |
+| 给遗物加上稀有度和剩余次数 | 看[遗物示例](../../plugins/examples/views-demo/plugin.json)中的 `content` |
+| 在角色栏显示这件遗物 | 看同一示例中的 `views` |
+| 让玩家点击动作后消耗次数 | 看[沙箱机制示例](../../plugins/examples/mechanics-demo/)，先确认目标规则支持执行 |
+| 保留原来的狼，再加一只更强的狼王 | [新增变体还是修改原记录](#新增变体还是修改原记录) |
+
+**准备上架时**，先看[投稿兼容说明](https://github.com/diceframe/diceframe-plugins/blob/main/CONTRIBUTING.md#投稿前核对版本)。本文介绍主仓 `main` 的能力。当前索引会拒绝 `variant`、`composition`、`definition_patch` 和 `requires.rulesets[].maximum_version`。
+
+### 跑通第一个包
+
+在主仓根目录依次运行下面三条命令。它们会检查示例目录、生成安装包，再按安装时的规则检查成品。
 
 ```bash
-python scripts/validate_content_module.py path/to/plugin --json
-python scripts/package_plugin.py path/to/plugin
-python scripts/validate_content_module.py dist/plugins/plugin-id-1.0.0.dfplugin --json
+python scripts/validate_content_module.py plugins/examples/starter-content-v2 --json
+python scripts/package_plugin.py plugins/examples/starter-content-v2
+python scripts/validate_content_module.py dist/plugins/starter-content-v2-0.1.0.dfplugin --json
 ```
 
-最后一条按安装时同一套规则解压并校验打好的包（大小、路径、顶层目录名与插件 ID 一致），报告的 `package` 字段给出 sha256、版本，以及包里有没有 LICENSE 和 README。加 `--extract-to 目录` 会在校验通过后把模组目录复制出来。
+看到 `"ok": true` 就表示校验通过。入门包会有几条警告，例如没填 `supported_locales`，商店就无法显示语言徽章。这些警告不影响打包。
 
-10. 机器可读的**顶层形状**索引位于 `docs/rulesets/dnd2024/content_pack/schema/`（`index.json` 与 6 份 `<kind>.schema.json`），可用 `python scripts/content_contract.py describe-schema [kind]` 离线查看，改描述符后用 `describe-schema --write` 重新生成；`python scripts/content_contract.py conformance` 运行契约用例。它只约束顶层键、必填与枚举（`properties` 里的 `{}` 表示嵌套值不受该文件约束），不等同于完整记录校验——嵌套机制由运行时校验器与 conformance fixtures 判定；monster 与 npc_statblock 的 `base`/`overrides` 变体走单独的最小形状分支。当前 `supported` 为 monster、npc_statblock、item、encounter_profile、event_table、spell 共 6 类；`declared_only` 的 class 等仍只是词表占位、尚未被引擎消费。与 `item` 一样，`spell` 保留现有 lore-entry 导入路由（仍写入 lorebook），原生 `spell` catalog 记录与 lore-entry 是两套并行 authority。
-11. 统一 `declared_contributions`（additive）：`content-pack` 可在 manifest 用 `declared_contributions` 数组显式声明能力贡献（键名刻意区别于旧的 `contributes` 内容路径映射；顶层误写成 `contributions` / `contribution` / `mechanics` 等近似键会给 `manifest_key_typo_suspected:<key>` 警告，不阻断安装），每项带 `kind` 与 `contribution_id`（`^[a-z][a-z0-9_-]{1,63}$`、同包唯一、不得以保留前缀 `legacy-` 开头）。支持 `content`（第 12 条）、`mechanics`（第 13 条）、`views` 和 `definition_patch`（第 14–15 条）。`kind: "views"` 已支持（声明式呈现契约，见 [视图契约](VIEWS_CONTRACT_CN.md)）：`templates` 与 `views` 绑定到固定组件词表与标准表面，`static` 信任档、无执行权限，包代码不进浏览器。注意 8 个 `VIEW_SURFACES` 词表中只有 `character_sheet_block`、`action_bar`、`ledger_card`、`choice_dialog` 在对局前端有宿主挂载；`game_views` 的每条表面结果用 `in_game_mounted` 如实标注是否对局内挂载（其余 4 个为 `false`，仅在模组详情预览可用）。贡献 `owner` 统一为单数领域名（`content_module`、`adventure`、`theme`、`voice`、`tool`、`provider`、`bot`、`channel`、`ruleset_runtime`、`mechanics`、`view`）。旧 `plugin_type` / `contributes` / `content_profile` 等字段保持兼容，并以隐式贡献列出（`source: "implicit"`；显式条目为 `source: "explicit"`）；校验报告与插件详情新增 `contributions` 与 `trust_tier` 字段，插件详情的显式贡献列在 `declared_contributions`。
-12. 自定义内容 kind（L2，additive）：`content-pack` 可在 `declared_contributions` 中声明 `kind: "content"`，由作者自定义 kind 名与记录顶层形状（`content_kind`、`record_id_field`、`keys`、`required_keys`、`enums`、`ref_fields`、`directory`；`schema_version` 默认为 1，保留键 `base`/`overrides`/`kind` 不可作字段名）。每个 `content` 贡献对应一个包内数据目录，目录里每个 `*.json` 文件是一条 JSON 对象记录（id 取 `record_id_field`），记录只保留声明的 `keys`；`ref_fields` 声明的字段按 ContentRef 校验，可引用内置 `CONTENT_KINDS` 或**本包**声明的自定义 kind，不能引用其它包的未知 kind。单独声明 `content` 只提供数据，不执行任何机制。`/api/modules/{id}/resources` 返回单包原始记录。要在对局中展示记录，另用 `views` 绑定 `pack:<id>:<kind>`。变体、补丁与对局内组合结果见第 14–15 条。`python scripts/content_contract.py describe-schema --module <目录> [kind]` 可输出该包自定义 kind 的顶层形状。限制：单记录 ≤ 256 KiB、单 kind ≤ 1000 条、`keys` ≤ 64、每个枚举 ≤ 32 个值（每值 ≤ 64 字符）、`ref_fields` ≤ 8。
-13. 沙箱机制贡献（`kind: "mechanics"`，additive）：`content-pack` 可在 `declared_contributions` 中声明 `mechanics` 贡献，由服务端 WASM 沙箱在 `derive`、`available_actions`、`resolve`、`on_event` 四个 hook 中执行作者机制；需要 `mechanics.execute` 权限与带有效 `sha256` 的 `.wasm` 入口，风险档为 `sandbox`、更新策略为 `notify`（不自动更新），启用需显式 `confirm_sandbox: true`（缺确认返回 `mechanics_enable_confirmation_required`），缺少可选依赖 `wasmtime` 时拒绝启用与执行（`mechanics_host_unavailable`）。guest 只能看到按 hook 与视角裁剪的快照与自身 pack state，没有网络、文件与时钟，随机数只经 `df.rng_i32` 且记账可重放；effect 按所属规则集的启用子集整批原子应用（v1 在 dnd2024 启用 7 个中性 op）；只读 hook 只提供 additive 的 `mechanics_derived`/`mechanics_actions` 投影，不写存档。**v1 运行时绑定范围**：沙箱 `mechanics` 目前仅为 `core:dnd2024` 绑定机制运行时（`mechanics_binding` 只对 `core:dnd2024` 返回绑定对象）；其它规则集声明 `mechanics` 可通过结构校验，但在对局内不会执行沙箱 hook、也不会产出机制动作或效果，请勿据此假定已支持 CoC 或外部规则集。对局 `action_bar` 直出：当 `available_actions` 有 offered 动作、动作未自带 `view` 模板且该视图未渲染过对应 `view_id` 时，`game_views` 的 `action_bar` 表面会自动合成标准声明式面板——仅 `intent_schema.required` 为空的动作生成一键 `button`（`action` 为 `{"type": "mechanics.action", "action": <offered id>, "params": {}}`，幂等 `action_id` 由前端宿主生成），有必填参数的动作只显示名称文本、绝不伪造 `target` 等参数值；所有合成按钮同样经过服务端 `authorize_action`（须在 `offered` 中且 `admit_ok=True`）过滤。完整契约见 [MECHANICS_ABI_CN.md](MECHANICS_ABI_CN.md)，全合成示例见 `plugins/examples/mechanics-demo/`（WAT 源与 `mechanics/build.py` 可重建并核对摘要），一致性测试见 `tests/test_plugin_mechanics_conformance.py`。
-14. 定义变体与 `definition_patch`（L5b2，additive，仅 `content-pack`）：自定义 `content` 条目可额外声明 `variant`（如 `allowed_keys`、`override_keys`）与 `composition`（`patch_fields`、`patch_operations`，可选 `target`）扩展块，记录以 `base` + `overrides` 派生新记录；变体先展开成完整记录，再应用 Patch。包内或跨包修改已有定义用 `kind: "definition_patch"` 条目（`target`、`patches`），每条 Patch 含 `patch_id`、`target_ref`（`source_kind`/`source_id`/`kind`/`id`）、`operations` 和必填 `expected`（`schema_version` 或 `digest`）。只支持 `set`、`unset`、`append_unique`、`remove_value` 四种顶层操作，不做嵌套 deep merge；宿主按依赖拓扑与优先级顺序应用 Patch，各 kind 实际可用的字段与操作还受其 `CompositionPolicy`（内置 6 类 `supported` kind 或自定义 kind 的 `composition`）限制。可 Patch 的内置 kind 为 `monster`、`npc_statblock`、`item`、`encounter_profile`、`event_table`、`spell` 6 类 `supported` kind，以及声明了 `composition` 的自定义 kind。原生 `spell` 记录有 17 个字段（14 个 SRD 行字段，其中 `material_text` 可选，加 `name`、`description`、`effect`；14 个必填键含 `name` 与布尔 `ritual`/`concentration`，`class_refs` 元素须为 `class:<id>` 形式），其中 `effect` 可选且为完整战斗自动化效果对象：Patch 对 `effect` 只做 `set`/`unset` 整块替换或移除（不支持 `effect` 内部局部 Patch），`unset effect` 会把该法术退回未自动化，而 `unset` 必填字段会被拒绝；`spell` 首版 `base_allowed=False`（无 `variant` 变体），新增原生法术须通过 `ruleset_catalogs` 目录提供 `"kind": "spell"` 记录（自定义 `content` 不允许声明 `content_kind: "spell"`，第三方 `source_ref` 用包内标识而非 `srd-5.2.1:p...`）。
-15. Patch 安装硬闸门、运行时消费与容错：跨包非 `optional` Patch 必须在 `requires.plugins` 声明目标包及 `minimum_version`；未声明、版本不符或目标包未启用会在 preview 与安装事务中以相同 blockers 拒绝。缺 `expected`、目标记录缺失或字段越权同样拒绝安装；`optional: true` 的跨包 Patch 在目标缺失时可跳过并列入 `definition_composition.excluded_optional_patches`（显式声明了 `requires.plugins` 时版本仍须匹配）。preview 的 `definition_composition` 字段与离线脚本 `validate_content_module.py --json` 报告共用同一字段（纯 L2 包为 `{}`）。启用后，DND 前 5 类内置 `supported` kind 的 Patch 结果进入 `Dnd2024Runtime.content_catalog` 与 `WebAPI.module_catalog`：对 `core:srd` 的 Patch 替换默认内置源并保持在查找链末尾（`adventure-local → owning module → other modules → core:srd`），自定义 kind 不混入 DND 内置 catalog。`spell` 的新增与 Patch 通过派生只读 bundle 视图进入法术选择、建卡选项与战斗/探索引擎的 `spell_catalog`、`spell_descriptions` 与 `spell_effects`，不修改磁盘上的 SRD 文件，也不放宽纯 `load_bundle` 的 339 条、`srd-5.2.1:p` 前缀与 `labels`/`descriptions` 精确覆盖自检；无 `instance` 的建卡、升级、角色卡规范化入口读取全局已启用包视图（`other modules` 按 `module:<id>` 字典序 → `core:srd`）；带 `instance` 的对局内战斗、探索、休息与法术准备入口将绑定冒险所属模组（`owning module`）排在最前（adventure-local 法术不在首版范围）。当多个启用包提供相同裸 `spell:<id>` 时，角色在建卡、升级、补齐或休息新选第三方（非 `core:srd`）法术时会在规范角色数据 `spell_sources` 中记录其来源标签（如 `module:aa-custom`；纯 SRD 角色不写入该键以保持存档兼容）：后续在任意对局（含绑定另一同名包的对局）、战斗施法/扣槽、休息准备与重载读档中，该角色的该法术始终按其绑定的来源与对应 `spell_effects` 解析，不会被另一同名包静默覆盖或错扣法术位；若所绑定的来源包被停用或卸载，该法术按 fail-closed 拒绝施放与重建（标记 `spell_source_unavailable`），不会回退套用其它同名包的定义，重新启用原包后恢复可用。组合后的 `monster`（新增与 Patch）同样经该派生只读 bundle 同步到 `monster_catalog` 实体条目：同一对局上 `DndContentCatalog`、`monster_records(bundle)`、`EncounterPricing`、场景视图与战斗引擎 `bundle` 读到一致 HP/数值，`ref` 引用预设与 SRD `creature` 引用预设均按该快照展开。`item` 在派生 bundle 中的映射仅限名称与描述元数据：仅当组合记录**显式声明 `ruleset_item_ref`**（去掉 `item:` 前缀）且该 id 已存在于底本 `entities["item"]` 时，才按优先级将首个命中来源的非空且显式修改的 `name`/`description` 覆写到派生行；未声明 `ruleset_item_ref` 的纯奖励包装记录即使 `item_id` 与内置装备重名也不会改写内置装备，也不会在 `entities["item"]` 生成假装备行（只留在 `DndContentCatalog` 奖励引用链），`item` 契约没有 AC/伤害字段，因此不支持用 `item` Patch 改护甲或武器伤害数值。若磁盘文件被改动导致运行时严格组合或交叉校验失败，宿主记录 warning 并整批回退到原无 Patch catalog 加默认内置源（法术、怪物与物品 bundle 视图一起回退纯 SRD bundle）；停用或卸载 Patch 包立即恢复原始值，源包磁盘 JSON 不被改写。对局内 `game_views` 渲染自定义 `content` kind 的 `pack:<id>:<kind>` 目标视图时，读取 L5b 组合后的自定义 kind 记录（含 variant 展开与跨包 Patch 结果，按声明的 `record_id_field` 对齐键）；若该对局组合走快路径或失败回退则读原始单包记录。注意 `ModuleResources`（`/api/modules/{id}/resources`）与模组详情页 `module_views` 仍只读单个包原始内容，不返回跨包合并结果。
-16. 版本区间与按 kind schema 版本（C3，additive）：manifest 可选 `kind_schema_versions` 对象声明本包记录所针对的 per-kind 契约版本（如 `{"monster": 1}`；最多 32 个键，键须匹配 `^[a-z][a-z0-9_]{0,63}$`，值为正整数）。未声明的 kind 按宿主当前契约版本处理，不需要全包捆绑升版。声明的内置 kind 必须是目标规则运行时（`requires.rulesets[0].id` 或默认 runtime）已 `supported` 且宿主契约 `schema_version` 等于该声明值的 kind；`declared_only` kind（如 `class`）、未知 kind 或不匹配的版本分别给 `kind_schema_version_kind_unsupported:<kind>`、`kind_schema_version_kind_unknown:<kind>`、`kind_schema_version_unsupported:<kind>:<ver>` blocker。若引用本包 `kind: "content"` 自定义 kind，值必须等于该贡献的 `schema_version`，否则报 `kind_schema_version_conflict:<kind>`。`requires.rulesets` 条目支持可选 `maximum_version`（正整数、闭区间上界、必须 ≥ `minimum_version`）：`{"id": "core:dnd2024", "minimum_version": 1, "maximum_version": 1}` 只接受 runtime 版本 1。未写 `maximum_version` 的旧条目读法与规范化结果完全不变（`minimum_version` 仍在），`minimum_version` 省略时默认 1；runtime 缺失或低于下界仍给 `ruleset_runtime_missing:<id>>=<min>`，满足下界但高于上界给 `ruleset_runtime_version_above_maximum:<id><=<max>`。`compatible_rulesets` 仍只是规则归属标签（市场筛选/展示），不参与 runtime 依赖判定。省略 `minimum_version` 或自定义 `content` 贡献省略 `schema_version` 的旧写法给非阻断警告 `deprecated_implicit_ruleset_minimum_version:<id>` / `deprecated_implicit_content_schema_version:<kind>`，不阻断安装。预览、安装事务（含市场安装复用的 zip 链）与市场目录读取同步：`preview()`/`ModulePackageValidation` 与 `scripts/validate_content_module.py` 报告（含归档报告）返回 `kind_schema_versions`，`requires`/`ruleset_requires` 带 `maximum_version`；市场条目返回宽容读取的 `ruleset_requirements` 与 `kind_schema_versions`（远端脏数据只丢非法子项，不拖垮整个目录）。边界：区间目前只管插件 manifest 的 `requires.rulesets`，不改 `requires.plugins` 的字符串 `minimum_version`、Adventure `required_runtime` 或存档 `RulesetBinding`；存档版本锁定归 C7/L5d1。
-17. 存档侧内容包只读锁（L5d1 最小版）：存档首次写入时把本局规则域相关的已启用 `content-pack` 以 `{version, digest}` 记入懒槽 `modules["content_pack_lock"]`（域内为空时不写槽）。digest 只含规则语义数据（目录/`content` JSON、`definition_patch`/`mechanics` 声明与包版本），改 README、`views` 或展示 locales 不锁档，也不含宿主版本。章内包停用/卸载或版本/digest 变化会拒绝游戏性写入（HTTP 409 `RUN_READ_ONLY` 并附 `content_pack_lock.diffs`），新启用无关包或其它规则集的包不触发；恢复原版本后自动解锁，或 GM 先 `GET /api/games/{game_key}/content-pack-lock` 查差异，再 `POST /api/games/{game_key}/content-pack-lock/restamp` 带 `{"expected_fingerprint": "..."}` 显式重盖基准章（过期 409 `STALE_GUARD`，非 GM 403）。
+如果看到 `"ok": false`，先按 `errors` 修正文件，再重新校验。
 
-冒险仍使用 `content-pack` 分发，声明 `content_profile: "adventure-module"`、`content_delivery_mode: "catalog"` 和 `adventure_packages`。Catalog 模式拒绝 `entrypoint`，只登记供主动使用的数据，不启动程序或灌入所有游戏。缺省 delivery 字段的旧包保留既有行为；旧执行包仍按进程风险处理。深度验证器检查声明的冒险/目录与 runtime 要求，打包成功本身不代表游玩兼容。
+成品检查会核对大小、路径以及顶层目录名是否与插件 ID 一致。报告中的 `package` 列出版本、SHA-256 和包里是否有 README、LICENSE。要查看解压后的文件，在最后一条命令末尾加 `--extract-to 目标目录`。
 
-这条路径不需要修改 `PluginHost`。
+换成自己的包时，前两条命令用你的目录，第三条用打包命令实际输出的文件名。
 
-## B. Tool Plugin
+### 按需填写清单
 
-1. 使用 `plugin_type: "tool"` 和安全的 `entrypoint` 数组；宿主要求 `tool.execute` 权限。
-2. 使用 `src.plugin_sdk.ToolRuntime`，通过 `runtime.tool(...)` 注册 name、title、description 和 object `input_schema`。
-3. handler 接收 `arguments` 和 `context` JSON object，并返回 JSON object。不自建另一套 stdio 协议。
-4. 参考 `plugins/examples/echo-tool/`，测试 initialize descriptor、`tool.call` 和无效输入拒绝。
+新包使用 `"plugin_type": "content-pack"`，推荐 `"content_schema_version": 2`。在 `contributes` 中写相对于包根目录的路径。比如入门包用 `"world_templates": ["content/worlds/*.json"]` 加载世界设定。
 
-## C. Provider Capability
+- **多语言**。`default_locale` 指定原文语言。`supported_locales` 列出读者能用的语言，例如 `["zh-CN", "en"]`。使用 BCP-47 标签。内容可用任意语言，内置语义解析支持中、英、日、德、俄。翻译只改显示文字，保留 ID 和规则数值。测试缺译回退和重复 ID。
+- **封面**。可写 `"cover": "assets/cover.webp"`。图片放在包内 `assets/` 下，格式为 WebP、PNG 或 JPG，最大 512 KB，短边至少 360 像素。安装后从本机读取。
+- **许可**。导出平铺仓库时，默认生成 CC BY-NC 4.0 的 `LICENSE` 和 `license` 字段。改用其他许可时请同步修改两处，保留仓库根目录的许可证文件。
+- **货币**。参照[月光规则](../../plugins/examples/starter-content-v2/content/rules/moonlight.json)填写 `currency_system`。格式版本为 2，`base_unit` 用来记账，汇率为 1。`display_unit` 用来显示。各单位的 `rate` 必须是正整数。只填 `currency` 的旧规则按汇率 1 处理。
+- **冒险**。设置 `"content_profile": "adventure-module"` 和 `"content_delivery_mode": "catalog"`，在 `adventure_packages` 列出冒险。此模式不允许 `entrypoint`，玩家开局时自行选择冒险。旧包未指定分发模式时沿用原行为，带进程的包仍按进程权限处理。
 
-1. 使用 `plugin_type: "provider"`；需网络访问时由 manifest/配置声明并接受宿主权限处理。
-2. 使用 `src.plugin_sdk.ProviderRuntime`，通过 `runtime.capability(kind=..., version=...)` 注册能力。当前 SDK 对外方法别名为 `generate`。
-3. `kind` 是稳定能力命名空间，handler 接收 `arguments` / `context` 并返回 JSON object。
-4. 新增一个合法 capability kind 不修改 `PluginHost`；增加 SDK/插件实现和行为测试即可。
+### 查一个怪物需要哪些字段
 
-## D. Bot Extension
+例如，要给冒险加一只怪物，先查字段，再用上面的命令校验整包。
 
-1. 使用 `plugin_type: "bot-extension"` 和 `src.plugin_sdk.BridgeExtensionRuntime`。
-2. `runtime.extension(...)` 可声明 `before_message`、`after_result`、`render` 阶段，以及 priority、timeout、platforms 和 kinds。
-3. handler 返回 JSON object；可以返回 `handled`、替换后 `payload` 或 `outputs`。输出只使用宿主校验的 text/card/image 结构，不绕过路径、数量和长度限制。
-4. 参考 `plugins/examples/bridge-customizer/`，测试阶段筛选、优先级、平台/类型过滤和 output validation。
+```bash
+python scripts/content_contract.py describe-schema monster
+```
 
-## E. Ruleset Runtime（外部规则运行时）
+把 `monster` 换成下面任一类型，就能查到对应的必填字段、允许的键和枚举值。
 
-1. 使用 `plugin_type: "ruleset-runtime"`；宿主要求 `ruleset.execute` 权限，进程通过 RuntimeProbe JSON-lines stdio 协议（`protocol_version: 1`）通信——不是插件 JSON-RPC 协议。
-2. manifest 必须声明 `ruleset_runtime` 块：`runtime_id`（全局唯一，不得与内置 runtime 重名）、`runtime_version`（正整数）、`contract_version`（可选正整数，缺省按基线版本 `1`；高于宿主支持的契约版本在安装与注册时 fail closed，当前宿主支持到 `1`）、`capabilities`（`RulesetCapabilities` 的合法字段，未知键在构建 adapter 时 fail closed）、`timeout_seconds`（0–30）。
-3. `entrypoint` 是 stdio 进程命令；宿主常规启停不拉起该进程——进程由组合根注册表（`PluginRulesetRuntimeSource`）持有：启用即注册并探活，探活失败不注册；停用/卸载即撤销注册并终止子进程。
-4. 包内规则模板用 `contributes.rules` 提供，模板 `runtime` 块绑定 `ruleset_runtime.runtime_id`；版本不足时 resolve 抛 `IncompatibleRulesetRuntimeError`。
-5. runtime 进程必须无状态：所有结算以宿主提供的 instance 状态为准，`apply_event_batch` 只追加 ledger、按 batch_id 判重。重启恢复依赖「宿主持久化状态 + 收据幂等」。
-6. `gameplay_view` 可以返回 `panels`：一组声明式节点，宿主在游戏主界面直接渲染。插件**不能携带前端组件**（`ruleset-runtime` 的 `contributes` 只有 `rules`），命刻、机会、冲突步骤这类专属信息只能通过它表达。节点只有 6 种控件：`group`（可带 `label` 与 `children`）、`text`、`value`、`progress`（`value`/`min`/`max`）、`list`（`value` 为数组）、`button`（`label` + `action` + `arguments`）。按钮的 `action` 会被提交为一次普通 intent（`type: action`，`arguments` 并入请求体），因此只需要 intent 词汇里已有的动作。宿主不解释节点语义，非法节点会被丢弃而不是报错。
-7. 测试参考 `tests/test_plugin_ruleset_runtimes.py`（真实 zip 安装 + 真实 stdio 子进程 + 重启恢复闭环）。打包完成后可先用独立一致性套件自证契约行为：`python tools/ruleset_conformance/runner.py --manifest <你的 plugin.json>`（套件仅依赖标准库，不导入宿主代码；参考最小运行时见 `tools/ruleset_conformance/reference_pack/`，契约草案见 `docs/rulesets/CONTRACT_LEDGER.md`）。
+| 内容 | 类型 |
+|---|---|
+| 怪物、NPC 数据卡 | `monster`、`npc_statblock` |
+| 物品、法术 | `item`、`spell` |
+| 遭遇配置、事件表 | `encounter_profile`、`event_table` |
 
-## F. 真正新增 Plugin Type
+标为 `declared_only` 的类型（如 `class`）暂时只登记了名称。把物品或法术作为资料条目（`lore-entry`）导入世界书，只会增加可查阅的文字。要让规则引擎使用它，请提供规则目录记录。
 
-先确认它不只是现有 content-pack、tool、provider、bot-extension 或 ruleset-runtime 的新 capability。只有当 process mode、lifecycle 或安全语义真的不同时，才新增 plugin type。
+**校验范围**。命令显示的是记录的顶层形状。`properties` 中的 `{}` 表示这里不检查内部结构。嵌套的战斗效果仍要通过运行时校验。怪物和 NPC 的变体会单独检查 `base` 与 `overrides`。
 
-需要逐项检查：
+维护者可在 [`docs/rulesets/dnd2024/content_pack/schema/`](../rulesets/dnd2024/content_pack/schema/) 查看索引和六份定义文件。修改字段定义后，运行以下命令重新生成文件并检查示例。
 
-- `src/plugin_host/support.py` 的 support/process/permission/contribution/cleanup descriptor；
-- 如果是 RPC type，`src/plugin_host/capabilities.py` 的 initializer；
-- permission policy、package/lifecycle cleanup 和对外 support metadata；
-- manifest、security、lifecycle、SDK/descriptor 行为测试；
-- 如果用户会看到该类型，再更新前端 metadata 和文档。
+```bash
+python scripts/content_contract.py describe-schema --write
+python scripts/content_contract.py conformance
+```
 
-## G. Theme（主题）
+### 给包增加新能力
 
-1. `plugin_type: "theme"`，静态插件，不需要 entrypoint。`contributes.theme` 指向一个或多个主题 JSON；`contributes.themes` 是等价别名。
-2. `schema_version: 2` 只允许 `tokens`（base / dark / light 三组 `--df-*` 变量），值走颜色、圆角、长度白名单校验；旧主题保持兼容。
-3. `schema_version: 3` 是完整主题契约：manifest 必须声明 `theme.style` 权限，主题 JSON 可额外声明 `styles`（插件包内相对 `.css` 路径，最多 8 个、每个不超过 1 MB）。样式表只在用户选中该主题时注入，可覆盖应用内任意界面。
-4. 样式表引用的纹理、字体等资源必须用 `contributes.theme_assets` 的 glob 声明（如 `theme/*.svg`），且只能以相对路径引用同包已声明资源；`@import`、外链、`data:`、绝对路径、父目录跳出与反斜杠转义在安装时拒绝。允许 `.css`、`.svg`、常见位图与字体格式，单文件不超过 2 MB、单插件资源总量不超过 16 MB；只有声明过的资源才能通过 `/api/plugins/assets/<plugin_id>/...` 同源访问，SVG 需通过被动图形校验（禁脚本、事件属性、外部引用与活动嵌入）并以 CSP sandbox 返回。
-5. v3 还支持声明式扩展，不执行主题脚本：`copy` 只能覆盖宿主显式开放的总览装饰文案（当前为 `overviewTitle`、`overviewSubtitle`、`archiveStats`），必须是最多 300 字符的纯字符串，不接受插值、链接、复数或 HTML 语法；授权、隐私、安全、确认、删除、安装与费用等键始终由宿主保留。`layout` 只能对宿主白名单区块声明 `hide` 与 `order`：hero 与 library 承载新建、加入、重试与存档管理，只允许排序、不允许隐藏；guide / featured / stats 可隐藏可排序。非法声明在安装时失败关闭。
-6. 完整样式表与主应用同源，属于高信任能力：可能遮挡或伪装控件。宿主不会转发凭据或允许主题发起未声明资源请求；V3 更新采用 notify 策略而非自动更新。可用 `#/overview?df_theme=safe` 以免加载插件主题的方式启动并恢复。主题能力不包含 JavaScript；发布到市场仍需按 artifact 哈希审核。
-7. 样板见 `plugins/examples/tactical-hud-theme/`（战术 HUD）、`plugins/examples/pixel-quest-theme/`（像素风）、`plugins/examples/comic-ink-theme/`（漫画分镜）、`plugins/examples/synthwave-theme/`（合成波落日），均为 v3 完整样式表 + copy/layout；`plugins/examples/paper-theme/` 为 v2 变量主题。
+`contributes` 告诉程序去哪里找文件。要定义一种新数据、显示卡片、执行动作或修改已有定义，把相应条目放入 `declared_contributions` 数组。
+
+每项都要写 `kind` 和包内唯一的 `contribution_id`。ID 长 2–64 个字符，以小写英文字母开头，其余可用小写字母、数字、下划线和短横线。不要使用保留前缀 `legacy-`。
+
+如果看到 `manifest_key_typo_suspected`，检查是否把数组名误写成了 `contributions`、`contribution` 或 `mechanics`。这个警告不会阻止安装。
+
+校验报告的 `contributions` 列出识别到的能力，`trust_tier` 表示所需的信任级别。`source` 为 `explicit` 时来自上述数组，为 `implicit` 时来自原有的插件类型、资源路径或内容配置。
+
+### 给遗物添加数据 · `kind: "content"`
+
+打开[示例清单](../../plugins/examples/views-demo/plugin.json)和[太阳遗物记录](../../plugins/examples/views-demo/content/relics/sun_relic.json)。清单定义了一类叫 `relic` 的物品。下面这条记录表示一件还剩两次使用机会的稀有遗物。
+
+```json
+{
+  "id": "sun_relic",
+  "name": "Sun Relic",
+  "rarity": "rare",
+  "charges": 2
+}
+```
+
+把 `charges` 从 2 改成 1，卡片上的剩余次数也会变成 1。**单独声明数据不执行任何机制**。如果希望玩家每用一次遗物就自动扣掉一次，还需要编写规则。
+
+| 清单字段 | 示例里怎么填 |
+|---|---|
+| `content_kind`、`schema_version` | 类型名为 `relic`，格式版本为 1 |
+| `directory` | 在 `content/relics` 中每件遗物放一个 JSON 文件 |
+| `record_id_field` | 用 `id` 区分遗物，翻译名称时保留它 |
+| `keys`、`required_keys` | 只保留已声明的字段。示例中 `id` 和 `name` 必填 |
+| `enums` | `rarity` 只接受 `common` 或 `rare` |
+| `ref_fields` | 需要引用其他记录时填写。可以引用内置类型及本包定义的类型 |
+
+查看示例实际允许的字段，运行以下命令。
+
+```bash
+python scripts/content_contract.py describe-schema --module plugins/examples/views-demo relic
+```
+
+每条记录最大 256 KiB，每类最多 1,000 条。最多声明 64 个字段，其中引用字段最多 8 个。每个枚举最多 32 个值，每值最长 64 个字符。`base`、`overrides`、`kind` 是保留字段。
+
+### 把遗物显示在角色栏 · `kind: "views"`
+
+[同一个示例](../../plugins/examples/views-demo/README_CN.md)把遗物放到了两个位置。`templates` 定义卡片长什么样，`views` 决定在哪里显示。两张卡片都用 `pack:views-demo:relic` 选择数据。
+
+- `compendium_entry` 只在模组详情中预览。
+- `character_sheet_block` 在对局的角色栏里显示。
+
+**详情有卡片，进游戏却找不到？** 查看 `game_views` 中的 `in_game_mounted`。只有值为 `true` 的位置会出现在对局中。目前支持角色栏、动作栏（`action_bar`）、记录卡（`ledger_card`）和选择框（`choice_dialog`）。
+
+视图使用[内置组件](VIEWS_CONTRACT_CN.md)，无需执行权限。浏览器不会运行包内代码。
+
+### 让玩家执行动作 · `kind: "mechanics"`
+
+目前只有 `core:dnd2024` 会在对局中执行沙箱机制。其他规则即使通过文件校验，也不会显示这些动作或应用效果。
+
+1. 参照[机制示例](../../plugins/examples/mechanics-demo/)提供 `.wasm` 文件，填写 `entry` 和文件的 `sha256`，声明 `mechanics.execute` 权限。
+2. 在安装了 `wasmtime` 的服务器上启用内容包。用户需要单独确认。更新策略为 `notify`，有新版时只提醒。
+3. 让 `available_actions` 返回可用动作。没有自带视图且未重复显示的动作会出现在 `action_bar`。无需参数的动作显示为按钮。需要选择目标时只显示名称，作者要另做输入界面。
+
+服务端会复核动作是否仍可用。`derive` 和 `available_actions` 只读取数据，`resolve` 处理动作，`on_event` 响应事件。沙箱只能读取当前视角允许的数据和本包状态，无法访问文件、网络或时钟。随机数通过 `df.rng_i32` 生成并记录。效果按规则允许的操作整批应用。
+
+遇到 `mechanics_enable_confirmation_required` 时检查启用请求是否带有 `confirm_sandbox: true`。遇到 `mechanics_host_unavailable` 时检查服务器的 `wasmtime`。参数、权限和示例见[沙箱接口说明](MECHANICS_ABI_CN.md)。
+
+### 新增变体还是修改原记录
+
+假设你想让一只狼拥有更多生命值。
+
+- **保留原狼，再加一只狼王**。新建记录，用 `base` 引用狼，在 `overrides` 写差异。自定义类型须先通过 `variant` 声明可用的字段和允许覆盖的字段。
+- **让现有的狼都采用新数值**。用 `definition_patch` 指向原记录。停用补丁包后恢复原定义，磁盘上的源文件保持不变。
+
+宿主先展开变体，再按依赖和优先级应用补丁。前面六种内置类型都支持补丁。自定义类型要在 `composition` 中声明 `patch_fields` 和 `patch_operations`，必要时指定 `target`。
+
+#### 写一个补丁需要什么
+
+在 `definition_patch` 中填写 `target` 和 `patches`。每条补丁都需要以下信息。
+
+| 字段 | 用途 |
+|---|---|
+| `patch_id` | 标识这条补丁 |
+| `target_ref` | 用 `source_kind`、`source_id`、`kind` 和 `id` 定位原记录 |
+| `expected` | 填目标的 `schema_version` 或 `digest`，避免误改其他版本 |
+| `operations` | 替换字段 `set`、删除字段 `unset`、去重追加 `append_unique` 或移除值 `remove_value` |
+
+只能修改该类型允许的顶层字段。不能逐层合并对象，也不能删除必填字段。
+
+#### 为什么预览拒绝安装
+
+1. 跨包修改时，在 `requires.plugins` 中声明目标包和最低版本 `minimum_version`。检查该包是否已启用、版本是否符合要求。
+2. 找不到记录时，检查 `target_ref`。只有允许缺失的补丁才设 `optional: true`。跳过的补丁列在 `definition_composition.excluded_optional_patches` 中，已声明的依赖仍要满足版本要求。
+3. 检查是否遗漏 `expected`，或修改了不允许的字段。安装预览和命令行报告都提供 `definition_composition`，可以对照排查。
+
+#### 为什么游戏里和文件里不一样
+
+- **自定义记录**。模组详情和 `/api/modules/{id}/resources` 展示单包原文。对局里的 `pack:<包 ID>:<类型>` 视图可以显示应用变体和补丁后的结果。
+- **怪物**。遭遇难度、场景和战斗使用同一份更新后的数据。查找时依次检查冒险内记录、所属模组、其他模组和 `core:srd`。
+- **物品**。要修改内置装备的名称或描述，必须用 `ruleset_item_ref` 指向已有装备。仅有同名奖励不会覆盖装备。物品补丁不能修改护甲等级或武器伤害。
+- **法术**。在 `ruleset_catalogs` 对应目录中添加 `"kind": "spell"` 记录。不能用自定义类型占用 `spell`，也不能用 `base` 派生法术。`class_refs` 使用 `class:<id>`，第三方 `source_ref` 用包内标识。`effect` 只能整体替换或移除，移除后不再自动结算。
+
+建卡时，程序按模组 ID 顺序查找已启用包中的法术，最后查内置法术。对局内优先查当前冒险所属模组。角色选中第三方法术后，`spell_sources` 会记住来源。看到 `spell_source_unavailable` 时，请重新启用原包，同名法术不会自动替代它。
+
+如果手动改过磁盘文件，导致组合校验失败，宿主会记录警告并回退到未应用补丁的目录。此时先查看日志，再重新校验改过的包。
+
+### 怎么写版本要求
+
+只想让玩家按规则筛选内容，用 `compatible_rulesets`。如果内容必须由指定的规则运行时处理，才填写 `requires.rulesets`。
+
+下面是 `plugin.json` 的一个片段。它要求规则运行时版本恰好为 1，怪物记录也按第 1 版格式校验。这两个版本可以分别设置。
+
+```json
+{
+  "requires": {
+    "rulesets": [
+      { "id": "core:dnd2024", "minimum_version": 1, "maximum_version": 1 }
+    ]
+  },
+  "kind_schema_versions": { "monster": 1 }
+}
+```
+
+- **运行时版本**。上下限均为正整数且包含端点。最低版本默认为 1，省略上限则不限制最高版本。此范围只用于 `requires.rulesets`。插件依赖、冒险的 `required_runtime` 和存档绑定各有自己的版本规则。
+- **记录格式版本**。`kind_schema_versions` 最多列 32 个类型，版本填正整数。省略时沿用宿主当前格式。内置类型按首个依赖的规则运行时校验，未指定时使用默认运行时。自定义类型要与本包声明的 `schema_version` 一致。
+
+| 预览提示 | 检查方法 |
+|---|---|
+| `ruleset_runtime_missing` | 检查运行时是否已安装，是否达到最低版本 |
+| `ruleset_runtime_version_above_maximum` | 当前运行时高于声明的上限，先验证兼容性 |
+| `kind_schema_version_kind_unknown` 或 `kind_schema_version_kind_unsupported` | 核对类型拼写及该运行时支持的类型 |
+| `kind_schema_version_unsupported` 或 `kind_schema_version_conflict` | 核对宿主或自定义类型的格式版本 |
+| `deprecated_implicit_ruleset_minimum_version` 或 `deprecated_implicit_content_schema_version` | 旧写法仍能安装，建议补写相应版本 |
+
+### 更新内容包后，为什么存档变成了只读？
+
+如果还能查看对局，却无法推进回合，先检查最近有没有停用、卸载或更新本局使用的内容包。**恢复并启用原版本和原内容**，存档就会自动解除这项限制。
+
+首次写入存档时，游戏会把与本局规则相关的已启用内容包记在 `modules["content_pack_lock"]` 中。每个包记录版本和摘要。没有相关内容包时，不写这项记录。
+
+- 修改包版本、规则目录、`content` 数据、`definition_patch` 或 `mechanics` 声明，都可能让原存档进入只读状态。
+- 只改 README、视图或翻译，升级主程序，或启用无关规则的内容包，不会触发这项限制。
+
+#### 主持人如何确认改用新版
+
+1. 写入返回 HTTP 409 `RUN_READ_ONLY` 时，查看 `content_pack_lock.diffs`。也可请求 `GET /api/games/{game_key}/content-pack-lock` 核对差异。
+2. 确认要让这份存档采用当前内容后，向 `POST /api/games/{game_key}/content-pack-lock/restamp` 发送请求。设置请求头 `X-TRPG-Confirm: true`，把上一步返回的 `stamp_fingerprint` 作为请求体中 `expected_fingerprint` 的值。
+3. 收到 HTTP 409 `STALE_GUARD` 说明记录已变化，请重新核对差异。收到 HTTP 403 时，检查主持人身份和确认请求头。
+
+## B. 工具插件
+
+要让 DiceFrame 调用一个外部工具，可以从[回声工具](../../plugins/examples/echo-tool/)开始。它会把收到的内容返回给调用方，适合先验证通信。
+
+1. 在清单中写 `"plugin_type": "tool"`，声明 `tool.execute` 权限。用 `entrypoint` 数组指定程序和参数。
+2. 用 `src.plugin_sdk.ToolRuntime` 创建工具。调用 `runtime.tool(...)` 注册名称、标题、说明和描述输入参数的 `input_schema`。
+3. 处理函数接收 `arguments` 和 `context` 两个 JSON 对象，返回一个 JSON 对象。标准输入输出由 SDK 处理。
+
+测试时先确认宿主能识别工具，再用 `tool.call` 分别发送合法和非法参数，检查工具能否正确拒绝无效输入。
+
+## C. 接入外部服务
+
+例如，你想让宿主调用一个图像生成服务。将 `plugin_type` 设为 `provider`，需要联网时声明所需权限。
+
+用 `src.plugin_sdk.ProviderRuntime` 创建服务，通过 `runtime.capability(kind=..., version=...)` 注册能力。`kind` 是宿主识别能力的固定名称。当前 SDK 提供的调用方法别名为 `generate`。
+
+处理函数接收 `arguments` 和 `context`，返回 JSON 对象。新增能力时，在 SDK 和插件中实现并补充测试即可，无需修改 `PluginHost`。
+
+## D. 扩展群聊机器人
+
+从[群聊扩展示例](../../plugins/examples/bridge-customizer/)开始。设置 `"plugin_type": "bot-extension"`，用 `src.plugin_sdk.BridgeExtensionRuntime` 注册处理函数。
+
+| 要做什么 | 在 `runtime.extension(...)` 选择的阶段 |
+|---|---|
+| 先处理收到的消息 | `before_message` |
+| 加工处理结果 | `after_result` |
+| 改变发给玩家的展示形式 | `render` |
+
+用 `priority` 设置顺序，`timeout` 设置超时，`platforms` 和 `kinds` 限定适用平台与消息类型。测试时覆盖这些筛选条件和执行顺序。
+
+返回的 JSON 对象可用 `handled` 表示消息已处理，用 `payload` 替换消息，或用 `outputs` 提供输出。输出只支持文字、卡片和图片，仍需通过路径、数量和大小检查。
+
+## E. 外部规则运行时
+
+如果规则需要独立的建卡和结算程序，先看[最小运行时示例](../../tools/ruleset_conformance/reference_pack/)。在主仓根目录运行以下命令，检查示例如何响应宿主请求。
+
+```bash
+python tools/ruleset_conformance/runner.py --manifest tools/ruleset_conformance/reference_pack/plugin.json
+```
+
+### 注册规则
+
+将 `plugin_type` 设为 `ruleset-runtime`，声明 `ruleset.execute` 权限。`entrypoint` 指定启动命令。进程通过标准输入输出使用 RuntimeProbe 协议，每行一个 JSON 对象，`protocol_version` 为 1。
+
+在清单的 `ruleset_runtime` 中填写下列信息。
+
+| 字段 | 要求 |
+|---|---|
+| `runtime_id` | 全局唯一，不能和内置运行时重名 |
+| `runtime_version` | 正整数 |
+| `contract_version` | 可省略，默认为 1。目前宿主只支持 1 |
+| `capabilities` | 只填 `RulesetCapabilities` 定义的能力，未知字段会导致注册失败 |
+| `timeout_seconds` | 大于 0，最多 30 秒 |
+
+在 `contributes.rules` 中列出规则模板。每个模板的 `runtime.id` 指向上面的 `runtime_id`。看到 `IncompatibleRulesetRuntimeError` 时，检查运行时版本是否满足模板要求。
+
+启用时，宿主会启动并检查运行时，检查成功才会注册。停用或卸载会撤销注册并终止进程。
+
+### 保存与恢复
+
+每次结算都使用宿主传来的对局状态。不要依赖子进程内存保存进度。`apply_event_batch` 只追加事件，按 `batch_id` 排除重复批次，以便重启后恢复。
+
+[运行时测试](../../tests/test_plugin_ruleset_runtimes.py)覆盖压缩包安装、启动子进程和重启恢复。修改协议前请查阅[规则契约](../rulesets/CONTRACT_LEDGER.md)。
+
+### 显示规则专属信息
+
+通过 `gameplay_view.panels` 返回面板，由宿主绘制。规则包不能自带前端组件，宿主会忽略无效节点。
+
+| 控件 | 用途 |
+|---|---|
+| `group` | 用 `label` 和 `children` 将控件分组 |
+| `text`、`value` | 显示文字或数值 |
+| `progress` | 用 `value`、`min` 和 `max` 显示进度 |
+| `list` | 显示 `value` 数组 |
+| `button` | 用 `label` 显示按钮文字。点击后，宿主用 `action` 作为请求类型，并把 `arguments` 并入请求。只引用规则已支持的动作 |
+
+## F. 什么时候需要新增插件类型
+
+只有启动方式、生命周期或权限边界与现有类型不同时，才需要新增类型。维护者需要检查以下位置。
+
+- 在 [support.py](../../src/plugin_host/support.py) 中定义支持范围、进程、权限、资源与清理方式。
+- 如果使用 RPC，在 [capabilities.py](../../src/plugin_host/capabilities.py) 中添加初始化逻辑。
+- 检查权限策略、卸载清理和对外公布的能力信息。
+- 补充清单校验、权限、启停和 SDK 测试。用户能看到新类型时，同步更新前端和文档。
+
+## G. 制作主题
+
+把 `plugin_type` 设为 `theme`，无需启动外部进程。用 `contributes.theme` 或 `contributes.themes` 指向主题 JSON。
+
+| 目标 | 选择 | 示例 |
+|---|---|---|
+| 改颜色、圆角和尺寸 | 第 2 版，填写 `tokens` | [纸张主题](../../plugins/examples/paper-theme/) |
+| 自定义样式表、部分文案和布局 | 第 3 版，声明 `theme.style` 权限 | [像素](../../plugins/examples/pixel-quest-theme/)、[战术](../../plugins/examples/tactical-hud-theme/)、[漫画](../../plugins/examples/comic-ink-theme/)、[霓虹](../../plugins/examples/synthwave-theme/) |
+
+第 2 版在 `base`、`dark` 和 `light` 三组中设置 `--df-*` 变量。第 3 版还允许设置 `styles`、`copy` 和 `layout`。两个版本都不运行主题脚本。
+
+### 添加样式和资源
+
+- `styles` 最多列出 8 个包内 CSS 文件，每个不超过 1 MB。只有用户选中主题后，宿主才加载样式表。
+- 在 `contributes.theme_assets` 中声明资源路径，例如 `theme/*.svg`。单个资源最多 2 MB，全部资源合计最多 16 MB。支持 CSS、SVG、常见位图和字体。
+- 只用包内相对路径。安装时会拒绝 `@import`、外链、`data:`、绝对路径、跳出包目录的路径和反斜杠转义。
+- `/api/plugins/assets/<plugin_id>/...` 只提供已声明的资源。SVG 禁止脚本、事件属性、外部引用和活动嵌入，返回时还会受到 CSP 沙箱限制。
+
+### 调整总览页
+
+`copy` 只允许修改 `overviewTitle`、`overviewSubtitle` 和 `archiveStats`。每项最多 300 个字符，只接受纯文本。不能使用插值、链接、复数语法或 HTML。授权、隐私、安装、删除与费用等提示由宿主控制。
+
+`layout` 可用 `order` 调整顺序，用 `hide` 隐藏区块。`guide`、`featured` 和 `stats` 可以隐藏。`hero` 和 `library` 包含开局、加入和存档入口，只能排序。
+
+**如果主题遮住了按钮**，把地址中从 `#` 开始的部分改为 `#/overview?df_theme=safe`，再打开页面切回默认主题。完整样式表可以影响整个界面，商店会按文件摘要审核，更新时只提醒用户。
 
 ## 提交前
 
-至少运行所改插件域的 pytest、`python -m ruff check src/`、`python -m mypy` 和 `python scripts/package_plugin.py ...`。测试保护 descriptor、RPC、权限、路径安全和兼容行为，不锁死 helper 名称或文件形状。
+在主仓根目录运行相关插件测试、`python -m ruff check src/` 和 `python -m mypy`。用 `python scripts/package_plugin.py 插件目录` 打包，再按本文开头的步骤检查成品。
+
+发布流程见[插件开发指南](https://github.com/diceframe/diceframe-content/blob/main/docs/zh/plugin-development.md)和[投稿指南](https://github.com/diceframe/diceframe-plugins/blob/main/CONTRIBUTING.md)。

@@ -304,9 +304,8 @@ async def test_synthesized_button_executes_real_mechanics_intent_and_replay(tmp_
 def test_docs_state_dnd_only_mechanics_binding() -> None:
     cn = (ROOT / "docs/plugins/EXTENDING_CN.md").read_text(encoding="utf-8")
     en = (ROOT / "docs/plugins/EXTENDING_EN.md").read_text(encoding="utf-8")
-    cn_13 = next(line for line in cn.splitlines() if line.startswith("13. "))
-    en_13 = next(line for line in en.splitlines() if line.startswith("13. "))
-    for text in (cn_13, en_13):
+    for guide in (cn, en):
+        text = next(section for section in guide.split("\n### ") if 'kind: "mechanics"' in section.splitlines()[0])
         assert "core:dnd2024" in text
         assert "action_bar" in text
 
