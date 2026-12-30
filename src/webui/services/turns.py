@@ -1006,7 +1006,8 @@ async def submit_action(
 
     if run_changed():
         return _gate_rejection(instance, actor_uid, RUN_CHANGED)
-    if not instance.run_writable():
+    run_writable = getattr(instance, "run_writable", None)
+    if callable(run_writable) and not run_writable():
         from src.webui.run_write_admission import read_only_payload
         return _result(read_only_payload(instance), 409)
     # Only opted-in callers hold authority across retry, resume, enqueue and
@@ -1015,7 +1016,7 @@ async def submit_action(
         if run_changed():
             return _gate_rejection(instance, actor_uid, RUN_CHANGED)
         if not entered:
-            if not instance.run_writable():
+            if callable(run_writable) and not run_writable():
                 from src.webui.run_write_admission import read_only_payload
                 return _result(read_only_payload(instance), 409)
             return _result({

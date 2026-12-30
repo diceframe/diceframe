@@ -154,8 +154,14 @@ class GameControlService:
             }
         async with instance.authoritative_write() as entered:
             if not entered:
-                from src.webui.run_write_admission import read_only_payload
-                return read_only_payload(instance)
+                if not instance.run_writable():
+                    from src.webui.run_write_admission import read_only_payload
+                    return read_only_payload(instance)
+                return {
+                    "ok": False,
+                    "error_code": "CONTROL_CHANGE_BUSY",
+                    "error": t(f"{_NS}.control_change_busy"),
+                }
             code = await instance.apply_player_control_change(user_id, mode)
             if code:
                 if code == "UNKNOWN_PLAYER":

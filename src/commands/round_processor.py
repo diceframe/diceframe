@@ -444,7 +444,8 @@ class RoundProcessor:
         instance = self.registry.get(instance.game_key)
         if not instance or instance.state != GameState.ACTIVE_JUDGMENT:
             raise RoundNotProcessed("not_judging")
-        if not instance.run_writable():
+        run_writable = getattr(instance, "run_writable", None)
+        if callable(run_writable) and not run_writable():
             raise RoundNotProcessed("run_read_only")
         progression.require_writable(instance)
         session_stats.require_writable(instance)
