@@ -150,4 +150,33 @@ describe('CombatSpellPane adjudication spells', () => {
     })
     wrapper.unmount()
   })
+
+  it('passes the chosen casting_time_mode for mode-bearing combat adjudication spells', async () => {
+    const plantGrowth: RulesetCombatSpell = {
+      ...LIGHT,
+      spell_ref: 'spell:plant_growth',
+      name: 'Plant Growth',
+      level: 3,
+      casting_time: 'Action (Overgrowth) or 8 hours (Enrichment)',
+      available_slot_levels: [3],
+      casting_time_modes: [{ id: 'overgrowth', casting_time: 'Action', time_cost_seconds: 6 }],
+    }
+    const wrapper = mountPane(plantGrowth)
+    const modeSelect = wrapper.get('[data-testid="combat-casting-time-mode"]')
+    expect((modeSelect.element as HTMLSelectElement).value).toBe('overgrowth')
+
+    await wrapper.get('[data-testid="combat-adjudication-declaration"]').setValue('the clearing')
+    const cast = wrapper.findAll('button').find(button => button.text().includes('施放法术'))!
+    expect(cast.attributes('disabled')).toBeUndefined()
+    await cast.trigger('click')
+    expect(wrapper.emitted('stage')?.[0]?.[0]).toEqual({
+      type: 'cast_spell',
+      actor_id: 'player:u1',
+      spell_ref: 'spell:plant_growth',
+      slot_level: 3,
+      declarations: [{ kind: 'object', label: 'the clearing' }],
+      casting_time_mode: 'overgrowth',
+    })
+    wrapper.unmount()
+  })
 })

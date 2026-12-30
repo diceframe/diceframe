@@ -73,8 +73,9 @@ E2_IDS = frozenset({
 })
 SPECIES_NARRATIVE_IDS = frozenset({"dancing_lights", "druidcraft", "thaumaturgy"})
 E3_IDS = frozenset({"wish"})
+PG_IDS = frozenset({"plant_growth"})
 ALL_ADJUDICATION_IDS = (
-    frozenset(ADJUDICATION_IDS) | S2_IDS | E1_IDS | E2_IDS | SPECIES_NARRATIVE_IDS | GNOME_IDS | COMM_IDS | E3_IDS
+    frozenset(ADJUDICATION_IDS) | S2_IDS | E1_IDS | E2_IDS | SPECIES_NARRATIVE_IDS | GNOME_IDS | COMM_IDS | E3_IDS | PG_IDS
 )
 
 

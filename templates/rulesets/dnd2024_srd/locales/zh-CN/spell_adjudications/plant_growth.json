@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "plant_growth"
+  },
+  "fields": {
+    "hint": "查看裁定卡上服务端给出的 casting_time 行来决定效果。Overgrowth 繁茂（动作）：射程 150 尺内一点为中心、100 尺半径球体内的普通植物变得浓密，生物穿过该区域每移动 1 尺须花费 4 尺移动力；施法者可排除区域内任意大小的区域不受影响。Enrichment 滋养（8 小时）：射程内一点为中心、半英里半径内的植物在 365 天内变得肥沃，收获食物产量翻倍；每株植物每年只能从一次本法术受益。请 GM 只按所选模式裁定，引擎不自动改地形或产量数据。"
+  }
+}

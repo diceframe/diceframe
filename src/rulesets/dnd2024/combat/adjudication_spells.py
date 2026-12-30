@@ -27,6 +27,11 @@ from ..spells.wish import (
     wish_stress_tail_events,
 )
 from ..spells.casting import free_cast_resource
+from ..spells.casting_time_modes import (
+    casting_time_mode_rows,
+    combat_mode_refusal,
+    mode_casting_time,
+)
 from ..timeunits import casting_time_to_seconds
 from .cast_frame import cast_frame_events
 from .invocation_effects import cast_route_refusal, free_cast_offered, spell_slot_route
@@ -244,7 +249,11 @@ def validate_combat_adjudication_cast(
             "adjudication_target_kind_not_supported_in_combat",
             "this spell adjudication's target kind is not available in combat",
         )
-    if not adjudication_casting_time_ok(spell):
+    spell_id = spell_ref.removeprefix("spell:")
+    mode_refusal = combat_mode_refusal(spell_id, intent)
+    if mode_refusal is not None:
+        raise AdjudicationCombatRefusal(mode_refusal[0], mode_refusal[1])
+    if not adjudication_casting_time_ok(spell) and not casting_time_mode_rows(spell_id, combat_only=True):
         raise AdjudicationCombatRefusal(
             "adjudication_casting_time_not_available_in_combat",
             "this spell adjudication's casting time is not available in combat",
@@ -258,7 +267,7 @@ def validate_combat_adjudication_cast(
         )
         if error:
             raise CombatIntentError(error)
-    raw_casting_time = str(spell.get("casting_time") or "")
+    raw_casting_time = mode_casting_time(spell_id, intent) or str(spell.get("casting_time") or "")
     cost = "bonus_action" if raw_casting_time.startswith("Bonus Action") else "action"
     if not waive_requirements and not slot_available(economy, cost):
         raise CombatIntentError(f"the {cost.replace('_', ' ')} has already been spent")
@@ -330,9 +339,11 @@ def adjudication_spell_row(
         return None
     if str((entry.get("targets") or {}).get("kind") or "") not in COMBAT_TARGET_KINDS:
         return None
-    if not adjudication_casting_time_ok(spell):
+    mode_rows = casting_time_mode_rows(spell_ref.removeprefix("spell:"), combat_only=True)
+    if not adjudication_casting_time_ok(spell) and not mode_rows:
         return None
-    cost = "bonus_action" if str(spell["casting_time"]).startswith("Bonus Action") else "action"
+    cost_time = str(mode_rows[0]["casting_time"]) if mode_rows else str(spell["casting_time"])
+    cost = "bonus_action" if cost_time.startswith("Bonus Action") else "action"
     if not slot_available(economy, cost):
         return None
     spell_level = int(spell["level"])
@@ -357,6 +368,8 @@ def adjudication_spell_row(
     if not available_slots:
         return None
     row = adjudication_base_row(spell_ref, spell, entry, available_slots)
+    if mode_rows:
+        row["casting_time_modes"] = mode_rows
     if has_branch(entry):
         row["branches"] = project_branch_options(entry)
         row["replicate_options"] = combat_wish_replicate_options(engine, instance, actor)
