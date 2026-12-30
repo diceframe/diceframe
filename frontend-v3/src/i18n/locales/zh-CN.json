@@ -7652,5 +7652,8 @@
   "ruleAiValHpFormulaInvalid": "生命值公式（hp_formula）不合法或包含不支持的运算",
   "ruleAiValAttrKeyEmpty": "第 {index} 项属性的键名不能为空",
   "ruleAiValAttrKeyDuplicate": "属性键名重复：{key}",
-  "ruleAiValAttrRangeInvalid": "属性 {key} 的最小值不能大于最大值"
+  "ruleAiValAttrRangeInvalid": "属性 {key} 的最小值不能大于最大值",
+  "remainsModeLabel": "遗骸施法模式",
+  "remainsModeAnimate": "唤起亡灵",
+  "remainsModeReassert": "重施控制"
 }
