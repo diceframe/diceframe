@@ -611,6 +611,7 @@ class CombatViewMixin(CombatFormViewMixin):
             # （声明式命中选项的 Hit Die 治疗）与视图都要读同一份投影。
             "hit_dice": deepcopy(resources.get("hit_dice") or {}),
             "armor_class": int(character.get("derived", {}).get("armor_class", 10) or 10),
+            "unarmored_ac_bonus": int(character.get("derived", {}).get("unarmored_ac_bonus", 0) or 0),
             # 护甲力量惩罚已经由 ``derive_speed`` 扣过一次。战斗侧若在这里
             # 再减一遍 ``armor_training.speed_penalty``，角色卡与战斗就会报出
             # 两个不同的速度（力量 8 穿链甲：卡 20 尺、战斗 10 尺），而两边

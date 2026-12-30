@@ -38,7 +38,7 @@ from .pact_weapon import (
 )
 from .permanent_modifiers import permanent_modifier_projection
 from .derivation import (
-    derive_armor_class,
+    derive_armor_class_parts,
     derive_armor_training_state,
     derive_movement_profile,
     derive_speed,
@@ -696,13 +696,15 @@ class Dnd2024CharacterStateReconciler:
         armor_training = derive_armor_training_state(
             effective, equipped, armor_category_refs, self.bundle,
         )
-        armor_class = derive_armor_class(
+        armor_parts = derive_armor_class_parts(
             effective, equipped, self.bundle,
             armor_category_refs=armor_category_refs, warnings=warnings,
             unarmored_ability_bonuses=features.unarmored_ac_bonus_abilities(canonical),
             attuned_refs=bound,
             feat_refs=owned_feats if isinstance(owned_feats, list) else (),
         )
+        armor_class = armor_parts["total"]
+        unarmored_ac_bonus = armor_parts["unarmored_ac_bonus"]
         # 依赖属性的三项派生。算不出就返回 ``None``（调用方跳过），绝不用 0
         # 顶替：把"缺熟练表"读成"豁免 +0"比不更新更难查。
         proficiencies = canonical.get("proficiencies")
@@ -743,6 +745,7 @@ class Dnd2024CharacterStateReconciler:
             "abilities": effective,
             "armor_training": armor_training,
             "armor_class": armor_class,
+            "unarmored_ac_bonus": unarmored_ac_bonus,
             "saving_throws": saving_throws,
             "skill_values": skill_values,
             "passive_perception": passive_perception,
@@ -843,6 +846,7 @@ class Dnd2024CharacterStateReconciler:
             raise _FailClosedProjection
         armor_training = rules["armor_training"]
         armor_class = rules["armor_class"]
+        unarmored_ac_bonus = int(rules.get("unarmored_ac_bonus", 0) or 0)
         attuned = rules["attuned_refs"]
         attuned_target_list = rules["attuned_targets"]
         slots = rules["attunement_slots"]
@@ -917,6 +921,7 @@ class Dnd2024CharacterStateReconciler:
         initialize_item_state(canonical, self.bundle, held_pairs)
         previous_refs = list(canonical_equipment.get("item_refs") or [])
         previous_ac = derived.get("armor_class")
+        previous_unarmored_ac_bonus = int(derived.get("unarmored_ac_bonus", 0) or 0)
         previous_training = derived.get("armor_training")
         previous_speed = derived.get("speed")
         previous_saves = derived.get("saving_throws")
@@ -947,6 +952,7 @@ class Dnd2024CharacterStateReconciler:
             and previous_items == items
             and previous_refs == item_refs
             and previous_ac == armor_class
+            and previous_unarmored_ac_bonus == unarmored_ac_bonus
             and mirror_ac == armor_class
             and previous_training == armor_training
             # 依赖属性的三项也必须参与幂等比较：只改这三项时（戴上力量护手
@@ -988,6 +994,10 @@ class Dnd2024CharacterStateReconciler:
         canonical_equipment["items"] = items
         canonical["attunement"] = {"refs": attuned_target_list}
         derived["armor_class"] = armor_class
+        if unarmored_ac_bonus:
+            derived["unarmored_ac_bonus"] = unarmored_ac_bonus
+        else:
+            derived.pop("unarmored_ac_bonus", None)
         # 受训状态可以独立于 AC 变化（皮甲换链甲衫 AC 相同但门控不同），
         # 因此幂等短路必须比较训练段。
         derived["armor_training"] = armor_training
@@ -1051,6 +1061,7 @@ class Dnd2024CharacterStateReconciler:
             "item_refs": item_refs,
             "items": items,
             "armor_class": armor_class,
+            "unarmored_ac_bonus": unarmored_ac_bonus,
             "revision": revision,
             "warnings": warnings,
             "ended_weapon_bindings": ended_bindings,
@@ -1163,6 +1174,7 @@ class Dnd2024CharacterStateReconciler:
             raise _FailClosedProjection
         armor_training = rules["armor_training"]
         armor_class = rules["armor_class"]
+        unarmored_ac_bonus = int(rules.get("unarmored_ac_bonus", 0) or 0)
         attuned = rules["attuned_refs"]
         attuned_target_list = rules["attuned_targets"]
         slots = rules["attunement_slots"]
@@ -1228,6 +1240,7 @@ class Dnd2024CharacterStateReconciler:
             and canonical.get("attunement") == {"refs": attuned_target_list}
             and previous_items == items
             and derived.get("armor_class") == armor_class
+            and int(derived.get("unarmored_ac_bonus", 0) or 0) == unarmored_ac_bonus
             and derived.get("armor_training") == armor_training
             # 与 live 路径同一组比较：属性设定的三项连带派生也必须参与短路，
             # 否则同伴卡摘下手套后豁免与技能不恢复。
@@ -1270,6 +1283,10 @@ class Dnd2024CharacterStateReconciler:
         canonical["attunement"] = {"refs": attuned_target_list}
         equipment["items"] = items
         derived["armor_class"] = armor_class
+        if unarmored_ac_bonus:
+            derived["unarmored_ac_bonus"] = unarmored_ac_bonus
+        else:
+            derived.pop("unarmored_ac_bonus", None)
         derived["armor_training"] = armor_training
         if saving_throws is not None:
             derived["saving_throws"] = saving_throws
@@ -1294,6 +1311,7 @@ class Dnd2024CharacterStateReconciler:
             "item_refs": item_refs,
             "items": items,
             "armor_class": armor_class,
+            "unarmored_ac_bonus": unarmored_ac_bonus,
             "armor_training": armor_training,
             "attunement_slots": slots,
             "attunement_pending": pending,

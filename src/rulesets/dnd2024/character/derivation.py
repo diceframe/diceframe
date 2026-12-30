@@ -153,7 +153,7 @@ def feat_initiative_bonus(
     return total
 
 
-def derive_armor_class(
+def derive_armor_class_parts(
     abilities: Mapping[str, int],
     equipped_item_refs: Iterable[Any],
     bundle: Any,
@@ -164,58 +164,23 @@ def derive_armor_class(
     attuned_refs: Collection[str] = (),
     feat_refs: Collection[str] = (),
     feat_definitions: Mapping[str, FeatDefinition] | None = None,
-) -> int:
-    """The one and only D&D 2024 armor class formula.
+) -> dict[str, int]:
+    """Break down the single D&D 2024 AC formula into base and bonus layers.
 
-    Character creation and live equipment reconciliation both call this, so the
-    rule exists exactly once.  Every number comes from the ruleset bundle's own
-    item definitions -- never from an LLM, the frontend, the generic layer, or a
-    localized display name.
-
-    ``equipped_item_refs`` items are either plain item refs or equipped instance
-    entries (``{item_ref, base_item_ref}``): a generic enchantment layer
-    (``armor_plus_1``) is resolved onto its base item through
-    :func:`~src.rulesets.dnd2024.items.composition.resolve_item`, and a layer
-    with no usable base is skipped with a warning rather than read as armor
-    with no base AC.
-
-    The result is independent of the order the refs arrive in.
-    Abnormal live state is contained rather than amplified: several armors
-    resolve to the single best one instead of stacking their bases, only one
-    shield bonus is ever applied, and an item the bundle does not define is
-    skipped with a warning instead of guessing at a lookalike.
-
-    Attunement gates the magic component only: an attunable item keeps its
-    ordinary contribution while unbound, so a legacy single-field shield
-    declaration cannot smuggle its magic bonus past the gate.
-
-    ``unarmored_ability_bonuses`` names the abilities that a feature may add to
-    an *unarmored* base AC.  "While you aren't wearing armor" is a hard
-    precondition: with any armor present the plain ``10 + Dexterity`` baseline
-    is used, so a feature formula never competes with the armor's own AC.  Each
-    named ability is an alternative candidate, and the best candidate wins --
-    ability modifiers are never summed.
-
-    ``feat_refs`` names the advancement feats the character owns.  Only a flat
-    ``armor_class_bonus`` effect that declares ``requires_armor`` is consumed
-    here, and only while an armor was actually selected: Defense-style bonuses
-    never apply unarmored, and a shield is not armor for this purpose.
+    ``unarmored_ac_bonus`` stays separate from ``base`` so combat spells that
+    replace the unarmored base AC (such as Mage Armor's ``13 + Dex``) compare
+    against ``base`` alone and still stack with items like Bracers of Defense.
+    Duplicate copies of the same canonical item ref count only once.
     """
 
     dex_modifier = ability_modifier(int(abilities["dex"]))
     unarmored = 10 + dex_modifier
     best_armor: int | None = None
     shield_bonus = 0
-    # 戒指、奇物与法杖的 AC 加值：这类物品没有基础 AC，``ac_bonus`` 就是它的
-    # 全部贡献。多件相加是通用口径（不同物品的加值叠加），与"多件护甲只取一件"
-    # 不同。它仍然经过上面的同调门控，所以未同调时这里是 0。（``staff`` 是
-    # IT-15 的持握加值载体，例如 Staff of Power 的 +2 AC。）
     extra_bonus = 0
-    # IT-29：Bracers of Defense「未穿戴护甲且未使用盾牌时 +2 AC」。盾必须按
-    # 「是否装备了盾」判，不能用 ``shield_bonus == 0``——未受训盾不给加值但
-    # 仍是一面被使用的盾。
     shield_equipped = False
     unarmored_item_ac = 0
+    seen_unarmored_ac_refs: set[str] = set()
     bound = _bound_refs(attuned_refs)
     for raw_ref in equipped_item_refs:
         ref, base_ref = entry_item_refs(raw_ref)
@@ -227,7 +192,6 @@ def derive_armor_class(
         magic_bonus = int(item.get("ac_bonus", 0) or 0)
         pending_attunement = _requires_attunement(item) and _item_key(ref) not in bound
         if pending_attunement:
-            # 未同调的魔法物品只是普通同类物品：保留基础属性，不给魔法加值。
             magic_bonus = 0
         item_type = item.get("item_type")
         if item_type == "armor":
@@ -241,41 +205,34 @@ def derive_armor_class(
             if best_armor is None:
                 best_armor = candidate
             else:
-                # 同时穿着多件盔甲是非法 live state：取一件合法的，绝不相加。
                 if warnings is not None:
                     warnings.append(f"extra armor ignored by armor class: {ref}")
                 best_armor = max(best_armor, candidate)
         elif item_type == "shield":
             shield_equipped = True
-            # 盾牌必须先受训，否则它不给护甲等级加值（Armor Training 条款）。
             if "armor_category:shield" not in armor_category_refs:
                 continue
-            # 未同调只去掉魔法加值，基础盾牌加值仍然有效。内容可以用
-            # ``ac_base`` 明确声明基础值、``ac_bonus`` 声明魔法加值；没有
-            # ``ac_base`` 的旧条目把 ``ac_bonus`` 当作完整的基础盾牌加值。
             if "ac_base" in item:
                 bonus = int(item.get("ac_base", 0) or 0) + magic_bonus
             elif pending_attunement:
-                # 单字段声明 + 需同调 = 这个 ``ac_bonus`` 里含魔法加值。
-                # 未同调时整份拿走等于让同调限制对盾牌失效，只能按普通盾牌算。
                 bonus = min(int(item.get("ac_bonus", 0) or 0), PLAIN_SHIELD_AC_BONUS)
             else:
                 bonus = int(item.get("ac_bonus", 0) or 0)
             if shield_bonus:
-                # 同理：两面盾不能 +2 +2。
                 if warnings is not None:
                     warnings.append(f"extra shield ignored by armor class: {ref}")
                 continue
             shield_bonus = bonus
         elif item_type in {"ring", "wondrous", "staff"}:
-            # 没有基础 AC 的物品：``ac_bonus`` 就是它的全部贡献。没有这个分支
-            # 时 ``magic_bonus`` 会被算出来又丢掉，而加载期是合法的——数据写对
-            # 了却永远不生效，是比报错更难查的失效。
             extra_bonus += magic_bonus
         if (
             item_type not in {"armor", "shield"} and not pending_attunement
             and isinstance(item.get("worn"), list)
         ):
+            canonical_key = _item_key(ref)
+            if canonical_key in seen_unarmored_ac_refs:
+                continue
+            item_unarmored_bonus = 0
             for row in item["worn"]:
                 if not isinstance(row, Mapping) or row.get("mode") != "unarmored_ac_bonus":
                     continue
@@ -284,7 +241,10 @@ def derive_armor_class(
                     isinstance(amount, int) and not isinstance(amount, bool)
                     and 1 <= amount <= 3
                 ):
-                    unarmored_item_ac += amount
+                    item_unarmored_bonus += amount
+            if item_unarmored_bonus:
+                seen_unarmored_ac_refs.add(canonical_key)
+                unarmored_item_ac += item_unarmored_bonus
     if best_armor is None:
         for ability in unarmored_ability_bonuses:
             unarmored = max(
@@ -292,13 +252,43 @@ def derive_armor_class(
                 10 + dex_modifier + ability_modifier(int(abilities[str(ability)])),
             )
     base = max(unarmored, best_armor if best_armor is not None else unarmored)
+    unarmored_ac_bonus = 0
     if best_armor is not None:
-        # "While you're wearing Light, Medium, or Heavy armor" 是硬前提：没有
-        # 选中任何护甲时，被动加值一律不加，也不看是否持盾。
         base += _passive_armor_class_bonus(bundle, feat_refs, feat_definitions)
     elif not shield_equipped:
-        base += unarmored_item_ac
-    return base + shield_bonus + extra_bonus
+        unarmored_ac_bonus = unarmored_item_ac
+    return {
+        "base": base,
+        "unarmored_ac_bonus": unarmored_ac_bonus,
+        "shield_bonus": shield_bonus,
+        "extra_bonus": extra_bonus,
+        "total": base + unarmored_ac_bonus + shield_bonus + extra_bonus,
+    }
+
+
+def derive_armor_class(
+    abilities: Mapping[str, int],
+    equipped_item_refs: Iterable[Any],
+    bundle: Any,
+    *,
+    armor_category_refs: Collection[str],
+    warnings: list[str] | None = None,
+    unarmored_ability_bonuses: Iterable[str] = (),
+    attuned_refs: Collection[str] = (),
+    feat_refs: Collection[str] = (),
+    feat_definitions: Mapping[str, FeatDefinition] | None = None,
+) -> int:
+    """The one and only D&D 2024 armor class formula."""
+
+    return derive_armor_class_parts(
+        abilities, equipped_item_refs, bundle,
+        armor_category_refs=armor_category_refs,
+        warnings=warnings,
+        unarmored_ability_bonuses=unarmored_ability_bonuses,
+        attuned_refs=attuned_refs,
+        feat_refs=feat_refs,
+        feat_definitions=feat_definitions,
+    )["total"]
 
 
 def derive_speed(

@@ -23,7 +23,7 @@ to the layer alone would silently turn "Chain Mail +1" into unarmored
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from copy import deepcopy
 from typing import Any
 
@@ -171,7 +171,9 @@ def resolve_weapon_profile(
     return profile if isinstance(profile, Mapping) else None
 
 
-def validate_armor_overrides_declaration(item: Mapping[str, Any]) -> None:
+def validate_armor_overrides_declaration(
+    item: Mapping[str, Any], *, armor_ids: Collection[str] | None = None,
+) -> None:
     """Validate optional ``item.armor_overrides`` on an armor enchantment layer.
 
     Layer fields never copy ``strength_minimum`` or ``stealth_disadvantage``
@@ -225,6 +227,12 @@ def validate_armor_overrides_declaration(item: Mapping[str, Any]) -> None:
         raise ItemActivationError(
             "armor_overrides.exclude_bases must be a list of item ids without duplicates"
         )
+    if armor_ids is not None:
+        unknown_bases = [b for b in excludes if b not in armor_ids]
+        if unknown_bases:
+            raise ItemActivationError(
+                f"armor_overrides.exclude_bases references unknown armor: {unknown_bases[0]}"
+            )
 
 
 def _armor_overrides_allow(

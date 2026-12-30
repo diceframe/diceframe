@@ -706,3 +706,86 @@ def test_rogue_mithral_untrained_but_penalty_free(runtime, bundle) -> None:
     }
     # 未受训护甲惩罚不影响 secret 之外的速度：速度已是 30（无 -10）
     assert sheet["ruleset_character"]["derived"]["speed"] == 30
+
+
+def test_bracers_stack_with_mage_armor_without_swallowing_bonus(runtime, bundle) -> None:
+    from src.rulesets.dnd2024.character.derivation import derive_armor_class_parts
+
+    dex16 = {**ABILITIES, "dex": 16}
+    parts = derive_armor_class_parts(
+        dex16, [BRACERS], bundle, armor_category_refs=ALL_PROF, attuned_refs=(BRACERS,),
+    )
+    assert parts["base"] == 13
+    assert parts["unarmored_ac_bonus"] == 2
+    assert parts["total"] == 15
+
+    # Mage Armor 将基础无甲 AC 替换为 13+3=16，再叠加防御护腕 +2 => 18
+    target = {
+        "armor_class": parts["total"],
+        "unarmored_ac_bonus": parts["unarmored_ac_bonus"],
+        "conditions": {"mage_armor": {"armor_class_base_min": 16}},
+    }
+    assert effective_armor_class(target) == 18
+
+    # 再叠护盾术 +5 => 23
+    target["conditions"]["shield"] = {"armor_class_bonus": 5}
+    assert effective_armor_class(target) == 23
+
+    # 树肤术仍是最终下限（15 -> 17）
+    barkskin_target = {
+        "armor_class": parts["total"],
+        "unarmored_ac_bonus": parts["unarmored_ac_bonus"],
+        "conditions": {"barkskin": {"armor_class_min": 17}},
+    }
+    assert effective_armor_class(barkskin_target) == 17
+
+    # 端到端战斗视图投影携带 unarmored_ac_bonus
+    sheet = _reconciled(
+        runtime, bundle, "lucky_scout",
+        equipment=(_equip(BRACERS, "wondrous"),), attuned=(BRACERS,),
+    )
+    engine, instance = _combat(runtime, bundle, sheet)
+    combat = ruleset_runtime.state(instance)["combat"]
+    view = engine._actor_view(instance, combat, "player:gm")
+    assert view["armor_class"] == 15
+    assert view["unarmored_ac_bonus"] == 2
+    view["conditions"]["mage_armor"] = {"armor_class_base_min": 16}
+    assert effective_armor_class(view) == 18
+
+
+def test_duplicate_bracers_of_defense_do_not_stack(real_bundle) -> None:
+    from src.rulesets.dnd2024.character.derivation import derive_armor_class_parts
+
+    parts = derive_armor_class_parts(
+        ABILITIES, [BRACERS, f"{BRACERS}@inst-2"], real_bundle,
+        armor_category_refs=ALL_PROF, attuned_refs=(BRACERS,),
+    )
+    assert parts["unarmored_ac_bonus"] == 2
+    assert parts["total"] == 15
+
+
+def test_armor_overrides_fail_closed_without_base_kind_and_rejects_unknown_exclude_base(
+    bundle,
+) -> None:
+    from src.rulesets.dnd2024.items.activation import validate_enchantment_layer_declaration
+
+    non_layer = {
+        "id": "bad_non_layer",
+        "item_type": "wondrous",
+        "rarity": "uncommon",
+        "armor_overrides": {
+            "remove_properties": ["stealth_disadvantage"],
+            "base_categories": ["medium"],
+            "exclude_bases": [],
+        },
+    }
+    with pytest.raises(ItemActivationError, match="armor layer"):
+        validate_enchantment_layer_declaration(non_layer)
+    patched_non_layer = dict(non_layer, id=MITHRAL_ID)
+    with pytest.raises(ItemActivationError, match="armor layer"):
+        validate_item_declarations(_with_item_patches(bundle, **{MITHRAL_ID: patched_non_layer}))
+
+    bad_layer = copy.deepcopy(bundle.get("item", MITHRAL_ID))
+    bad_layer["armor_overrides"]["exclude_bases"] = ["nonexistent_armor"]
+    with pytest.raises(ItemActivationError, match="unknown armor: nonexistent_armor"):
+        validate_item_declarations(_with_item_patches(bundle, **{MITHRAL_ID: bad_layer}))

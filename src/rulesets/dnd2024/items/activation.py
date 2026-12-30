@@ -448,7 +448,9 @@ def validate_worn_declaration(
         raise ItemActivationError(f"worn declares resistance and immunity for {both[0]}")
 
 
-def validate_enchantment_layer_declaration(item: Mapping[str, Any]) -> None:
+def validate_enchantment_layer_declaration(
+    item: Mapping[str, Any], *, armor_ids: Collection[str] | None = None,
+) -> None:
     """A generic enchantment layer names its base kind and no base-item fields.
 
     Shape errors fail for every bundle: a layer whose ``item_type`` disagrees
@@ -456,10 +458,12 @@ def validate_enchantment_layer_declaration(item: Mapping[str, Any]) -> None:
     stats would silently fight the merge in ``items.composition.resolve_item``.
     """
 
-    if "base_kind" not in item:
-        return
     from .composition import BASE_KINDS, BASE_OWNED_FIELDS
     from .composition import validate_armor_overrides_declaration
+
+    if "base_kind" not in item:
+        validate_armor_overrides_declaration(item, armor_ids=armor_ids)
+        return
 
     kind = item["base_kind"]
     if not isinstance(kind, str) or kind not in BASE_KINDS:
@@ -471,7 +475,7 @@ def validate_enchantment_layer_declaration(item: Mapping[str, Any]) -> None:
         raise ItemActivationError(
             f"enchantment layer must not declare base item field: {forbidden[0]}"
         )
-    validate_armor_overrides_declaration(item)
+    validate_armor_overrides_declaration(item, armor_ids=armor_ids)
 
 
 def _has_weapon_form(item: Mapping[str, Any]) -> bool:
@@ -759,6 +763,13 @@ def validate_item_declarations(bundle: Any) -> None:
         str(row["id"]) for row in items
         if isinstance(row, Mapping) and isinstance(row.get("id"), str)
     } or None
+    armor_ids = {
+        str(row["id"]) for row in items
+        if isinstance(row, Mapping)
+        and row.get("item_type") == "armor"
+        and "base_kind" not in row
+        and isinstance(row.get("id"), str)
+    } or None
     class_ids = {
         str(row["id"]) for row in bundle.list("class")
         if isinstance(row, Mapping) and isinstance(row.get("id"), str)
@@ -795,7 +806,7 @@ def validate_item_declarations(bundle: Any) -> None:
         # IT-1 未决 5：``ac_bonus`` 走派生，写错类型会被静默忽略。
         validate_ac_bonus_declaration(item)
         validate_weight_declaration(item)
-        validate_enchantment_layer_declaration(item)
+        validate_enchantment_layer_declaration(item, armor_ids=armor_ids)
         validate_permanent_effect_declaration(item)
         validate_srd_scope_declaration(item)
         validate_item_completeness(item, strict=strict)
