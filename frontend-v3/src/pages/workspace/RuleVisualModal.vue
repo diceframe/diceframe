@@ -5,10 +5,13 @@ import DfButton from '@/components/ui/DfButton.vue'
 import DfField from '@/components/ui/DfField.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfModal from '@/components/ui/DfModal.vue'
+import DfSelect from '@/components/ui/DfSelect.vue'
 import DfTextarea from '@/components/ui/DfTextarea.vue'
 import { catalogApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
+import type { RuleCapabilitiesResponse } from '@/api/modules/catalog'
 import type { RuleSummary } from '@/api/types'
+import { defaultCheckMechanicForDice } from '@/features/creator/ruleSimulator'
 import { useAppLocale } from '@/lib/i18n'
 import { resolveRuleDescription, resolveRuleTitle } from '@/lib/ruleDisplay'
 import { stableRowKey } from '@/lib/stableKey'
@@ -49,7 +52,10 @@ const sourceRuleId = ref('')
 const name = ref('')
 const description = ref('')
 const gmTitle = ref('GM')
-const diceMechanic = ref('1d20')
+const diceMechanic = ref('d20')
+const ruleCapabilities = ref<RuleCapabilitiesResponse | null>(null)
+const supportedDiceSystems = ref<string[]>(['d20', 'd100', 'none'])
+const hpFormula = ref('10 + con * 2')
 const currencyName = ref('')
 const systemPrompt = ref('')
 const attrs = ref<AttrRow[]>([])
@@ -88,15 +94,10 @@ function parseResources(raw: unknown): ResourceRow[] {
 
 function normalizeDiceSystem(raw: string): string {
   const s = raw.trim().toLowerCase()
+  if (supportedDiceSystems.value.includes(s)) return s
   if (s.includes('d100') || s === 'percentile') return 'd100'
-  if (s.includes('2d6')) return '2d6'
-  if (s.includes('3d6')) return '3d6'
-  if (s.includes('d6') || s.includes('pool')) return 'd6_pool'
-  if (s.includes('d10')) return 'd10_pool'
-  if (s.includes('fate') || s.includes('fudge')) return 'fate'
   if (s === 'none' || s === 'freeform') return 'none'
-  if (s.includes('d20')) return 'd20'
-  return s || 'd20'
+  return 'd20'
 }
 
 function buildPayload(): Record<string, unknown> {
@@ -109,7 +110,16 @@ function buildPayload(): Record<string, unknown> {
   const currencySystem = currName
     ? (existingCurrency ? { ...existingCurrency, name: currName } : { enabled: true, name: currName, symbol: currName })
     : existingCurrency
-  return {
+  const promptText = systemPrompt.value.trim()
+  const normalizedDice = normalizeDiceSystem(diceMechanic.value)
+  const existingCheck = base.check_mechanic && typeof base.check_mechanic === 'object'
+    ? (base.check_mechanic as Record<string, unknown>)
+    : null
+  const existingCheckDice = existingCheck ? String(existingCheck.dice || '').trim().toLowerCase() : ''
+  const nextCheckMechanic = existingCheck && existingCheckDice === normalizedDice
+    ? existingCheck
+    : defaultCheckMechanicForDice(normalizedDice, ruleCapabilities.value)
+  const nextPayload: Record<string, unknown> = {
     ...base,
     ...(!id.value ? { rule_id: `custom_rule_${Date.now().toString(36)}`, source_rule_id: baseRuleId } : {}),
     rule_name: name.value.trim(),
@@ -117,7 +127,10 @@ function buildPayload(): Record<string, unknown> {
     display_name: name.value.trim(),
     description: description.value.trim(),
     gm_title: gmTitle.value.trim() || 'GM',
-    dice_system: normalizeDiceSystem(diceMechanic.value),
+    dice_system: normalizedDice,
+    check_mechanic: nextCheckMechanic,
+    hp_formula: hpFormula.value.trim() || '10 + con * 2',
+    ...(currName ? { currency: currName } : {}),
     ...(currencySystem ? { currency_system: currencySystem } : {}),
     attributes: attrs.value
       .filter(a => a.key.trim())
@@ -130,24 +143,38 @@ function buildPayload(): Record<string, unknown> {
         max: Number(r.max) || 100,
         ...(r.initial !== undefined ? { initial: Number(r.initial) } : {}),
       })),
-    system_prompt: systemPrompt.value.trim(),
+    gm_prompt_appendix: promptText,
+    system_prompt: promptText,
   }
+  if (normalizedDice !== 'd20') {
+    delete nextPayload.max_check_dc
+  } else if (nextPayload.max_check_dc === undefined || nextPayload.max_check_dc === null) {
+    nextPayload.max_check_dc = 20
+  }
+  return nextPayload
 }
 
 watch(() => [props.open, props.rule] as const, async ([isOpen, r]) => {
   if (!isOpen) return
   jsonMode.value = false
   loadedTemplate.value = null
+  catalogApi.ruleCapabilities().then((caps) => {
+    ruleCapabilities.value = caps
+    if (Array.isArray(caps.supported_dice_system_ids) && caps.supported_dice_system_ids.length) {
+      supportedDiceSystems.value = caps.supported_dice_system_ids
+    }
+  }).catch(() => { /* keep defaults */ })
   const rec = (r || {}) as Record<string, unknown>
   id.value = r?.rule_id
   sourceRuleId.value = String(rec.source_rule_id || r?.rule_id || props.allRules[0]?.rule_id || '')
   name.value = r ? resolveRuleTitle(r, locale.value) : ''
   description.value = r ? resolveRuleDescription(r, locale.value) : ''
   gmTitle.value = String(r?.gm_title || 'GM')
-  diceMechanic.value = String(rec.dice_system || r?.dice || r?.mechanics || 'd20')
+  diceMechanic.value = normalizeDiceSystem(String(rec.dice_system || r?.dice || r?.mechanics || 'd20'))
+  hpFormula.value = String(rec.hp_formula || '10 + con * 2')
   const currSys = rec.currency_system as Record<string, unknown> | undefined
-  currencyName.value = String(currSys?.name || r?.currency_name || rec.currency_name || t('currencyGold'))
-  systemPrompt.value = String(rec.system_prompt || '')
+  currencyName.value = String(currSys?.name || r?.currency_name || rec.currency_name || rec.currency || t('currencyGold'))
+  systemPrompt.value = String(rec.gm_prompt_appendix || rec.system_prompt || '')
   attrs.value = parseAttrs(rec.attributes)
   resources.value = parseResources(rec.special_stats)
   rawJson.value = JSON.stringify(r || {}, null, 2)
@@ -160,10 +187,13 @@ watch(() => [props.open, props.rule] as const, async ([isOpen, r]) => {
         if (full.rule_name) name.value = String(full.rule_name)
         if (full.description !== undefined) description.value = String(full.description || '')
         if (full.gm_title) gmTitle.value = String(full.gm_title)
-        if (full.dice_system) diceMechanic.value = String(full.dice_system)
+        if (full.dice_system) diceMechanic.value = normalizeDiceSystem(String(full.dice_system))
+        if (full.hp_formula) hpFormula.value = String(full.hp_formula)
         const cs = full.currency_system as Record<string, unknown> | undefined
-        if (cs?.name) currencyName.value = String(cs.name)
-        if (full.system_prompt !== undefined) systemPrompt.value = String(full.system_prompt || '')
+        if (cs?.name || full.currency) currencyName.value = String(cs?.name || full.currency)
+        if (full.gm_prompt_appendix !== undefined || full.system_prompt !== undefined) {
+          systemPrompt.value = String(full.gm_prompt_appendix || full.system_prompt || '')
+        }
         if (Array.isArray(full.attributes)) attrs.value = parseAttrs(full.attributes)
         if (Array.isArray(full.special_stats)) resources.value = parseResources(full.special_stats)
         rawJson.value = JSON.stringify(full, null, 2)
@@ -181,12 +211,13 @@ function toggleMode() {
       if (parsed.name || parsed.rule_name) name.value = String(parsed.name || parsed.rule_name)
       if (parsed.description !== undefined) description.value = String(parsed.description || '')
       if (parsed.gm_title !== undefined) gmTitle.value = String(parsed.gm_title || 'GM')
-      if (parsed.dice_system !== undefined || parsed.dice_mechanic !== undefined) diceMechanic.value = String(parsed.dice_system || parsed.dice_mechanic || '')
+      if (parsed.dice_system !== undefined || parsed.dice_mechanic !== undefined) diceMechanic.value = normalizeDiceSystem(String(parsed.dice_system || parsed.dice_mechanic || ''))
+      if (parsed.hp_formula !== undefined) hpFormula.value = String(parsed.hp_formula || '10 + con * 2')
       const cs = parsed.currency_system as Record<string, unknown> | undefined
-      if (cs?.name !== undefined || parsed.currency_name !== undefined) currencyName.value = String(cs?.name || parsed.currency_name || '')
+      if (cs?.name !== undefined || parsed.currency_name !== undefined || parsed.currency !== undefined) currencyName.value = String(cs?.name || parsed.currency_name || parsed.currency || '')
       if (Array.isArray(parsed.attributes)) attrs.value = parseAttrs(parsed.attributes)
       if (Array.isArray(parsed.special_stats)) resources.value = parseResources(parsed.special_stats)
-      if (parsed.system_prompt !== undefined) systemPrompt.value = String(parsed.system_prompt || '')
+      if (parsed.gm_prompt_appendix !== undefined || parsed.system_prompt !== undefined) systemPrompt.value = String(parsed.gm_prompt_appendix || parsed.system_prompt || '')
     } catch { /* keep form state */ }
   }
   jsonMode.value = !jsonMode.value
@@ -241,12 +272,19 @@ async function save() {
           </DfField>
           <DfField for-id="rule-visual-dice-mechanic" :label="t('ruleFieldDiceMechanic')" class="space-y-1">
             <template #default="{ id }">
-              <DfInput :id="id" v-model="diceMechanic" />
+              <DfSelect :id="id" v-model="diceMechanic" size="md" :aria-label="t('ruleFieldDiceMechanic')">
+                <option v-for="ds in supportedDiceSystems" :key="ds" :value="ds">{{ ds }}</option>
+              </DfSelect>
             </template>
           </DfField>
           <DfField for-id="rule-visual-currency" :label="t('ruleFieldCurrency')" class="space-y-1">
             <template #default="{ id }">
               <DfInput :id="id" v-model="currencyName" />
+            </template>
+          </DfField>
+          <DfField for-id="rule-visual-hp-formula" :label="t('creatorRuleHpFormula')" class="space-y-1 sm:col-span-2">
+            <template #default="{ id }">
+              <DfInput :id="id" v-model="hpFormula" placeholder="10 + con * 2" />
             </template>
           </DfField>
         </div>

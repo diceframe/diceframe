@@ -22,7 +22,7 @@ mechanics-demo/
 |---|---|---|
 | `derive` | `{"entity": "<ref>"}` | `{"ok": true, "derived": {"strike_bonus": 2}}` → 宿主投影为 `module:mechanics-demo:demo-mechanics.strike_bonus = 2` |
 | `available_actions` | `{"scope": "actor"}` | 提供动作 `strike`（`intent_schema` 要求 `target` 字符串）→ 宿主投影为 `module:mechanics-demo:demo-mechanics.strike` |
-| `resolve` | `{"intent": {"type": "mechanics.action", "action": "module:mechanics-demo:demo-mechanics.strike", "params": {"target": "npc:goblin"}}}` | 调用一次 `df.rng_i32(1, 6)`（宿主记录回执），返回一条 `deal_damage` effect（`npc:goblin`，2 点）与一次 `game` 作用域 state 写入 `{"strikes": 1}` |
+| `resolve` | `{"intent": {"type": "mechanics.action", "action": "module:mechanics-demo:demo-mechanics.strike", "params": {"target": "<目标 ref>"}}}` | 读取 `params.target` 作为目标 ref（例如战斗中的 `"enemy:<敌人 id>"`），调用一次 `df.rng_i32(1, 6)`（宿主记录回执），返回一条 `deal_damage` effect（该目标，2 点）与一次 `game` 作用域 state 写入 `{"strikes": 1}`；目标是否存在、是否可见由宿主与规则 runtime 校验 |
 | `on_event` | `{"event": {"type": "<event>", "payload": {...}}}` | 写入 `game` 作用域 state `{"events": 1}` |
 
 `derive` / `available_actions` 是只读投影：不写存档、不留 action 记录；`resolve` / `on_event` 是写 hook：经 staged transaction 原子提交，同一 `action_id` 重放直接返回已记录结果。

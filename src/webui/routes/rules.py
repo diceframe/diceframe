@@ -3,14 +3,32 @@
 from __future__ import annotations
 
 import json
+from typing import Any
 
 from aiohttp import web
 
-from src.webui.routes._common import _get_api, _require_confirmed_request
-from src.webui.request_language import VARY_ACCEPT_LANGUAGE, request_language
+from src.webui.routes._common import _get_api, _require_confirmed_request, require_content_owner
+from src.webui.request_language import VARY_ACCEPT_LANGUAGE, generation_language, request_language
 from src.webui.ruleset_draft_validation import MAX_BUILDER_DRAFT_BYTES
 from src.localization.messages import t
 from src.webui.errors import declared_error_code
+
+
+def _require_rule_owner(request: web.Request) -> web.Response | None:
+    """Reject non-owner / share-visitor / bot / player-preview writes to rules."""
+    from src.webui.access_control import SEAT_TOKEN_HEADER
+
+    if request.get("player_preview"):
+        return web.json_response({"ok": False, "error_code": "OWNER_REQUIRED"}, status=403)
+    if denied := require_content_owner(request):
+        return denied
+    if not request.get("owner_authenticated") and (
+        request.headers.get(SEAT_TOKEN_HEADER)
+        or request.get("seat_token_uid")
+        or str(request.query.get("share") or "").strip().lower() in {"1", "true", "yes"}
+    ):
+        return web.json_response({"ok": False, "error_code": "OWNER_REQUIRED"}, status=403)
+    return None
 
 
 async def _builder_body(request: web.Request) -> dict | web.Response:
@@ -55,10 +73,14 @@ async def api_gameplays(request: web.Request) -> web.Response:
 
 
 async def api_rule_create(request: web.Request) -> web.Response:
+    if (owner_denied := _require_rule_owner(request)) is not None:
+        return owner_denied
     denied = _require_confirmed_request(request)
     if denied is not None:
         return denied
-    body = await request.json()
+    body = await _builder_body(request)
+    if isinstance(body, web.Response):
+        return body
     result = _get_api(request).save_custom_rule(body)
     return web.json_response(result, status=200 if result.get("ok") else 422)
 
@@ -247,15 +269,17 @@ async def api_ruleset_builder_roll_abilities(request: web.Request) -> web.Respon
             },
             status=422,
         )
-    rolls = ability_roll.get("rolls") if isinstance(ability_roll.get("rolls"), list) else []
-    values = ability_roll.get("values") if isinstance(ability_roll.get("values"), list) else []
+    raw_rolls = ability_roll.get("rolls")
+    rolls: list[Any] = raw_rolls if isinstance(raw_rolls, list) else []
+    raw_values = ability_roll.get("values")
+    values: list[Any] = raw_values if isinstance(raw_values, list) else []
     response_payload = {
         "ok": True,
         "rule_id": rule_id,
         "formula": ability_roll.get("formula") or "4d6kh3",
         "rolls": rolls,
         "values": values,
-        "total_sum": sum(value for value in values if isinstance(value, int)),
+        "total_sum": sum(value for value in values if isinstance(value, int) and not isinstance(value, bool)),
         "ability_roll": ability_roll,
     }
     if plan_id is not None:
@@ -318,15 +342,21 @@ async def api_ruleset_rest_resolve(request: web.Request) -> web.Response:
 
 
 async def api_rule_update(request: web.Request) -> web.Response:
+    if (owner_denied := _require_rule_owner(request)) is not None:
+        return owner_denied
     denied = _require_confirmed_request(request)
     if denied is not None:
         return denied
-    body = await request.json()
+    body = await _builder_body(request)
+    if isinstance(body, web.Response):
+        return body
     result = _get_api(request).update_custom_rule(request.match_info["rule_id"], body)
     return web.json_response(result, status=200 if result.get("ok") else 422)
 
 
 async def api_rule_delete(request: web.Request) -> web.Response:
+    if (owner_denied := _require_rule_owner(request)) is not None:
+        return owner_denied
     denied = _require_confirmed_request(request)
     if denied is not None:
         return denied
@@ -334,8 +364,46 @@ async def api_rule_delete(request: web.Request) -> web.Response:
     return web.json_response(result, status=200 if result.get("ok") else 422)
 
 
+async def api_rule_capabilities(request: web.Request) -> web.Response:
+    return web.json_response(_get_api(request).rule_capabilities())
+
+
+async def api_rule_ai_draft(request: web.Request) -> web.Response:
+    if (owner_denied := _require_rule_owner(request)) is not None:
+        return owner_denied
+    denied = _require_confirmed_request(request)
+    if denied is not None:
+        return denied
+    body = await _builder_body(request)
+    if isinstance(body, web.Response):
+        return body
+    current_draft = body.get("current_draft")
+    if current_draft is not None and not isinstance(current_draft, dict):
+        return web.json_response(
+            {"ok": False, "code": "INVALID_DRAFT", "error_code": "INVALID_DRAFT", "error": t("webui.routes.rules.draft_not_object")},
+            status=400,
+        )
+    history = body.get("history")
+    if history is not None and not isinstance(history, list):
+        return web.json_response(
+            {"ok": False, "code": "INVALID_DRAFT", "error_code": "INVALID_DRAFT", "error": t("webui.routes.rules.draft_not_object")},
+            status=400,
+        )
+    result = await _get_api(request).ai_draft_rule(
+        prompt=str(body.get("prompt") or ""),
+        source_rule_id=str(body.get("source_rule_id") or ""),
+        current_draft=current_draft,
+        history=history,
+        language=generation_language(request, body.get("language")),
+    )
+    status = 200 if result.get("ok") else 413 if result.get("error_code") == "REQUEST_TOO_LARGE" else 422
+    return web.json_response(result, status=status)
+
+
 def register_rules(app: web.Application) -> None:
     app.router.add_get("/api/rules", api_rules)
+    app.router.add_get("/api/rules/capabilities", api_rule_capabilities)
+    app.router.add_post("/api/rules/ai-draft", api_rule_ai_draft)
     app.router.add_get("/api/gameplays", api_gameplays)
     app.router.add_post("/api/rules", api_rule_create)
     app.router.add_get("/api/rules/{rule_id}/character-schema", api_rule_character_schema)

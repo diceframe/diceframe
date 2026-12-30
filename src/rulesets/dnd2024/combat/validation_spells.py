@@ -24,6 +24,7 @@ from .effect_items import area_settles_at_cast, settlement_damage
 from .action_adapter import spell_caster_level, spell_target_limit
 from .spell_shapes import Resolution, Side, Window, ZoneKind, shape_of
 from ..spells.casting import free_cast_resource
+from ..spells.sources import actor_spell_source
 from .invocation_effects import cast_route_refusal
 from . import apex, spatial
 from .teleport import has_teleport_passengers, validate_teleport_cast
@@ -620,9 +621,17 @@ class CombatValidationSpellsMixin:
             raise CombatIntentError("armor you are not trained in blocks spellcasting")
         origin = resolve_spell_origin(self, instance, combat, actor, intent)
         spell_ref = str(intent.get("spell_ref") or "")
-        spell = self.spells.get(spell_ref)
-        effect = self.catalog.spell_effects.get(spell_ref.removeprefix("spell:"))
+        spell_source = actor_spell_source(actor, spell_ref)
+        spell = self.spells.get(spell_ref, source=spell_source)
+        effect = (
+            self.catalog.spell_effect(spell_ref, source=spell_source)
+            if spell is not None else None
+        )
         if spell is None:
+            if spell_source:
+                raise CombatIntentError(
+                    f"spell source is unavailable: {spell_ref} ({spell_source})"
+                )
             raise CombatIntentError("spell is not deterministically automated yet")
         if effect is not None and has_wish_keys(intent):
             raise AdjudicationCombatRefusal(

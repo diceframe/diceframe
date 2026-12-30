@@ -33,12 +33,14 @@ from src.rulesets.dnd2024.content.contracts import (
     CATALOG_KINDS,
     CatalogContractError,
     apply_encounter_overrides,
+    build_core_spell_records,
     build_variant_statblock,
     validate_encounter_profile,
     validate_event_table,
     validate_item_record,
     validate_monster_profile,
     validate_npc_statblock,
+    validate_spell_record,
 )
 
 logger = logging.getLogger(__name__)
@@ -52,6 +54,7 @@ _VALIDATORS = {
     "item": validate_item_record,
     "encounter_profile": validate_encounter_profile,
     "event_table": validate_event_table,
+    "spell": validate_spell_record,
 }
 
 _RECORD_ID_FIELDS = {
@@ -60,6 +63,7 @@ _RECORD_ID_FIELDS = {
     "item": "item_id",
     "encounter_profile": "encounter_id",
     "event_table": "event_id",
+    "spell": "id",
 }
 
 
@@ -88,7 +92,7 @@ def _run_validator(
     """Validate one raw record; stat-block validators receive the owning label."""
 
     validator = _VALIDATORS[kind]
-    if kind in VARIANT_KINDS:
+    if kind in VARIANT_KINDS or kind == "spell":
         return validator(record, owner_source=owner_source)
     return validator(record)
 
@@ -414,6 +418,26 @@ def validate_catalog_source(
         _validate_encounter_overrides(catalog, item)
 
 
+def validate_composed_catalog_records(
+    sources: Mapping[str, Mapping[str, Mapping[str, Any]]],
+) -> None:
+    """Run DND post-composition cross-record checks on composed plain sources."""
+    catalog_sources = [
+        CatalogSource(
+            label=label,
+            records={
+                (kind, record_id): dict(record)
+                for kind, records in records_by_kind.items()
+                for record_id, record in records.items()
+            },
+        )
+        for label, records_by_kind in sorted(sources.items())
+    ]
+    catalog = DndContentCatalog(catalog_sources)
+    for source in catalog_sources:
+        _validate_encounter_overrides(catalog, source)
+
+
 def _source_from_prevalidated(
     label: str, records: Mapping[str, Mapping[str, Any]],
 ) -> CatalogSource:
@@ -439,6 +463,16 @@ def _source_from_prevalidated(
                 )
             normalized[key] = copy.deepcopy(record)
     return CatalogSource(label=label, records=normalized)
+
+
+def core_spell_catalog_source() -> CatalogSource:
+    """The ``core:srd`` source view carrying native ``spell`` base records."""
+
+
+    return CatalogSource(
+        label="core:srd",
+        records={("spell", sid): rec for sid, rec in build_core_spell_records().items()},
+    )
 
 
 def core_catalog_sources() -> list[CatalogSource]:

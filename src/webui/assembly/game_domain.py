@@ -763,7 +763,82 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
             rule_id=rule_id,
         )
 
+    def _build_custom_view_records_provider() -> Callable[[], tuple[dict[str, Any], bool]]:
+        from collections import OrderedDict
+        from copy import deepcopy
+        import threading
+        from src.webui import content_sources
+
+        cache: OrderedDict[tuple[Any, ...], tuple[dict[str, Any], bool]] = OrderedDict()
+        cache_lock = threading.Lock()
+
+        def _plugin_fp(runtimes: tuple[Any, ...]) -> tuple[Any, ...]:
+            entries: list[tuple[Any, ...]] = []
+            for rt in runtimes:
+                manifest = getattr(rt, "manifest", None) or {}
+                pid = str(manifest.get("id") or "")
+                ver = str(manifest.get("version") or "")
+                status = str(getattr(rt, "status", "") or "")
+                cfg = getattr(rt, "config", None)
+                enabled = status not in {"disabled", "failed"} and not (
+                    isinstance(cfg, dict) and cfg.get("enabled") is False
+                )
+                raw_dir = getattr(rt, "directory", None)
+                dir_str = str(raw_dir) if raw_dir is not None else ""
+                stats: list[tuple[str, int, int]] = []
+                if enabled and raw_dir is not None:
+                    root = Path(raw_dir)
+                    if root.is_dir():
+                        for path in sorted(root.rglob("*")):
+                            if not path.is_file():
+                                continue
+                            try:
+                                st = path.stat()
+                            except OSError:
+                                continue
+                            stats.append((
+                                path.relative_to(root).as_posix(),
+                                int(st.st_mtime_ns),
+                                int(st.st_size),
+                            ))
+                entries.append((pid, ver, dir_str, enabled, tuple(stats)))
+            entries.sort(key=lambda item: (item[0], item[1], item[2]))
+            return tuple(entries)
+
+        def _provider() -> tuple[dict[str, Any], bool]:
+            host = get_plugin_host()
+            plugins = getattr(host, "plugins", None) if host is not None else None
+            runtimes = tuple(plugins.values()) if isinstance(plugins, dict) else ()
+            key = (
+                _plugin_fp(runtimes),
+                id(content_sources.composed_catalog_sources),
+                id(content_sources.build_composed_dnd_sources),
+            )
+            with cache_lock:
+                hit = cache.get(key)
+                if hit is not None:
+                    cache.move_to_end(key)
+                    return hit
+            sink: dict[str, Any] = {}
+            _sources, core_composed = content_sources.composed_catalog_sources(
+                runtimes, ruleset_registry=ruleset_registry, custom_records_out=sink,
+            )
+            if core_composed is None and not sink:
+                return {}, False
+            result = (deepcopy(sink), True)
+            with cache_lock:
+                cache[key] = result
+                cache.move_to_end(key)
+                while len(cache) > 16:
+                    cache.popitem(last=False)
+            return result
+
+        return _provider
+
+    _custom_view_records_provider = _build_custom_view_records_provider()
+
     ruleset_gameplay_deps = ruleset_gameplay.RulesetGameplayDependencies(
+        custom_view_records_provider=_custom_view_records_provider,
         get_instance=deps.registry.get,
         parse_game_key=_parse_game_key,
         load_rule_for_game=load_rule_for_game,

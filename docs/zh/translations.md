@@ -2,7 +2,7 @@
 
 [English](../en/translations.md) | 简体中文
 
-DiceFrame 官方维护**英语和简体中文**界面及文档。集中式界面文案以英语为来源，两份核心目录必须具有相同的键；新功能补齐这两种语言。
+DiceFrame 官方维护**英语和简体中文**界面及文档。**开发功能 PR 时只需接入 i18n 并提供你熟悉的那一种核心语言（`zh-CN` 或 `en`）即可通过 CI**，不必为了过检查而强行机翻不熟悉的语言；中英 100% 键对齐在正式发版门禁（`--strict`）统一收口。集中式社区译文仍以英语为来源核对指纹。
 
 日语、德语和俄语是现有的**社区翻译**，继续保留选择入口，但覆盖程度和后续翻译由对应语言的志愿维护者负责。贡献一个语言不会把长期翻译义务转交给项目负责人；过去贡献过译文也不等于被自动指定为永久维护者。
 
@@ -10,7 +10,7 @@ DiceFrame 官方维护**英语和简体中文**界面及文档。集中式界面
 
 官方维护英语和简体中文界面及文档。日语、德语和俄语保留为社区翻译，后续译文由对应语言的志愿维护者负责，贡献一个语言不会让项目负责人承担长期翻译义务。
 
-集中式界面缺失或尚未核对新版英文的译文会回退英文；社区语言可以暂停，同时保留语言 ID、存档和机制。维护状态及贡献流程见[翻译维护](translations.md)。
+集中式界面在 `en` 与 `zh-CN` 之间自动双向回退（`zh-CN -> en`、`en -> zh-CN`），社区语言缺失或尚未核对新版英文时按 `locale -> en -> zh-CN` 回退，绝不露出裸键；社区语言可以暂停，同时保留语言 ID、存档和机制。维护状态及贡献流程见[翻译维护](translations.md)。
 
 ## 后端意图资源
 
@@ -46,7 +46,9 @@ purchase_balance
 
 ```bash
 cd frontend-v3
-npm run check   # 包含 typecheck、lint、test、locales:check 与 audit:ui
+npm run check               # PR 门禁：typecheck、lint、test、locales:check（任一核心语存在即过）与 audit:ui
+npm run locales:missing     # 列出当前待补齐的 en / zh-CN 缺译键
+npm run locales:check:strict # 发版前严格门禁：要求 zh-CN 与 en 100% 键对齐
 ```
 
 旧版 `frontend-v2/` 已作为 `/legacy/` 兼容快照冻结，仅在维护必要修复时更新下方所列的 `frontend-v2/src/i18n/` 与 `source-review.json`。
@@ -55,7 +57,7 @@ npm run check   # 包含 typecheck、lint、test、locales:check 与 audit:ui
 
 `src/localization/registry.json` 登记语言层级 `core` / `community`、状态 `active` / `paused` 及本人同意登记的维护者。社区维护者列表为空表示欢迎志愿者接手，现有目录暂作为已接受基线继续启用。新增社区语言需要志愿维护者、回退验证和接入 PR。
 
-集中式界面缺失的键回退英文。V3 社区译文对应的英文来源指纹保存在 `frontend-v3/src/i18n/source-review.json`；英文改动后，旧译文不再覆盖新版英文，直到志愿者核对并更新该键。发布不等待所有社区语言翻译完整。
+集中式界面缺失的键按 `zh-CN -> en`、`en -> zh-CN`、`社区语 -> en -> zh-CN` 自动回退。V3 社区译文对应的英文来源指纹保存在 `frontend-v3/src/i18n/source-review.json`；英文改动后，旧译文不再覆盖新版英文，直到志愿者核对并更新该键。正式发版要求 `zh-CN` 与 `en` 100% 齐平（由 `release.yml` 与 `release-ui-bundle.yml` 强制拦截），但不等待所有社区语言翻译完整。
 
 无法确认持续维护或文案正确性时，将社区语言设为 `paused`：界面语言选择器不再提供它，已有界面偏好显示英文。游戏、内容、筛选和存档仍识别原语言 ID；重新启用后恢复已核对的译文。暂停不重命名内容、不转换机制，也不修改用户要求的 AI GM 叙事语言。
 

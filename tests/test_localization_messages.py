@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import os
 import re
 import warnings
 from concurrent.futures import ThreadPoolExecutor
@@ -34,11 +35,15 @@ _PLACEHOLDER = re.compile(r"%\{([^}]+)\}")
 
 
 def _flatten(value: object, prefix: str = "") -> dict[str, str]:
-    if not isinstance(value, dict):
-        return {prefix: str(value)}
+    assert isinstance(value, dict) and value, f"{prefix or '<root>'} 必须是非空映射"
     flat: dict[str, str] = {}
     for key, child in value.items():
-        flat.update(_flatten(child, f"{prefix}.{key}" if prefix else str(key)))
+        full = f"{prefix}.{key}" if prefix else str(key)
+        if isinstance(child, dict):
+            flat.update(_flatten(child, full))
+        else:
+            assert isinstance(child, str), f"{full} 的值必须是字符串（实际为 {type(child).__name__}）"
+            flat[full] = child
     return flat
 
 
@@ -68,25 +73,73 @@ def test_every_catalog_mirrors_the_source_module_that_owns_it() -> None:
         )
 
 
+def _strict_locales_enabled() -> bool:
+    return os.environ.get("DICEFRAME_STRICT_LOCALES") == "1"
+
+
+def _namespace_entries_if_present(namespace: str, locale: str) -> dict[str, str] | None:
+    paths = {(name, language): path for name, language, path in catalog_files()}
+    path = paths.get((namespace, locale))
+    if path is None:
+        return None
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    return _flatten(data[locale])
+
+
 def test_required_locales_define_the_same_keys_with_the_same_placeholders() -> None:
-    namespaces = sorted({namespace for namespace, _locale, _path in catalog_files()})
+    strict = _strict_locales_enabled()
+    all_files = catalog_files()
+    namespaces = sorted({namespace for namespace, _locale, _path in all_files})
     for namespace in namespaces:
-        tables = {locale: _namespace_entries(namespace, locale) for locale in REQUIRED_LOCALES}
-        reference = tables[REQUIRED_LOCALES[0]]
-        for locale, table in tables.items():
-            assert set(table) == set(reference), f"{namespace}: {locale} 与 {REQUIRED_LOCALES[0]} 的键不一致"
+        core_tables = {
+            locale: table
+            for locale in REQUIRED_LOCALES
+            if (table := _namespace_entries_if_present(namespace, locale)) is not None
+        }
+        assert core_tables, f"{namespace} 必须至少提供一种核心语言（{REQUIRED_LOCALES}）"
+        if strict:
+            assert set(core_tables) == set(REQUIRED_LOCALES), (
+                f"{namespace} 在严格发版模式下必须同时提供 {REQUIRED_LOCALES}"
+            )
+            reference = core_tables[REQUIRED_LOCALES[0]]
+            for locale, table in core_tables.items():
+                assert set(table) == set(reference), f"{namespace}: {locale} 与 {REQUIRED_LOCALES[0]} 的键不一致"
+
+        ns_locales = sorted({locale for ns, locale, _path in all_files if ns == namespace})
+        all_tables = {
+            locale: table
+            for locale in ns_locales
+            if (table := _namespace_entries_if_present(namespace, locale)) is not None
+        }
+        for locale, table in all_tables.items():
             for key, text in table.items():
                 assert text.strip(), f"{namespace}.{key} 在 {locale} 为空"
-                assert set(_PLACEHOLDER.findall(text)) == set(_PLACEHOLDER.findall(reference[key])), (
-                    f"{namespace}.{key} 在 {locale} 的占位符不一致"
+        all_keys = sorted({k for table in all_tables.values() for k in table})
+        for key in all_keys:
+            ref_locale = next(
+                (loc for loc in ("en", "zh-CN", *ns_locales) if key in all_tables.get(loc, {})),
+                None,
+            )
+            assert ref_locale is not None
+            expected_ph = set(_PLACEHOLDER.findall(all_tables[ref_locale][key]))
+            for locale, table in all_tables.items():
+                if key not in table or locale == ref_locale:
+                    continue
+                assert set(_PLACEHOLDER.findall(table[key])) == expected_ph, (
+                    f"{namespace}.{key} 在 {locale} 与 {ref_locale} 的占位符不一致"
                 )
 
 
 def test_every_registered_error_code_has_a_message() -> None:
-    for locale in REQUIRED_LOCALES:
-        keys = catalog_keys(locale)
-        missing = sorted(code for code in set(ERROR_CODE_MAP.values()) if f"webui.errors.{code}" not in keys)
-        assert not missing, f"{locale} 缺少错误码文案：{missing}"
+    if _strict_locales_enabled():
+        for locale in REQUIRED_LOCALES:
+            keys = catalog_keys(locale)
+            missing = sorted(code for code in set(ERROR_CODE_MAP.values()) if f"webui.errors.{code}" not in keys)
+            assert not missing, f"{locale} 缺少错误码文案：{missing}"
+        return
+    union_keys = set().union(*(catalog_keys(locale) for locale in REQUIRED_LOCALES))
+    missing = sorted(code for code in set(ERROR_CODE_MAP.values()) if f"webui.errors.{code}" not in union_keys)
+    assert not missing, f"核心语言（{REQUIRED_LOCALES}）均缺少错误码文案：{missing}"
 
 
 def _literal_message_calls():
@@ -116,25 +169,64 @@ def _literal_message_calls():
 
 
 def test_every_message_key_used_in_code_is_defined_and_receives_its_placeholders() -> None:
-    reference = REQUIRED_LOCALES[0]
-    texts: dict[str, str] = {}
+    strict = _strict_locales_enabled()
+    texts_by_locale: dict[str, dict[str, str]] = {loc: {} for loc in REQUIRED_LOCALES}
     for namespace, locale, _path in catalog_files():
-        if locale == reference:
-            texts.update({f"{namespace}.{key}": text for key, text in _namespace_entries(namespace, locale).items()})
+        if locale in texts_by_locale:
+            entries = _namespace_entries(namespace, locale)
+            texts_by_locale[locale].update({f"{namespace}.{key}": text for key, text in entries.items()})
+    union_texts: dict[str, list[str]] = {}
+    for locale in REQUIRED_LOCALES:
+        for full_key, text in texts_by_locale[locale].items():
+            union_texts.setdefault(full_key, []).append(text)
     problems: list[str] = []
     calls = 0
     for where, key, names, splat in _literal_message_calls():
         calls += 1
         # 复数形式的键在文案表里是 key.one / key.many ...，count 由库自己消费
-        forms = [text for name, text in texts.items() if name == key or name.startswith(f"{key}.")]
+        forms = [
+            text
+            for name, texts_list in union_texts.items()
+            if name == key or name.startswith(f"{key}.")
+            for text in texts_list
+        ]
         if not forms:
-            problems.append(f"{where}: 文案表里没有 {key}")
+            problems.append(f"{where}: 核心语言文案表里均没有 {key}")
             continue
+        if strict:
+            for locale in REQUIRED_LOCALES:
+                loc_forms = [
+                    text for name, text in texts_by_locale[locale].items()
+                    if name == key or name.startswith(f"{key}.")
+                ]
+                if not loc_forms:
+                    problems.append(f"{where}: 严格模式下 {locale} 缺少 {key}")
         needed = {name for text in forms for name in _PLACEHOLDER.findall(text)}
         if not splat and needed - names:
             problems.append(f"{where}: {key} 缺少参数 {sorted(needed - names)}")
     assert calls, "应至少扫描到一处 t(...) 调用"
     assert not problems, "\n".join(problems)
+
+
+def test_bidirectional_core_fallback_between_en_and_zh_cn(monkeypatch) -> None:
+    messages.catalog_keys("en")
+    zh_bucket = dict(messages._translations.container.get("zh-CN", {}))
+    en_bucket = dict(messages._translations.container.get("en", {}))
+    ja_bucket = dict(messages._translations.container.get("ja", {}))
+    zh_bucket["test.fallback.only_zh"] = "仅中文文案"
+    en_bucket["test.fallback.only_en"] = "English only copy"
+    en_bucket.pop("test.fallback.only_zh", None)
+    zh_bucket.pop("test.fallback.only_en", None)
+    ja_bucket.pop("test.fallback.only_zh", None)
+    ja_bucket.pop("test.fallback.only_en", None)
+    monkeypatch.setitem(messages._translations.container, "zh-CN", zh_bucket)
+    monkeypatch.setitem(messages._translations.container, "en", en_bucket)
+    monkeypatch.setitem(messages._translations.container, "ja", ja_bucket)
+
+    assert t("test.fallback.only_zh", "en") == "仅中文文案"
+    assert t("test.fallback.only_zh", "ja") == "仅中文文案"
+    assert t("test.fallback.only_en", "zh-CN") == "English only copy"
+    assert t("test.fallback.only_en", "ja") == "English only copy"
 
 
 def test_the_library_is_a_declared_and_hash_pinned_runtime_dependency() -> None:

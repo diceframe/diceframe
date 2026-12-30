@@ -21,6 +21,7 @@ import PlaySidebar from './PlaySidebar.vue'
 import TacticalBoardPanel from './TacticalBoardPanel.vue'
 import PlayCombatLiveBar from '@/features/rulesets/PlayCombatLiveBar.vue'
 import SceneCard from '@/features/rulesets/SceneCard.vue'
+import { resolveRulesetUi } from '@/features/rulesets/uiRegistry'
 import { playDeepApi, type JsonRecord } from '@/features/rulesets/api'
 import { gamesApi } from '@/api/endpoints'
 import type { CheckResult, GameDetail, LogEntry, PlayerSeat, PrivateMessage, StorySequence, TacticalSceneProjection } from '@/api/types'
@@ -211,6 +212,25 @@ const collapseMobileBoardComposer = computed(() => boardOpen.value && mobileStag
 
 const diceRevealMode = computed(() => props.logDiceRevealMode
   || String((props.game as unknown as Record<string, unknown>)?.dice_reveal_mode || ''))
+
+const rulesetUi = computed(() => {
+  const runtimeId = props.rulesetRuntimeId
+    || String((props.game?.ruleset_runtime as Record<string, unknown> | undefined)?.id || '')
+  return resolveRulesetUi(runtimeId, String(props.game?.rule_id || ''))
+})
+const rulesetEncounterDock = computed(() => rulesetUi.value?.playEncounterDock ?? null)
+const rulesetToolsActions = computed(() => {
+  const actions = rulesetUi.value?.playToolsActions || []
+  const canGmWrite = props.isGm && !props.viewerReadonly && !props.lifecycleLocked
+  return actions.filter(a => !a.gmOnly || canGmWrite)
+})
+const encounterCommand = ref<{ id: string; seq: number } | null>(null)
+function triggerRulesetToolAction(id: string) {
+  encounterCommand.value = { id, seq: (encounterCommand.value?.seq || 0) + 1 }
+}
+watch([() => props.gameKey, rulesetEncounterDock], () => {
+  encounterCommand.value = null
+})
 </script>
 
 <template>
@@ -397,6 +417,21 @@ const diceRevealMode = computed(() => props.logDiceRevealMode
         </div>
       </div>
 
+      <component
+        :is="rulesetEncounterDock"
+        v-if="rulesetEncounterDock && game"
+        :game-key="gameKey"
+        :players="players"
+        :active-user-id="authenticatedActorId || activeUserId"
+        :viewer-query="viewerQuery"
+        :is-gm="isGm"
+        :readonly="viewerReadonly || lifecycleLocked"
+        :refresh-version="tableTalkVersion"
+        :round-number="game?.round_number || 0"
+        :command="encounterCommand"
+        @refresh="emit('refresh')"
+      />
+
       <PlayCombatLiveBar
         :gameplay="rulesetGameplay" :active-user-id="activeUserId" :split-active="combatSplitActive" :is-gm="isGm" :busy="rulesetBusy"
         @open-combat="emit('open-combat')" @toggle-split="toggleCombatSplit"
@@ -442,11 +477,13 @@ const diceRevealMode = computed(() => props.logDiceRevealMode
         :gm-title="gmTitle" :is-gm="isGm" :is-preview="isPreview" :delegate="delegate"
         :paused="game?.state === 'paused'" :lifecycle-locked="lifecycleLocked" :submitting="submitting"
         :board-open="boardOpen" :show-combat-btn="hasAuthoritativeCombat" :combat-active="combatActive"
-        :combat-state-version="combatStateVersion" :submit-handler="submitAction" :combat-submit-handler="submitCombatMessage"
+        :combat-state-version="combatStateVersion" :extra-tools-actions="rulesetToolsActions"
+        :submit-handler="submitAction" :combat-submit-handler="submitCombatMessage"
         @refresh="emit('refresh')" @clear-director="runGmAction(() => gamesApi.directorClear(gameKey))"
         @free-roll="emit('free-roll')" @ask-gm="emit('ask-gm')" @open-director="emit('open-director')"
         @open-workbench="emit('open-workbench')" @open-payment="emit('open-payment')"
-        @open-ruleset="emit('open-ruleset')" @open-preferences="emit('open-preferences')" @toggle-delegate="toggleDelegate"
+        @open-ruleset="emit('open-ruleset')" @open-preferences="emit('open-preferences')"
+        @toggle-delegate="toggleDelegate" @trigger-tool-action="triggerRulesetToolAction"
       />
     </div>
 

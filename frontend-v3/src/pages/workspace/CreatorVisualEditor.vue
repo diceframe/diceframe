@@ -6,12 +6,14 @@ import DfInput from '@/components/ui/DfInput.vue'
 import DfSegmented from '@/components/ui/DfSegmented.vue'
 import DfTextarea from '@/components/ui/DfTextarea.vue'
 import CreatorSchemaForm from './studio/CreatorSchemaForm.vue'
+import { contentKindForm } from '@/features/creator/contentKindForm'
 import { descriptorFromValue } from '@/features/creator/schemaEngine'
 import { useAppLocale } from '@/lib/i18n'
 import { renderMarkdown } from '@/lib/markdown'
 
 const props = defineProps<{
   filePath: string
+  manifestContent?: string
 }>()
 
 const content = defineModel<string>({ required: true })
@@ -22,11 +24,14 @@ const viewMode = ref<'visual' | 'source'>('visual')
 const parseError = ref('')
 const doc = ref<Record<string, unknown>>({})
 
+const declaredForm = computed(() => contentKindForm(props.filePath, props.manifestContent || '', doc.value, key => t(key)))
+
 const detectedKind = computed<FileKind>(() => {
   const path = props.filePath.toLowerCase()
   if (path.endsWith('.md') || path.endsWith('.markdown')) return 'markdown'
   if (!path.endsWith('.json')) return 'raw'
   if (path === 'plugin.json' || path.endsWith('/plugin.json')) return 'manifest'
+  if (declaredForm.value) return 'jsonform'
   if (path.includes('lorebook') || Array.isArray(doc.value.entries)) return 'lorebook'
   return 'jsonform'
 })
@@ -105,7 +110,7 @@ function removeLoreEntry(index: number) {
 }
 
 const autoDescriptor = computed(() =>
-  descriptorFromValue(doc.value, { translate: key => t(key) }),
+  declaredForm.value ?? descriptorFromValue(doc.value, { translate: key => t(key) }),
 )
 
 function switchMode(mode: 'visual' | 'source') {

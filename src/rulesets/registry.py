@@ -107,7 +107,17 @@ class RulesetRuntimeRegistry:
 
         return self._runtimes.pop(str(runtime_id or "").strip(), None) is not None
 
-    def get(self, runtime_id: str, *, minimum_version: int = 1) -> RulesetRuntime:
+    def get(
+        self,
+        runtime_id: str,
+        *,
+        minimum_version: int = 1,
+        maximum_version: int | None = None,
+    ) -> RulesetRuntime:
+        if maximum_version is not None and (
+            isinstance(maximum_version, bool) or not isinstance(maximum_version, int) or maximum_version < 1
+        ):
+            raise InvalidRulesetBindingError("maximum_version must be a positive integer")
         runtime = self._runtimes.get(str(runtime_id or "").strip())
         if runtime is None:
             raise UnknownRulesetRuntimeError(f"ruleset runtime is not available: {runtime_id}")
@@ -115,6 +125,11 @@ class RulesetRuntimeRegistry:
             raise IncompatibleRulesetRuntimeError(
                 f"ruleset runtime {runtime.runtime_id} version {runtime.runtime_version} "
                 f"does not satisfy minimum version {minimum_version}"
+            )
+        if maximum_version is not None and runtime.runtime_version > maximum_version:
+            raise IncompatibleRulesetRuntimeError(
+                f"ruleset runtime {runtime.runtime_id} version {runtime.runtime_version} "
+                f"exceeds maximum version {maximum_version}"
             )
         return runtime
 

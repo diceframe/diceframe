@@ -17,6 +17,8 @@ from src.plugin_host.contributions import (
     CONTRIBUTION_TYPES,
     LEGACY_PLUGIN_TYPE_KINDS,
     TRUST_TIERS,
+    declared_trust_tier,
+    has_explicit_mechanics,
     validate_manifest_contributions,
 )
 from src.plugin_host.mechanics_manifest import MECHANICS_CONTRIBUTION_FIELDS
@@ -25,7 +27,9 @@ from src.plugin_host.policy import (
     PERMISSION_MESSAGE_KEYS,
     contribution_permission_blockers,
     effective_plugin_permissions,
+    plugin_risk_level,
     plugin_update_policy,
+    sandbox_enable_confirmation_required,
 )
 from src.plugin_host.support import PLUGIN_TYPE_SUPPORT, plugin_type_descriptor
 from src.webui.services.module_validation import validate_module_package
@@ -76,7 +80,7 @@ def write_content_pack(root: Path, manifest: dict) -> Path:
 
 def test_registry_has_all_tier_descriptors() -> None:
     assert TRUST_TIERS == ("static", "sandbox", "trusted-process")
-    assert len(CONTRIBUTION_TYPES) == 11
+    assert len(CONTRIBUTION_TYPES) == 12
     assert CONTRIBUTION_TYPES["mechanics"].trust_tier == "sandbox"
     assert CONTRIBUTION_TYPES["views"].support == "supported"
     assert CONTRIBUTION_TYPES["views"].validator == "views_manifest"
@@ -516,3 +520,31 @@ def test_cli_reports_each_contribution_blocker_independent_of_locale(tmp_path: P
     report = validate_package_archive(archive)
     assert report["ok"] is False
     assert report["errors"] == expected
+
+
+def test_whitespace_padded_contribution_kind_is_rejected_and_fails_safe_to_sandbox() -> None:
+    padded_mechanics = {**mechanics_entry(), "kind": " mechanics "}
+    manifest = content_pack_manifest(
+        permissions=["mechanics.execute"],
+        declared_contributions=[padded_mechanics],
+    )
+    result = validate_manifest_contributions(manifest)
+    assert result.blockers == ("contribution_kind_unknown: mechanics ",)
+    assert [item for item in result.contributions if item.source == "explicit"] == []
+
+    # Fail-safe policy classification: never downgrade whitespace-padded mechanics to declarative.
+    assert declared_trust_tier(manifest) == "sandbox"
+    assert has_explicit_mechanics(manifest) is True
+    assert plugin_risk_level(manifest) == "sandbox"
+    assert plugin_update_policy(manifest) == "notify"
+    assert sandbox_enable_confirmation_required(manifest, {"enabled": True}) is True
+
+    padded_id = {**mechanics_entry(), "contribution_id": " core-mechanics "}
+    id_result = validate_manifest_contributions(content_pack_manifest(declared_contributions=[padded_id]))
+    assert id_result.blockers == ("contribution_id_invalid: core-mechanics ",)
+
+    padded_views = content_pack_manifest(declared_contributions=[{"kind": " views ", "contribution_id": "ui"}])
+    assert validate_manifest_contributions(padded_views).blockers == ("contribution_kind_unknown: views ",)
+
+    padded_content = content_pack_manifest(declared_contributions=[{"kind": " content ", "contribution_id": "relics"}])
+    assert validate_manifest_contributions(padded_content).blockers == ("contribution_kind_unknown: content ",)

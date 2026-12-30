@@ -119,6 +119,8 @@ class RulesetGameplayDependencies:
     # 两者为 None 时旧路径零变化（不加载目录、不调用 guest）。
     mechanics: Any | None = None
     mechanics_binding: Callable[[str], Any | None] | None = None
+    # L5b custom content kind records for live game views: () -> (rows_by_module, composed_ok).
+    custom_view_records_provider: Callable[[], tuple[Mapping[str, Any], bool]] | None = None
 
     def __post_init__(self) -> None:
         if self.rng_factory is _RNG_UNSET:

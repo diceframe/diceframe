@@ -18,11 +18,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping
 
+from src.content_modules.composition_manifest import parse_definition_patch_contribution
+from src.content_modules.composition_types import SpecError
 from src.content_modules.custom_kinds import (
     normalize_relative_content_directory,
     validate_content_contribution,
 )
 from .mechanics_manifest import validate_mechanics_contribution
+from .requirements import parse_ruleset_requirements
 from .support import plugin_type_descriptor
 from .views.manifest import (
     VIEWS_CONTRIBUTION_KIND,
@@ -48,7 +51,7 @@ NEAR_MISS_MANIFEST_KEYS = frozenset({
     "views",
 })
 
-EXPLICIT_CONTENT_PACK_KINDS = frozenset({"mechanics", "views", "content"})
+EXPLICIT_CONTENT_PACK_KINDS = frozenset({"mechanics", "views", "content", "definition_patch"})
 LEGACY_PLUGIN_TYPE_KINDS: Mapping[str, tuple[str, ...]] = {
     "content-pack": ("content",),
     "theme": ("theme",),
@@ -96,6 +99,13 @@ CONTRIBUTION_TYPES: dict[str, ContributionTypeDescriptor] = {
         owner="content_module",
         inferred_permissions=_legacy_permissions("content-pack"),
         validator="content_kinds",
+    ),
+    "definition_patch": ContributionTypeDescriptor(
+        kind="definition_patch",
+        trust_tier="static",
+        owner="content_module",
+        inferred_permissions=(),
+        validator="definition_patches",
     ),
     "adventures": ContributionTypeDescriptor(
         kind="adventures",
@@ -239,7 +249,12 @@ def has_explicit_mechanics(manifest: Mapping[str, Any]) -> bool:
     raw = manifest.get(MANIFEST_CONTRIBUTIONS_KEY)
     if not isinstance(raw, list):
         return False
-    return any(isinstance(entry, Mapping) and entry.get("kind") == "mechanics" for entry in raw)
+    return any(
+        isinstance(entry, Mapping)
+        and isinstance(raw_kind := entry.get("kind"), str)
+        and raw_kind.strip() == "mechanics"
+        for entry in raw
+    )
 
 
 def manifest_trust_tier(contributions: tuple[Contribution, ...]) -> str:
@@ -252,8 +267,9 @@ def declared_trust_tier(manifest: Mapping[str, Any]) -> str:
     """Trust tier implied by declarations alone (fail-safe for policy callers).
 
     Unlike ``validate_manifest_contributions(...).trust_tier`` this does not
-    drop invalid explicit entries: a malformed ``mechanics`` declaration still
-    raises the tier so risk/update policy never treats it as plain static data.
+    drop invalid explicit entries: a malformed or whitespace-padded
+    ``mechanics`` declaration still raises the tier so risk/update policy
+    never treats it as plain static data.
     """
 
     contributions = list(legacy_contributions(manifest))
@@ -262,8 +278,9 @@ def declared_trust_tier(manifest: Mapping[str, Any]) -> str:
         for entry in raw:
             if not isinstance(entry, Mapping):
                 continue
-            kind = entry.get("kind")
-            descriptor = CONTRIBUTION_TYPES.get(kind) if isinstance(kind, str) else None
+            raw_kind = entry.get("kind")
+            kind = raw_kind.strip() if isinstance(raw_kind, str) else ""
+            descriptor = CONTRIBUTION_TYPES.get(kind) if kind else None
             if descriptor is None:
                 continue
             contributions.append(
@@ -337,9 +354,15 @@ def _validate_explicit(
     declared_mechanics_ids = _declared_mechanics_ids(raw)
     for entry in raw:
         raw_kind = entry.get("kind")
-        kind = raw_kind.strip() if isinstance(raw_kind, str) else ""
-        if not kind or kind not in CONTRIBUTION_TYPES:
-            blockers.append(f"contribution_kind_unknown:{kind or 'missing'}")
+        if not isinstance(raw_kind, str) or not raw_kind.strip():
+            blockers.append("contribution_kind_unknown:missing")
+            continue
+        if raw_kind != raw_kind.strip():
+            blockers.append(f"contribution_kind_unknown:{raw_kind}")
+            continue
+        kind = raw_kind
+        if kind not in CONTRIBUTION_TYPES:
+            blockers.append(f"contribution_kind_unknown:{kind}")
             continue
         descriptor = CONTRIBUTION_TYPES[kind]
         if descriptor.support == SUPPORT_DECLARED_ONLY:
@@ -349,10 +372,13 @@ def _validate_explicit(
             blockers.append(f"contribution_kind_incompatible:{kind}")
             continue
         raw_id = entry.get("contribution_id")
-        contribution_id = raw_id.strip() if isinstance(raw_id, str) else ""
-        if not isinstance(raw_id, str) or CONTRIBUTION_ID_RE.fullmatch(contribution_id) is None:
-            blockers.append(f"contribution_id_invalid:{contribution_id or 'missing'}")
+        if not isinstance(raw_id, str) or not raw_id.strip():
+            blockers.append("contribution_id_invalid:missing")
             continue
+        if raw_id != raw_id.strip() or CONTRIBUTION_ID_RE.fullmatch(raw_id) is None:
+            blockers.append(f"contribution_id_invalid:{raw_id}")
+            continue
+        contribution_id = raw_id
         if contribution_id.startswith(RESERVED_CONTRIBUTION_ID_PREFIX):
             blockers.append(f"contribution_id_reserved:{contribution_id}")
             continue
@@ -363,6 +389,21 @@ def _validate_explicit(
         entry_blockers: tuple[str, ...] = ()
         if descriptor.validator == "mechanics_manifest":
             entry_blockers = validate_mechanics_contribution(entry, directory=directory)
+        elif descriptor.validator == "definition_patches":
+            try:
+                parsed_patches = parse_definition_patch_contribution(
+                    entry, package_id=str(manifest.get("id") or ""),
+                )
+                req_by_id = {
+                    str(item["id"]): item for item in parse_ruleset_requirements(manifest)
+                }
+                for patch in parsed_patches:
+                    matching = req_by_id.get(patch.target.runtime_id)
+                    if matching is None or patch.target.minimum_runtime_version < int(matching.get("minimum_version", 1)):
+                        entry_blockers = (f"definition_target_not_required:{patch.target.runtime_id}",)
+                        break
+            except (SpecError, ValueError) as exc:
+                entry_blockers = (str(getattr(exc, "token", "") or exc),)
         elif descriptor.validator == "views_manifest" and kind == VIEWS_CONTRIBUTION_KIND:
             entry_blockers = validate_views_contribution(
                 entry,
@@ -378,6 +419,7 @@ def _validate_explicit(
                 directory=directory,
                 seen_content_kinds=frozenset(seen_content_kinds),
                 seen_directories=frozenset(seen_content_directories),
+                manifest=manifest,
             )
             entry_blockers = tuple(content_blockers)
             raw_content_kind = entry.get("content_kind")
