@@ -1256,6 +1256,7 @@ class CombatViewMixin(CombatFormViewMixin):
                 "max_hp": view["max_hp"], "position": self._position(combat, view["actor_id"]),
                 "name": str(instance.players[uid].get("character_name") or uid),
                 "is_dead": "dead" in view.get("conditions", {}),
+                "conditions": dict(view.get("conditions") or {}),
             })
         for companion_id in sorted(self._active_companions(instance)):
             view = self._actor_view(instance, combat, _companion_actor(companion_id))
@@ -1264,6 +1265,7 @@ class CombatViewMixin(CombatFormViewMixin):
                 "max_hp": view["max_hp"], "position": self._position(combat, view["actor_id"]),
                 "name": str(self._companion(instance, companion_id).get("name") or companion_id),
                 "is_dead": "dead" in view.get("conditions", {}),
+                "conditions": dict(view.get("conditions") or {}),
             })
         for summon_id, record in sorted(self._active_summons(instance).items()):
             actor_id = str(record["actor_id"])
@@ -1276,6 +1278,7 @@ class CombatViewMixin(CombatFormViewMixin):
                 "position": self._position(combat, view["actor_id"]),
                 "name": str(view.get("name") or summon_id),
                 "is_dead": "dead" in view.get("conditions", {}),
+                "conditions": dict(view.get("conditions") or {}),
             })
         for enemy_id in combat.get("enemies", {}):
             view = self._actor_view(instance, combat, _enemy_actor(enemy_id))
@@ -1284,6 +1287,7 @@ class CombatViewMixin(CombatFormViewMixin):
                 "max_hp": view["max_hp"], "position": self._position(combat, view["actor_id"]),
                 "name": str(combat["enemies"][enemy_id].get("name") or enemy_id),
                 "is_dead": "dead" in view.get("conditions", {}),
+                "conditions": dict(view.get("conditions") or {}),
             })
         return targets
 

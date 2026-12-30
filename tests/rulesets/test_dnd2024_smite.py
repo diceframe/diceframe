@@ -184,10 +184,10 @@ def test_default_paladin_spellbook_stays_visible_before_a_hit() -> None:
     actor = engine._player_view(
         "gm", instance.get_character_sheet("gm")["ruleset_character"]
     )
-    # `bane` 至今没有战斗结算，所以它留在列表里、只带一个原因——这一条是
-    # "没自动化的法术不会从法术书里消失"的证据，与下面那条（有结算、只是
-    # 还没到命中）是两种不同的 `blocked_reason`。
-    actor["spell_refs"] = ["spell:bane"]
+    # `prayer_of_healing` 至今没有战斗结算（bane 已自动化），所以它留在列表里、
+    # 只带一个原因——这一条是"没自动化的法术不会从法术书里消失"的证据，与下面
+    # 那条（有结算、只是还没到命中）是两种不同的 `blocked_reason`。
+    actor["spell_refs"] = ["spell:prayer_of_healing"]
     assert (
         engine._spell_statuses(
             instance, actor, ruleset_runtime.state(instance)["combat"]["economy"],

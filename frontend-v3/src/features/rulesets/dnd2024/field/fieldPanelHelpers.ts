@@ -41,6 +41,7 @@ export function fieldSpellPayload(
   ritual: boolean,
   declarationLabel: string,
   targetId: string,
+  removeCondition?: string,
   castingTimeMode = '',
 ): JsonRecord {
   const asRitual = ritual && Boolean(spell.ritual)
@@ -60,6 +61,10 @@ export function fieldSpellPayload(
   }
   if (castingTimeMode) payload.casting_time_mode = castingTimeMode
   if (asRitual) payload.ritual = true
+  if (
+    spell.remove_condition_choices?.length && removeCondition
+    && spell.remove_condition_choices.includes(removeCondition)
+  ) payload.remove_condition = removeCondition
   return payload
 }
 

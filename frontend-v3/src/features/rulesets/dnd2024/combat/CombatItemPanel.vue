@@ -8,6 +8,8 @@ import type { JsonRecord } from '@/api/modules/rulesetGameplay'
 import { useAppLocale } from '@/lib/i18n'
 import ItemSpellSelect from './ItemSpellSelect.vue'
 import WishBranchControls from '../wish/WishBranchControls.vue'
+import RemoveConditionSelect from '../removal/RemoveConditionSelect.vue'
+import { removeConditionSelectionValid } from '../removal/removalCondition'
 import { buildWishPayloadFields, initialWishBranchState, wishBranchStateValid, type WishBranchState } from '@/features/rulesets/dnd2024/wish/wishContract'
 import {
   itemActivationPayload,
@@ -36,6 +38,7 @@ const { t } = useAppLocale()
 const selectedItemKey = ref('')
 const selectedItemTargetId = ref('')
 const selectedItemSpellRef = ref('')
+const removeCondition = ref('')
 const wishState = ref<WishBranchState>(initialWishBranchState())
 
 const itemList = computed(() => props.action?.items || [])
@@ -64,11 +67,25 @@ watch(selectedItem, (item, prev) => {
   }
 }, { immediate: true })
 
+watch([selectedItemKey, selectedItemSpellRef], () => {
+  if (!selectedItemSpell.value?.remove_condition_choices?.length) {
+    removeCondition.value = ''
+  }
+})
+
 const canStageItem = computed(() => {
   if (hasWishBranches.value) {
     const row = selectedItemSpell.value
-    return wishBranchStateValid(wishState.value, row?.branches, row?.replicate_options, 'item')
+    return wishBranchStateValid(
+      wishState.value, row?.branches, row?.replicate_options, 'item',
+      props.action?.targets || [], String(props.action?.actor_id || ''),
+    )
   }
+  const row = selectedItemSpell.value
+  if (row?.remove_condition_choices?.length && !removeConditionSelectionValid(
+    row.remove_condition_choices, removeCondition.value,
+    selectedItemTargetId.value || String(props.action?.actor_id || ''), props.action?.targets || [],
+  )) return false
   return itemReadyToStage(selectedItem.value, selectedItemTargetId.value, selectedItemSpellRef.value)
 })
 
@@ -96,6 +113,9 @@ function stageItem(): void {
     branch: branchFields?.branch || null,
     replicate: branchFields?.replicate || null,
     wishText: branchFields && 'wish_text' in branchFields ? branchFields.wish_text : undefined,
+    removeCondition: !hasWishBranches.value && chosenSpell?.remove_condition_choices?.length
+      ? removeCondition.value
+      : undefined,
   })
   if (payload) emit('stage', payload)
 }
@@ -142,6 +162,14 @@ function stageItem(): void {
         </option>
       </DfSelect>
     </DfField>
+
+    <RemoveConditionSelect
+      v-if="!hasWishBranches && selectedItemSpell?.remove_condition_choices?.length"
+      v-model="removeCondition"
+      :choices="selectedItemSpell.remove_condition_choices"
+      :target-id="selectedItemTargetId || String(action?.actor_id || '')"
+      :targets="action?.targets || []"
+    />
 
     <DfButton size="xs" variant="primary" :disabled="!canStageItem || busy" :loading="busy" @click="stageItem">
       <Backpack class="h-3.5 w-3.5" />

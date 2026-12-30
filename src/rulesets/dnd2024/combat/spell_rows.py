@@ -137,6 +137,8 @@ def combat_spell_row(
         row["resist_choice"] = list(effect["resist_choice"])
     if effect.get("damage_type_choice"):
         row["damage_type_choice"] = list(effect["damage_type_choice"])
+    if effect.get("remove_condition_choices"):
+        row["remove_condition_choices"] = list(effect["remove_condition_choices"])
     if shape.resolution is Resolution.ATTACK:
         row["lucky_advantage_available"] = engine._window_pool_available(
             instance, str(actor["actor_id"]), LUCKY_RESOURCE,

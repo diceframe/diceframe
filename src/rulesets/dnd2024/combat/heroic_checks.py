@@ -111,6 +111,7 @@ class CombatHeroicCheckMixin:
                 + int(check.get("check_bonus", 0) or 0)
                 + int(check.get("aura_bonus", 0) or 0)
                 + int(check.get("item_bonus", 0) or 0)
+                - int(check.get("check_penalty", 0) or 0)
                 - int(check.get("revive_penalty", 0) or 0)
             )
             check["natural"] = natural
@@ -177,6 +178,7 @@ class CombatHeroicCheckMixin:
                 + int(check.get("aura_bonus", 0) or 0)
                 + int(check.get("cover_bonus", 0) or 0)
                 + int(check.get("item_bonus", 0) or 0)
+                - int(check.get("check_penalty", 0) or 0)
                 - int(check.get("revive_penalty", 0) or 0)
             )
             check["natural"] = natural

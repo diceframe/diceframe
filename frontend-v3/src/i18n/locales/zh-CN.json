@@ -7710,6 +7710,12 @@
   "ruleAiValAttrKeyEmpty": "第 {index} 项属性的键名不能为空",
   "ruleAiValAttrKeyDuplicate": "属性键名重复：{key}",
   "ruleAiValAttrRangeInvalid": "属性 {key} 的最小值不能大于最大值",
+  "removeConditionLabel": "要解除的状态",
+  "removeConditionNone": "目标当前没有可解除的此类状态",
+  "removalCondBlinded": "目盲",
+  "removalCondDeafened": "耳聋",
+  "removalCondParalyzed": "麻痹",
+  "removalCondPoisoned": "中毒",
   "remainsModeLabel": "遗骸施法模式",
   "remainsModeAnimate": "唤起亡灵",
   "remainsModeReassert": "重施控制"

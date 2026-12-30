@@ -21,6 +21,7 @@ export interface CastPayloadSpell {
   chosen_subject?: boolean
   resist_choice?: string[]
   damage_type_choice?: string[]
+  remove_condition_choices?: string[]
   area_anchor?: string
   /** Teleport declarations (S0-MV S3); absent on spells without companions. */
   companions?: { max: number; within_ft: number; arrival_ft: number }
@@ -48,6 +49,7 @@ export interface CastPayloadInput {
   resistType: string
   /** Chosen damage type when the spell declares `damage_type_choice`. */
   damageType?: string
+  removeCondition?: string
   teleportDistance: number | string
   /** Board combat: the cast names a destination cell instead of a distance. */
   grid?: boolean
@@ -226,6 +228,11 @@ export function buildCastPayload(input: CastPayloadInput): JsonRecord | null {
     payload.target_id = ids[0]
   }
   if (input.originActorId) payload.origin_actor_id = input.originActorId
+  if (spell.remove_condition_choices?.length) {
+    const chosenRemoval = String(input.removeCondition || '').trim()
+    if (!chosenRemoval || !spell.remove_condition_choices.includes(chosenRemoval)) return null
+    payload.remove_condition = chosenRemoval
+  }
   if (spell.resist_choice?.length) payload.resist_type = input.resistType
   if (spell.damage_type_choice?.length) {
     const chosenType = String(input.damageType || '').trim()

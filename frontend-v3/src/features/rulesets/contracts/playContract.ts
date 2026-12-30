@@ -177,6 +177,7 @@ export interface RulesetCombatSpell {
   origin_range_scopes?: Record<string, RulesetRangeScope | null>
   resist_choice?: string[]
   damage_type_choice?: string[]
+  remove_condition_choices?: string[]
   branches?: RulesetBranchOption[]
   replicate_options?: RulesetCombatSpell[]
   armor_class_bonus?: number
@@ -237,6 +238,7 @@ export interface ItemSpellRow {
   charge_cost: number
   slot_level?: number
   self_only?: boolean
+  remove_condition_choices?: string[]
   branches?: RulesetBranchOption[]
   replicate_options?: RulesetCombatSpell[]
 }

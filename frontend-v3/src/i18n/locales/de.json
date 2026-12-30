@@ -7660,6 +7660,12 @@
   "ruleAiValAttrKeyEmpty": "Attribut #{index} benötigt einen Schlüssel",
   "ruleAiValAttrKeyDuplicate": "Doppelter Attribut-Schlüssel: {key}",
   "ruleAiValAttrRangeInvalid": "Bei Attribut {key} darf min nicht größer als max sein",
+  "removeConditionLabel": "Zu entfernender Zustand",
+  "removeConditionNone": "Ziel hat keinen dieser Zustände",
+  "removalCondBlinded": "Blind",
+  "removalCondDeafened": "Taub",
+  "removalCondParalyzed": "Gelähmt",
+  "removalCondPoisoned": "Vergiftet",
   "remainsModeLabel": "Modus für Überreste",
   "remainsModeAnimate": "Überreste beleben",
   "remainsModeReassert": "Kontrolle erneuern"

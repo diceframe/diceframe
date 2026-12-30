@@ -137,6 +137,8 @@
     "color_spray": {"mode": "saving_throw", "save": "con", "range_kind": "self", "range": 15, "condition": "blinded", "condition_duration": "caster_turn_end"},
     "sleep": {"mode": "area", "shape": "sphere", "size_ft": 5, "range_kind": "feet", "range": 60, "concentration": true, "duration_rounds": 10, "settlements": [{"at": "on_create", "subject": "chosen", "save": "wis", "effect_items": [{"condition": {"code": "incapacitated", "meta": {"magic_sleep": true}}, "lifetime": {"duration": "target_turn_end", "ends_on_damage": true}, "upkeep": {"repeat_save": "wis", "repeat_fail": [{"condition": {"code": "unconscious", "meta": {"magic_sleep": true}}, "lifetime": {"duration": "concentration", "ends_on_damage": true}}]}}]}]},
     "bless": {"mode": "buff", "range_kind": "feet", "range": 30, "target_count": 3, "condition": "blessed", "condition_duration": "concentration", "concentration": true},
+    "bane": {"mode": "saving_throw", "save": "cha", "range_kind": "feet", "range": 30, "target_count": 3, "upcast_target_count": 1, "condition": "bane", "condition_duration": "concentration", "concentration": true},
+    "lesser_restoration": {"mode": "stabilize", "range_kind": "touch", "range": 5, "target_count": 1, "remove_condition_choices": ["blinded", "deafened", "paralyzed", "poisoned"]},
     "shield_of_faith": {"mode": "buff", "range_kind": "feet", "range": 60, "target_count": 1, "condition": "shield_of_faith", "condition_duration": "concentration", "concentration": true},
     "hex": {"mode": "debuff", "range_kind": "feet", "range": 90, "target_count": 1, "condition": "hexed", "condition_duration": "concentration", "concentration": true},
     "faerie_fire": {"mode": "area", "shape": "cube", "size_ft": 20, "range_kind": "feet", "range": 60, "concentration": true, "duration_rounds": 10, "settlements": [{"at": "on_create", "subject": "all", "save": "dex", "effect_items": [{"condition": {"code": "faerie_fire"}, "lifetime": {"duration": "concentration"}}]}]},
@@ -333,6 +335,7 @@
     "resurrection_tax": {"kind": "effect", "source_ref": "spell:resurrection", "attack_modes": [{"side": "actor", "mode": "disadvantage"}], "check_modes": [{"surface": "ability_check", "mode": "disadvantage"}, {"surface": "skill_check", "mode": "disadvantage"}, {"surface": "saving_throw", "mode": "disadvantage"}, {"surface": "concentration", "mode": "disadvantage"}], "blocks_spellcasting": true, "clears_on_long_rest": true},
     "wish_stress": {"kind": "effect", "source_ref": "spell:wish", "passive_marker": true},
     "wish_weakness": {"kind": "effect", "source_ref": "spell:wish", "ability_score_cap": {"str": 3}},
-    "wish_locked": {"kind": "effect", "source_ref": "spell:wish", "passive_marker": true}
+    "wish_locked": {"kind": "effect", "source_ref": "spell:wish", "passive_marker": true},
+    "bane": {"kind": "effect", "source_ref": "spell:bane", "check_penalty_dice": [{"die": 4, "kinds": ["attack", "saving_throw"]}]}
   }
 }

@@ -1,5 +1,6 @@
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
 import type { RulesetBranchOption } from '@/features/rulesets/contracts/playContract'
+import { removeConditionSelectionValid, type RemovalTargetLike } from '../removal/removalCondition'
 
 export type WishBranchOption = RulesetBranchOption
 
@@ -16,6 +17,7 @@ export interface WishReplicateOption {
   available_slot_levels?: number[]
   resist_choice?: string[]
   damage_type_choice?: string[]
+  remove_condition_choices?: string[]
 }
 
 export interface WishPayloadFields {
@@ -32,6 +34,7 @@ export interface WishBranchState {
   declarationLabel: string
   damageType: string
   resistType: string
+  removeCondition: string
 }
 
 export const MAX_WISH_TEXT = 2000
@@ -66,6 +69,7 @@ export function initialWishBranchState(): WishBranchState {
     declarationLabel: '',
     damageType: '',
     resistType: '',
+    removeCondition: '',
   }
 }
 
@@ -103,6 +107,7 @@ interface ReplicateLike {
   required_targets?: boolean
   damage_type_choice?: string[]
   resist_choice?: string[]
+  remove_condition_choices?: string[]
 }
 
 /** Replicate payload for field / item Wish duplication (single-target fields only). */
@@ -131,6 +136,12 @@ export function buildSimpleReplicate(
   if (state.resistType && option?.resist_choice?.includes(state.resistType)) {
     replicate.resist_type = state.resistType
   }
+  if (option?.remove_condition_choices?.length) {
+    if (!state.removeCondition || !option.remove_condition_choices.includes(state.removeCondition)) {
+      return null
+    }
+    replicate.remove_condition = state.removeCondition
+  }
   return replicate
 }
 
@@ -154,6 +165,8 @@ export function wishBranchStateValid(
   branches: WishBranchOption[] | null | undefined,
   replicateOptions: ReplicateLike[] | null | undefined,
   context: 'combat' | 'field' | 'item' = 'combat',
+  targets?: readonly RemovalTargetLike[],
+  actorId?: string,
 ): boolean {
   if (!branches?.length || !findWishBranch(branches, state.branch)) return false
   if (!isWishDuplicate(branches, state.branch)) {
@@ -162,7 +175,15 @@ export function wishBranchStateValid(
   const option = (replicateOptions || []).find(row => row.spell_ref === state.replicateRef) || null
   if (!option) return false
   if (context === 'combat') return true
-  return buildSimpleReplicate(state, option, '') !== null
+  if (option.remove_condition_choices?.length && targets) {
+    const resolvedTarget = option.target_scope === 'self'
+      ? (actorId || state.targetId)
+      : state.targetId
+    if (!removeConditionSelectionValid(option.remove_condition_choices, state.removeCondition, resolvedTarget, targets)) {
+      return false
+    }
+  }
+  return buildSimpleReplicate(state, option, actorId || '') !== null
 }
 
 /** Outer wish payload fields (`branch` + `replicate` or `wish_text`) for any context. */

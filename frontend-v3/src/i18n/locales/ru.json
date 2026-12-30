@@ -7660,6 +7660,12 @@
   "ruleAiValAttrKeyEmpty": "Ключ характеристики #{index} не может быть пустым",
   "ruleAiValAttrKeyDuplicate": "Повторяющийся ключ характеристики: {key}",
   "ruleAiValAttrRangeInvalid": "Для характеристики {key} минимум не может превышать максимум",
+  "removeConditionLabel": "Состояние для снятия",
+  "removeConditionNone": "У цели нет снимаемых состояний",
+  "removalCondBlinded": "Слепота",
+  "removalCondDeafened": "Глухота",
+  "removalCondParalyzed": "Паралич",
+  "removalCondPoisoned": "Отравление",
   "remainsModeLabel": "Режим работы с останками",
   "remainsModeAnimate": "Оживить останки",
   "remainsModeReassert": "Продлить контроль"

@@ -7660,6 +7660,12 @@
   "ruleAiValAttrKeyEmpty": "{index} 番目の能力値のキーは空にできません",
   "ruleAiValAttrKeyDuplicate": "能力値キーが重複しています：{key}",
   "ruleAiValAttrRangeInvalid": "能力値 {key} の最小値は最大値以下にできません",
+  "removeConditionLabel": "解除する状態",
+  "removeConditionNone": "対象に解除できる状態がありません",
+  "removalCondBlinded": "盲目",
+  "removalCondDeafened": "耳聾",
+  "removalCondParalyzed": "麻痺",
+  "removalCondPoisoned": "毒",
   "remainsModeLabel": "遺骸の施法モード",
   "remainsModeAnimate": "遺骸から造る",
   "remainsModeReassert": "支配を維持する"

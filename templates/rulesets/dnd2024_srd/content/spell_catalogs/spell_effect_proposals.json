@@ -78,18 +78,6 @@
         "temp_hp"
       ]
     },
-    "bane": {
-      "level": 1,
-      "resolution": "save",
-      "fields": {
-        "save": "cha",
-        "target_count": 3
-      },
-      "modes": [
-        "form",
-        "saving_throw"
-      ]
-    },
     "banishment": {
       "level": 4,
       "resolution": "save",

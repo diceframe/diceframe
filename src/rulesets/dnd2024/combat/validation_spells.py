@@ -24,6 +24,7 @@ from .effect_items import area_settles_at_cast, settlement_damage
 from .action_adapter import spell_caster_level, spell_target_limit
 from .spell_shapes import Resolution, Side, Window, ZoneKind, shape_of
 from ..spells.casting import free_cast_resource
+from ..spells.removal import remove_condition_choices_of, remove_condition_refusal
 from ..spells.sources import actor_spell_source
 from .invocation_effects import cast_route_refusal
 from . import apex, spatial
@@ -85,7 +86,7 @@ class CombatValidationSpellsMixin:
 
         mode = str(effect.get("mode") or "")
         conditions = target.get("conditions") or {}
-        if mode == "stabilize" and (
+        if mode == "stabilize" and not remove_condition_choices_of(effect) and (
             target.get("kind") != "player"
             or int(target.get("hp", 0) or 0) > 0
             or "stable" in conditions
@@ -222,6 +223,11 @@ class CombatValidationSpellsMixin:
         downed_refusal = self._downed_target_refusal(effect, target)
         if downed_refusal is not None:
             raise CombatIntentError(downed_refusal)
+        removal_refusal = remove_condition_refusal(
+            effect, intent or {}, target.get("conditions") or {},
+        )
+        if removal_refusal is not None:
+            raise CombatIntentError(removal_refusal[1], code=removal_refusal[0])
         allowed_types = effect.get("target_creature_types")
         if allowed_types and str(target.get("creature_type") or "") not in allowed_types:
             raise CombatIntentError("the spell target's creature type is not eligible")

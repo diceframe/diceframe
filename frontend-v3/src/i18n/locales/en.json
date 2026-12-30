@@ -7710,6 +7710,12 @@
   "ruleAiValAttrKeyEmpty": "Attribute #{index} key cannot be empty",
   "ruleAiValAttrKeyDuplicate": "Duplicate attribute key: {key}",
   "ruleAiValAttrRangeInvalid": "Attribute {key} min cannot exceed max",
+  "removeConditionLabel": "Condition to remove",
+  "removeConditionNone": "Target has none of these conditions",
+  "removalCondBlinded": "Blinded",
+  "removalCondDeafened": "Deafened",
+  "removalCondParalyzed": "Paralyzed",
+  "removalCondPoisoned": "Poisoned",
   "remainsModeLabel": "Remains mode",
   "remainsModeAnimate": "Animate remains",
   "remainsModeReassert": "Reassert control"
