@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "mithral_armor",
+  "source_ref": "dmg-2024:treasure:mithral-armor",
+  "srd_scope": "srd-5.2.1:p231:magic-item:125",
+  "automation_level": "deterministic",
+  "item_type": "armor",
+  "base_kind": "armor",
+  "rarity": "uncommon",
+  "requires_attunement": false,
+  "armor_overrides": {
+    "remove_properties": ["strength_minimum", "stealth_disadvantage"],
+    "base_categories": ["medium", "heavy"],
+    "exclude_bases": ["hide"]
+  }
+}

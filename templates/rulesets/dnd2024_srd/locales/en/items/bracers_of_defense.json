@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "bracers_of_defense"
+  },
+  "fields": {
+    "name": "Bracers of Defense",
+    "description": "Bracers of Defense: while wearing these bracers, you gain a +2 bonus to Armor Class if you are wearing no armor and using no Shield."
+  }
+}

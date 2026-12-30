@@ -416,6 +416,20 @@ def validate_worn_declaration(
         elif mode == "armor_proficiency":
             validate_armor_proficiency_row(item, item_type)
             key = (str(mode), "")
+        elif mode == "unarmored_ac_bonus":
+            amount = row.get("value")
+            if (
+                isinstance(amount, bool) or not isinstance(amount, int)
+                or not MIN_WORN_BONUS <= amount <= MAX_WORN_BONUS
+            ):
+                raise ItemActivationError(
+                    "worn.unarmored_ac_bonus value must be an integer between 1 and 3"
+                )
+            if item_type in {"armor", "shield"}:
+                raise ItemActivationError(
+                    "worn.unarmored_ac_bonus is only allowed on non-armor items"
+                )
+            key = (str(mode), "")
         elif mode == "speed_grant":
             # 同一速度类型只能授予一次；飞行与游泳可同时写。
             key = (str(mode), str(row.get("speed")))
@@ -434,28 +448,7 @@ def validate_worn_declaration(
         raise ItemActivationError(f"worn declares resistance and immunity for {both[0]}")
 
 
-def validate_enchantment_layer_declaration(item: Mapping[str, Any]) -> None:
-    """A generic enchantment layer names its base kind and no base-item fields.
-
-    Shape errors fail for every bundle: a layer whose ``item_type`` disagrees
-    with ``base_kind`` could never resolve, and a layer that restates base
-    stats would silently fight the merge in ``items.composition.resolve_item``.
-    """
-
-    if "base_kind" not in item:
-        return
-    from .composition import BASE_KINDS, BASE_OWNED_FIELDS
-
-    kind = item["base_kind"]
-    if not isinstance(kind, str) or kind not in BASE_KINDS:
-        raise ItemActivationError("base_kind must be armor or weapon")
-    if str(item.get("item_type") or "") != kind:
-        raise ItemActivationError("enchantment layer item_type must match base_kind")
-    forbidden = sorted(set(item) & BASE_OWNED_FIELDS)
-    if forbidden:
-        raise ItemActivationError(
-            f"enchantment layer must not declare base item field: {forbidden[0]}"
-        )
+from .composition import validate_enchantment_layer_declaration  # noqa: E402,F401
 
 
 def _has_weapon_form(item: Mapping[str, Any]) -> bool:
@@ -659,6 +652,7 @@ def validate_item_completeness(item: Mapping[str, Any], *, strict: bool) -> None
             or "ac_bonus" in item
             or item.get("permanent_effect") is not None
             or item.get("weapon_riders") is not None
+            or item.get("armor_overrides") is not None
             or automation == "reference"
         )
         if not has_channel:
@@ -742,6 +736,13 @@ def validate_item_declarations(bundle: Any) -> None:
         str(row["id"]) for row in items
         if isinstance(row, Mapping) and isinstance(row.get("id"), str)
     } or None
+    armor_ids = {
+        str(row["id"]) for row in items
+        if isinstance(row, Mapping)
+        and row.get("item_type") == "armor"
+        and "base_kind" not in row
+        and isinstance(row.get("id"), str)
+    } or None
     class_ids = {
         str(row["id"]) for row in bundle.list("class")
         if isinstance(row, Mapping) and isinstance(row.get("id"), str)
@@ -778,7 +779,7 @@ def validate_item_declarations(bundle: Any) -> None:
         # IT-1 未决 5：``ac_bonus`` 走派生，写错类型会被静默忽略。
         validate_ac_bonus_declaration(item)
         validate_weight_declaration(item)
-        validate_enchantment_layer_declaration(item)
+        validate_enchantment_layer_declaration(item, armor_ids=armor_ids)
         validate_permanent_effect_declaration(item)
         validate_srd_scope_declaration(item)
         validate_item_completeness(item, strict=strict)
