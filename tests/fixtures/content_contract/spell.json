@@ -1,0 +1,190 @@
+{
+  "kind": "spell",
+  "cases": [
+    {
+      "name": "minimal_valid_synthetic_damage",
+      "record": {
+        "id": "contract_ember_dart",
+        "name": "Contract Ember Dart",
+        "level": 1,
+        "school": "evocation",
+        "casting_time": "1 action",
+        "range": "60 feet",
+        "duration": "Instantaneous",
+        "ritual": false,
+        "concentration": false,
+        "components": [
+          "V",
+          "S"
+        ],
+        "class_refs": [
+          "class:sorcerer",
+          "class:wizard"
+        ],
+        "material_consumed": false,
+        "material_cost_specified": false,
+        "source_ref": "module:contract-pack",
+        "effect": {
+          "mode": "saving_throw",
+          "save": "dex",
+          "damage": "1d6",
+          "damage_type": "fire",
+          "range_kind": "feet",
+          "range": 60
+        }
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "material_text_without_effect_or_description",
+      "record": {
+        "id": "contract_ash_charm",
+        "name": "Contract Ash Charm",
+        "level": 0,
+        "school": "transmutation",
+        "casting_time": "1 action",
+        "range": "Touch",
+        "duration": "1 minute",
+        "ritual": false,
+        "concentration": true,
+        "components": [
+          "S",
+          "M"
+        ],
+        "class_refs": [
+          "class:cleric"
+        ],
+        "material_consumed": false,
+        "material_cost_specified": false,
+        "material_text": "A pinch of ash",
+        "source_ref": "module:contract-pack"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "unknown_top_level_key",
+      "record": {
+        "id": "contract_bad_key",
+        "name": "Bad Key",
+        "level": 1,
+        "school": "evocation",
+        "casting_time": "1 action",
+        "range": "60 feet",
+        "duration": "Instantaneous",
+        "ritual": false,
+        "concentration": false,
+        "components": [
+          "V"
+        ],
+        "class_refs": [
+          "class:wizard"
+        ],
+        "material_consumed": false,
+        "material_cost_specified": false,
+        "source_ref": "module:contract-pack",
+        "unlisted_field": true
+      },
+      "expect": {
+        "ok": false,
+        "code": "unknown_field"
+      }
+    },
+    {
+      "name": "bare_class_ref_without_prefix",
+      "record": {
+        "id": "contract_bare_class",
+        "name": "Bare Class",
+        "level": 1,
+        "school": "evocation",
+        "casting_time": "1 action",
+        "range": "60 feet",
+        "duration": "Instantaneous",
+        "ritual": false,
+        "concentration": false,
+        "components": [
+          "V"
+        ],
+        "class_refs": [
+          "wizard"
+        ],
+        "material_consumed": false,
+        "material_cost_specified": false,
+        "source_ref": "module:contract-pack"
+      },
+      "expect": {
+        "ok": false,
+        "code": "catalog_contract_invalid"
+      }
+    },
+    {
+      "name": "effect_mode_shape_mismatch",
+      "record": {
+        "id": "contract_bad_effect",
+        "name": "Bad Effect",
+        "level": 1,
+        "school": "evocation",
+        "casting_time": "1 action",
+        "range": "60 feet",
+        "duration": "Instantaneous",
+        "ritual": false,
+        "concentration": false,
+        "components": [
+          "V"
+        ],
+        "class_refs": [
+          "class:wizard"
+        ],
+        "material_consumed": false,
+        "material_cost_specified": false,
+        "source_ref": "module:contract-pack",
+        "effect": {
+          "mode": "damage",
+          "damage": "1d6",
+          "healing": "1d6",
+          "range_kind": "feet",
+          "range": 60,
+          "level": 1
+        }
+      },
+      "expect": {
+        "ok": false,
+        "code": "catalog_contract_invalid"
+      }
+    },
+    {
+      "name": "core_source_ref_spoof_from_module",
+      "record": {
+        "id": "contract_spoof_ref",
+        "name": "Spoof Ref",
+        "level": 0,
+        "school": "evocation",
+        "casting_time": "1 action",
+        "range": "60 feet",
+        "duration": "Instantaneous",
+        "ritual": false,
+        "concentration": false,
+        "components": [
+          "V"
+        ],
+        "class_refs": [
+          "class:wizard"
+        ],
+        "material_consumed": false,
+        "material_cost_specified": false,
+        "source_ref": "srd-5.2.1:p123:spoof"
+      },
+      "context": {
+        "mode": "record",
+        "owner_source": "module:contract-pack"
+      },
+      "expect": {
+        "ok": false,
+        "code": "invalid_source_ref"
+      }
+    }
+  ]
+}

@@ -196,7 +196,13 @@ def preview_encounter_start(
         return payload
     locale = str(getattr(instance, "language", "") or "")
     try:
-        pricing = EncounterPricing.for_instance(staged, runtime.load_bundle(locale))
+        content_loader = getattr(runtime, "_content_bundle", None)
+        bundle = (
+            content_loader(locale, staged)
+            if callable(content_loader)
+            else runtime.load_bundle(locale)
+        )
+        pricing = EncounterPricing.for_instance(staged, bundle)
         payload["preview"] = preview_roster(
             pricing, roster, source=source, declared_difficulty=declared,
         ).as_dict()

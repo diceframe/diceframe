@@ -28,6 +28,12 @@ from src.rulesets.dnd2024.features.resolver import Dnd2024ClassFeatureResolver
 from src.rulesets.dnd2024.progression.catalog import Dnd2024ProgressionCatalog
 from src.rulesets.dnd2024.spells.catalog import Dnd2024SpellCatalog, SpellCatalogError
 from src.rulesets.dnd2024.spells.preparation import PreparationPolicy
+from src.rulesets.dnd2024.spells.sources import (
+    all_class_spell_refs,
+    character_spell_sources,
+    merge_spell_sources,
+    parse_explicit_spell_sources,
+)
 
 
 def _class_id(class_ref: str) -> str:
@@ -371,6 +377,7 @@ class Dnd2024SpellSelection:
         """The spells one slot may legally hold, in catalog order."""
 
         level = int(row["spell_level"])
+        sources = character_spell_sources(character)
         if row["source"] == "spellbook":
             block = _class_magic(character)
             known = [
@@ -378,7 +385,9 @@ class Dnd2024SpellSelection:
                 if isinstance(ref, str)
             ]
             spells = [
-                spell for spell in (self.catalog.get(ref) for ref in known)
+                spell for spell in (
+                    self.catalog.get(ref, source=sources.get(ref, "")) for ref in known
+                )
                 if spell is not None
             ]
         else:
@@ -428,18 +437,27 @@ class Dnd2024SpellSelection:
                 return raw_ids
             return [f"spell:{item}" for item in raw_ids]
 
+        explicit_sources, source_errors = parse_explicit_spell_sources(
+            choices.get("spell_sources"),
+        )
+        existing_sources = character_spell_sources(character)
+        effective_sources = {**existing_sources, **explicit_sources}
+
         cantrips, errors = self.catalog.require(
             refs("cantrip_refs", "cantrip_ids"),
             class_ref=class_ref,
             level=0,
             count=requirements["cantrip_count"],
             label="cantrip_refs",
+            spell_sources=effective_sources,
         )
+        errors = [*source_errors, *errors]
         prepared, prepared_errors = self._require_prepared(
             refs("prepared_spell_refs", "prepared_spell_ids"),
             class_ref=class_ref,
             requirements=requirements,
             label="prepared_spell_refs",
+            spell_sources=effective_sources,
         )
         errors.extend(prepared_errors)
         spellbook: list[str] = []
@@ -453,12 +471,14 @@ class Dnd2024SpellSelection:
                     raw_spellbook,
                     class_ref=class_ref,
                     requirements=requirements,
+                    spell_sources=effective_sources,
                 )
                 errors.extend(spellbook_errors)
                 if not set(prepared).issubset(spellbook):
                     errors.append("prepared_spell_refs must be in spellbook_refs")
         grants, grant_errors = self._validate_grants(
             choices.get("spell_grants"), character, requirements,
+            spell_sources=effective_sources,
         )
         errors.extend(grant_errors)
         book_grants = self._book_grant_refs(grants, level, character)
@@ -476,15 +496,25 @@ class Dnd2024SpellSelection:
             )
         free_cast, free_errors = self._validate_free_cast(
             choices.get("free_cast"), character, requirements, spellbook,
+            spell_sources=effective_sources,
         )
         errors.extend(free_errors)
-        return {
+        parsed_result: dict[str, Any] = {
             "cantrip_refs": cantrips,
             "prepared_spell_refs": prepared,
             "spellbook_refs": spellbook,
             "spell_grant_choices": grants,
             "free_cast_slots": free_cast,
-        }, errors
+        }
+        bound_sources = merge_spell_sources(
+            self.catalog,
+            all_class_spell_refs(parsed_result),
+            existing=existing_sources,
+            explicit=explicit_sources,
+        )
+        if bound_sources:
+            parsed_result["spell_sources"] = bound_sources
+        return parsed_result, errors
 
     def validate_repair(
         self, class_ref: str, level: int, lists: Mapping[str, Any],
@@ -503,18 +533,21 @@ class Dnd2024SpellSelection:
         requirements = self.requirements(class_ref, level, character)
         if not requirements["slot_profile"]:
             return {}, ["this class does not have class spellcasting"]
+        existing_sources = character_spell_sources(character)
         cantrips, errors = self.catalog.require(
             lists.get("cantrip_refs"),
             class_ref=class_ref,
             level=0,
             count=requirements["cantrip_count"],
             label="cantrip_refs",
+            spell_sources=existing_sources,
         )
         prepared, prepared_errors = self._require_prepared(
             lists.get("prepared_spell_refs"),
             class_ref=class_ref,
             requirements=requirements,
             label="prepared_spell_refs",
+            spell_sources=existing_sources,
         )
         errors = [*errors, *prepared_errors]
         spellbook: list[str] = []
@@ -530,6 +563,7 @@ class Dnd2024SpellSelection:
                     raw_book,
                     class_ref=class_ref,
                     requirements=requirements,
+                    spell_sources=existing_sources,
                 )
                 errors.extend(book_errors)
                 if not set(prepared).issubset(spellbook):
@@ -578,13 +612,45 @@ class Dnd2024SpellSelection:
         if policy is None:
             return empty
         options = self.options(class_ref, level, character)
+        sources = character_spell_sources(character)
+        maximum_level = int(requirements["maximum_spell_level"])
         leveled = options["leveled_spells"]
         if policy.source == "spellbook":
-            known = {
+            known_order = [
                 str(ref) for ref in block.get("spellbook_refs") or ()
-                if isinstance(ref, str)
-            }
-            leveled = [spell for spell in leveled if spell["ref"] in known]
+                if isinstance(ref, str) and ref
+            ]
+            resolved_book: list[dict[str, Any]] = []
+            for ref in dict.fromkeys(known_order):
+                spell = self.catalog.get(ref, source=sources.get(ref, ""))
+                if spell is not None and 1 <= int(spell["level"]) <= maximum_level:
+                    resolved_book.append(spell)
+            leveled = sorted(
+                resolved_book, key=lambda item: (item["level"], item["name"], item["id"]),
+            )
+        elif sources:
+            by_ref = {spell["ref"]: spell for spell in leveled}
+            for ref in block.get("prepared_spell_refs") or ():
+                if not isinstance(ref, str) or ref not in sources:
+                    continue
+                pinned = self.catalog.get(ref, source=sources[ref])
+                if pinned is not None and 1 <= int(pinned["level"]) <= maximum_level:
+                    by_ref[ref] = pinned
+            leveled = sorted(
+                by_ref.values(), key=lambda item: (item["level"], item["name"], item["id"]),
+            )
+        cantrips = options["cantrips"]
+        if sources:
+            cantrip_by_ref = {spell["ref"]: spell for spell in cantrips}
+            for ref in block.get("cantrip_refs") or ():
+                if not isinstance(ref, str) or ref not in sources:
+                    continue
+                pinned = self.catalog.get(ref, source=sources[ref])
+                if pinned is not None and int(pinned["level"]) == 0:
+                    cantrip_by_ref[ref] = pinned
+            cantrips = sorted(
+                cantrip_by_ref.values(), key=lambda item: (item["level"], item["name"], item["id"]),
+            )
         return {
             "class_ref": class_ref,
             "level": level,
@@ -614,7 +680,7 @@ class Dnd2024SpellSelection:
                 str(ref) for ref in block.get("cantrip_refs") or ()
                 if isinstance(ref, str)
             ],
-            "cantrips": options["cantrips"],
+            "cantrips": cantrips,
             "leveled_spells": leveled,
         }
 
@@ -624,6 +690,7 @@ class Dnd2024SpellSelection:
         *,
         class_ref: str,
         requirements: Mapping[str, Any],
+        spell_sources: Mapping[str, str] | None = None,
     ) -> tuple[list[str], list[str]]:
         """A spellbook's floor, not its size.
 
@@ -644,10 +711,15 @@ class Dnd2024SpellSelection:
             errors.append(f"spellbook_refs must contain at least {minimum} spells")
         if len(set(book)) != len(book):
             errors.append("spellbook_refs must not contain duplicate spells")
+        sources = spell_sources or {}
         for ref in book:
-            spell = self.catalog.get(ref)
+            pinned = str(sources.get(ref) or "")
+            spell = self.catalog.get(ref, source=pinned)
             if spell is None:
-                errors.append(f"spellbook_refs contains unknown spell {ref}")
+                if pinned:
+                    errors.append(f"spellbook_refs references unavailable spell {ref} from source {pinned}")
+                else:
+                    errors.append(f"spellbook_refs contains unknown spell {ref}")
                 continue
             if class_ref not in spell["class_refs"]:
                 errors.append(f"{ref} is not on the {class_ref} spell list")
@@ -808,18 +880,20 @@ class Dnd2024SpellSelection:
         """
 
         block = _class_magic(character)
+        sources = character_spell_sources(character)
         ordinary_cantrips = [str(ref) for ref in block.get("cantrip_refs") or ()]
         ordinary_prepared = [str(ref) for ref in block.get("prepared_spell_refs") or ()]
         rows = self.features.spell_grant_rows(character)
         entries: dict[str, dict[str, Any]] = {}
 
         def entry(spell_ref: str) -> dict[str, Any]:
-            spell = self.catalog.get(spell_ref) or {}
+            pinned = sources.get(spell_ref, "")
+            spell = self.catalog.get(spell_ref, source=pinned) or {}
             return entries.setdefault(spell_ref, {
                 "spell_ref": spell_ref,
                 "name": spell.get("name", ""),
                 "level": int(spell.get("level", 0) or 0),
-                "automation_status": self.automation_status(spell_ref),
+                "automation_status": self.automation_status(spell_ref, source=pinned),
                 "sources": [],
             })
 
@@ -858,7 +932,7 @@ class Dnd2024SpellSelection:
 
         return [row["spell_ref"] for row in self.features.spell_grant_rows(character)]
 
-    def automation_status(self, spell_ref: str) -> str:
+    def automation_status(self, spell_ref: str, *, source: str = "") -> str:
         """``automated`` when a resolvable effect exists, else ``not_automated``.
 
         The status is read from the same ``spell_effects`` table combat executes
@@ -867,6 +941,16 @@ class Dnd2024SpellSelection:
         effect.
         """
 
+        if source:
+            try:
+                combat_cat = projections.combat_catalog(self.bundle, validated=True)
+            except Exception:
+                return "not_automated"
+            return (
+                "automated"
+                if combat_cat.spell_effect(spell_ref, source=source) is not None
+                else "not_automated"
+            )
         if self._effects is None:
             raw = self.bundle.get("combat_catalog", "srd_combat_core") or {}
             effects = raw.get("spell_effects") if isinstance(raw, Mapping) else None
@@ -888,6 +972,7 @@ class Dnd2024SpellSelection:
         class_ref: str,
         requirements: Mapping[str, Any],
         label: str,
+        spell_sources: Mapping[str, str] | None = None,
     ) -> tuple[list[str], list[str]]:
         lists = tuple(requirements.get("prepared_list_expansion") or ())
         if not lists:
@@ -897,6 +982,7 @@ class Dnd2024SpellSelection:
                 level=requirements["maximum_spell_level"],
                 count=requirements["prepared_spell_count"],
                 label=label,
+                spell_sources=spell_sources,
             )
         # 跨列表开放后，普通 require 的"必须在该职业列表上"不再成立，
         # 但等级、数量、重复三条仍然逐字沿用同一套判据与措辞。
@@ -912,10 +998,15 @@ class Dnd2024SpellSelection:
             errors.append(f"{label} must contain exactly {count} spells")
         if len(set(refs)) != len(refs):
             errors.append(f"{label} must not contain duplicate spells")
+        sources = spell_sources or {}
         for ref in refs:
-            spell = self.catalog.get(ref)
+            pinned = str(sources.get(ref) or "")
+            spell = self.catalog.get(ref, source=pinned)
             if spell is None:
-                errors.append(f"{label} contains unknown spell {ref}")
+                if pinned:
+                    errors.append(f"{label} references unavailable spell {ref} from source {pinned}")
+                else:
+                    errors.append(f"{label} contains unknown spell {ref}")
                 continue
             families = set(spell["class_refs"])
             if class_ref not in families and not families & set(lists):
@@ -932,6 +1023,8 @@ class Dnd2024SpellSelection:
         raw_grants: Any,
         character: Mapping[str, Any] | None,
         requirements: Mapping[str, Any],
+        *,
+        spell_sources: Mapping[str, str] | None = None,
     ) -> tuple[dict[str, dict[str, Any]], list[str]]:
         """Validate the chosen spells of every grant slot the character owns.
 
@@ -945,6 +1038,7 @@ class Dnd2024SpellSelection:
             for slot in self.grant_slots(int(requirements["level"]), character)
         }
         errors: list[str] = []
+        sources = spell_sources or {}
         if raw_grants is None:
             parsed: dict[str, dict[str, Any]] = {}
         elif not isinstance(raw_grants, Mapping):
@@ -975,9 +1069,13 @@ class Dnd2024SpellSelection:
                 school = str(slot.get("school") or "")
                 minimum_level = int(slot.get("min_level") or 0)
                 for ref in refs:
-                    spell = self.catalog.get(ref)
+                    pinned = str(sources.get(ref) or "")
+                    spell = self.catalog.get(ref, source=pinned)
                     if spell is None:
-                        errors.append(f"spell grant {key} contains unknown spell {ref}")
+                        if pinned:
+                            errors.append(f"spell grant {key} references unavailable spell {ref} from source {pinned}")
+                        else:
+                            errors.append(f"spell grant {key} contains unknown spell {ref}")
                         continue
                     if not set(spell["class_refs"]) & allowed:
                         errors.append(
@@ -1066,6 +1164,8 @@ class Dnd2024SpellSelection:
         character: Mapping[str, Any] | None,
         requirements: Mapping[str, Any],
         spellbook: list[str],
+        *,
+        spell_sources: Mapping[str, str] | None = None,
     ) -> tuple[dict[str, dict[str, Any]], list[str]]:
         """Validate the spells held in the character's free-cast slots.
 
@@ -1109,7 +1209,9 @@ class Dnd2024SpellSelection:
                     if ref != slot["spell_ref"]:
                         errors.append(f"free cast slot {slot_id} is not a player choice")
                     continue
-                problem = self._free_cast_ref_error(slot, ref, spellbook)
+                problem = self._free_cast_ref_error(
+                    slot, ref, spellbook, spell_sources=spell_sources,
+                )
                 if problem:
                     errors.append(problem)
                     continue
@@ -1134,12 +1236,17 @@ class Dnd2024SpellSelection:
         slot: Mapping[str, Any],
         ref: str,
         spellbook: list[str],
+        *,
+        spell_sources: Mapping[str, str] | None = None,
     ) -> str:
         """Why ``ref`` may not fill ``slot``; empty when it may."""
 
         slot_id = slot["slot_id"]
-        spell = self.catalog.get(ref)
+        pinned = str((spell_sources or {}).get(ref) or "")
+        spell = self.catalog.get(ref, source=pinned)
         if spell is None:
+            if pinned:
+                return f"free cast slot {slot_id} references unavailable spell {ref} from source {pinned}"
             return f"free cast slot {slot_id} contains unknown spell {ref}"
         if int(spell["level"]) != int(slot["spell_level"]):
             return f"{ref} is not a level {slot['spell_level']} spell"

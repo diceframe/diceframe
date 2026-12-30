@@ -24,7 +24,7 @@ from src.rulesets.builtin import (
     default_module_runtime_requirement,
 )
 from src.rulesets.registry import RulesetRuntimeRegistry
-from src.webui import rule_loading
+from src.webui import content_sources, rule_loading
 from src.webui.services import (
     adventure_rewards,
     adventure_runtime,
@@ -157,6 +157,63 @@ class ContentCreatorDomainBundle:
     content_recovery: ContentRecoveryService
 
 
+def _module_composition_provider(plugin_host: Any, ruleset_registry: Any) -> Callable[..., Any]:
+    from src.rulesets.dnd2024.content.catalog import (
+        core_catalog_sources, core_spell_catalog_source, validate_composed_catalog_records,
+    )
+    from src.webui.services.module_composition import ModuleCompositionContext, build_composition_provider
+    default_rt = str(default_module_runtime_requirement().get("id") or "")
+
+    def provider(manifest: dict[str, Any], directory: Path | None) -> tuple[list[str], dict[str, Any]]:
+        installed = tuple(getattr(plugin_host, "plugins", {}).values()) if plugin_host is not None else ()
+        ctx = ModuleCompositionContext(
+            installed_plugins=installed, ruleset_registry=ruleset_registry,
+            core_sources_provider=(
+                (lambda rt: [*core_catalog_sources(), core_spell_catalog_source()] if rt == default_rt else ())
+            ),
+            post_validate_provider=lambda rt: validate_composed_catalog_records if rt == default_rt else None,
+            default_runtime_requirement=default_module_runtime_requirement,
+        )
+        return build_composition_provider(ctx)(manifest, directory)
+    return provider
+
+
+def _composed_core_sources_provider(plugin_host: Any, ruleset_registry: Any) -> Callable[[Any], list[Any]]:
+    from src.rulesets.dnd2024.content.catalog import core_catalog_sources
+
+    def provider(_instance: Any) -> list[Any]:
+        runtimes = tuple(getattr(plugin_host, "plugins", {}).values()) if plugin_host is not None else ()
+        core = content_sources.composed_catalog_sources(runtimes, ruleset_registry=ruleset_registry)[1]
+        return list(core) if core is not None else list(core_catalog_sources())
+    return provider
+
+
+def _attach_composed_core_sources(registry: Any, provider: Any) -> None:
+    for rt_id in registry.runtime_ids():
+        setter = getattr(registry.get(rt_id), "set_composed_core_sources", None)
+        if callable(setter):
+            setter(provider)
+
+
+def _spell_bundle_provider(plugin_host: Any, ruleset_registry: Any) -> Any:
+    from src.rulesets.dnd2024.content.composed_bundle import make_dnd_bundle_provider
+
+    return make_dnd_bundle_provider(
+        lambda: tuple(getattr(plugin_host, "plugins", {}).values()) if plugin_host is not None else (),
+        lambda runtimes, *, ruleset_registry=None: content_sources.build_composed_dnd_sources(
+            runtimes, ruleset_registry=ruleset_registry, raise_on_composition_failure=True,
+        ),
+        ruleset_registry,
+    )
+
+
+def _attach_spell_bundle_provider(registry: Any, provider: Any) -> None:
+    for rt_id in registry.runtime_ids():
+        setter = getattr(registry.get(rt_id), "set_spell_bundle_provider", None)
+        if callable(setter):
+            setter(provider)
+
+
 def assemble_content_creator_domain(
     deps: ContentCreatorDomainDependencies,
 ) -> ContentCreatorDomainBundle:
@@ -210,10 +267,16 @@ def assemble_content_creator_domain(
     if deps.module_content_sources is not None:
         ruleset_registry.set_module_content_sources(deps.module_content_sources)
     handler_registry = getattr(deps.handler, "ruleset_registry", None)
+    core_sources_provider = _composed_core_sources_provider(deps.plugin_host, ruleset_registry)
+    _attach_composed_core_sources(ruleset_registry, core_sources_provider)
+    spell_provider = _spell_bundle_provider(deps.plugin_host, ruleset_registry)
+    _attach_spell_bundle_provider(ruleset_registry, spell_provider)
     if handler_registry is not None and handler_registry is not ruleset_registry:
         handler_registry.set_adventure_resolver(adventure_resolver)
         if deps.module_content_sources is not None:
             handler_registry.set_module_content_sources(deps.module_content_sources)
+        _attach_composed_core_sources(handler_registry, core_sources_provider)
+        _attach_spell_bundle_provider(handler_registry, spell_provider)
 
     lorebook_deps = lorebooks.LorebookDependencies(
         lorebook=deps.lorebook,
@@ -325,6 +388,7 @@ def assemble_content_creator_domain(
         list_marketplace_plugins=(
             deps.plugin_host.marketplace_plugins if deps.plugin_host is not None else None
         ),
+        composition_provider=_module_composition_provider(deps.plugin_host, ruleset_registry),
     )
 
     def _default_creator_package_checker(payload: bytes) -> list[str]:

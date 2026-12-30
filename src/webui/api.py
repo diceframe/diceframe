@@ -36,6 +36,7 @@ from src.rulesets.builtin import (
 from src.rulesets.plugin_runtime_source import PluginRulesetRuntimeSource
 from src.rulesets.registry import RulesetRuntimeRegistry
 from src.webui import content_sources, rule_loading
+from src.webui.generation_api import GenerationApiMixin
 from src.webui.gm_review_api import GmReviewApiMixin
 from src.webui.rest_api import RestApiMixin
 from src.webui.services import adventures, character_cards, characters, content_pack_maps, game_queries, generation, kp_questions, lorebooks, maps, turns, worlds, rules, ruleset_advancement, ruleset_builder, ruleset_gameplay, ruleset_rest, plugins, modules, tunnel, assistant, legal
@@ -103,7 +104,7 @@ def _ruleset_tool_builders() -> dict[str, Any]:
     return {"core:dnd2024": dnd2024_tools}
 
 
-class WebAPI(RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
+class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
     """WebUI 数据接口，供前端页面调用。
 
     方法签名保持简单，便于通过 HTTP/WebSocket 暴露。
@@ -3280,14 +3281,16 @@ class WebAPI(RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
     def _sync_module_catalogs(self) -> None:
         if self._plugins is None:
             return
-        self._dnd_module_catalogs = content_sources.load_module_catalogs(self._plugins.plugins.values())
+        self._dnd_module_catalogs, self._composed_core_catalogs = content_sources.composed_catalog_sources(
+            self._plugins.plugins.values(), ruleset_registry=self._ruleset_registry,
+        )
 
     def module_catalog(self) -> Any:
         """DNDMOD-04：合并的模块内容目录（每次调用前同步）。"""
 
         self._sync_plugin_adventure_sources()
         self._sync_module_catalogs()
-        return content_sources.module_catalog(self._dnd_module_catalogs)
+        return content_sources.module_catalog(self._dnd_module_catalogs, getattr(self, "_composed_core_catalogs", None))
 
     def module_content_sources(self, instance: Any = None) -> list[tuple[str, Any]]:
         """FIX-03 §5.1：模组 catalog 来源链，绑定冒险所属模块优先。"""
@@ -3535,39 +3538,6 @@ class WebAPI(RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
             api_key,
             proxy_url,
             api_format,
-        )
-
-    async def generate_world(self, prompt: str, rule_id: str = "", language: str = "") -> dict[str, Any]:
-        return await generation.generate_world(
-            self._generation_dependencies,
-            prompt,
-            rule_id,
-            language,
-        )
-
-    async def generate_rule(self, prompt: str, source_rule_id: str = "", language: str = "") -> dict[str, Any]:
-        return await generation.generate_rule(
-            self._generation_dependencies,
-            prompt,
-            source_rule_id,
-            language,
-        )
-
-    async def generate_character(self, prompt: str, game_key: str = "", rule_id: str = "", language: str = "") -> dict[str, Any]:
-        return await generation.generate_character(
-            self._generation_dependencies,
-            prompt,
-            game_key,
-            rule_id,
-            language,
-        )
-
-    async def generate_text(self, prompt: str, system_hint: str = "", language: str = "") -> dict[str, Any]:
-        return await generation.generate_text(
-            self._generation_dependencies,
-            prompt,
-            system_hint,
-            language,
         )
 
     # ---- 内存 ----

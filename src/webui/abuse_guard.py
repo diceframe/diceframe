@@ -103,6 +103,7 @@ _WORKBENCH_PATH = re.compile(r"^/api/rules/[^/]+/workbench/(?:plan|commit|sheet)
 _AI_EXACT_PATHS = frozenset({
     "/api/generate-world",
     "/api/generate-rule",
+    "/api/rules/ai-draft",
     "/api/generate-character",
     "/api/generate-text",
     "/api/image-prompts/optimize",

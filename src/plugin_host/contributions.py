@@ -18,11 +18,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping
 
+from src.content_modules.composition_manifest import parse_definition_patch_contribution
+from src.content_modules.composition_types import SpecError
 from src.content_modules.custom_kinds import (
     normalize_relative_content_directory,
     validate_content_contribution,
 )
 from .mechanics_manifest import validate_mechanics_contribution
+from .requirements import parse_ruleset_requirements
 from .support import plugin_type_descriptor
 from .views.manifest import (
     VIEWS_CONTRIBUTION_KIND,
@@ -48,7 +51,7 @@ NEAR_MISS_MANIFEST_KEYS = frozenset({
     "views",
 })
 
-EXPLICIT_CONTENT_PACK_KINDS = frozenset({"mechanics", "views", "content"})
+EXPLICIT_CONTENT_PACK_KINDS = frozenset({"mechanics", "views", "content", "definition_patch"})
 LEGACY_PLUGIN_TYPE_KINDS: Mapping[str, tuple[str, ...]] = {
     "content-pack": ("content",),
     "theme": ("theme",),
@@ -96,6 +99,13 @@ CONTRIBUTION_TYPES: dict[str, ContributionTypeDescriptor] = {
         owner="content_module",
         inferred_permissions=_legacy_permissions("content-pack"),
         validator="content_kinds",
+    ),
+    "definition_patch": ContributionTypeDescriptor(
+        kind="definition_patch",
+        trust_tier="static",
+        owner="content_module",
+        inferred_permissions=(),
+        validator="definition_patches",
     ),
     "adventures": ContributionTypeDescriptor(
         kind="adventures",
@@ -379,6 +389,21 @@ def _validate_explicit(
         entry_blockers: tuple[str, ...] = ()
         if descriptor.validator == "mechanics_manifest":
             entry_blockers = validate_mechanics_contribution(entry, directory=directory)
+        elif descriptor.validator == "definition_patches":
+            try:
+                parsed_patches = parse_definition_patch_contribution(
+                    entry, package_id=str(manifest.get("id") or ""),
+                )
+                req_by_id = {
+                    str(item["id"]): item for item in parse_ruleset_requirements(manifest)
+                }
+                for patch in parsed_patches:
+                    matching = req_by_id.get(patch.target.runtime_id)
+                    if matching is None or patch.target.minimum_runtime_version < int(matching.get("minimum_version", 1)):
+                        entry_blockers = (f"definition_target_not_required:{patch.target.runtime_id}",)
+                        break
+            except (SpecError, ValueError) as exc:
+                entry_blockers = (str(getattr(exc, "token", "") or exc),)
         elif descriptor.validator == "views_manifest" and kind == VIEWS_CONTRIBUTION_KIND:
             entry_blockers = validate_views_contribution(
                 entry,
@@ -394,6 +419,7 @@ def _validate_explicit(
                 directory=directory,
                 seen_content_kinds=frozenset(seen_content_kinds),
                 seen_directories=frozenset(seen_content_directories),
+                manifest=manifest,
             )
             entry_blockers = tuple(content_blockers)
             raw_content_kind = entry.get("content_kind")

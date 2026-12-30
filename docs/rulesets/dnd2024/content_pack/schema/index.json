@@ -43,6 +43,7 @@
   "kinds": {
     "class": {
       "base_allowed": false,
+      "composition": null,
       "enums": {},
       "keys": [],
       "kind_namespace": "core:dnd2024:class",
@@ -57,6 +58,7 @@
     },
     "class_extension": {
       "base_allowed": false,
+      "composition": null,
       "enums": {},
       "keys": [],
       "kind_namespace": "core:dnd2024:class_extension",
@@ -71,6 +73,19 @@
     },
     "encounter_profile": {
       "base_allowed": false,
+      "composition": {
+        "allow_tombstone": false,
+        "patch_fields": [
+          "description",
+          "difficulty",
+          "enemies",
+          "name"
+        ],
+        "patch_operations": [
+          "set",
+          "unset"
+        ]
+      },
       "enums": {
         "difficulty": [
           "challenging",
@@ -104,6 +119,18 @@
     },
     "event_table": {
       "base_allowed": false,
+      "composition": {
+        "allow_tombstone": false,
+        "patch_fields": [
+          "environments",
+          "name",
+          "tiers"
+        ],
+        "patch_operations": [
+          "set",
+          "unset"
+        ]
+      },
       "enums": {},
       "keys": [
         "environments",
@@ -127,6 +154,7 @@
     },
     "feature": {
       "base_allowed": false,
+      "composition": null,
       "enums": {},
       "keys": [],
       "kind_namespace": "core:dnd2024:feature",
@@ -141,6 +169,7 @@
     },
     "hazard": {
       "base_allowed": false,
+      "composition": null,
       "enums": {},
       "keys": [],
       "kind_namespace": "core:dnd2024:hazard",
@@ -155,6 +184,19 @@
     },
     "item": {
       "base_allowed": false,
+      "composition": {
+        "allow_tombstone": false,
+        "patch_fields": [
+          "category",
+          "description",
+          "name",
+          "ruleset_item_ref"
+        ],
+        "patch_operations": [
+          "set",
+          "unset"
+        ]
+      },
       "enums": {
         "category": [
           "consumable",
@@ -188,6 +230,45 @@
     },
     "monster": {
       "base_allowed": true,
+      "composition": {
+        "allow_tombstone": false,
+        "patch_fields": [
+          "abilities",
+          "ability_rules",
+          "actions",
+          "armor_class",
+          "attacks",
+          "condition_immunities",
+          "cr",
+          "creature_type",
+          "description",
+          "hit_dice",
+          "hp",
+          "immune_damage_types",
+          "languages",
+          "legendary_action_uses",
+          "legendary_actions",
+          "name",
+          "passive_perception",
+          "proficiency_bonus",
+          "reactions",
+          "resist_damage_types",
+          "saving_throws",
+          "senses",
+          "size",
+          "skills",
+          "speed",
+          "speeds",
+          "subtype",
+          "traits",
+          "vulnerable_damage_types",
+          "xp"
+        ],
+        "patch_operations": [
+          "set",
+          "unset"
+        ]
+      },
       "enums": {
         "creature_type": [
           "aberration",
@@ -303,6 +384,45 @@
     },
     "npc_statblock": {
       "base_allowed": true,
+      "composition": {
+        "allow_tombstone": false,
+        "patch_fields": [
+          "abilities",
+          "ability_rules",
+          "actions",
+          "armor_class",
+          "attacks",
+          "condition_immunities",
+          "cr",
+          "creature_type",
+          "description",
+          "hit_dice",
+          "hp",
+          "immune_damage_types",
+          "languages",
+          "legendary_action_uses",
+          "legendary_actions",
+          "name",
+          "passive_perception",
+          "proficiency_bonus",
+          "reactions",
+          "resist_damage_types",
+          "saving_throws",
+          "senses",
+          "size",
+          "skills",
+          "speed",
+          "speeds",
+          "subtype",
+          "traits",
+          "vulnerable_damage_types",
+          "xp"
+        ],
+        "patch_operations": [
+          "set",
+          "unset"
+        ]
+      },
       "enums": {
         "creature_type": [
           "aberration",
@@ -418,6 +538,7 @@
     },
     "reward": {
       "base_allowed": false,
+      "composition": null,
       "enums": {},
       "keys": [],
       "kind_namespace": "core:dnd2024:reward",
@@ -432,20 +553,89 @@
     },
     "spell": {
       "base_allowed": false,
-      "enums": {},
-      "keys": [],
+      "composition": {
+        "allow_tombstone": false,
+        "patch_fields": [
+          "casting_time",
+          "class_refs",
+          "components",
+          "concentration",
+          "description",
+          "duration",
+          "effect",
+          "level",
+          "material_consumed",
+          "material_cost_specified",
+          "material_text",
+          "name",
+          "range",
+          "ritual",
+          "school"
+        ],
+        "patch_operations": [
+          "set",
+          "unset"
+        ]
+      },
+      "enums": {
+        "school": [
+          "abjuration",
+          "conjuration",
+          "divination",
+          "enchantment",
+          "evocation",
+          "illusion",
+          "necromancy",
+          "transmutation"
+        ]
+      },
+      "keys": [
+        "casting_time",
+        "class_refs",
+        "components",
+        "concentration",
+        "description",
+        "duration",
+        "effect",
+        "id",
+        "level",
+        "material_consumed",
+        "material_cost_specified",
+        "material_text",
+        "name",
+        "range",
+        "ritual",
+        "school",
+        "source_ref"
+      ],
       "kind_namespace": "core:dnd2024:spell",
       "owner_runtime": "core:dnd2024",
-      "record_id_field": "",
-      "required_keys": [],
-      "schema": null,
+      "record_id_field": "id",
+      "required_keys": [
+        "casting_time",
+        "class_refs",
+        "components",
+        "concentration",
+        "duration",
+        "id",
+        "level",
+        "material_consumed",
+        "material_cost_specified",
+        "name",
+        "range",
+        "ritual",
+        "school",
+        "source_ref"
+      ],
+      "schema": "spell.schema.json",
       "schema_version": 1,
-      "support_level": "declared_only",
-      "validator": null,
+      "support_level": "supported",
+      "validator": "src.rulesets.dnd2024.content.contracts.validate_spell_record",
       "variant": null
     },
     "trap": {
       "base_allowed": false,
+      "composition": null,
       "enums": {},
       "keys": [],
       "kind_namespace": "core:dnd2024:trap",

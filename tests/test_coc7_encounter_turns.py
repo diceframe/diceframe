@@ -678,3 +678,40 @@ def test_non_gm_encounter_log_redaction_and_multi_hazard_reveal():
     assert "action_points_remaining" not in p_chase["log"][0]
     assert "2" in p_chase["hazards"] and "3" in p_chase["hazards"]
     assert "6" not in p_chase["hazards"]
+
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["combat", "chase"])
+async def test_restarting_active_encounter_preserves_state(kind):
+    inst, rt = _make_inst()
+    participants = [
+        {"actor_id": "player_fast", "role": "quarry", "position": 2},
+        {"actor_id": "hound", "role": "pursuer", "position": 0},
+    ]
+    url = "/api/games/coc7-enc-test/coc7/encounter?user=gm_owner"
+
+    async with TestClient(TestServer(_make_app(inst))) as client:
+        async def start():
+            return await client.post(url, json={
+                "action": f"{kind}_start", "payload": {"participants": participants},
+            })
+
+        started = await start()
+        assert started.status == 200
+        if kind == "combat":
+            moved = rt.declare_melee(inst, attacker_id="player_fast", defender_id="hound", attacker_roll=20)
+            assert moved["awaiting_defense"]
+        else:
+            moved = rt.move_chase(inst, actor_id="player_fast", steps=1)
+            assert moved["new_position"] == 3
+        before = rt.gameplay_view(inst, viewer_is_gm=True)[kind]
+
+        duplicate = await start()
+        assert duplicate.status == 409
+        assert (await duplicate.json())["error_code"] == "encounter_already_active"
+        assert rt.gameplay_view(inst, viewer_is_gm=True)[kind] == before
+
+        ended = await client.post(url, json={"action": f"{kind}_end"})
+        assert ended.status == 200
+        assert (await start()).status == 200

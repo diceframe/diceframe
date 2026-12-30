@@ -16,6 +16,7 @@ const PEEK_ONLY_PATTERNS: RegExp[] = [
 // reviews) and must not invalidate cached GET responses.
 const READ_ONLY_MUTATION_PATTERNS: RegExp[] = [
   /^\/games\/[^/?#]+\/sse-ticket(?:\?|$)/,
+  /^\/rules\/ai-draft(?:\?|$)/,
   /^\/content-review\/(?:preview|review)(?:\?|$)/,
   /^\/content\/import\/preview(?:\?|$)/,
   /^\/lorebooks\/(?:import\/preview|activation-preview)(?:\?|$)/,

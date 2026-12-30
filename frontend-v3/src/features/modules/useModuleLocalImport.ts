@@ -2,11 +2,13 @@ import { computed, ref, shallowRef, watch } from 'vue'
 import { modulesFeatureApi } from './api'
 import { errorMessage } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
+import { useModuleEnable } from './useModuleEnable'
 import { useToastStore } from '@/stores/useToastStore'
 
 export function useModuleLocalImport(options: { onImported: () => Promise<void> | void }) {
   const { t } = useAppLocale()
   const toast = useToastStore()
+  const enableModule = useModuleEnable()
   const importOpen = ref(false)
   const importFile = shallowRef<File | null>(null)
   const importPreview = ref<{ blockers: string[]; warnings: string[] } | null>(null)
@@ -64,7 +66,7 @@ export function useModuleLocalImport(options: { onImported: () => Promise<void> 
       previewForSeq = 0
       if (res.id && res.enabled === false) {
         const enableNow = await toast.confirm({ title: res.name || res.id, content: t('modInstallEnablePrompt', { name: res.name || res.id }) })
-        if (enableNow) await modulesFeatureApi.enable(res.id)
+        if (enableNow) await enableModule(res.id)
       }
       toast.success(t('importSuccess'))
       await options.onImported()

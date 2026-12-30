@@ -28,12 +28,14 @@ import { errorMessage, peekApiCache } from '@/api/client'
 import { usePageRefresh } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
 import { useInstallTaskStore } from '@/stores/useInstallTaskStore'
+import { useModuleEnable } from './useModuleEnable'
 import { useToastStore } from '@/stores/useToastStore'
 
 const route = useRoute()
 const router = useRouter()
 const { locale, t } = useAppLocale()
 const toast = useToastStore()
+const enableModule = useModuleEnable()
 const installTasks = useInstallTaskStore()
 
 const cachedInstalled = peekApiCache<{ modules?: ModuleSummary[] }>('/modules')
@@ -226,7 +228,7 @@ async function installOrUpdate(item: ModuleMarketItem) {
       if (res.enabled === false) {
         const enableNow = await toast.confirm({ title: item.name, content: t('modInstallEnablePrompt', { name: item.name }) })
         if (enableNow) {
-          await modulesFeatureApi.enable(item.id)
+          await enableModule(item.id)
           await loadAll()
         }
       }
