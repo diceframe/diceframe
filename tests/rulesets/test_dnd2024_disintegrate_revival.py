@@ -281,6 +281,20 @@ def test_real_disintegrate_cast_dusts_lethal_target_not_survivor() -> None:
     assert enemy2["hp"] > 0 and "revival_forbidden" not in enemy2
 
 
+def test_ignored_dusting_event_preserves_a_surviving_players_items() -> None:
+    engine, instance = _start_combat(rich_ally=True)
+    before = deepcopy(instance.get_character_sheet("ally"))
+
+    _apply_events(engine, instance, _dust_events(damage=1))
+
+    canonical = _canonical(instance, "ally")
+    assert canonical["resources"]["hp"] > 0
+    assert "revival_forbidden" not in canonical
+    after = instance.get_character_sheet("ally")
+    assert after["inventory"] == before["inventory"]
+    assert after["equipment"] == before["equipment"]
+
+
 def test_player_dust_kills_immediately_strips_nonmagical_items_no_corpse() -> None:
     engine, instance = _start_combat(rich_ally=True)
     # Attune to a magic item to verify attunement is also ended on dust-death.

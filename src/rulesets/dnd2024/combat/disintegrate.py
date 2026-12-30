@@ -124,6 +124,16 @@ def _ban_record() -> dict[str, Any]:
     }
 
 
+def is_disintegrated(character: Mapping[str, Any]) -> bool:
+    conditions = character.get("conditions")
+    dead = conditions.get("dead") if isinstance(conditions, Mapping) else None
+    return (
+        isinstance(dead, Mapping)
+        and dead.get("source") == REVIVE_BAN_SOURCE
+        and REVIVAL_FORBIDDEN_KEY in character
+    )
+
+
 def reduce_disintegrated(
     snapshot: dict[str, Any], event: Mapping[str, Any], *,
     conditions_of: Any = None,
@@ -160,11 +170,7 @@ def reduce_disintegrated(
     if int(resources.get("hp", 0) or 0) > 0:
         return
     conditions = character.setdefault("conditions", {})
-    if (
-        isinstance(conditions.get("dead"), Mapping)
-        and conditions["dead"].get("source") == REVIVE_BAN_SOURCE
-        and REVIVAL_FORBIDDEN_KEY in character
-    ):
+    if is_disintegrated(character):
         return
     resources["hp"] = 0
     for code in ("unconscious", "death_saves", "stable"):
@@ -255,6 +261,7 @@ __all__ = [
     "REVIVAL_FORBIDDEN_ERROR",
     "REVIVAL_FORBIDDEN_KEY",
     "disintegration_cast_events",
+    "is_disintegrated",
     "is_magic_item_row",
     "reduce_disintegrated",
     "revival_forbidden_refusal",

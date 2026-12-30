@@ -50,7 +50,7 @@ from src.rulesets.dnd2024.combat.action_adapter import (
 from src.rulesets.dnd2024.combat.catalog import Dnd2024CombatCatalog
 from src.rulesets.dnd2024.combat.check_modes import condition_flags
 from src.rulesets.dnd2024.combat.disintegrate import (
-    DISINTEGRATED_EVENT, reduce_disintegrated, revival_forbidden_refusal,
+    DISINTEGRATED_EVENT, is_disintegrated, reduce_disintegrated, revival_forbidden_refusal,
     strip_nonmagical_items,
 )
 from src.rulesets.dnd2024.combat.revive_window import revive_remains_refusal, revive_window_refusal
@@ -1138,7 +1138,7 @@ class Dnd2024ExplorationEngine:
                 apply_live_item_events(
                     sheet, batch.get("events") or [], f"player:{uid}",
                 )
-                if f"player:{uid}" in dust_actor_ids:
+                if f"player:{uid}" in dust_actor_ids and is_disintegrated(canonical):
                     strip_nonmagical_items(sheet, self.bundle)
                     self._reconciler().reconcile(sheet, frozenset({"equipment"}))
                 sync_health_display(sheet, canonical)
