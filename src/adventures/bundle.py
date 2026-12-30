@@ -374,16 +374,38 @@ class AdventureBundleLoader:
     @staticmethod
     def _validate_local_references(entities: dict[str, dict[str, dict[str, Any]]]) -> None:
         """Opt-in self-contained imported packages never fall back to another source."""
+        embedded_presets = {
+            str(preset.get("id") or "")
+            for catalog in entities.get("encounter_catalog", {}).values()
+            if isinstance(catalog, dict)
+            for preset in (catalog.get("presets") or [])
+            if isinstance(preset, dict) and str(preset.get("id") or "")
+        }
+        embedded_profiles = set(entities.get("encounter_profile", {}).keys())
         for adventure in entities.get("adventure", {}).values():
             for node in adventure.get("nodes", []):
-                references = [("scene", node.get("scene_ref")), ("encounter_catalog", node.get("encounter_ref"))]
-                references.extend(("npc", ref) for ref in node.get("npc_refs", []))
-                for expected, ref in references:
-                    if not ref:
+                scene_ref = node.get("scene_ref")
+                if scene_ref:
+                    kind, _, identity = str(scene_ref).partition(":")
+                    if kind != "scene" or identity not in entities.get("scene", {}):
+                        raise AdventureBundleError(f"unresolved local reference: {scene_ref}")
+                encounter_ref = node.get("encounter_ref")
+                if encounter_ref:
+                    kind, _, identity = str(encounter_ref).partition(":")
+                    if kind == "encounter_catalog":
+                        ok = identity in entities.get("encounter_catalog", {})
+                    elif kind == "encounter_profile":
+                        ok = identity in embedded_profiles or identity in embedded_presets
+                    else:
+                        ok = False
+                    if not ok:
+                        raise AdventureBundleError(f"unresolved local reference: {encounter_ref}")
+                for npc_ref in node.get("npc_refs", []):
+                    if not npc_ref:
                         continue
-                    kind, _, identity = str(ref).partition(":")
-                    if kind != expected or identity not in entities.get(kind, {}):
-                        raise AdventureBundleError(f"unresolved local reference: {ref}")
+                    kind, _, identity = str(npc_ref).partition(":")
+                    if kind != "npc" or identity not in entities.get("npc", {}):
+                        raise AdventureBundleError(f"unresolved local reference: {npc_ref}")
 
     @staticmethod
     def _locale(manifest: AdventureBundleManifest, requested: str) -> str:

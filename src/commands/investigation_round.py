@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 from typing import Any
 
 from src.commands.state_recap import item_counts
@@ -13,9 +14,19 @@ from src.engine.check_resolution import (
 )
 from src.engine.investigation_projection import validate_keeper_candidate_grants
 from src.engine.module_state import read_module_state
-from src.engine.modules import checks, investigation, npc_schedules, party_splits, progression_state, puzzles
+from src.engine.modules import (
+    checks,
+    investigation,
+    npc_schedules,
+    party_splits,
+    perception,
+    progression_state,
+    puzzles,
+)
 from src.engine.world.contracts import clock_minutes
 from src.localization.messages import t
+
+logger = logging.getLogger("trpg")
 
 
 def _reserved(game: Any) -> set[tuple[str, str]]:
@@ -46,19 +57,82 @@ def keeper_context(game: Any) -> dict:
     reserved = _reserved(game)
     refs = []
     for iid, item in slot.get("catalog", {}).items():
+        title = str(item.get("title") or iid)[:80]
+        source_location = str(item.get("source_location") or "")[:80]
         for fid, facet in item.get("facets", {}).items():
             if (iid, fid) in reserved:
                 continue
-            refs.append([iid, fid, str(item.get("source_location") or "")[:80],
-                         facet.get("required_action_tag", ""), facet.get("required_skill", "")])
+            entry: dict[str, Any] = {
+                "item_id": iid,
+                "facet_id": fid,
+                "title": title,
+                "label": str(facet.get("label") or fid)[:80],
+                "source_location": source_location,
+            }
+            if facet.get("required_action_tag"):
+                entry["required_action_tag"] = str(facet["required_action_tag"])[:64]
+            if facet.get("required_skill"):
+                entry["required_skill"] = str(facet["required_skill"])[:64]
+            if facet.get("required_difficulty"):
+                entry["required_difficulty"] = str(facet["required_difficulty"])[:32]
+            if facet.get("prerequisite_facets"):
+                entry["prerequisite_facets"] = [
+                    str(prereq)[:128] for prereq in list(facet["prerequisite_facets"])[:8]
+                ]
+            if facet.get("blocked_after_minute") is not None:
+                entry["blocked_after_minute"] = facet["blocked_after_minute"]
+            refs.append(entry)
     facts = [[g.get("recipient_uid") or "*", g["item_id"], g["facet_id"],
               str(g.get("snapshot_title") or "")[:100]] for g in slot.get("grants", [])[-16:]]
-    locks = [[p["title"][:100], p["status"]] for p in puzzles.project_for_viewer(game)["puzzles"][-12:]]
-    info = {"held": facts, "puzzles": locks}
+    locks = [
+        {
+            "puzzle_id": str(p.get("puzzle_id") or "")[:64],
+            "title": str(p.get("title") or "")[:100],
+            "prompt": str(p.get("prompt") or "")[:200],
+            "status": str(p.get("status") or "active"),
+        }
+        for p in puzzles.project_for_viewer(game, viewer_is_gm=True)["puzzles"][-12:]
+    ]
+    info: dict[str, Any] = {"held": facts, "puzzles": locks}
     schedule = npc_schedules.project_for_gm(game)
     if schedule["agendas"]:
-        info["agendas"] = [[r["npc_id"], r["location"], r["status"], r["action_label"]]
-                           for r in list(schedule["agendas"].values())[:12]]
+        info["agendas"] = [
+            {
+                "agenda_id": str(r.get("agenda_id") or "")[:64],
+                "npc_id": str(r.get("npc_id") or "")[:64],
+                "location": str(r.get("location") or "")[:80],
+                "start_minute": r.get("start_minute"),
+                "end_minute": r.get("end_minute"),
+                "status": str(r.get("status") or ""),
+                "action_label": str(r.get("action_label") or "")[:120],
+            }
+            for r in list(schedule["agendas"].values())[:12]
+        ]
+    if schedule.get("traces"):
+        info["agenda_traces"] = [
+            {
+                "agenda_id": str(tr.get("agenda_id") or "")[:64],
+                "npc_id": str(tr.get("npc_id") or "")[:64],
+                "location": str(tr.get("location") or "")[:80],
+                "minute": tr.get("minute"),
+                "kind": str(tr.get("kind") or ""),
+                "text": str(tr.get("text") or "")[:120],
+            }
+            for tr in schedule["traces"][-12:]
+            if isinstance(tr, dict)
+        ]
+    perc = perception.project_for_viewer(game, "", viewer_is_gm=True)
+    if perc.get("overlays"):
+        info["perception_overlays"] = [
+            {
+                "actor_uid": str(ov.get("actor_uid") or "")[:64],
+                "kind": str(ov.get("kind") or "")[:40],
+                "distorted_text": str(ov.get("distorted_text") or "")[:160],
+                "reality_anchor": str(ov.get("reality_anchor") or "")[:160],
+            }
+            for ov in perc["overlays"][-12:]
+            if isinstance(ov, dict)
+        ]
     if refs:
         info["catalog"] = refs[:32]
     if len(getattr(game, "players", {})) > 1:
@@ -159,12 +233,28 @@ def _reveal(
             game, uid, item, facet, f"{iid}:{fid}", action_id, results, round_number=round_number,
         )
         if not ref:
+            logger.warning(
+                "Investigation reveal rejected (check not satisfied): game=%s uid=%s item=%s facet=%s",
+                getattr(game, "game_key", ""), uid, iid, fid,
+            )
             return
+    raw_tag = row.get("action_tag")
+    if isinstance(raw_tag, str) and raw_tag.strip():
+        action_tag = raw_tag.strip()
+    elif isinstance(action.get("action_tag"), str) and str(action["action_tag"]).strip():
+        action_tag = str(action["action_tag"]).strip()
+    else:
+        action_tag = str(action.get("target_text") or "").strip()
     cid = ref["check_id"] if ref else ""
-    validate_keeper_candidate_grants(game, [{
+    outcome = validate_keeper_candidate_grants(game, [{
         "item_id": iid, "facet_id": fid, "recipient_uid": uid, "check_id": cid,
-        "source_action_id": action_id, "action_tag": str(action.get("target_text") or ""),
+        "source_action_id": action_id, "action_tag": action_tag,
     }], resolutions_by_check_id={cid: ref} if ref else {})
+    if outcome.get("rejected"):
+        logger.warning(
+            "Investigation reveal rejected: game=%s uid=%s item=%s facet=%s rejected=%s",
+            getattr(game, "game_key", ""), uid, iid, fid, outcome["rejected"],
+        )
 
 
 def _puzzle(game: Any, row: dict, title: str, quote: str) -> None:

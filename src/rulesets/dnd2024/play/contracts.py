@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -72,13 +73,20 @@ def v2_encounter_instance_id(adventure_id: str, node_id: str) -> str:
 
 
 def resolve_v2_encounter_access(
-    instance: Any, adventure: Any, progress: Any,
+    instance: Any,
+    adventure: Any,
+    progress: Any,
+    *,
+    bundle: Any = None,
+    encounter_catalogs: Mapping[str, Any] | None = None,
 ) -> EncounterAccess:
     """FIX-04 §6.9：从 Adventure v2 进度推导剧情遭遇访问权。
 
-    v2 的权威提示是**当前 active 节点**声明的 ``encounter_ref``（
-    ``encounter_profile:<id>``）；预设立即 ``_preset`` 能查到的 canonical id。
-    没有 active 遭遇的节点时返回 ``blocked()``（自由玩/沙盒由调用方另行决定）。
+    v2 的权威提示是**当前 active 节点**声明的 ``encounter_ref``：
+    - ``encounter_profile:<preset_id>``：直接映射到预设 id；
+    - ``encounter_catalog:<catalog_id>``：在包内嵌 ``encounter_catalog`` 中定位
+      唯一预设（若缺失、未传入 bundle 或存在多个预设则返回 ``unprepared=True``，
+      由调用方提示未准备妥当而非静默忽略或猜测）。
 
     结算状态与 v1 同一套约定：该 encounter instance 出现在 combat（ended）或
     history 里 → resolved；正在进行 → active；否则 pending。
@@ -94,6 +102,13 @@ def resolve_v2_encounter_access(
         for node in adventure.get("nodes") or []
         if isinstance(node, dict)
     }
+    catalogs: Mapping[str, Any] = {}
+    if isinstance(encounter_catalogs, Mapping):
+        catalogs = encounter_catalogs
+    elif bundle is not None:
+        entities = getattr(bundle, "entities", None)
+        if isinstance(entities, Mapping) and isinstance(entities.get("encounter_catalog"), Mapping):
+            catalogs = entities["encounter_catalog"]
     adventure_id = str(adventure.get("id") or "")
     for node_id in active:
         node = nodes.get(node_id)
@@ -102,8 +117,28 @@ def resolve_v2_encounter_access(
         raw_ref = str(node.get("encounter_ref") or "")
         if ":" not in raw_ref:
             continue
-        kind, _, preset_id = raw_ref.partition(":")
-        if kind != "encounter_profile" or not preset_id:
+        kind, _, identity = raw_ref.partition(":")
+        if not identity:
+            continue
+        unprepared = False
+        if kind == "encounter_profile":
+            preset_id = identity
+        elif kind == "encounter_catalog":
+            catalog = catalogs.get(identity)
+            presets = (
+                [
+                    preset for preset in (catalog.get("presets") or [])
+                    if isinstance(preset, Mapping) and str(preset.get("id") or "").strip()
+                ]
+                if isinstance(catalog, Mapping)
+                else []
+            )
+            if len(presets) == 1:
+                preset_id = str(presets[0]["id"]).strip()
+            else:
+                preset_id = ""
+                unprepared = True
+        else:
             continue
         encounter_id = v2_encounter_instance_id(
             str(progress.get("adventure_id") or adventure_id), node_id,
@@ -138,6 +173,7 @@ def resolve_v2_encounter_access(
             encounter_preset_id=preset_id,
             origin_step_id=node_id,
             adventure_id=adventure_id,
+            unprepared=unprepared,
         )
     return EncounterAccess.blocked()
 

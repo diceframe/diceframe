@@ -325,10 +325,16 @@ async def _prepare_round_checks_ai(
     try:
         plan_started = time.perf_counter()
         try:
+            scene_view = (
+                ctx._prompt.scene_objective_view(instance, viewer_is_gm=True)
+                if ctx._prompt is not None and hasattr(ctx._prompt, "scene_objective_view")
+                else None
+            )
             planned, metadata = await plan_round_checks(
                 instance, rule_ctx.rule,
                 ctx.check_llm_client if ctx.check_model_enabled else ctx.llm_client,
                 narrative_checks=narrative_resolver is not None,
+                scene_view=scene_view,
             )
         except Exception as exc:
             if isinstance(exc, LLMToolCallError) or not ctx.check_model_enabled or not instance.action_queue:

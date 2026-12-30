@@ -2,3 +2,10 @@
 "en":
   scene_reminder: "Adventure check before writing the tag block: active node(s) %{nodes}; this is round %{round}. If this round's narration has clearly reached the goal of a listed node, the tag block must contain that node's completion line, e.g. %{sample}. If no listed goal was reached this round, do not output it."
   narrative_language: "Use the table language for descriptions, public clues and dialogue even when adventure references are in another language. Keep established names consistent with earlier narration. For clues that depend on exact spelling, wordplay or letter order, reproduce only the revealed source text and explain its meaning in the table language without giving away the solution. Preserve the underlying facts, checks and identities."
+  stalled_notice: "The adventure graph has no open nodes left and has not reached an ending node. Do not invent completion or new branches; inform the GM that the adventure needs manual continuation or ending review."
+  gm_notes_prefix: "GM note: "
+  choices_header: "Choices: "
+  references_header: "Referenced entities: "
+  choice_unlocked: "unlocked"
+  choice_locked: "locked"
+  choice_conditional: "conditional"

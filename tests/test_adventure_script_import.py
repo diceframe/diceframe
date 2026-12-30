@@ -25,7 +25,8 @@ def test_script_parser_is_deterministic_and_preserves_branches_and_secrets():
     assert graph['nodes'][0]['transitions'][0]['to'] == 'warehouse'
     assert graph['nodes'][0]['transitions'][0]['choice_label'] == '调查'
     assert '凶手' not in graph['nodes'][0]['description']
-    assert any('凶手' in node['description'] and node['visibility'] == 'gm' for node in graph['nodes'])
+    assert '凶手' in graph['nodes'][0]['gm_notes']
+    assert len(graph['nodes']) == 2
     graph['nodes'][0]['visibility'] = 'public'
     public = project_graph_v2(validate_graph_v2(graph))
     assert '凶手' not in str(public)

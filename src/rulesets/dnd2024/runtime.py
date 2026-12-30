@@ -771,7 +771,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
             adventure = validate_graph_v2(bundle.adventure)
         except AdventureGraphV2Error:
             return None
-        return resolve_v2_encounter_access(instance, adventure, progress)
+        return resolve_v2_encounter_access(instance, adventure, progress, bundle=bundle)
 
     def _builder(self, draft: dict[str, Any]) -> Dnd2024CharacterBuilder:
         return Dnd2024CharacterBuilder(self._content_bundle(str(draft.get("locale") or "")))

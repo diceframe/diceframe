@@ -380,7 +380,102 @@ def _npc_context(
     return result
 
 
-def _planner_context(instance: GameInstance, rule: RuleSystem | None) -> str:
+def _adventure_scene_hints(scene_view: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Bounded active adventure scene facts for the check planner."""
+    if not isinstance(scene_view, dict) or scene_view.get("status") == "unavailable":
+        return []
+    raw_nodes = scene_view.get("current_nodes")
+    if not isinstance(raw_nodes, list):
+        return []
+    out: list[dict[str, Any]] = []
+    for node in raw_nodes[:4]:
+        if not isinstance(node, dict):
+            continue
+        row: dict[str, Any] = {
+            "name": str(node.get("name") or "")[:160],
+            "description": str(node.get("description") or "")[:600],
+        }
+        if node.get("id"):
+            row["id"] = str(node["id"])[:128]
+        if node.get("gm_notes"):
+            row["gm_notes"] = str(node["gm_notes"])[:400]
+        if any(row.values()):
+            out.append(row)
+    return out
+
+
+def _investigation_clue_hints(instance: GameInstance) -> list[dict[str, Any]]:
+    """Bounded undiscovered clue targets/skills; NEVER includes spoiler prose."""
+    modules = getattr(instance, "modules", None)
+    if not isinstance(modules, dict):
+        return []
+    slot = modules.get("investigation")
+    if not isinstance(slot, dict):
+        return []
+    catalog = slot.get("catalog")
+    if not isinstance(catalog, dict) or not catalog:
+        return []
+    granted_public: set[tuple[str, str]] = {
+        (str(g.get("item_id") or ""), str(g.get("facet_id") or ""))
+        for g in (slot.get("grants") or [])
+        if isinstance(g, dict) and g.get("visibility") == "public"
+    }
+    acting_uids = [
+        str(action.get("user_id") or "")
+        for action in getattr(instance, "action_queue", ())
+        if isinstance(action, dict) and str(action.get("user_id") or "") in instance.players
+    ]
+    granted_all_actors: set[tuple[str, str]] = set()
+    if acting_uids:
+        def _cid(uid: str) -> str:
+            sheet = instance.get_character_sheet(uid)
+            cid = str(sheet.get("character_id") or "").strip() if isinstance(sheet, dict) else ""
+            return cid or uid
+
+        per_actor = [
+            {
+                (str(g.get("item_id") or ""), str(g.get("facet_id") or ""))
+                for g in (slot.get("grants") or [])
+                if isinstance(g, dict) and g.get("recipient_character_id") == _cid(uid)
+            }
+            for uid in acting_uids
+        ]
+        if per_actor:
+            granted_all_actors = set.intersection(*per_actor)
+    hints: list[dict[str, Any]] = []
+    for item_id, item in catalog.items():
+        if not isinstance(item, dict):
+            continue
+        facets = item.get("facets")
+        if not isinstance(facets, dict):
+            continue
+        item_title = str(item.get("title") or item_id)[:80]
+        item_target = str(item.get("target_ref") or "").strip()[:128]
+        for facet_id, facet in facets.items():
+            if not isinstance(facet, dict):
+                continue
+            pair = (str(item_id), str(facet_id))
+            if pair in granted_public or pair in granted_all_actors:
+                continue
+            hints.append({
+                "id": f"{item_id}:{facet_id}",
+                "title": item_title,
+                "label": str(facet.get("label") or facet_id)[:80],
+                "target_ref": str(facet.get("target_ref") or item_target or f"{item_id}:{facet_id}")[:128],
+                "required_skill": str(facet.get("required_skill") or "")[:64],
+                "required_difficulty": str(facet.get("required_difficulty") or "")[:32],
+            })
+            if len(hints) >= 24:
+                return hints
+    return hints
+
+
+def _planner_context(
+    instance: GameInstance,
+    rule: RuleSystem | None,
+    *,
+    scene_view: dict[str, Any] | None = None,
+) -> str:
     players = []
     for action in instance.action_queue:
         uid = str(action.get("user_id") or "")
@@ -461,9 +556,13 @@ def _planner_context(instance: GameInstance, rule: RuleSystem | None) -> str:
             ruleset["idea_roll"] = True
         # d100 的阈值来自角色卡，d20 的 DC 档位对它毫无意义，只会误导模型去填 target。
         ruleset.pop("dc_table", None)
+    scene_text = str(module_hooks.narrative_view(instance)["scene"] or "")[:500]
+    adventure_scene = _adventure_scene_hints(scene_view)
+    if not scene_text and adventure_scene:
+        scene_text = str(adventure_scene[0].get("name") or "")[:500]
     payload = {
         "round": progression_state.round_value(instance),
-        "scene": str(module_hooks.narrative_view(instance)["scene"] or "")[:500],
+        "scene": scene_text,
         "recent_narration": [
             text[:1000]
             for entry in instance.log[-2:]
@@ -486,6 +585,11 @@ def _planner_context(instance: GameInstance, rule: RuleSystem | None) -> str:
         "recent_purchases": _recent_purchases(instance),
         "recent_checks": _recent_checks(instance),
     }
+    if adventure_scene:
+        payload["adventure_scene"] = adventure_scene
+    clue_hints = _investigation_clue_hints(instance)
+    if clue_hints:
+        payload["investigation_clues"] = clue_hints
     # 权威世界真相（Issue #284）：只给模型 canonical 事实与取值，让它能用稳定的
     # 地点 id 提出 world_requirements；玩家可见投影走 project_visible_state。
     visible_world = project_visible_state(instance, viewer_is_gm=True)

@@ -12,6 +12,12 @@ def prepare_investigation(instance: Any, block: dict) -> dict:
     if block.get("catalog"):
         investigation.require_writable(instance)
         investigation.register_catalog(candidate, block["catalog"])
+    if block.get("required_hypotheses"):
+        investigation.require_writable(instance)
+        slot = candidate.modules.setdefault(investigation.MODULE_NAME, investigation.fresh())
+        slot["required_hypotheses"] = [
+            str(h).strip() for h in block["required_hypotheses"] if str(h).strip()
+        ]
     for spec in block.get("puzzles", []):
         puzzles.require_writable(instance)
         puzzles.register_puzzle(candidate, spec)
