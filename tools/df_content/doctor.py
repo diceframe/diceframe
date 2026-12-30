@@ -35,6 +35,7 @@ _DOC_SECTION_BY_CODE = {
     "ruleset": "EXTENDING_CN.md › 怎么写版本要求",
     "mechanics": "MECHANICS_ABI_CN.md › 清单声明与请求信封",
     "guest_": "MECHANICS_ABI_CN.md › Guest 二进制与内存约定",
+    "extract_": "df_content Skill references › 草稿审核与未映射报告",
 }
 
 
@@ -238,6 +239,10 @@ def run_doctor(
                 _write_plan_atomic(plan_path, fixed_copy)
                 fix_written = True
             active_plan = fixed_copy
+
+    prov = active_plan.get("provenance")
+    if isinstance(prov, Mapping) and prov.get("kind") == "foundry-extract" and prov.get("reviewed") is not True:
+        fix_errors.append(_issue("extract_plan_not_reviewed", "$.provenance.reviewed", "extract draft Plan must be manually reviewed against extract_report.json and set provenance.reviewed=true; --fix never approves drafts"))
 
     extra_files: dict[str, bytes] = {}
     extra_warnings: list[dict[str, Any]] = []
