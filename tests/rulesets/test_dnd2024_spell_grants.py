@@ -870,7 +870,7 @@ def test_matrix_19_grants_report_automation_from_the_real_effects(
     assert statuses["spell:bless"] == "automated"
     assert statuses["spell:cure_wounds"] == "automated"
     assert statuses["spell:aid"] == "not_automated"
-    assert statuses["spell:lesser_restoration"] == "not_automated"
+    assert statuses["spell:lesser_restoration"] == "automated"
     # 施法投影与角色表投影必须同源：两处都从 spell_effects 派生，不能一处
     # 说 automated 而另一处说 not_automated。
     view = {
@@ -879,7 +879,7 @@ def test_matrix_19_grants_report_automation_from_the_real_effects(
     }
     assert view["spell:aid"] == "not_automated"
     assert view["spell:bless"] == "automated"
-    assert view["spell:lesser_restoration"] == "not_automated"
+    assert view["spell:lesser_restoration"] == "automated"
 
 
 def test_matrix_20_an_unautomated_grant_cannot_be_cast_and_costs_nothing(

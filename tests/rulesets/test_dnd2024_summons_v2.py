@@ -1051,6 +1051,7 @@ def test_c1_spider_cast_records_exact_event_and_view() -> None:
     assert summon_row == [{
         "actor_id": SUMMON, "kind": "summon", "side": "party", "hp": 30,
         "max_hp": 30, "position": 10, "name": "Giant Spider", "is_dead": False,
+        "conditions": {},
     }]
 
     view = _view(engine, instance, SUMMON)
