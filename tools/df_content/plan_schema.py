@@ -175,8 +175,8 @@ def check_plan_shape(plan: Any, *, default_runtime_id: str = "core:dnd2024") -> 
     errors.extend(_check_custom_kinds(plan.get("custom_kinds", [])))
     errors.extend(_check_lorebooks(plan.get("lorebooks", [])))
     custom_cids = _custom_kind_contribution_ids(plan.get("custom_kinds"))
-    custom_cids = _custom_kind_contribution_ids(plan.get("custom_kinds"))
-    raw_rs = plan.get("ruleset") if isinstance(plan.get("ruleset"), Mapping) else {}
+    raw_rs_obj = plan.get("ruleset")
+    raw_rs: Mapping[str, Any] = raw_rs_obj if isinstance(raw_rs_obj, Mapping) else {}
     eff_rt = str(raw_rs.get("runtime_id") or default_runtime_id) if isinstance(raw_rs.get("runtime_id") or default_runtime_id, str) else default_runtime_id
     raw_min_rt = raw_rs.get("minimum_runtime_version", 1)
     eff_min_rt = raw_min_rt if _is_int(raw_min_rt) and raw_min_rt >= 1 else 1
