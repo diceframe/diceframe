@@ -984,4 +984,3 @@ def test_refresh_worn_after_shape_updates_darkvision(runtime, bundle) -> None:
     refresh_worn_after_shape(view, character, bundle)
     assert "darkvision" not in sense_map(view["senses"])
     assert sense_map(view["senses"]).get("darkvision", 0) == 0
-
