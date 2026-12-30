@@ -79,6 +79,13 @@ def module_catalog(
     ])
 
 
+def core_l5b_base_sources() -> list[Any]:
+    """Canonical L5b core base sources (monster/item/encounter + native spell)."""
+    from src.rulesets.dnd2024.content.catalog import core_catalog_sources, core_spell_catalog_source
+
+    return [*core_catalog_sources(), core_spell_catalog_source()]
+
+
 def build_composed_dnd_sources(
     runtimes: Iterable[PluginRuntime], *,
     ruleset_registry: Any = None,
@@ -107,10 +114,7 @@ def build_composed_dnd_sources(
         normalize_plugin_requirements, normalize_ruleset_requirements,
     )
     from src.rulesets.builtin import default_module_runtime_requirement
-    from src.rulesets.dnd2024.content.catalog import (
-        CATALOG_KINDS, core_catalog_sources, core_spell_catalog_source,
-        validate_composed_catalog_records,
-    )
+    from src.rulesets.dnd2024.content.catalog import CATALOG_KINDS, validate_composed_catalog_records
     from src.webui.services.module_composition import (
         has_l5b_composition, load_package_material, runtime_is_enabled,
     )
@@ -141,7 +145,7 @@ def build_composed_dnd_sources(
             key=lambda t: canonical_record_bytes(t.to_dict()),
         )
         extra_kinds = tuple(sorted({s.content_kind for m in materials for s in m.declarations}))
-        core_sources = [*core_catalog_sources(), core_spell_catalog_source()]
+        core_sources = core_l5b_base_sources()
         base_sources = tuple(DefinitionSource(
             label=str(src.label), package_id="",
             records=tuple(

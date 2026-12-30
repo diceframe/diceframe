@@ -168,28 +168,31 @@ async def system_decline_luck(instance: GameInstance, check_id: str) -> dict:
     玩家已手动决定时返回 LUCK_ALREADY_RESOLVED，不重复改判。
     返回 declined_all=True 表示这是最后一条 pending，调用方应重新推进回合。
     """
-    async with instance._lock:
-        target = next(
-            (c for c in checks.last_checks(instance) if str(c.get("check_id") or "") == check_id),
-            None,
-        )
-        if not target:
-            return {"ok": False, "code": "CHECK_NOT_FOUND", "error": t("engine.luck_resolver.check_missing_or_expired")}
-        if str(target.get("luck_decision") or "") != "pending":
-            return {"ok": False, "code": "LUCK_ALREADY_RESOLVED", "error": t("engine.luck_resolver.choice_already_handled")}
-        progression.require_writable(instance)
-        session_stats.require_writable(instance)
-        checks.require_writable(instance)
-        check_decisions.close(target, reason="luck_timeout")
-        target["luck_decision"] = "declined"
-        target["luck_spend_available"] = False
-        target["luck_timeout"] = True
-        target["luck_resolved_at"] = datetime.now(timezone.utc).isoformat()
-        if checks.last_check(instance) and str(checks.last_check(instance).get("check_id") or "") == check_id:
-            instance.sync_last_check(target)
-        session_stats.touch(instance, at=target["luck_resolved_at"])
-        declined_all = not check_decisions.pending_any(instance)
-        return {"ok": True, "check_result": dict(target), "declined_all": declined_all}
+    async with instance.authoritative_write() as entered:
+        if not entered:
+            return {"ok": False, "code": "RUN_READ_ONLY", "error": t("webui.run_write_admission.run_read_only")}
+        async with instance._lock:
+            target = next(
+                (c for c in checks.last_checks(instance) if str(c.get("check_id") or "") == check_id),
+                None,
+            )
+            if not target:
+                return {"ok": False, "code": "CHECK_NOT_FOUND", "error": t("engine.luck_resolver.check_missing_or_expired")}
+            if str(target.get("luck_decision") or "") != "pending":
+                return {"ok": False, "code": "LUCK_ALREADY_RESOLVED", "error": t("engine.luck_resolver.choice_already_handled")}
+            progression.require_writable(instance)
+            session_stats.require_writable(instance)
+            checks.require_writable(instance)
+            check_decisions.close(target, reason="luck_timeout")
+            target["luck_decision"] = "declined"
+            target["luck_spend_available"] = False
+            target["luck_timeout"] = True
+            target["luck_resolved_at"] = datetime.now(timezone.utc).isoformat()
+            if checks.last_check(instance) and str(checks.last_check(instance).get("check_id") or "") == check_id:
+                instance.sync_last_check(target)
+            session_stats.touch(instance, at=target["luck_resolved_at"])
+            declined_all = not check_decisions.pending_any(instance)
+            return {"ok": True, "check_result": dict(target), "declined_all": declined_all}
 
 
 async def system_decline_push(instance: GameInstance, check_id: str) -> dict:
@@ -198,18 +201,21 @@ async def system_decline_push(instance: GameInstance, check_id: str) -> dict:
     幸运仍待选择的检定由幸运超时一并关闭，这里返回 PUSH_NOT_PENDING 不处理。
     返回 declined_all=True 表示已没有待决选择，调用方应重新推进回合。
     """
-    async with instance._lock:
-        progression.require_writable(instance)
-        session_stats.require_writable(instance)
-        if not check_decisions.close_timed_out(instance, check_id):
-            return {"ok": False, "code": "PUSH_NOT_PENDING", "error": t("engine.luck_resolver.no_pending_push")}
-        target = next(
-            (c for c in checks.last_checks(instance) if str(c.get("check_id") or "") == check_id),
-            None,
-        )
-        session_stats.touch(instance)
-        declined_all = not check_decisions.pending_any(instance)
-        return {"ok": True, "check_result": dict(target or {}), "declined_all": declined_all}
+    async with instance.authoritative_write() as entered:
+        if not entered:
+            return {"ok": False, "code": "RUN_READ_ONLY", "error": t("webui.run_write_admission.run_read_only")}
+        async with instance._lock:
+            progression.require_writable(instance)
+            session_stats.require_writable(instance)
+            if not check_decisions.close_timed_out(instance, check_id):
+                return {"ok": False, "code": "PUSH_NOT_PENDING", "error": t("engine.luck_resolver.no_pending_push")}
+            target = next(
+                (c for c in checks.last_checks(instance) if str(c.get("check_id") or "") == check_id),
+                None,
+            )
+            session_stats.touch(instance)
+            declined_all = not check_decisions.pending_any(instance)
+            return {"ok": True, "check_result": dict(target or {}), "declined_all": declined_all}
 
 
 def _cancel_luck_timer(instance: GameInstance, check_id: str) -> None:

@@ -209,6 +209,21 @@ python scripts/content_contract.py describe-schema --module plugins/examples/vie
 | `kind_schema_version_unsupported` 或 `kind_schema_version_conflict` | 核对宿主或自定义类型的格式版本 |
 | `deprecated_implicit_ruleset_minimum_version` 或 `deprecated_implicit_content_schema_version` | 旧写法仍能安装，建议补写相应版本 |
 
+### 更新内容包后，为什么存档变成了只读？
+
+如果还能查看对局，却无法推进回合，先检查最近有没有停用、卸载或更新本局使用的内容包。**恢复并启用原版本和原内容**，存档就会自动解除这项限制。
+
+首次写入存档时，游戏会把与本局规则相关的已启用内容包记在 `modules["content_pack_lock"]` 中。每个包记录版本和摘要。没有相关内容包时，不写这项记录。
+
+- 修改包版本、规则目录、`content` 数据、`definition_patch` 或 `mechanics` 声明，都可能让原存档进入只读状态。
+- 只改 README、视图或翻译，升级主程序，或启用无关规则的内容包，不会触发这项限制。
+
+#### 主持人如何确认改用新版
+
+1. 写入返回 HTTP 409 `RUN_READ_ONLY` 时，查看 `content_pack_lock.diffs`。也可请求 `GET /api/games/{game_key}/content-pack-lock` 核对差异。
+2. 确认要让这份存档采用当前内容后，向 `POST /api/games/{game_key}/content-pack-lock/restamp` 发送请求。设置请求头 `X-TRPG-Confirm: true`，把上一步返回的 `stamp_fingerprint` 作为请求体中 `expected_fingerprint` 的值。
+3. 收到 HTTP 409 `STALE_GUARD` 说明记录已变化，请重新核对差异。收到 HTTP 403 时，检查主持人身份和确认请求头。
+
 ## B. 工具插件
 
 要让 DiceFrame 调用一个外部工具，可以从[回声工具](../../plugins/examples/echo-tool/)开始。它会把收到的内容返回给调用方，适合先验证通信。

@@ -3270,6 +3270,8 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
 
         self._sync_plugin_adventure_sources()
         self._sync_module_catalogs()
+        from src.webui.services import content_pack_lock as content_pack_lock_service
+        content_pack_lock_service.clear_digest_cache()
 
     def _sync_plugin_adventure_sources(self) -> None:
         if self._adventure_source_registry is None or self._plugins is None:

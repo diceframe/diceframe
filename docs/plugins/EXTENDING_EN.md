@@ -207,6 +207,21 @@ This `plugin.json` fragment requires exactly runtime version 1 and checks monste
 | `kind_schema_version_unsupported` or `kind_schema_version_conflict` | Check the host or custom format version |
 | `deprecated_implicit_ruleset_minimum_version` or `deprecated_implicit_content_schema_version` | Installation can continue. Specify the missing version explicitly |
 
+### Why is my save read-only after a pack update?
+
+If you can open the game but cannot advance a turn, check whether a pack used by the save was disabled, removed or updated. **Restore and enable the original version with its original content** to clear this lock automatically.
+
+On the first write, the game records the version and digest of enabled packs relevant to the game's ruleset in `modules["content_pack_lock"]`. It omits this entry when no packs apply.
+
+- Changes to pack versions, catalogs, `content` records, `definition_patch` or `mechanics` declarations can make the save read-only.
+- Edits limited to README files, views or translations, host upgrades and enabling unrelated packs do not trigger this lock.
+
+#### Adopt the new content as GM
+
+1. If a write returns HTTP 409 `RUN_READ_ONLY`, inspect `content_pack_lock.diffs`. Use `GET /api/games/{game_key}/content-pack-lock` to review the changes.
+2. To adopt the current content for this save, send `POST /api/games/{game_key}/content-pack-lock/restamp` with the header `X-TRPG-Confirm: true`. Set `expected_fingerprint` in the JSON body to the `stamp_fingerprint` returned by the previous request.
+3. HTTP 409 `STALE_GUARD` means the record changed. Review the differences again. For HTTP 403, check GM access and the confirmation header.
+
 ## B. Tool Plugin
 
 1. Use `plugin_type: "tool"` and a safe `entrypoint` array. The host requires the `tool.execute` permission.

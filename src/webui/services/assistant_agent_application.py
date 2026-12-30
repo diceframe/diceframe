@@ -166,7 +166,10 @@ def application_tools(deps: AgentApplicationDependencies) -> tuple[AgentTool, ..
         instance = game(args["game_key"], owner)
         if owner not in instance.players:
             raise PermissionError("Select your own actor in Play before submitting an action")
-        result = await _call(deps.submit_action, args["game_key"], owner, args["text"], server_roll=True)
+        result = await _call(
+            deps.submit_action, args["game_key"], owner, args["text"],
+            server_roll=True, expected_run_id=instance.run_id,
+        )
         return {"ok": result["status"] < 400, **result["payload"]}
 
     async def create_rule(args, owner):

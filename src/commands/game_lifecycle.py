@@ -189,8 +189,6 @@ class GameLifecycle:
             game_config.clear_currency_context(candidate)
         # Perspective, GM style, luck timeout and dice reveal mode; the old
         # field-by-field copy dropped dice_reveal_mode.
-
-        module_hooks.run(module_hooks.INSTANCE_NEW_RUN, candidate, source)
         from src.engine.modules import room_access
 
         room_access.replace_max_players(candidate, room_access.max_players(source))
@@ -215,6 +213,9 @@ class GameLifecycle:
             content_binding.set_world_ref(candidate, source_world_ref)
         for ref in source_book_refs:
             content_binding.add_book_ref(candidate, ref)
+        # Run module hooks after ruleset/adventure/content bindings are copied so
+        # hooks such as content_pack_lock inspect the complete candidate domain.
+        module_hooks.run(module_hooks.INSTANCE_NEW_RUN, candidate, source)
         if preserve_players:
             players = copy.deepcopy(source.players)
             for pdata in players.values():
