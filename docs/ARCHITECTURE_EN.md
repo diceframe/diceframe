@@ -87,6 +87,7 @@ All of these can appear to work in the short term, but they create a second auth
 | World time / scheduled events | `src/engine/world_events.py` | `world_state.scheduled_events` | WorldState |
 | Long-term memory | `src/memory/delta.py` | `src/engine/memory_outbox.py` | MemoryStore |
 | D&D 2024 Runtime | `src/rulesets/dnd2024/runtime.py` | individual domains | D&D Runtime |
+| CoC 7e Advanced | `src/rulesets/coc7/runtime.py` | `Coc7AdvancedRuntime` | `coc7:advanced` v1 |
 | D&D combat | `src/rulesets/dnd2024/combat/` | validate / resolve / reducer | D&D Combat State |
 | D&D Campaign / Session 0 | `src/rulesets/dnd2024/campaign/` | EventBatch / reducer | D&D Ruleset State |
 | D&D characters | `src/rulesets/dnd2024/character/` | ruleset character lifecycle | `ruleset_character` |
@@ -3027,7 +3028,8 @@ Current default registry:
 ```text
 RulesetRuntimeRegistry
 ├─ LegacyRulesetAdapter
-└─ Dnd2024Runtime
+├─ Dnd2024Runtime
+└─ Coc7AdvancedRuntime
 ```
 
 A rule template binds through:
@@ -5176,6 +5178,8 @@ Instead, extend the descriptor and the corresponding runtime initializer.
 
 `src/plugin_host/views/` provides the ruleset-neutral declarative view layer (11-component vocabulary and 8 standard surfaces across `manifest.py`, `template.py`, `vocabulary.py`, `locales.py`, and `render.py`, with zero ruleset/webui/wasmtime imports; see [VIEWS_CONTRACT_EN.md](plugins/VIEWS_CONTRACT_EN.md)). `src/webui/services/view_projection.py` serves read-only server-side projections via `GET /api/modules/{module_id}/views` (`src/webui/routes/modules.py`) and `GET /api/games/{game_key}/views` (`src/webui/routes/games.py`), enforcing `owner|gm|player` visibility pruning, i18n resolution, and viewer action re-authorization, and merging static `views` contributions with mechanics hook views (`derive`, `available_actions`, `actions[].view`) on in-game requests. In V3 (`frontend-v3/src/features/views/`), `ViewNode.vue` and `ViewSurface.vue` render only the fixed component vocabulary without running package code in the browser; `game/GameSurfaceHost.vue` mounts in-game surfaces, while `game/useGameViews.ts` coalesces multiple mounted surface hosts per `(gameKey, language, revision)` into a single full-game `GET /api/games/{game_key}/views` fetch (preventing per-surface sandbox amplification), and user actions route back through `POST /api/games/{game_key}/intents` and bump the view revision via `game/gameViewsBus.ts`.
 
+Check `in_game_mounted` to identify surfaces available during play. Module previews read single-pack records. Game projections can use custom records after variant expansion and patching.
+
 ---
 
 # 37. Bot / Channel Adapter Boundary
@@ -6104,11 +6108,12 @@ So the generic state cannot currently be described as “completely ruleset-agno
 
 ## 50.3 Legacy and Professional Runtime Paths Still Coexist
 
-The default registry currently contains both:
+The default registry contains these runtimes.
 
 ```text
 core:legacy
 core:dnd2024
+coc7:advanced
 ```
 
 This is an intentional compatibility architecture.
@@ -6243,6 +6248,7 @@ flowchart TB
       RS[Ruleset Runtime Registry]
       LEG[core:legacy]
       DND[core:dnd2024]
+      COC7[coc7:advanced]
       ECO[Economy]
       CHECK[Checks / Dice]
       COMBAT[Combat Primitives]
@@ -6284,6 +6290,7 @@ flowchart TB
 
     RS --> LEG
     RS --> DND
+    RS --> COC7
 
     DND --> COMBAT
 
