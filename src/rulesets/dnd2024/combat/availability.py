@@ -568,7 +568,7 @@ class CombatAvailabilityMixin:
                     continue
                 if not action_available_in_form(declaration, actor.get("form")):
                     continue
-                if kind == "save_action" and not self._action_usage(actor, action_id)["available"]:
+                if kind in {"save_action", "convert_action"} and not self._action_usage(actor, action_id)["available"]:
                     continue
                 # S0-MM9A：成本是声明的一部分，按动作/附赠动作各自门禁；主动作已花后
                 # 附赠动作仍必须可见，附赠动作耗尽后则隐藏。
@@ -650,21 +650,26 @@ class CombatAvailabilityMixin:
                         str(code) for code in declaration.get("exclude_conditions") or ()
                         if str(code)
                     ]
-                    if excluded:
+                    required = [
+                        str(code)
+                        for code in declaration.get("requires_target_conditions") or ()
+                        if str(code)
+                    ]
+                    if excluded or required:
                         # 投影和校验读同一份有效条件：已被同类效果命中的目标不能
-                        # 出现在候选里，否则点下去才被校验拒一次。
+                        # 出现在候选里，缺少前提条件的目标也一样。
+                        def _allows(candidate: dict[str, Any]) -> bool:
+                            conditions = self._effective_conditions(
+                                instance, combat,
+                                self._actor_view(instance, combat, str(candidate["actor_id"])),
+                            )
+                            return not any(
+                                code in conditions for code in excluded
+                            ) and all(code in conditions for code in required)
+
                         entry["targets"] = [
                             candidate for candidate in entry["targets"]
-                            if not any(
-                                code in self._effective_conditions(
-                                    instance, combat,
-                                    self._actor_view(
-                                        instance, combat,
-                                        str(candidate["actor_id"]),
-                                    ),
-                                )
-                                for code in excluded
-                            )
+                            if _allows(candidate)
                         ]
                 if kind == "save_action" and declaration.get("area") is not None:
                     # S0-MM8e：区域动作能一次点名多个目标，界面要知道这件事，

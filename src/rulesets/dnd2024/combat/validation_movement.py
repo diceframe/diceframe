@@ -52,6 +52,8 @@ class CombatValidationMovementMixin:
             raise CombatIntentError(
                 f"this action does not grant the {intent_type} action"
             )
+        if not self._action_usage(actor, str(declared.get("id") or ""))["available"]:
+            raise CombatIntentError("this action is not available yet")
 
     def _validate_move_grant(
         self, intent: dict[str, Any], actor: dict[str, Any],
@@ -184,6 +186,13 @@ class CombatValidationMovementMixin:
                 if any(code in conditions for code in excluded):
                     raise CombatIntentError(
                         f"{label} target {target_id} is already affected"
+                    )
+            required = action.get("requires_target_conditions") or ()
+            if required:
+                conditions = self._effective_conditions(instance, combat, target)
+                if any(code not in conditions for code in required):
+                    raise CombatIntentError(
+                        f"{label} target {target_id} lacks a required condition"
                     )
 
     def _save_action_space_error(
