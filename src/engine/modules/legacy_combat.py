@@ -37,8 +37,10 @@ from src.engine.modules import ruleset_runtime
 HOOK_OWNER = __name__.rsplit(".", 1)[-1]
 
 CombatProjector = Callable[[Any], "Mapping[str, Any] | None"]
+CombatRosterProjector = Callable[[Any], "list[dict[str, Any]] | None"]
 
 _PROJECTORS: dict[str, CombatProjector] = {}
+_ROSTER_PROJECTORS: dict[str, CombatRosterProjector] = {}
 
 
 def register_combat_projector(runtime_id: str, projector: CombatProjector) -> None:
@@ -56,8 +58,22 @@ def register_combat_projector(runtime_id: str, projector: CombatProjector) -> No
     _PROJECTORS[normalized] = projector
 
 
+def register_combat_roster_projector(runtime_id: str, projector: CombatRosterProjector) -> None:
+    """Register the active opposing combatant roster projector for one runtime id."""
+    normalized = str(runtime_id or "").strip()
+    if not normalized:
+        raise ValueError("combat roster projector requires a runtime id")
+    if not callable(projector):
+        raise TypeError("combat roster projector must be callable")
+    _ROSTER_PROJECTORS[normalized] = projector
+
+
 def combat_projector_for(runtime_id: str) -> CombatProjector | None:
     return _PROJECTORS.get(str(runtime_id or "").strip())
+
+
+def combat_roster_projector_for(runtime_id: str) -> CombatRosterProjector | None:
+    return _ROSTER_PROJECTORS.get(str(runtime_id or "").strip())
 
 
 def neutral_view() -> dict[str, Any]:
@@ -100,8 +116,21 @@ def initiative_current(instance: Any) -> int:
     return view(instance)["initiative_current"]
 
 
+def combat_roster(instance: Any) -> list[dict[str, Any]]:
+    """Return a fresh copy of active opposing combatants projected by the bound runtime."""
+    projector = combat_roster_projector_for(ruleset_runtime.bound_runtime_id(instance))
+    raw = projector(instance) if projector is not None else None
+    if not isinstance(raw, (list, tuple)):
+        return []
+    return [deepcopy(dict(item)) for item in raw if isinstance(item, Mapping)]
+
+
 def read_state(instance: Any, kind: str) -> Any:
-    return view(instance) if kind == module_hooks.COMBAT_VIEW else None
+    if kind == module_hooks.COMBAT_VIEW:
+        return view(instance)
+    if kind == module_hooks.COMBAT_ROSTER:
+        return combat_roster(instance)
+    return None
 
 
 module_hooks.register(module_hooks.STATE_READ, HOOK_OWNER, read_state)

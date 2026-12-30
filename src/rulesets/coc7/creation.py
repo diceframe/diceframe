@@ -13,6 +13,25 @@ from typing import Any, Callable, Mapping
 
 CORE_ATTRIBUTES: tuple[str, ...] = ("STR", "CON", "SIZ", "DEX", "APP", "INT", "POW", "EDU")
 
+
+def read_attribute(attrs: Mapping[str, Any] | None, key: str, default: Any = None) -> Any:
+    """Read an investigator attribute with exact, upper/lower, then casefold fallback."""
+    if not isinstance(attrs, Mapping):
+        return default
+    if key in attrs:
+        return attrs[key]
+    upper = key.upper()
+    if upper in attrs:
+        return attrs[upper]
+    lower = key.lower()
+    if lower in attrs:
+        return attrs[lower]
+    folded = key.casefold()
+    for raw_k, raw_v in attrs.items():
+        if isinstance(raw_k, str) and raw_k.casefold() == folded:
+            return raw_v
+    return default
+
 # Canonical non-copyrighted archetype catalog (keys are locale-independent IDs).
 OCCUPATIONS: dict[str, dict[str, Any]] = {
     "investigator": {
@@ -196,19 +215,19 @@ def occupation_skill_points(occupation_id: str, attrs: Mapping[str, Any]) -> int
     occ = OCCUPATIONS.get(str(occupation_id or "").strip().casefold())
     if occ is None:
         raise ValueError(f"unknown occupation: {occupation_id!r}")
-    edu = int(attrs.get("EDU", 0) or 0)
+    edu = int(read_attribute(attrs, "EDU", 0) or 0)
     formula = occ["formula"]
     if formula == "edu4":
         return edu * 4
     if formula == "edu2_dex_or_str2":
-        return edu * 2 + max(int(attrs.get("DEX", 0) or 0), int(attrs.get("STR", 0) or 0)) * 2
+        return edu * 2 + max(int(read_attribute(attrs, "DEX", 0) or 0), int(read_attribute(attrs, "STR", 0) or 0)) * 2
     if formula == "edu2_app2":
-        return edu * 2 + int(attrs.get("APP", 0) or 0) * 2
+        return edu * 2 + int(read_attribute(attrs, "APP", 0) or 0) * 2
     return edu * 4
 
 
 def personal_interest_points(attrs: Mapping[str, Any]) -> int:
-    return max(0, int(attrs.get("INT", 0) or 0) * 2)
+    return max(0, int(read_attribute(attrs, "INT", 0) or 0) * 2)
 
 
 def apply_age_modifiers(
@@ -222,7 +241,7 @@ def apply_age_modifiers(
 ) -> dict[str, Any]:
     """Deterministically apply CoC 7e age adjustments and return modified stats + audit log."""
     bracket = age_bracket_for(int(age))
-    out = {k: int(attrs.get(k, 0) or 0) for k in CORE_ATTRIBUTES}
+    out = {k: int(read_attribute(attrs, k, 0) or 0) for k in CORE_ATTRIBUTES}
     audit: list[dict[str, Any]] = []
 
     if bracket["edu_delta"]:
@@ -284,8 +303,8 @@ def apply_age_modifiers(
 
 def _allocated_values(draft: Mapping[str, Any], attrs: Mapping[str, Any]) -> dict[str, int]:
     """One canonical total for both draft validation and materialization."""
-    bases = {**DEFAULT_SKILL_BASES, "dodge": int(attrs.get("DEX", 0)) // 2,
-             "own_language": int(attrs.get("EDU", 0))}
+    bases = {**DEFAULT_SKILL_BASES, "dodge": int(read_attribute(attrs, "DEX", 0)) // 2,
+             "own_language": int(read_attribute(attrs, "EDU", 0))}
     totals: dict[str, int] = {}
     for field in ("occupation_allocations", "personal_allocations"):
         allocations = draft.get(field, {})
@@ -309,12 +328,12 @@ def derive_investigator(draft: Mapping[str, Any], *, legacy: bool = False) -> di
     """Compute canonical CoC 7e derived stats onto a copy of ``draft``."""
     out = deepcopy(dict(draft))
     attrs = out.get("attributes") if isinstance(out.get("attributes"), Mapping) else {}
-    strength = int(attrs.get("STR", 50) or 50)
-    con = int(attrs.get("CON", 50) or 50)
-    siz = int(attrs.get("SIZ", 50) or 50)
-    dex = int(attrs.get("DEX", 50) or 50)
-    pow_val = int(attrs.get("POW", 50) or 50)
-    edu = int(attrs.get("EDU", 50) or 50)
+    strength = int(read_attribute(attrs, "STR", 50) or 50)
+    con = int(read_attribute(attrs, "CON", 50) or 50)
+    siz = int(read_attribute(attrs, "SIZ", 50) or 50)
+    dex = int(read_attribute(attrs, "DEX", 50) or 50)
+    pow_val = int(read_attribute(attrs, "POW", 50) or 50)
+    edu = int(read_attribute(attrs, "EDU", 50) or 50)
     age = int(out.get("age", 25) or 25)
     age_clamped = max(15, min(89, age))
 
@@ -387,7 +406,7 @@ def validate_investigator(draft: Mapping[str, Any]) -> list[str]:
         return ["missing_attributes"]
 
     for attr in CORE_ATTRIBUTES:
-        val = attrs.get(attr)
+        val = read_attribute(attrs, attr)
         if not isinstance(val, int) or isinstance(val, bool) or not 1 <= val <= 99:
             errors.append(f"invalid_attribute:{attr}")
 
@@ -401,7 +420,9 @@ def validate_investigator(draft: Mapping[str, Any]) -> list[str]:
 
     occ_id = str(draft.get("occupation_id") or "").strip().casefold()
     valid_attrs = all(
-        isinstance(attrs.get(a), int) and not isinstance(attrs.get(a), bool) and 1 <= attrs[a] <= 99
+        isinstance(read_attribute(attrs, a), int)
+        and not isinstance(read_attribute(attrs, a), bool)
+        and 1 <= read_attribute(attrs, a) <= 99
         for a in CORE_ATTRIBUTES
     )
     totals: dict[str, int] = {}
@@ -471,8 +492,10 @@ def validate_investigator(draft: Mapping[str, Any]) -> list[str]:
             errors.append("missing_or_duplicate_skill")
         seen.add(canonical)
         if valid_attrs:
-            base = {"dodge": attrs["DEX"] // 2, "own_language": attrs["EDU"]}.get(
-                canonical, DEFAULT_SKILL_BASES.get(canonical))
+            base = {
+                "dodge": int(read_attribute(attrs, "DEX", 0)) // 2,
+                "own_language": int(read_attribute(attrs, "EDU", 0)),
+            }.get(canonical, DEFAULT_SKILL_BASES.get(canonical))
             if base is None or row.get("value") != totals.get(canonical, base):
                 errors.append(f"skill_allocation_mismatch:{canonical}")
         val = row.get("value")
@@ -506,7 +529,7 @@ def diff_and_import_legacy_character(legacy_sheet: Mapping[str, Any]) -> dict[st
     raw_attrs = source.get("attributes") if isinstance(source.get("attributes"), Mapping) else {}
     normalized_attrs: dict[str, int] = {}
     for attr in CORE_ATTRIBUTES:
-        raw_val = raw_attrs.get(attr)
+        raw_val = read_attribute(raw_attrs, attr)
         if isinstance(raw_val, int) and not isinstance(raw_val, bool) and 1 <= raw_val <= 99:
             normalized_attrs[attr] = raw_val
         else:

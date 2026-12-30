@@ -73,10 +73,20 @@ def _display_name(instance: Any, entity_id: str, enemies: Mapping[str, Any]) -> 
     return entity_id
 
 
-def _spell_label(runtime: Any, spell_ref: str, locale: str) -> str:
+def _spell_label(runtime: Any, spell_ref: str, locale: str, instance: Any = None) -> str:
     spell_id = str(spell_ref or "").removeprefix("spell:")
+    if not spell_id:
+        return ""
     try:
-        entity = runtime.load_bundle(locale).get("spell", spell_id) or {}
+        from ..projections import spell_catalog
+
+        content_loader = getattr(runtime, "_content_bundle", None)
+        bundle = (
+            content_loader(locale, instance)
+            if callable(content_loader)
+            else runtime.load_bundle(locale)
+        )
+        entity = spell_catalog(bundle).get(f"spell:{spell_id}") or {}
     except Exception:  # noqa: BLE001 - the id is still a truthful label
         return spell_id
     if isinstance(entity, Mapping) and entity.get("name"):
@@ -239,7 +249,7 @@ def _fact_sentence(
     if kind == "spell_cast":
         return t(
             f"{_PREFIX}.fact_spell_cast", locale, actor=actor,
-            spell=_spell_label(runtime, str(fact.get("spell_ref") or ""), locale),
+            spell=_spell_label(runtime, str(fact.get("spell_ref") or ""), locale, instance=instance),
         )
     if kind == "death_save":
         return t(
@@ -502,7 +512,7 @@ def _beat_projection(
         fact = fit(t(
             f"{_PREFIX}.beat_spell_cast", locale,
             actor=name(str(cast.get("actor_id") or "")),
-            spell=_spell_label(runtime, str(cast.get("spell_ref") or ""), locale),
+            spell=_spell_label(runtime, str(cast.get("spell_ref") or ""), locale, instance=instance),
         ))
         return {"key": "spell_cast", "facts": [fact] if fact else []}
 

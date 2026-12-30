@@ -24,7 +24,7 @@ from src.engine.character_utils import mark_character_dead, set_hp
 from src.engine.dice_rules_coc import check_coc
 from src.engine.game_state import GameState
 from src.engine.legacy_game_projection import project_legacy_game_context
-from src.engine.modules import checks, progression_state, ruleset_runtime, skill_growth
+from src.engine.modules import checks, legacy_combat, progression_state, ruleset_runtime, skill_growth
 from src.rulesets.contracts import RulesetCapabilities
 
 COC7_RUNTIME_ID = "coc7:advanced"
@@ -578,6 +578,10 @@ class Coc7AdvancedRuntime:
     ) -> dict[str, Any]:
         if ruleset_runtime.bound_runtime_id(instance) != self.runtime_id:
             return {}
+        from src.rulesets.coc7.llm_projection import (
+            project_contacts_for_viewer,
+            project_mythos_for_viewer,
+        )
         from src.rulesets.coc7.sanity import project_sanity_for_viewer
 
         coc_state = _read_coc7_state(instance) or {}
@@ -610,10 +614,36 @@ class Coc7AdvancedRuntime:
                 viewer_is_gm,
             ),
             "chase": _project_chase_for_viewer(coc_state.get("chase"), viewer_id, viewer_is_gm),
+            "mythos": project_mythos_for_viewer(coc_state, viewer_id, viewer_is_gm=viewer_is_gm),
+            "contacts": project_contacts_for_viewer(coc_state, viewer_id, viewer_is_gm=viewer_is_gm),
         }
 
     def build_llm_view(self, instance: Any) -> dict[str, Any]:
-        return project_legacy_game_context(instance)
+        state = project_legacy_game_context(instance)
+        if ruleset_runtime.bound_runtime_id(instance) != self.runtime_id:
+            return state
+        from src.rulesets.coc7.llm_projection import (
+            build_coc7_llm_authority,
+            project_contacts_for_viewer,
+            project_mythos_for_viewer,
+        )
+        from src.rulesets.coc7.sanity import project_sanity_for_viewer
+
+        coc_state = _read_coc7_state(instance) or {}
+        gm_uid = str(getattr(instance, "gm_uid", "") or "")
+        sanity_view = project_sanity_for_viewer(coc_state, instance, gm_uid, viewer_is_gm=True)
+        mythos_view = project_mythos_for_viewer(coc_state, gm_uid, viewer_is_gm=True)
+        contacts_view = project_contacts_for_viewer(coc_state, gm_uid, viewer_is_gm=True)
+        state["ruleset_authority"] = build_coc7_llm_authority(
+            runtime_id=self.runtime_id,
+            branch_epoch=checks.branch_epoch(instance),
+            sanity_view=sanity_view,
+            combat=_sync_combat_for_read(instance, coc_state.get("combat")),
+            chase=coc_state.get("chase"),
+            mythos_view=mythos_view,
+            contacts_view=contacts_view,
+        )
+        return state
 
     def project_legacy_character(self, character: dict[str, Any]) -> dict[str, Any]:
         return deepcopy(character)
@@ -1354,6 +1384,15 @@ def _on_coc7_round_rewind(instance: Any, entry: Any, target_round: int, source: 
             except ValueError:
                 pass
 
+
+def _project_coc7_combat_roster(instance: Any) -> list[dict[str, Any]]:
+    from src.rulesets.coc7.llm_projection import project_coc7_combat_roster
+
+    coc_state = _read_coc7_state(instance)
+    return project_coc7_combat_roster(coc_state) if coc_state is not None else []
+
+
+legacy_combat.register_combat_roster_projector(COC7_RUNTIME_ID, _project_coc7_combat_roster)
 
 ruleset_runtime.register_round_lifecycle(
     _HOOK_OWNER, begin=_on_coc7_round_begin, commit=_on_coc7_round_commit,

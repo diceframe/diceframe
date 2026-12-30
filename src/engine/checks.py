@@ -857,7 +857,15 @@ def resolve_check_request(
                 resource = get_resource(character_sheet, attribute_key) or {}
                 threshold = int(character_sheet.get(attribute_key, resource.get("current", 0)) or 0)
             else:
-                raw_value = int(attributes.get(attribute_key, 10) or 10)
+                if attribute_key in attributes:
+                    raw_attr = attributes.get(attribute_key)
+                else:
+                    folded_key = attribute_key.casefold()
+                    raw_attr = next(
+                        (v for k, v in attributes.items() if isinstance(k, str) and k.casefold() == folded_key),
+                        10,
+                    )
+                raw_value = int(raw_attr or 10)
                 # CoC 新卡属性本身是百分制；兼容旧卡 3-18 属性并自动换算为百分制。
                 threshold = raw_value if raw_value > 20 else raw_value * 5
         threshold = max(1, min(99, threshold + _bounded_modifier(request.get("circumstance_modifier"))))

@@ -1838,6 +1838,8 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         )
         director = self.director_proposal(instance, gameplay.get("campaign"))
         event_ledger = ruleset_runtime.read_event_ledger(instance)
+        from src.rulesets.dnd2024.play.llm_projection import project_authority_extras
+
         state["ruleset_authority"] = {
             "runtime_id": self.runtime_id, "state_version": gameplay["state_version"],
             "combat": gameplay["combat"],
@@ -1846,6 +1848,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
             "director": director,
             "policy": "Narrate resolved events only; never invent or mutate mechanics.",
             **scene_narrative_context(gameplay.get("scene"), ruleset_runtime.read_state(instance), instance),
+            **project_authority_extras(gameplay),
         }
         return state
 
@@ -2166,3 +2169,4 @@ def project_combat_view(instance: Any) -> dict[str, Any] | None:
 # Registered where the runtime is defined: any code path that can hold this
 # runtime also gets its combat view, with no dependency from src/engine.
 legacy_combat.register_combat_projector(Dnd2024Runtime.runtime_id, project_combat_view)
+legacy_combat.register_combat_roster_projector(Dnd2024Runtime.runtime_id, combat_view.project_combat_roster)

@@ -386,8 +386,7 @@ def _collect_quick_tokens(instance: Any, game_key: str) -> dict[str, dict[str, A
         )
 
     enemies: list[tuple[str, str]] = []
-    cview = module_hooks.combat_view(instance) or {}
-    for idx, enemy in enumerate(cview.get("enemies") or []):
+    for idx, enemy in enumerate(module_hooks.combat_roster(instance)):
         if isinstance(enemy, dict) and _is_alive_enemy(enemy):
             eid = str(enemy.get("id") or enemy.get("name") or f"enemy-{idx + 1}")
             ename = str(enemy.get("name") or eid)

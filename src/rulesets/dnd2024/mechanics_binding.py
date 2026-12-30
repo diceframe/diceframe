@@ -14,6 +14,9 @@ class Dnd2024MechanicsBinding:
 
     runtime_id = "core:dnd2024"
 
+    def __init__(self, runtime: Any = None) -> None:
+        self._runtime = runtime
+
     def matrix(self) -> EffectMatrix:
         from .mechanics_effects import DND2024_EFFECT_MATRIX
 
@@ -22,7 +25,7 @@ class Dnd2024MechanicsBinding:
     def effect_applier(self) -> EffectApplier:
         from .mechanics_applier import dnd2024_effect_applier
 
-        return dnd2024_effect_applier()
+        return dnd2024_effect_applier(runtime=self._runtime)
 
     def target_resolver(
         self, instance: Any, *, actor_ref: str = "", viewer_is_gm: bool = False,

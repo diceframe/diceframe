@@ -160,6 +160,38 @@ def project_combat_view(instance: Any) -> dict[str, Any] | None:
     return view
 
 
+def project_combat_roster(instance: Any) -> list[dict[str, Any]]:
+    """Return active alive opposing combatants for generic tactical-scene tooling."""
+
+    combat = ruleset_runtime.read_state(instance).get("combat")
+    if not isinstance(combat, Mapping) or combat.get("status") != "active":
+        return []
+    enemies = combat.get("enemies")
+    if not isinstance(enemies, Mapping):
+        return []
+    roster: list[dict[str, Any]] = []
+    for eid, enemy in enemies.items():
+        if not isinstance(enemy, Mapping):
+            continue
+        conditions = enemy.get("conditions")
+        if isinstance(conditions, Mapping) and ("dead" in conditions or "defeated" in conditions):
+            continue
+        raw_hp = enemy.get("hp")
+        if raw_hp is not None:
+            try:
+                if int(raw_hp) <= 0:
+                    continue
+            except (TypeError, ValueError):
+                pass
+        roster.append({
+            "id": str(enemy.get("id") or eid),
+            "name": str(enemy.get("name") or eid),
+            "hp": raw_hp,
+            "side": "enemy",
+        })
+    return roster
+
+
 class CombatViewMixin(CombatFormViewMixin):
     """Project canonical combat state into presentation-safe actor views."""
 

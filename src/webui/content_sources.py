@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -17,6 +17,15 @@ if TYPE_CHECKING:
 logger = logging.getLogger("trpg")
 
 
+def _runtime_is_active(runtime: Any) -> bool:
+    """Exclude disabled/failed plugins and those explicitly disabled in config."""
+
+    if str(getattr(runtime, "status", "") or "") in {"disabled", "failed"}:
+        return False
+    config = getattr(runtime, "config", None)
+    return not (isinstance(config, Mapping) and config.get("enabled") is False)
+
+
 def sync_plugin_adventure_sources(
     registry: AdventureSourceRegistry, runtimes: Iterable[PluginRuntime],
 ) -> None:
@@ -25,7 +34,7 @@ def sync_plugin_adventure_sources(
     sources = []
     for runtime in runtimes:
         root = getattr(runtime, "adventure_packages_root", None)
-        if root is None or runtime.status == "disabled":
+        if root is None or not _runtime_is_active(runtime):
             continue
         sources.append(AdventureSource(
             "plugin",
@@ -46,7 +55,7 @@ def load_module_catalogs(runtimes: Iterable[PluginRuntime]) -> list[tuple[str, A
     sources: list[tuple[str, Any]] = []
     for runtime in runtimes:
         root = getattr(runtime, "ruleset_catalogs_root", None)
-        if root is None or runtime.status == "disabled":
+        if root is None or not _runtime_is_active(runtime):
             continue
         label = f"module:{runtime.manifest.get('id') or ''}"
         for directory in getattr(runtime, "ruleset_catalog_directories", ()):

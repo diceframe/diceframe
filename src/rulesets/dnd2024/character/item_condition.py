@@ -15,7 +15,7 @@ lives in item descriptions for the GM; there is no automatic recipe engine.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from typing import Any
 
 #: ``equipment.item_state[instance_id]`` keys owned by this module.
@@ -143,13 +143,24 @@ def _sync_live_row(row: Any, broken: bool, reason: str) -> bool:
     return changed
 
 
-def sync_live_row_conditions(sheet: Mapping[str, Any]) -> bool:
-    """Mirror canonical broken marks onto the live inventory/equipment rows."""
+def sync_live_row_conditions(
+    sheet: Mapping[str, Any],
+    *,
+    cleared_instance_ids: Collection[str] = (),
+) -> bool:
+    """Mirror canonical broken marks onto the live inventory/equipment rows.
+
+    Narrative rows without ``item_ref`` keep their own live ``broken`` flag
+    during ordinary reconciliation unless they have a canonical entry (e.g.
+    ``broken: False``) or are explicitly listed in ``cleared_instance_ids``
+    (e.g. after ``clear_instance_broken`` removed the now-empty canonical entry).
+    """
 
     canonical = sheet.get("ruleset_character")
     if not isinstance(canonical, Mapping):
         return False
     state = _item_state(canonical)
+    cleared = {str(item) for item in cleared_instance_ids if item}
     changed = False
     for bucket in _ITEM_BUCKETS:
         rows = sheet.get(bucket)
@@ -162,8 +173,8 @@ def sync_live_row_conditions(sheet: Mapping[str, Any]) -> bool:
             if not instance_id:
                 continue
             entry = state.get(instance_id) if state is not None else None
-            if entry is None and not row.get("item_ref"):
-                # Narrative inventory rows do not participate in canonical item state.
+            if entry is None and not row.get("item_ref") and instance_id not in cleared:
+                # Narrative inventory rows keep their own broken flag unless repaired.
                 continue
             broken = isinstance(entry, Mapping) and entry.get(BROKEN_KEY) is True
             reason = (
