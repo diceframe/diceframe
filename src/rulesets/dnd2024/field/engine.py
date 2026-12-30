@@ -52,6 +52,7 @@ from ..combat.reducer_common import canonical_actor_character
 from ..features.attack_declarations import validate_uses
 from ..features.combat import species_capability_projection
 from ..items.activation import ItemActivationError, validate_activation_declaration
+from ..items.activation_save import ACTIVATION_SAVE_MODES
 from ..spells.adjudications import adjudication_entry, has_branch, spell_adjudication_ids
 from ..spells.wish import WishRefusal, has_wish_keys, wish_stress_tail_events
 from ..spells.casting import free_cast_resource, spell_caster, spell_cost_events
@@ -855,6 +856,15 @@ class Dnd2024FieldMixin:
             raise _FieldRefusal(
                 FIELD_ACTION_UNSUPPORTED,
                 "item spell activations require combat",
+            )
+        if (
+            declaration is not None
+            and str((declaration.get("effect") or {}).get("mode") or "")
+            in ACTIVATION_SAVE_MODES
+        ):
+            raise _FieldRefusal(
+                FIELD_ACTION_UNSUPPORTED,
+                "item save activations require combat",
             )
         self._validate_item_activation(instance, combat, intent, actor, _FIELD_ECONOMY)
 

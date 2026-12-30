@@ -797,7 +797,7 @@ def test_potion_poison_immunity_zeroes_damage_but_not_save_or_condition(runtime,
         engine, instance, combat, decl, item_ref=POISON, target_id=PLAYER,
         source_actor_id=PLAYER, target=target_view, rng=SequenceRng([1, 6, 6, 6, 6]),
     )
-    # Immune target deals 0 damage -> _damage_instance_event returns None, so no HP event.
+    # Immune target deals 0 damage -> HP event still records amount=0, delta=0, resisted=True.
     hp_events = [e for e in events if e["type"] == "resource.changed"]
     assert len(hp_events) == 1 and hp_events[0]["amount"] == 0 and hp_events[0]["delta"] == 0
     assert hp_events[0]["resisted"] is True
@@ -833,8 +833,8 @@ def test_potion_damage_triggers_concentration_check_on_concentrating_drinker(run
     engine, instance = _potion_setup(runtime, bundle)
     canon = _canon(instance)
     canon.setdefault("spellcasting", {}).setdefault("class", {})["concentration"] = {"spell_ref": "spell:bless"}
-    # natural 20 succeeds on poison save, damage 4*4=16 -> concentration DC 10+, Con roll 1 fails.
-    resolved = _activate_item(engine, instance, item_ref=POISON, rng_values=[20, 4, 4, 4, 4, 1])
+    # natural 20 succeeds on poison save, non-lethal damage 4*2=8 -> concentration DC 10, Con roll 1 fails.
+    resolved = _activate_item(engine, instance, item_ref=POISON, rng_values=[20, 2, 2, 2, 2, 1])
     events = _apply(engine, instance, resolved)
     conc = [e for e in events if e.get("kind") == "concentration" or e["type"] == "concentration.ended"]
     assert conc, [e["type"] for e in events]
@@ -887,3 +887,91 @@ def test_patched_bundle_dock_ignores_malformed_save(runtime, bundle) -> None:
     with pytest.raises(ItemActivationError):
         validate_activation_declaration(bad_item)
     assert patched.get("item", "bad_synthetic_wand")["activation"]["effect"]["duration_minutes"] == 99
+
+
+@pytest.mark.parametrize("item_ref", [POISON, WAND])
+def test_field_engine_hides_and_refuses_save_items(runtime, bundle, item_ref: str) -> None:
+    from src.rulesets.dnd2024.field.availability import _item_field_allowed
+    from src.rulesets.dnd2024.field.engine import Dnd2024FieldEngine, _FieldRefusal
+
+    field_engine = Dnd2024FieldEngine(bundle, EncounterAccess.sandbox())
+    assert _item_field_allowed(field_engine, item_ref) is False
+    inst = _exploration_party(runtime, equip=(), carrying={item_ref: 1}, attuned=True)
+    state = ruleset_runtime.read_state(inst)
+    combat = state.get("combat") or {}
+    actor = field_engine._actor_view(inst, combat, PLAYER)
+    with pytest.raises(_FieldRefusal, match="item save activations require combat"):
+        field_engine._validate_field_item(
+            inst, combat,
+            {"actor_id": PLAYER, "item_ref": item_ref, "target_id": PLAYER},
+            actor,
+        )
+
+
+def test_item_save_damage_sets_source_skips_conc_on_zero_hp_and_ends_combat(runtime, bundle) -> None:
+    engine, instance = _potion_setup(runtime, bundle)
+    combat = ruleset_runtime.state(instance)["combat"]
+    decl = validate_activation_declaration(_raw_item(POISON_ID))
+    assert decl is not None
+
+    # 1. 非致死伤害携带 source_actor_id
+    target_view = engine._actor_view(instance, combat, PLAYER)
+    events = item_save_effect_events(
+        engine, instance, combat, decl, item_ref=POISON, target_id=PLAYER,
+        source_actor_id=GOBLIN, target=target_view, rng=SequenceRng([1, 2, 2, 2, 2]),
+    )
+    dmg = next(e for e in events if e["type"] == "resource.changed")
+    assert dmg["source_actor_id"] == GOBLIN
+
+    # 2. 致死伤害跳过专注豁免与状态施加
+    canon = _canon(instance)
+    canon.setdefault("spellcasting", {}).setdefault("class", {})["concentration"] = {
+        "spell_ref": "spell:bless",
+    }
+    low_target = dict(target_view, hp=4)
+    lethal_player = item_save_effect_events(
+        engine, instance, combat, decl, item_ref=POISON, target_id=PLAYER,
+        source_actor_id=GOBLIN, target=low_target, rng=SequenceRng([1, 6, 6, 6, 6]),
+    )
+    assert not any(e.get("kind") == "concentration" for e in lethal_player)
+    assert not any(e.get("type") == "condition.applied" for e in lethal_player)
+
+    # 3. 击杀最后一个敌人触发 dnd2024.combat.ended (victory)
+    combat["enemies"]["goblin-1"]["hp"] = 5
+    enemy_view = engine._actor_view(instance, combat, GOBLIN)
+    lethal_enemy = item_save_effect_events(
+        engine, instance, combat, decl, item_ref=POISON, target_id=GOBLIN,
+        source_actor_id=PLAYER, target=enemy_view, rng=SequenceRng([1, 6, 6, 6, 6]),
+    )
+    assert any(
+        e.get("type") == "dnd2024.combat.ended" and e.get("reason") == "victory"
+        for e in lethal_enemy
+    )
+
+
+def test_validate_item_save_target_blocks_theater_total_cover_and_row_includes_range(
+    runtime, bundle,
+) -> None:
+    from src.rulesets.dnd2024.combat.availability_items import build_item_row
+
+    engine, instance = _wand_setup(runtime, bundle)
+    combat = ruleset_runtime.state(instance)["combat"]
+    actor = engine._actor_view(instance, combat, PLAYER)
+    decl = validate_activation_declaration(_raw_item(WAND_ID))
+    assert decl is not None
+
+    combat.setdefault("cover", {})[GOBLIN] = {"level": "total", "source": "gm"}
+    with pytest.raises(CombatIntentError, match="Total Cover"):
+        validate_item_save_target(
+            engine, instance, combat, actor, decl,
+            target_id=GOBLIN, explicit_target=True,
+        )
+
+    row = build_item_row(
+        item=_raw_item(WAND_ID), item_ref=WAND, instance_id="inst-1",
+        item_target=WAND, cost="action", declaration=decl,
+        maximum=7, current=7, count=1,
+        spell_effects={}, spell_catalog={},
+    )
+    assert row is not None
+    assert row["range_ft"] == 60

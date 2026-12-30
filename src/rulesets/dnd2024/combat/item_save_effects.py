@@ -57,6 +57,8 @@ def validate_item_save_target(
         raise CombatIntentError("a wall blocks the line to that target")
     if swallow_total_cover_row(combat, actor_id, target_id) is not None:
         raise CombatIntentError("Total Cover blocks the line to that target")
+    if engine.cover_level(instance, combat, target_id) == "total":
+        raise CombatIntentError("Total Cover blocks the line to that target")
     engine._require_range(
         combat, actor_id, target_id, int(effect.get("range_ft") or 0),
     )
@@ -104,10 +106,32 @@ def item_save_effect_events(
             False, rng,
         )
         if dmg_event is not None:
+            dmg_event["source_actor_id"] = source_actor_id
+            relentless = engine._relentless_rage_marker(instance, target_view)
+            if relentless:
+                dmg_event["relentless"] = relentless
             out.append(dmg_event)
-            out.extend(engine._concentration_events(
-                instance, combat, target_view, int(dealt), rng,
-            ))
+            rule_ctx = engine._ability_rule_context(None)
+            post_events = engine._ability_rule_damage_events(
+                instance, combat, [dmg_event], rng, ctx=rule_ctx, melee=False,
+            )
+            predicted_hp = rule_ctx.hp.get(target_id)
+            if predicted_hp is None:
+                predicted_hp = max(0, int(target_view.get("hp", 0) or 0) - int(dealt))
+            reduced_to_zero = int(predicted_hp) <= 0
+            if not reduced_to_zero:
+                out.extend(engine._concentration_events(
+                    instance, combat, target_view, int(dealt), rng,
+                ))
+            out.extend(post_events)
+            if reduced_to_zero and target_view.get("kind") == "enemy":
+                if any(
+                    int(enemy.get("hp", 0) or 0) > 0
+                    for enemy in (combat.get("enemies") or {}).values()
+                ):
+                    out.extend(engine._ability_victory_events(instance, combat, rule_ctx))
+            if reduced_to_zero:
+                return out
         if success:
             return out
     elif success:
