@@ -266,6 +266,7 @@ files = [
     "src/rulesets/dnd2024/spells/adjudications.py",
     "src/rulesets/dnd2024/spells/composed_bundle.py",
     "src/rulesets/dnd2024/spells/wish.py",
+    "src/rulesets/dnd2024/spells/removal.py",
     "src/rulesets/dnd2024/content/composed_bundle.py",
     "src/rulesets/dnd2024/combat/range_scope.py",
     "src/rulesets/dnd2024/combat/targeting.py",

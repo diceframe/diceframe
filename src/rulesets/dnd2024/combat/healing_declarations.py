@@ -15,6 +15,7 @@ from collections.abc import Collection, Mapping
 from typing import Any
 
 from .catalog_errors import CombatCatalogError
+from ..spells.removal import REMOVE_CONDITION_CHOICES
 
 #: Same faces ``catalog.DICE_RE`` accepts for spell formulas; kept local so
 #: this leaf does not import the catalog back.
@@ -51,6 +52,7 @@ def validate_healing_declaration(
     names ``prone`` among the conditions it can end.
     """
 
+    validate_remove_condition_declaration(effect, spell_id)
     if "healing" not in effect:
         return
     healing = effect.get("healing")
@@ -76,6 +78,26 @@ def validate_healing_declaration(
     if effect.get("upcast_flat") is not None:
         raise CombatCatalogError(
             f"combat spell dice healing does not take upcast_flat: {spell_id}"
+        )
+
+
+def validate_remove_condition_declaration(
+    effect: Mapping[str, Any], spell_id: str,
+) -> None:
+    """Validate ``remove_condition_choices`` as a closed-set, duplicate-free list."""
+
+    if "remove_condition_choices" not in effect:
+        return
+    raw = effect.get("remove_condition_choices")
+    allowed = set(REMOVE_CONDITION_CHOICES)
+    if (
+        not isinstance(raw, list)
+        or not raw
+        or any(not isinstance(code, str) or code not in allowed for code in raw)
+        or len(set(raw)) != len(raw)
+    ):
+        raise CombatCatalogError(
+            f"combat spell remove_condition_choices is invalid: {spell_id}"
         )
 
 

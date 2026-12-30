@@ -51,6 +51,7 @@ from .area_settlement import cast_area_events, move_entry_events, zone_created_e
 from .obscurement import zone_speed_halved
 from .spell_origin import resolve_spell_origin
 from ..spells.casting import free_cast_resource
+from ..spells.removal import condition_removal_event, remove_condition_choices_of
 from ..spells.sources import actor_spell_source
 from ..spells.adjudications import adjudication_entry
 from .adjudication_spells import resolve_combat_adjudication_fallback
@@ -1415,6 +1416,9 @@ class CombatSpellResolutionMixin:
                             "reason": "dispelled",
                         })
                         dispelled_owners.add(owner)
+            elif remove_condition_choices_of(effect):
+                events.append(condition_removal_event(target_id, intent))
+                succeeded = True
             elif mode == "stabilize":
                 # Spare the Dying 的落点与稳定动作同一支形状（见 `revive.py`）。
                 events.extend(stabilize_spell_events(instance, target_id, actor_id, rng))

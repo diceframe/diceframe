@@ -7652,5 +7652,11 @@
   "ruleAiValHpFormulaInvalid": "hp_formula is invalid or uses unsupported operations",
   "ruleAiValAttrKeyEmpty": "Attribute #{index} key cannot be empty",
   "ruleAiValAttrKeyDuplicate": "Duplicate attribute key: {key}",
-  "ruleAiValAttrRangeInvalid": "Attribute {key} min cannot exceed max"
+  "ruleAiValAttrRangeInvalid": "Attribute {key} min cannot exceed max",
+  "removeConditionLabel": "Condition to remove",
+  "removeConditionNone": "Target has none of these conditions",
+  "removalCondBlinded": "Blinded",
+  "removalCondDeafened": "Deafened",
+  "removalCondParalyzed": "Paralyzed",
+  "removalCondPoisoned": "Poisoned"
 }

@@ -41,6 +41,7 @@ export function fieldSpellPayload(
   ritual: boolean,
   declarationLabel: string,
   targetId: string,
+  removeCondition?: string,
 ): JsonRecord {
   const asRitual = ritual && Boolean(spell.ritual)
   const payload: JsonRecord = {
@@ -58,6 +59,10 @@ export function fieldSpellPayload(
     payload.target_ids = [targetId]
   }
   if (asRitual) payload.ritual = true
+  if (
+    spell.remove_condition_choices?.length && removeCondition
+    && spell.remove_condition_choices.includes(removeCondition)
+  ) payload.remove_condition = removeCondition
   return payload
 }
 

@@ -155,11 +155,9 @@ SPELL_MODES = frozenset({
 #: ``statblock_schema``；这里保留同名 re-export 供既有导入方使用。
 # check_bonus_dice 使用规则语言的语义检定类别，而不是事件 kind 值。
 CHECK_BONUS_KINDS = frozenset({"attack", "saving_throw", "ability_check"})
-#: Surfaces a penalty die is actually read on today: Giggling Magic only
-#: subtracts from ability checks and attack rolls, and every one of those
-#: paths reads ``check_penalty_dice``.  A saving-throw declaration would load
-#: and then silently do nothing, so it is refused.
-CHECK_PENALTY_KINDS = frozenset({"attack", "ability_check"})
+#: Surfaces a penalty die is read on: attack rolls, ability/skill checks, and
+#: saving throws (including concentration and death saves).
+CHECK_PENALTY_KINDS = frozenset({"attack", "ability_check", "saving_throw"})
 CHECK_BONUS_DIE_SIDES = frozenset({4, 6, 8, 10, 12, 20})
 
 

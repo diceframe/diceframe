@@ -23,12 +23,10 @@ import { useSpellPreview } from './useSpellPreview'
 import { useTeleportCast, type TeleportCast } from './useTeleportCast'
 import { useRemainsTargets } from './useRemainsTargets'
 import WishBranchControls from '../wish/WishBranchControls.vue'
-import {
-  buildCombatWishPayload,
-  initialWishBranchState,
-  isWishDuplicate,
-  type WishBranchState,
-} from '@/features/rulesets/dnd2024/wish/wishContract'
+import RemoveConditionSelect from '../removal/RemoveConditionSelect.vue'
+import { removeConditionSelectionValid } from '../removal/removalCondition'
+import { buildCombatWishPayload, initialWishBranchState, isWishDuplicate } from '@/features/rulesets/dnd2024/wish/wishContract'
+import type { WishBranchState } from '@/features/rulesets/dnd2024/wish/wishContract'
 import type { RulesetCombatAction, RulesetCombatActor, RulesetCombatSpell, RulesetSceneObject } from '@/features/rulesets/contracts/playContract'
 
 const props = defineProps<{
@@ -57,6 +55,7 @@ const selectedTargets = ref<string[]>([''])
 const selectedTargetCount = ref(1)
 const selectedResistType = ref('')
 const selectedDamageType = ref('')
+const removeCondition = ref('')
 const selectedSummonForm = ref('')
 const selectedSummonCreatureType = ref('')
 const declareLuck = ref(false)
@@ -205,15 +204,16 @@ const spellTargetsValid = computed(() => {
   if (!spell) return false
   const ids = selectedTargets.value.filter(Boolean)
   if (ids.length > spellTargetLimit.value) return false
-  if (spell.mode === 'preserve' && (
-    ids.length !== 1 || !remainsObjectTargets.value.some(target => target.actor_id === ids[0])
-  )) return false
+  if (spell.mode === 'preserve' && (ids.length !== 1 || !remainsObjectTargets.value.some(t => t.actor_id === ids[0]))) return false
   if (!spell.repeat_targets && new Set(ids).size !== ids.length) return false
   if (spellNeedsTargets.value && !ids.length && spell.mode !== 'construct') return false
   if (spell.area_aim === 'angle' && spell.chosen_subject) return false
   if (spell.area_aim === 'angle' && spellAimDegrees.value === null) return false
   if (spell.resist_choice?.length && !selectedResistType.value) return false
   if (spell.damage_type_choice?.length && !selectedDamageType.value) return false
+  if (spell.remove_condition_choices?.length && !removeConditionSelectionValid(
+    spell.remove_condition_choices, removeCondition.value, ids[0] || '', props.spellAction?.targets || [],
+  )) return false
   if (spell.mode === 'teleport' && !tp.value.valid) return false
   if (spell.mode === 'summon' && !isRemainsSpell.value) {
     const form = spell.summon_forms?.find(item => item.id === selectedSummonForm.value)
@@ -241,6 +241,7 @@ const castPayload = computed<JsonRecord | null>(() => {
     degrees: spellAimDegrees.value,
     resistType: isWish.value ? (wishState.value.resistType || selectedResistType.value) : selectedResistType.value,
     damageType: isWish.value ? (wishState.value.damageType || selectedDamageType.value) : selectedDamageType.value,
+    removeCondition: removeCondition.value,
     teleportDistance: tp.value.distance,
     grid: props.grid.isGrid,
     teleportCell: tp.value.usableCell,
@@ -290,15 +291,12 @@ const stagePayload = computed<JsonRecord | null>(() => {
 
 const spellPreview = useSpellPreview({
   gameKey: computed(() => props.gameKey),
-  payload: computed(() => (
-    isWish.value || selectedSpell.value?.adjudication
-      ? null
-      : selectedSpell.value?.mode === 'teleport'
-        || props.grid.originPoint
-        || (props.grid.canPlace && selectedTargets.value.some(Boolean))
-          ? castPayload.value
-          : null
-  )),
+  payload: computed(() => {
+    const spell = selectedSpell.value
+    if (isWish.value || spell?.adjudication) return null
+    const placeable = spell?.mode === 'teleport' || props.grid.originPoint || (props.grid.canPlace && selectedTargets.value.some(Boolean))
+    return placeable ? castPayload.value : null
+  }),
   version: computed(() => props.stateVersion),
   enabled: computed(() => !props.busy),
   send: (gameKey, intent) => rulesetGameplayApi.previewIntent(gameKey, intent),
@@ -310,13 +308,8 @@ onBeforeUnmount(() => emit('preview-affected', []))
 
 const nameOf = (id: string) => props.tokens.find(tok => tok.id === id)?.name || id
 const previewNames = computed(() => spellPreview.affected.map(nameOf))
-const anchorName = computed(() => fallbackAnchorName(
-  effectiveSpell.value,
-  selectedTargets.value,
-  props.grid.originPoint,
-  props.grid.canPlace && selectedSpell.value?.area_aim !== 'angle',
-  nameOf,
-))
+const anchorName = computed(() => fallbackAnchorName(effectiveSpell.value, selectedTargets.value, props.grid.originPoint,
+  props.grid.canPlace && selectedSpell.value?.area_aim !== 'angle', nameOf))
 
 function togglePlacement(): void {
   if (props.grid.placingOrigin) props.grid.clearPlacement()
@@ -399,6 +392,14 @@ function stageSpell(): void {
         :actor-id="currentActor?.actor_id || ''"
         context="combat"
         :busy="busy"
+      />
+
+      <RemoveConditionSelect
+        v-if="effectiveSpell?.remove_condition_choices?.length"
+        v-model="removeCondition"
+        :choices="effectiveSpell.remove_condition_choices"
+        :target-id="selectedTargets.find(Boolean) || ''"
+        :targets="spellAction?.targets || []"
       />
 
       <!-- Borrowed Cast Origin -->

@@ -7652,5 +7652,11 @@
   "ruleAiValHpFormulaInvalid": "生命值公式（hp_formula）不合法或包含不支持的运算",
   "ruleAiValAttrKeyEmpty": "第 {index} 项属性的键名不能为空",
   "ruleAiValAttrKeyDuplicate": "属性键名重复：{key}",
-  "ruleAiValAttrRangeInvalid": "属性 {key} 的最小值不能大于最大值"
+  "ruleAiValAttrRangeInvalid": "属性 {key} 的最小值不能大于最大值",
+  "removeConditionLabel": "要解除的状态",
+  "removeConditionNone": "目标当前没有可解除的此类状态",
+  "removalCondBlinded": "目盲",
+  "removalCondDeafened": "耳聋",
+  "removalCondParalyzed": "麻痹",
+  "removalCondPoisoned": "中毒"
 }

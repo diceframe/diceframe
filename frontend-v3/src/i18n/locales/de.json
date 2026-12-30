@@ -7652,5 +7652,11 @@
   "ruleAiValHpFormulaInvalid": "hp_formula ist ungültig oder verwendet nicht unterstützte Operationen",
   "ruleAiValAttrKeyEmpty": "Attribut #{index} benötigt einen Schlüssel",
   "ruleAiValAttrKeyDuplicate": "Doppelter Attribut-Schlüssel: {key}",
-  "ruleAiValAttrRangeInvalid": "Bei Attribut {key} darf min nicht größer als max sein"
+  "ruleAiValAttrRangeInvalid": "Bei Attribut {key} darf min nicht größer als max sein",
+  "removeConditionLabel": "Zu entfernender Zustand",
+  "removeConditionNone": "Ziel hat keinen dieser Zustände",
+  "removalCondBlinded": "Blind",
+  "removalCondDeafened": "Taub",
+  "removalCondParalyzed": "Gelähmt",
+  "removalCondPoisoned": "Vergiftet"
 }

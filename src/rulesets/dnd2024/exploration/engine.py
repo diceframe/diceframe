@@ -111,6 +111,7 @@ from src.rulesets.dnd2024.spells.casting import (
 )
 from src.rulesets.dnd2024.spells.catalog import Dnd2024SpellCatalog
 from src.rulesets.dnd2024.spells.font_of_magic import font_slots
+from src.rulesets.dnd2024.spells.removal import remove_condition_choices_of, remove_condition_refusal
 from src.rulesets.dnd2024.spells.feat_spells import concentration_holder
 from src.rulesets.dnd2024.spells.ritual import ritual_capable_refs, spellbook_refs
 from src.rulesets.dnd2024.treasure import (
@@ -675,7 +676,11 @@ class Dnd2024ExplorationEngine:
                 )
                 if refusal:
                     raise ExplorationIntentError(refusal[1], code=refusal[0])
-        elif effect is not None and str(effect.get("mode")) not in _SUPPORTED_EFFECT_MODES:
+        elif (
+            effect is not None
+            and not remove_condition_choices_of(effect)
+            and str(effect.get("mode")) not in _SUPPORTED_EFFECT_MODES
+        ):
             # 伤害/豁免类确定性效果需要敌对目标，探索态不存在；这类请求拒绝，
             # 而不是让叙事层自行决定数值。
             raise ExplorationIntentError(
@@ -685,7 +690,10 @@ class Dnd2024ExplorationEngine:
             effect or {}, spell, slot_level,
             character_level=int((canonical.get("build") or {}).get("level", 1) or 1),
         )
-        if effect is not None and effect.get("mode") in _SUPPORTED_EFFECT_MODES:
+        if effect is not None and (
+            effect.get("mode") in _SUPPORTED_EFFECT_MODES
+            or remove_condition_choices_of(effect)
+        ):
             if not targets or len(targets) > required_count or len(set(targets)) != len(targets):
                 raise ExplorationIntentError(
                     f"spell requires 1 to {required_count} unique targets"
@@ -694,6 +702,10 @@ class Dnd2024ExplorationEngine:
             for target_id in targets:
                 if target_id not in party_ids:
                     raise ExplorationIntentError("spell target must be a party member")
+                target_conditions = self._canonical_of(instance, target_id).get("conditions") or {}
+                removal_refusal = remove_condition_refusal(effect, intent, target_conditions)
+                if removal_refusal is not None:
+                    raise ExplorationIntentError(removal_refusal[1], code=removal_refusal[0])
             if effect.get("target_scope") == "self" and targets != [actor_id]:
                 raise ExplorationIntentError("this spell can only target the caster")
 

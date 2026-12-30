@@ -25,7 +25,8 @@ from .effect_items import (
 )
 from .action_economy import reaction_gate_reason
 from .check_modes import (
-    apply_damage_roll_penalty, condition_check_bonus_rolls, condition_flags,
+    apply_damage_roll_penalty, condition_check_bonus_rolls,
+    condition_check_penalty_rolls, condition_flags,
 )
 from .revive_penalty import penalized_total
 from .primitives import (
@@ -1340,8 +1341,12 @@ class CombatReactionSpellsMixin:
             check_bonus_rolls = condition_check_bonus_rolls(
                 self.catalog.conditions, caster["conditions"], "saving_throw", rng,
             )
+            save_penalty_rolls = condition_check_penalty_rolls(
+                self.catalog.conditions, caster["conditions"], "saving_throw", rng,
+            )
+            save_penalty = sum(row["roll"] for row in save_penalty_rolls)
             check_bonus = sum(row["roll"] for row in check_bonus_rolls)
-            total = roll + modifier + check_bonus
+            total = roll + modifier + check_bonus - save_penalty
             total, revive_penalty = penalized_total(caster, total)
             succeeded = total >= dc
             check_event = {
@@ -1354,6 +1359,9 @@ class CombatReactionSpellsMixin:
                 **({"revive_penalty": revive_penalty} if revive_penalty else {}),
                 "target": dc, "success": succeeded, "counterspell": True,
             }
+            if save_penalty:
+                check_event["check_penalty"] = save_penalty
+                check_event["check_penalty_rolls"] = save_penalty_rolls
         events.append(check_event)
         if succeeded:
             events.extend(resolve_top_level_cast_events(self, instance, combat, cast_intent, rng))

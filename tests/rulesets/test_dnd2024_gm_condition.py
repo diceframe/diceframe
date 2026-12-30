@@ -254,7 +254,7 @@ def test_the_effects_live_in_their_own_section_with_a_named_source():
     #   → 40。
     # + S0-MM14B 的 weakening_breath_d4/d6/d10 与 R2 resurrection_tax → 44。
     # + OPEN-S4 E3 祈愿压力的 wish_stress / wish_weakness / wish_locked → 47。
-    assert len(catalog.effects) == 47
+    assert len(catalog.effects) == 48
     for effect_id, entry in catalog.effects.items():
         assert entry["kind"] == "effect"
         assert str(entry.get("source_ref") or ""), effect_id

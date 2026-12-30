@@ -53,6 +53,7 @@ from ..features.attack_declarations import validate_uses
 from ..features.combat import species_capability_projection
 from ..items.activation import ItemActivationError, validate_activation_declaration
 from ..spells.adjudications import adjudication_entry, has_branch, spell_adjudication_ids
+from ..spells.removal import remove_condition_refusal
 from ..spells.wish import WishRefusal, has_wish_keys, wish_stress_tail_events
 from ..spells.casting import free_cast_resource, spell_caster, spell_cost_events
 from ..spells.feat_spells import concentration_holder
@@ -1108,6 +1109,11 @@ class Dnd2024FieldMixin:
             refusal = self._downed_target_refusal(effect, target)
             if refusal is not None:
                 raise CombatIntentError(refusal)
+            removal_refusal = remove_condition_refusal(
+                effect, intent, target.get("conditions") or {},
+            )
+            if removal_refusal is not None:
+                raise _FieldRefusal(removal_refusal[0], removal_refusal[1])
             allowed_types = effect.get("target_creature_types")
             if allowed_types and str(target.get("creature_type") or "") not in allowed_types:
                 raise CombatIntentError("the spell target's creature type is not eligible")

@@ -1068,7 +1068,8 @@ class CombatHeroicInspirationMixin:
                 check.get("aura_bonus", 0) or 0
             ) + int(check.get("cover_bonus", 0) or 0) + int(
                 check.get("item_bonus", 0) or 0
-            ) - int(check.get("revive_penalty", 0) or 0)
+            ) - int(check.get("check_penalty", 0) or 0)
+            - int(check.get("revive_penalty", 0) or 0)
             check["natural"] = natural
             replaced = bool(check.get("total_replaced"))
             check.pop("ordinary_total", None)
@@ -1183,6 +1184,7 @@ class CombatHeroicInspirationMixin:
                 + int(check.get("check_bonus", 0) or 0)
                 + int(check.get("aura_bonus", 0) or 0)
                 + int(check.get("item_bonus", 0) or 0)
+                - int(check.get("check_penalty", 0) or 0)
                 - int(check.get("revive_penalty", 0) or 0)
             )
             crit_threshold = int(check.get("death_save_crit_threshold", 20) or 20)

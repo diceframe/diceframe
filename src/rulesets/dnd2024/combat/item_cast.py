@@ -312,6 +312,10 @@ def selected_item_spell_events(
     return item_cast_events(
         settler, instance, combat, actor_id, selected, target_id, rng,
         cast_fixed=cast_fixed,
+        extra_intent=(
+            {"remove_condition": str(payload["remove_condition"])}
+            if payload.get("remove_condition") is not None else None
+        ),
     )
 
 
