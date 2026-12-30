@@ -363,7 +363,7 @@ def _has_applicable_rule_contribution(rt: Any, save_rt: str) -> bool:
     catalogs = manifest.get("ruleset_catalogs")
     if isinstance(catalogs, list) and any(str(item or "").strip() for item in catalogs) and ruleset_matches:
         return True
-    if getattr(rt, "ruleset_catalogs_root", None) is not None and getattr(rt, "ruleset_catalog_directories", ()) and ruleset_matches:
+    if getattr(rt, "ruleset_catalogs_root", None) is not None and bool(getattr(rt, "ruleset_catalog_directories", None)) and ruleset_matches:
         return True
     return False
 
