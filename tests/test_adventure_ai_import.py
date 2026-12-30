@@ -21,7 +21,7 @@ def model_reply(prompt):
             {'name': 'Inside', 'chapter': 'Arrival', 'description': 'The keeper lets the party in.', 'source_ids': ids, 'npc_names': []},
         ], 'resources': [{'kind': 'npc', 'name': 'Keeper', 'description': 'Knows the secret password.', 'source_ids': ids}]}
     ids = [scene['id'] for scene in data['scenes']]
-    return {'start_ids': ids[:1], 'links': [{'from': ids[0], 'to': ids[1], 'label': ''}]}
+    return {'start_ids': ids[:1], 'links': [{'from': ids[i], 'to': ids[i + 1], 'label': ''} for i in range(len(ids) - 1)]}
 
 
 @pytest.mark.asyncio
@@ -43,7 +43,8 @@ async def test_ai_organizes_only_a_reviewed_draft_with_real_progress_and_preserv
         assert result['ok'] and not result['blockers'], result
         graph = result['draft']['files']['adventure.json']
         assert len([n for n in graph['nodes'] if n['type'] == 'scene']) == 2
-        assert len([n for n in graph['nodes'] if n['type'] == 'reference']) == 3
+        assert len([n for n in graph['nodes'] if n['type'] == 'reference']) == 2
+        assert any('Secret password.' in str(n.get('gm_notes') or '') for n in graph['nodes'])
         assert all(n['visibility'] == 'gm' for n in graph['nodes'])
         assert graph['nodes'][0]['npc_refs']
         assert graph['nodes'][0]['transitions'][0]['to'] == graph['nodes'][1]['id']

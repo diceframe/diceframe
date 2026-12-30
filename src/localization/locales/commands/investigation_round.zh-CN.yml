@@ -1,7 +1,7 @@
 {
   "zh-CN": {
     "instructions": "获得可回看的文书或线索时，在 --- 后另起一行提交以下提议。uid 必须为行动者 ID，title 是 quote 中的原文，quote 必须逐字摘自本轮公开叙事。密码机关改用 puzzle，另加 solution 字符串，严禁在正文泄露答案。held 是已经发放的材料，不要重复发放或泄露其他人私有信息。 DISCOVERY:{\"op\":\"record\",\"uid\":\"…\",\"title\":\"…\",\"quote\":\"…\"}",
-    "catalog": "预设线索按 catalog 的物品 ID、部分 ID、地点、目标、技能匹配。仅当本轮行动确实发现时提议，不得自行宣布检定成功。 DISCOVERY:{\"op\":\"reveal\",\"uid\":\"…\",\"item\":\"…\",\"facet\":\"…\"}",
+    "catalog": "预设线索按 catalog 的物品 ID、部分 ID、地点、目标、action_tag 和技能匹配。仅当本轮行动确实发现时提议，不得自行宣布检定成功；若需要指定动作标签可附带可选 action_tag。 DISCOVERY:{\"op\":\"reveal\",\"uid\":\"…\",\"item\":\"…\",\"facet\":\"…\",\"action_tag\":\"…\"}",
     "groups": "只有全员明确各自去向时才能提议分队或会合，地点逐字来自各自行动和公开叙事。 DISCOVERY:{\"op\":\"party\",\"destinations\":{\"uid1\":\"…\",\"uid2\":\"…\"}}"
   }
 }

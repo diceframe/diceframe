@@ -9,6 +9,7 @@ execution from content packs:
 """
 from __future__ import annotations
 
+import re
 import uuid
 from copy import deepcopy
 from datetime import datetime, timezone
@@ -26,6 +27,38 @@ import src.engine.modules.progression_state as progression_state
 MODULE_NAME = "puzzles"
 SCHEMA_VERSION = 1
 VALID_KINDS: frozenset[str] = frozenset({"code_lock", "ordering", "matching", "clue_synthesis"})
+_FACT_KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$")
+_MAX_WORLD_FACTS = 512
+
+
+def _set_world_flag(instance: Any, key: str) -> bool:
+    """Write a canonical boolean fact into ``instance.world_state`` without circular imports."""
+    ws = getattr(instance, "world_state", None)
+    if not isinstance(ws, dict):
+        return True
+    if not _FACT_KEY_RE.fullmatch(key):
+        return False
+    facts = ws.get("facts")
+    if not isinstance(facts, dict):
+        facts = {}
+        ws["facts"] = facts
+    if key not in facts and len(facts) >= _MAX_WORLD_FACTS:
+        return False
+    previous = facts.get(key)
+    visibility = str(previous["visibility"]) if isinstance(previous, Mapping) and previous.get("visibility") in ("public", "gm") else "public"
+    try:
+        revision = int(ws.get("revision") or 0) + 1
+    except (TypeError, ValueError):
+        revision = 1
+    ws["revision"] = revision
+    facts[key] = {
+        "value": True,
+        "visibility": visibility,
+        "source_round": progression_state.round_value(instance),
+        "updated_revision": revision,
+    }
+    ws["facts"] = {k: facts[k] for k in sorted(facts)}
+    return True
 
 
 def fresh() -> dict[str, Any]:
@@ -208,6 +241,9 @@ def submit_attempt(
         ev_facet = str(reward.get("grant_facet_id") or "").strip()
         if bool(ev_item) != bool(ev_facet):
             return {"ok": False, "solved": False, "reward_granted": False, "reason": "reward_unavailable"}
+        flag = str(reward.get("flag") or "").strip()
+        if flag and isinstance(getattr(instance, "world_state", None), dict) and not _FACT_KEY_RE.fullmatch(flag):
+            return {"ok": False, "solved": False, "reward_granted": False, "reason": "reward_unavailable"}
         if ev_item and ev_facet:
             import src.engine.modules.investigation as investigation
 
@@ -220,6 +256,8 @@ def submit_attempt(
             )
             if not reward_receipt["evidence_grant"].get("ok"):
                 return {"ok": False, "solved": False, "reward_granted": False, "reason": "reward_unavailable"}
+        if flag and not _set_world_flag(instance, flag):
+            return {"ok": False, "solved": False, "reward_granted": False, "reason": "reward_unavailable"}
         slot["granted_rewards"][pid] = reward_receipt
 
     puzzle["attempts_used"] += 1

@@ -5,6 +5,7 @@ import json
 
 import pytest
 
+from src.adventures.graph_v2 import project_graph_v2, validate_graph_v2
 from src.assistant_agent_limits import DEFAULT_ASSISTANT_AGENT_MAX_TOKENS
 from src.llm.client import LLMToolResponse
 
@@ -182,9 +183,12 @@ async def test_agent_adventure_markers_reach_actual_private_projection(content_a
     detail = api.adventure_detail(saved["result"]["results"][0]["result"]["adventure_id"])
     serialized = json.dumps(detail, ensure_ascii=False)
     assert "The keeper hid the bell" in serialized
-    nodes = detail["adventure"]["files"]["adventure.json"]["nodes"]
-    note = next(node for node in nodes if "The keeper hid the bell" in node["description"])
-    assert note["visibility"] == "gm" and note["type"] == "reference"
-    assert "password=fictional-lock" in note["description"]
-    assert all("The keeper hid the bell" not in node["description"] for node in nodes if node["type"] == "scene")
+    graph = validate_graph_v2(detail["adventure"]["files"]["adventure.json"])
+    gm_view = project_graph_v2(graph, viewer_is_gm=True)
+    note = next(node for node in gm_view["nodes"] if "The keeper hid the bell" in node.get("gm_notes", ""))
+    assert note["type"] == "scene"
+    assert "password=fictional-lock" in note["gm_notes"]
+    player_view = project_graph_v2(graph, viewer_is_gm=False)
+    assert all("gm_notes" not in node for node in player_view["nodes"])
+    assert "The keeper hid the bell" not in json.dumps(player_view)
     assert not store.list_lorebooks()  # GM prose was never imported as a public book.

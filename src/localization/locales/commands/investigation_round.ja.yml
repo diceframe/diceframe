@@ -1,7 +1,7 @@
 {
   "ja": {
     "instructions": "新しい文書や手掛かりを入手したら、--- の後に一行で提案してください。uid は行動者の ID、quote は今回の公開描写からの正確な引用、title はその一部です。新しい暗証番号の錠は puzzle とし、秘密の文字列 solution を追加します。本文に答えや他人の秘密を書かず、held を再配布しないでください。 DISCOVERY:{\"op\":\"record\",\"uid\":\"…\",\"title\":\"…\",\"quote\":\"…\"}",
-    "catalog": "catalog の物品、部分、場所、対象、技能が一致し、行動で発見した場合だけ提案してください。判定結果はサーバーが決定します。 DISCOVERY:{\"op\":\"reveal\",\"uid\":\"…\",\"item\":\"…\",\"facet\":\"…\"}",
+    "catalog": "catalog の物品、部分、場所、対象、action_tag、技能が一致し、行動で発見した場合だけ提案してください。必要な場合は任意の action_tag を付けてください。判定結果はサーバーが決定します。 DISCOVERY:{\"op\":\"reveal\",\"uid\":\"…\",\"item\":\"…\",\"facet\":\"…\",\"action_tag\":\"…\"}",
     "groups": "全員が行動で目的地を明示し、それが公開描写にもある場合のみ、分隊または合流を提案できます。 DISCOVERY:{\"op\":\"party\",\"destinations\":{\"uid1\":\"…\",\"uid2\":\"…\"}}"
   }
 }

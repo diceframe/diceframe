@@ -56,6 +56,7 @@ MAX_REFS_PER_NODE = 16
 MAX_START_NODES = 16
 # FIX-04 §6.1：每个节点完成时的 outcome 声明数量上界（有界遍历）。
 MAX_OUTCOMES_PER_NODE = 16
+MAX_GM_NOTES_CHARS = 4096
 
 
 class AdventureGraphV2Error(ValueError):
@@ -262,7 +263,7 @@ def validate_graph_v2(adventure: Any) -> dict[str, Any]:
         node_allowed = {
             "id", "type", "chapter_id", "visibility", "optional",
             "transitions", "scene_ref", "npc_refs", "encounter_ref",
-            "name", "description",
+            "name", "description", "gm_notes",
             # ADV2-04 / FIX-04 §6.1：node 完成后的 outcome 声明（唯一归属点）。
             "on_complete",
         }
@@ -322,6 +323,16 @@ def validate_graph_v2(adventure: Any) -> dict[str, Any]:
             identities = [transition["choice_id"] for transition in validated_transitions]
             if not identities or len(set(identities)) != len(identities):
                 raise AdventureGraphV2Error("exclusive choices require distinct choice identities")
+        gm_notes_raw = raw.get("gm_notes")
+        gm_notes = ""
+        if gm_notes_raw is not None:
+            if not isinstance(gm_notes_raw, str):
+                raise AdventureGraphV2Error(f"node {node_id} gm_notes must be a string")
+            if len(gm_notes_raw) > MAX_GM_NOTES_CHARS:
+                raise AdventureGraphV2Error(
+                    f"node {node_id} gm_notes exceeds {MAX_GM_NOTES_CHARS} characters"
+                )
+            gm_notes = gm_notes_raw.strip()
         nodes[node_id] = {
             "id": node_id,
             "type": node_type,
@@ -336,6 +347,8 @@ def validate_graph_v2(adventure: Any) -> dict[str, Any]:
             "encounter_ref": refs.get("encounter_ref"),
             "npc_refs": list(npc_refs),
         }
+        if gm_notes:
+            nodes[node_id]["gm_notes"] = gm_notes
         if choice_mode == "exclusive":
             nodes[node_id]["choice_mode"] = "exclusive"
         if node_type == ENDING_NODE_TYPE and any(
@@ -561,6 +574,7 @@ def project_graph_v2(graph: dict[str, Any], *, viewer_is_gm: bool = False) -> di
             # still spoilers, so a player projection never carries them.
             projected.pop("npc_refs", None)
             projected.pop("encounter_ref", None)
+            projected.pop("gm_notes", None)
             # A public node may have come from an older package which predates
             # the validator.  Do not expose its dangling GM chapter identity.
             if projected.get("chapter_id") not in visible_chapter_ids:

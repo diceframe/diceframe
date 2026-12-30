@@ -7,7 +7,12 @@ import re
 from pathlib import PurePosixPath
 from typing import Any
 
-from src.adventures.graph_v2 import ADVENTURE_GRAPH_FORMAT_V2, MAX_CHAPTERS, MAX_NODES
+from src.adventures.graph_v2 import (
+    ADVENTURE_GRAPH_FORMAT_V2,
+    MAX_CHAPTERS,
+    MAX_GM_NOTES_CHARS,
+    MAX_NODES,
+)
 from src.content_modules.refs import parse_content_ref
 from src.engine.language import SUPPORTED_LANGUAGES, normalize_language
 
@@ -114,19 +119,30 @@ def parse_script(payload: bytes, filename: str, runtime: dict, language: str) ->
         if stripped.startswith('GM:'):
             if current is None:
                 current = add_node(title)
-            note = add_node(current['name'] + ' · GM', notes=True)
-            note['description'] = stripped[3:].strip()
+            note_text = stripped[3:].strip()
+            if note_text:
+                existing = str(current.get('gm_notes') or '')
+                combined = f'{existing}\n{note_text}' if existing else note_text
+                if len(combined) > MAX_GM_NOTES_CHARS:
+                    raise ValueError(f'gm_notes exceeds {MAX_GM_NOTES_CHARS} characters')
+                current['gm_notes'] = combined
             continue
         ref = _REF.fullmatch(stripped)
         if ref:
             if current is None:
                 current = add_node(title)
-            kind = {'npc': 'npc', 'location': 'map_location', 'encounter': 'encounter_catalog'}[ref[1]]
+            marker_kind = ref[1]
+            default_kind = {'npc': 'npc', 'location': 'map_location', 'encounter': 'encounter_catalog'}[marker_kind]
+            allowed_kinds = (
+                {'encounter_catalog', 'encounter_profile'}
+                if marker_kind == 'encounter'
+                else {default_kind}
+            )
             value = ref[2]
             if ':' not in value:
-                value = f'{kind}:{value}'
+                value = f'{default_kind}:{value}'
             parsed = parse_content_ref(value, default_source=f'adventure:{stem}')
-            if parsed.kind != kind:
+            if parsed.kind not in allowed_kinds:
                 raise ValueError('script reference kind does not match its marker')
             references.append(parsed.to_portable_dict())
             # Pending refs stay out of runtime until review explicitly maps or

@@ -41,6 +41,8 @@ def validate_block(block: Any) -> None:
         if not isinstance(item, dict) or item.get("item_id", iid) != iid:
             raise ValueError("inconsistent item id")
         _strings(item, ("title", "source_location"))
+        if "title" in item and not str(item["title"]).strip():
+            raise ValueError("invalid title")
         if item.get("visibility", "recipient_only") not in ("recipient_only", "public"):
             raise ValueError("invalid visibility")
         facets = item.get("facets")
@@ -82,7 +84,7 @@ def validate_block(block: Any) -> None:
             raise ValueError("duplicate puzzle id")
         ids.add(pid)
         _strings(spec, ("title", "prompt"))
-        if not spec.get("title") or not isinstance(spec.get("options", []), list):
+        if not spec.get("title") or not str(spec.get("title")).strip() or not isinstance(spec.get("options", []), list):
             raise ValueError("invalid puzzle")
         kind, solution = spec.get("kind"), spec.get("solution")
         if not (
@@ -98,14 +100,35 @@ def validate_block(block: Any) -> None:
         if not isinstance(reward, dict) or type(spec.get("max_attempts", 3)) is not int:
             raise ValueError("invalid puzzle parameters")
         if {"grant_item_id", "grant_facet_id"} & reward.keys():
-            if (reward.get("grant_item_id"), reward.get("grant_facet_id")) not in keys:
+            r_item_id = reward.get("grant_item_id")
+            r_facet_id = reward.get("grant_facet_id")
+            if (r_item_id, r_facet_id) not in keys:
                 raise ValueError("unknown reward facet")
+            r_facet = catalog[r_item_id]["facets"][r_facet_id]
+            if r_facet.get("requires_check") or (
+                r_facet.get("requires_action") and str(r_facet.get("required_action_tag") or "").strip()
+            ):
+                raise ValueError("puzzle reward facet cannot require check or action tag")
+    seen_agenda_ids: set[str] = set()
+    npc_windows: dict[str, list[tuple[str, int, int]]] = {}
     for row in _items(block.get("agendas", []), 128):
         allowed = ("npc_id", "location", "action_label", "agenda_id", "trace_on_complete",
                    "trace_on_disrupt", "fallback_route")
         _strings(row, allowed)
         if (set(row) - set(allowed) - {"start_minute", "end_minute"}
-                or not all(row.get(k) for k in allowed[:3])
+                or not all(isinstance(row.get(k), str) and row.get(k).strip() for k in allowed[:3])
                 or any(type(row.get(k)) is not int for k in ("start_minute", "end_minute"))
                 or not 0 <= row["start_minute"] <= row["end_minute"]):
             raise ValueError("invalid NPC agenda")
+        agenda_id = str(row.get("agenda_id") or "").strip()
+        if agenda_id:
+            if agenda_id in seen_agenda_ids:
+                raise ValueError("duplicate agenda id")
+            seen_agenda_ids.add(agenda_id)
+        npc_id = row["npc_id"].strip()
+        location = row["location"].strip()
+        s_min, e_min = row["start_minute"], row["end_minute"]
+        for ex_loc, ex_s, ex_e in npc_windows.get(npc_id, ()):
+            if ex_loc != location and not (e_min < ex_s or s_min > ex_e):
+                raise ValueError("conflicting NPC agenda")
+        npc_windows.setdefault(npc_id, []).append((location, s_min, e_min))

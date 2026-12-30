@@ -38,15 +38,29 @@
           "choice_label": "Ask the keeper"
         },
         {
-          "to": "secret",
+          "to": "search_lantern",
           "choice_id": "investigate",
           "choice_label": "Investigate quietly"
         }
       ]
     },
     {
+      "id": "search_lantern",
+      "type": "scene",
+      "name": "The lantern room",
+      "description": "You search the lantern room quietly before returning to restore the beacon.",
+      "transitions": [
+        {
+          "to": "ending"
+        },
+        {
+          "to": "secret"
+        }
+      ]
+    },
+    {
       "id": "ending",
-      "type": "reference",
+      "type": "ending",
       "name": "Light returns",
       "description": "The keeper fetches the lens and the boats return safely.",
       "transitions": []
@@ -57,6 +71,7 @@
       "name": "The sealed order",
       "description": "PRIVATE_STARTER_CLUE: The keeper was ordered to hide the lens.",
       "visibility": "gm",
+      "optional": true,
       "transitions": []
     }
   ],

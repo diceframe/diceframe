@@ -10,7 +10,7 @@ from pathlib import PurePosixPath
 from typing import Any
 
 from src.adventures.bundle import AdventureBundleLoader
-from src.adventures.graph_v2 import reachable_nodes, validate_graph_v2
+from src.adventures.graph_v2 import ENDING_NODE_TYPE, reachable_nodes, validate_graph_v2
 from src.adventures.script_import import parse_script
 from src.adventures.external_import import parse_import
 from src.content_modules.refs import ContentDraft, build_commit_plan, commit_plan_digest, parse_content_ref
@@ -86,7 +86,19 @@ def review(deps: adventures.AdventureDependencies, draft: dict[str, Any]) -> dic
             graph = validate_graph_v2(bundle.adventure)
             reachable = reachable_nodes(graph, graph['start_node_ids'])
             if any(n['id'] not in reachable and not n['optional'] for n in graph['nodes']):
-                warnings.append('scriptUnreachableScenes')
+                blockers.append('scriptUnreachableScenes')
+            has_endings = any(n['type'] == ENDING_NODE_TYPE for n in graph['nodes'])
+            if any(
+                n['id'] in reachable
+                and not n['optional']
+                and n['type'] not in (ENDING_NODE_TYPE, 'reference')
+                and not n['transitions']
+                for n in graph['nodes']
+            ):
+                if has_endings:
+                    blockers.append('scriptDeadEndLeaf')
+                else:
+                    warnings.append('scriptDeadEndLeaf')
             for node in graph['nodes']:
                 for field in ('scene_ref', 'encounter_ref'):
                     if node.get(field):

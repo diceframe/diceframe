@@ -115,8 +115,12 @@ def test_shape_errors_do_no_product_work(monkeypatch: pytest.MonkeyPatch, tmp_pa
 
 def test_kind_lore_and_slice_boundaries_are_explicit() -> None:
     declared_only = _base_plan()
-    declared_only["entries"] = [{"kind": "class", "record": {"id": "custom_class"}}]
+    declared_only["entries"] = [{"kind": "class_extension", "record": {"id": "custom_extension"}}]
     assert "kind_declared_only" in _codes(check_plan(declared_only))
+
+    incomplete_class = _base_plan()
+    incomplete_class["entries"] = [{"kind": "class", "record": {"id": "custom_class"}}]
+    assert "ruleset_catalog_invalid" in _codes(check_plan(incomplete_class))
 
     lore_mode = _base_plan()
     lore_mode["entries"] = [{"kind": "spell", "mode": "lore", "record": {"id": "x"}}]
