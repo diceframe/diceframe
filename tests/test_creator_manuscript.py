@@ -58,7 +58,7 @@ def test_ascii_manuscript_compiles_to_the_pack_layout():
     assert [chapter['name'] for chapter in graph['chapters']] == ['第一章 码头夜谈']
     assert [node['name'] for node in graph['nodes'] if node['type'] == 'scene'] == ['1.1 线人', '1.2 账本']
     manifest = json.loads(result.compiled['adventures/01-harbor/manifest.json'])
-    assert manifest['adventure_id'] == 'plugin:01-harbor'
+    assert manifest['adventure_id'] == 'plugin:night-fog:01-harbor'
     assert manifest['version'] == '2.3.0'
     assert manifest['default_locale'] == 'zh-CN' and manifest['supported_locales'] == ['zh-CN']
     assert manifest['required_runtime'] == {'id': 'core:adventure', 'minimum_version': 1}
@@ -140,7 +140,7 @@ def test_same_directory_mixed_content_keeps_author_resources():
     # 编译器只替换自己写出的图/manifest/locale 图；同目录的作者资源保留。
     assert result.files['adventures/01-opening/content/npcs/guide.json'] == '{"kind": "npc"}'
     assert result.files['adventures/01-opening/locales/en/npcs/guide.json'] == '{"fields": {}}'
-    assert json.loads(result.files['adventures/01-opening/manifest.json'])['adventure_id'] == 'plugin:01-opening'
+    assert json.loads(result.files['adventures/01-opening/manifest.json'])['adventure_id'] == 'plugin:night-fog:01-opening'
     assert 'adventures/01-opening/locales/en/adventure.json' not in result.files
     assert 'adventures/01-opening/locales/zh-CN/adventure.json' in result.files
 

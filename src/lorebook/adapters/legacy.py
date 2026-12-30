@@ -39,13 +39,24 @@ def from_legacy_entries(payload: dict[str, Any] | list[dict[str, Any]]) -> Loreb
             tier=str(row.get("tier", "background") or "background"),
             unreliable=bool(row.get("unreliable", False)),
             sync_on_enter=bool(row.get("sync_on_enter", False)),
-            visible_to=_strings(row.get("visible_to", [])),
+            visible_to=_visible_to(row),
             connected_to=_strings(row.get("connected_to", [])),
             triggers_recursive=_strings(row.get("triggers_recursive", [])),
-            extensions={"diceframe": {k: row[k] for k in ("type", "tier", "unreliable", "connected_to", "visible_to", "triggers_recursive") if k in row}},
+            extensions={"diceframe": {k: row[k] for k in ("type", "tier", "unreliable", "connected_to", "visible_to", "triggers_recursive", "visibility") if k in row}},
             external_id=str(row.get("id", "") or ""),
         ))
     return LorebookDraft(name=str((payload or {}).get("name", "Legacy Lorebook") if isinstance(payload, dict) else "Legacy Lorebook"), entries=entries, source={"kind": "diceframe_legacy"})
+
+
+def _visible_to(row: dict[str, Any]) -> list[str]:
+    if "visible_to" in row and row.get("visible_to") is not None:
+        return _strings(row.get("visible_to", []))
+    # Only the explicit canonical enum "public" opens an entry to players;
+    # "gm", missing, or unrecognized values fail closed to GM-only ([]).
+    raw_visibility = str(row.get("visibility") or "").strip().casefold()
+    if raw_visibility == "public":
+        return ["*"]
+    return []
 
 
 def _strings(value: Any) -> list[str]:
