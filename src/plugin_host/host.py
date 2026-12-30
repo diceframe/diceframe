@@ -66,6 +66,7 @@ from .policy import (
 from .registry import ContributionRegistry
 from .requirements import (
     build_dependency_plan,
+    compare_plugin_versions,
     dependents_requiring,
     validate_discovered_dependencies,
     validate_manifest_requirements,
@@ -223,6 +224,7 @@ class PluginHost(
         self._installer = PluginInstaller(
             plugins_dir=self.plugins_dir,
             data_dir=self.data_dir,
+            builtin_dir=self.builtin_dir,
             plugins=lambda: self.plugins,
             contributions=self.contributions,
             marketplace=lambda: self.marketplace,
@@ -246,6 +248,7 @@ class PluginHost(
             ),
             guard_package_mutation=lambda plugin_id, action: self._guard_package_mutation(plugin_id, action),
             discover=lambda: self.discover(),
+            restore_builtin_plugin=lambda plugin_id: self.restore_builtin_plugin(plugin_id),
             public_detail=lambda plugin_id: self.public_detail(plugin_id),
             require_plugin=self._require,
             start_plugin=lambda plugin_id: self.start(plugin_id),
@@ -271,9 +274,94 @@ class PluginHost(
         self._recover_group_install_journal()
         self._recover_install_journal()
 
+    @staticmethod
+    def _should_user_override_builtin(
+        existing: PluginRuntime,
+        candidate: PluginRuntime,
+    ) -> bool:
+        """Decide whether a user-installed plugin package should shadow a built-in copy.
+
+        Policy (built-in fallback + store hot-update):
+        - If the built-in copy failed to load while user copy is healthy, user wins.
+        - Core compatibility is evaluated before version ordering:
+          - An incompatible user copy never shadows a compatible built-in copy.
+          - A compatible user copy can override an incompatible built-in copy.
+        - If built-in version parses cleanly and user version does not, built-in wins.
+        - If user version <= built-in version, built-in wins (even if the stale user
+          copy is corrupted/tampered) so app upgrades never stay pinned to an older
+          user override.
+        - If user version > built-in version and user failed integrity verification,
+          keep the failed user runtime (fail closed instead of silently masking).
+        - Otherwise only a strictly newer, core-compatible user version overrides built-in.
+        """
+        if existing.status == "failed" and candidate.status != "failed":
+            return True
+        builtin_min_app = str(existing.manifest.get("min_app_version") or "").strip()
+        user_min_app = str(candidate.manifest.get("min_app_version") or "").strip()
+        builtin_needs_core = needs_core_update(builtin_min_app)
+        user_needs_core = needs_core_update(user_min_app)
+        if user_needs_core and not builtin_needs_core:
+            return False
+        if builtin_needs_core and not user_needs_core:
+            return True
+        builtin_ver = str(existing.manifest.get("version") or "").strip()
+        user_ver = str(candidate.manifest.get("version") or "").strip()
+        cmp = compare_plugin_versions(user_ver, builtin_ver)
+        if cmp is None:
+            return compare_plugin_versions(builtin_ver, builtin_ver) is None
+        if cmp in (0, -1):
+            return False
+        if candidate.status == "failed":
+            return True
+        return cmp == 1
+
+    def restore_builtin_plugin(self, plugin_id: str) -> bool:
+        """Reload only a single built-in plugin without disturbing other live plugins."""
+        if self.builtin_dir is None or not self.builtin_dir.exists():
+            return False
+        candidate = (self.builtin_dir / plugin_id).resolve()
+        try:
+            manifest_validation.ensure_inside(self.builtin_dir, candidate)
+        except ValueError:
+            return False
+        if not (candidate / "plugin.json").is_file():
+            return False
+        try:
+            loaded_id, runtime = self._load_runtime(candidate)
+            runtime.config, runtime.secrets = self._load_config(
+                loaded_id,
+                runtime.schema,
+                sandbox=plugin_risk_level(dict(runtime.manifest)) == "sandbox",
+            )
+            runtime.source = "builtin"
+            runtime.has_builtin = True
+            runtime.builtin_version = str(runtime.manifest.get("version") or "").strip()
+            runtime.status = self._status_for_enabled(runtime)
+            self.plugins[loaded_id] = runtime
+        except Exception as exc:
+            self.logger.exception("Failed to restore built-in plugin: %s", candidate)
+            self.plugins[plugin_id] = PluginRuntime(
+                {"id": plugin_id, "name": plugin_id, "version": "?", "description": "Invalid plugin manifest"},
+                {"type": "object", "properties": {}},
+                candidate,
+                status="failed",
+                error=str(exc),
+                source="builtin",
+                has_builtin=True,
+            )
+        self._validate_discovered_plugin_dependencies()
+        self.contributions.clear_plugin(plugin_id)
+        restored = self.plugins.get(plugin_id)
+        if restored is not None and restored.status == "active":
+            self._register_contributions(plugin_id, restored)
+        self._mechanics_revision += 1
+        self._notify_ruleset_runtime_changed()
+        return restored is not None and restored.source == "builtin"
+
     def discover(self) -> list[PluginPublicDetail]:
         self.plugins.clear()
-        # 先内置再用户目录，用户目录同名覆盖内置；runtime.source 记录来源。
+        # 先内置再用户目录；同 ID 时仅当用户版本严格高于内置（且兼容当前核心）
+        # 才覆盖内置，防止主程序升级后仍被旧版用户覆盖包钉死。
         for source, base_dir in (("builtin", self.builtin_dir), ("user", self.plugins_dir)):
             if base_dir is None or not base_dir.exists():
                 continue
@@ -287,21 +375,58 @@ class PluginHost(
                     )
                     runtime.source = source
                     runtime.status = self._status_for_enabled(runtime)
-                    receipt = self._load_install_receipt(plugin_id)
-                    expected_digest = str(receipt.get("manifest_digest") or "").strip().lower()
-                    if expected_digest and expected_digest != self._manifest_digest(runtime.manifest):
-                        runtime.status = "failed"
-                        runtime.error = "installed manifest digest mismatch"
-                    self.plugins[plugin_id] = runtime
+                    if source == "builtin":
+                        runtime.has_builtin = True
+                        runtime.builtin_version = str(runtime.manifest.get("version") or "").strip()
+                    else:
+                        # install.json 仅属于用户目录安装的包；绝不能拿旧用户安装
+                        # receipt 的摘要去校验内置插件清单。
+                        receipt = self._load_install_receipt(plugin_id)
+                        expected_digest = str(receipt.get("manifest_digest") or "").strip().lower()
+                        if expected_digest and expected_digest != self._manifest_digest(runtime.manifest):
+                            runtime.status = "failed"
+                            runtime.error = "installed manifest digest mismatch"
+                    existing = self.plugins.get(plugin_id)
+                    if source == "user" and existing is not None and existing.source == "builtin":
+                        builtin_ver = str(existing.manifest.get("version") or "").strip()
+                        if self._should_user_override_builtin(existing, runtime):
+                            runtime.has_builtin = True
+                            runtime.builtin_version = builtin_ver
+                            self.plugins[plugin_id] = runtime
+                        else:
+                            existing.user_override_superseded = True
+                            self.logger.info(
+                                "Built-in plugin %s (v%s) takes precedence over user package (v%s)",
+                                plugin_id,
+                                builtin_ver or "?",
+                                str(runtime.manifest.get("version") or "?"),
+                            )
+                    else:
+                        self.plugins[plugin_id] = runtime
                 except Exception as exc:
                     self.logger.exception("插件加载失败: %s", manifest_path)
                     fallback_id = manifest_path.parent.name
-                    if fallback_id not in self.plugins:
+                    existing_fallback = self.plugins.get(fallback_id)
+                    if existing_fallback is None:
                         self.plugins[fallback_id] = PluginRuntime(
                             {"id": fallback_id, "name": fallback_id, "version": "?", "description": "插件清单无效"},
                             {"type": "object", "properties": {}}, manifest_path.parent,
                             status="failed", error=str(exc), source=source,
+                            has_builtin=(source == "builtin"),
                         )
+                    elif source == "user" and existing_fallback.source == "builtin":
+                        # 若新版用户覆盖包的 plugin.json 被篡改破坏导致解析异常，
+                        # 依据 install.json 记录的版本 fail-closed，避免静默降级回内置。
+                        receipt = self._load_install_receipt(fallback_id)
+                        receipt_ver = str(receipt.get("version") or "").strip()
+                        builtin_ver = str(existing_fallback.manifest.get("version") or "").strip()
+                        if compare_plugin_versions(receipt_ver, builtin_ver) == 1:
+                            self.plugins[fallback_id] = PluginRuntime(
+                                {"id": fallback_id, "name": fallback_id, "version": receipt_ver or "?", "description": "Invalid plugin manifest"},
+                                {"type": "object", "properties": {}}, manifest_path.parent,
+                                status="failed", error=str(exc), source="user",
+                                has_builtin=True, builtin_version=builtin_ver,
+                            )
         self._validate_discovered_plugin_dependencies()
         # Dependency failures are checked before contributions are exposed.
         self.contributions.clear()
@@ -389,6 +514,11 @@ class PluginHost(
             "permission_details": self._plugin_permission_details(runtime),
             "min_app_version": min_app_version,
             "needs_core_update": needs_core_update(min_app_version),
+            "source": runtime.source,
+            "has_builtin": bool(runtime.has_builtin or runtime.source == "builtin"),
+            "builtin_version": runtime.builtin_version or (
+                str(runtime.manifest.get("version") or "") if runtime.source == "builtin" else ""
+            ),
             "tool_ui": str(runtime.manifest.get("tool_ui") or "").strip(),
             "tools": [dict(tool) for tool in runtime.tools],
             "bridge_extensions": [dict(extension) for extension in runtime.bridge_extensions],

@@ -8,6 +8,9 @@ export interface PluginInfo {
   enabled?: boolean
   status?: string
   has_entrypoint?: boolean
+  source?: string
+  has_builtin?: boolean
+  builtin_version?: string
   permissions?: string[]
   config?: Record<string, unknown>
   risk_level?: string
@@ -18,12 +21,18 @@ export interface MarketplaceItem {
   id: string
   name?: string
   version?: string
+  approved_version?: string
+  approved_release_tag?: string
+  approved_commit?: string
   author?: string
   description?: string
   plugin_type?: string
   stars?: number
   installed?: boolean
   installed_version?: string
+  installed_source?: string
+  has_update?: boolean
+  update_available?: boolean
   trust_level?: string
   repository_url?: string
   homepage?: string

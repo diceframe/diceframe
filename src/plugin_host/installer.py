@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from src.localization.messages import t
+from src.version import needs_core_update
 
 from . import manifest_validation
 from .auth import PluginApiAuth
@@ -22,8 +23,10 @@ from .models import PluginRuntime
 from .package_limits import MAX_PLUGIN_PACKAGE_BYTES
 from .registry import ContributionRegistry
 from .requirements import (
+    compare_plugin_versions,
     dependents_requiring,
     find_dependency_cycles,
+    is_newer_plugin_version,
     parse_plugin_requirements,
     plugin_version_satisfies,
     topological_order,
@@ -41,6 +44,7 @@ class PluginInstaller:
         *,
         plugins_dir: Path,
         data_dir: Path,
+        builtin_dir: Path | None = None,
         plugins: dict[str, PluginRuntime] | Callable[[], dict[str, PluginRuntime]],
         contributions: ContributionRegistry,
         marketplace: PluginMarketplace | Callable[[], PluginMarketplace],
@@ -62,6 +66,7 @@ class PluginInstaller:
         validate_package_before_install: Callable[[Path, dict[str, Any], str], None],
         guard_package_mutation: Callable[[str, str], None],
         discover: Callable[[], list[PluginPublicDetail]],
+        restore_builtin_plugin: Callable[[str], bool] | None = None,
         public_detail: Callable[[str], PluginPublicDetail],
         require_plugin: Callable[[str], PluginRuntime],
         start_plugin: Callable[[str], Awaitable[None]],
@@ -74,6 +79,7 @@ class PluginInstaller:
     ) -> None:
         self._plugins_dir = plugins_dir
         self._data_dir = data_dir
+        self._builtin_dir = builtin_dir
         self._plugins_source = plugins
         self._contributions = contributions
         self._marketplace_source = marketplace
@@ -95,6 +101,7 @@ class PluginInstaller:
         self._validate_package_before_install = validate_package_before_install
         self._guard_package_mutation = guard_package_mutation
         self._discover = discover
+        self._restore_builtin_plugin = restore_builtin_plugin
         self._public_detail = public_detail
         self._require = require_plugin
         self._start = start_plugin
@@ -194,6 +201,10 @@ class PluginInstaller:
                 blockers.append({"plugin_id": plugin_id, "reason": "plugin dependency cycle detected"})
 
             for plugin_id, (manifest, _path) in candidate.items():
+                try:
+                    self._guard_builtin_override(plugin_id, manifest)
+                except ValueError as exc:
+                    blockers.append({"plugin_id": plugin_id, "reason": str(exc)})
                 if overwrite and plugin_id in self._plugins:
                     try:
                         validate_plugin_replacement(plugin_id, manifest, self._plugins)
@@ -264,27 +275,35 @@ class PluginInstaller:
             manifest_validation.ensure_inside(self._plugins_dir, target_dir)
             if target_dir.exists() and not overwrite:
                 raise ValueError(t("plugin_host.host.plugin_exists", plugin_id=plugin_id))
+            self._guard_builtin_override(plugin_id, runtime.manifest)
 
             # FIX-01 §3.4/§3.5：包校验与 bound-save guard 必须在任何 mutation
             # （staging/rename/元数据写入）之前完成。
+            replacing_existing = target_dir.exists() or plugin_id in self._plugins
             self._validate_package_before_install(
                 source_dir, dict(runtime.manifest), expected_plugin_type,
             )
             validate_manifest_requirements(dict(runtime.manifest), self._plugins)
-            if target_dir.exists():
+            if replacing_existing:
                 validate_plugin_replacement(plugin_id, runtime.manifest, self._plugins)
             self._contributions.validate_static_plugin(
                 runtime.manifest,
                 source_dir,
-                replacing_plugin_id=plugin_id if target_dir.exists() else "",
+                replacing_plugin_id=plugin_id if replacing_existing else "",
             )
-            if target_dir.exists():
+            if replacing_existing:
                 self._guard_package_mutation(plugin_id, "overwrite")
 
             staging_dir = (self._plugins_dir / f".{plugin_id}.installing-{secrets.token_hex(6)}").resolve()
             backup_dir = (self._plugins_dir / f".{plugin_id}.backup-{secrets.token_hex(6)}").resolve()
             manifest_validation.ensure_inside(self._plugins_dir, staging_dir)
             manifest_validation.ensure_inside(self._plugins_dir, backup_dir)
+            existing_runtime = self._plugins.get(plugin_id)
+            was_running = bool(
+                existing_runtime is not None
+                and existing_runtime.process is not None
+                and existing_runtime.process.returncode is None
+            )
             journal = {
                 "plugin_id": plugin_id,
                 "target": str(target_dir),
@@ -297,44 +316,51 @@ class PluginInstaller:
                 "artifact_hash": hashlib.sha256(payload).hexdigest(),
                 "source": "zip",
             }
+            published = False
             self._write_install_journal(journal, append=True)
-            shutil.copytree(source_dir, staging_dir)
             try:
+                shutil.copytree(source_dir, staging_dir)
                 journal["phase"] = "staged"
                 self._write_install_journal(journal)
+                if plugin_id in self._plugins:
+                    current = self._plugins[plugin_id]
+                    was_running = bool(current.process and current.process.returncode is None)
+                    journal["was_running"] = was_running
+                    await self._stop(plugin_id, keep_enabled=True)
                 if target_dir.exists():
-                    if plugin_id in self._plugins:
-                        current = self._plugins[plugin_id]
-                        was_running = bool(current.process and current.process.returncode is None)
-                        await self._stop(plugin_id, keep_enabled=True)
                     await self._rename_dir(target_dir, backup_dir)
                     journal["phase"] = "backup_moved"
                     self._write_install_journal(journal)
                 await self._rename_dir(staging_dir, target_dir)
+                published = True
                 journal["phase"] = "published"
                 self._write_install_journal(journal)
                 if backup_dir.exists():
-                    shutil.rmtree(backup_dir)
+                    shutil.rmtree(backup_dir, ignore_errors=True)
                 # journal 在 receipt 持久化之后才删除（见下方 with 块外），
                 # 避免 commit 后中断留下 published-but-no-receipt 状态。
             except Exception:
-                if target_dir.exists() and not (target_dir / "plugin.json").exists():
-                    shutil.rmtree(target_dir, ignore_errors=True)
-                if backup_dir.exists() and not target_dir.exists():
-                    await self._rename_dir(backup_dir, target_dir)
-                if staging_dir.exists():
-                    shutil.rmtree(staging_dir, ignore_errors=True)
-                self._discover()
-                self._remove_install_journal(plugin_id)
-                if was_running and plugin_id in self._plugins:
-                    await self._start(plugin_id)
+                if not published:
+                    if target_dir.exists() and not (target_dir / "plugin.json").exists():
+                        shutil.rmtree(target_dir, ignore_errors=True)
+                    if backup_dir.exists() and not target_dir.exists():
+                        await self._rename_dir(backup_dir, target_dir)
+                    if staging_dir.exists():
+                        shutil.rmtree(staging_dir, ignore_errors=True)
+                    self._discover()
+                    self._remove_install_journal(plugin_id)
+                    if was_running and plugin_id in self._plugins:
+                        try:
+                            await self._start(plugin_id)
+                        except Exception:
+                            self._logger.warning("Failed to restart plugin after install rollback: %s", plugin_id, exc_info=True)
                 raise
 
         self._discover()
         saver = self._save_install_receipt_fn or self._storage.save_install_receipt
         saver(
             plugin_id,
-            self._plugins[plugin_id].manifest,
+            runtime.manifest,
             artifact_hash=hashlib.sha256(payload).hexdigest(),
             source="zip",
         )
@@ -377,6 +403,8 @@ class PluginInstaller:
         entries: list[dict[str, Any]] = []
         was_running: dict[str, bool] = {}
         staged_sources: list[tuple[str, Path, dict[str, Any], bytes]] = []
+        created_stagings: list[Path] = []
+        journal_written = False
         try:
             with tempfile.TemporaryDirectory(prefix="plugin-group-install-", dir=str(self._data_dir)) as temp_name:
                 temp_root = Path(temp_name)
@@ -388,6 +416,7 @@ class PluginInstaller:
                     plugin_id, runtime = self._storage.load_runtime(source_dir, require_directory_match=False)
                     staged_sources.append((plugin_id, source_dir, dict(runtime.manifest), bytes(payload)))
 
+                planned_paths: list[tuple[str, Path, Path, Path, Path]] = []
                 for plugin_id, source_dir, manifest, _payload in staged_sources:
                     staging = (self._plugins_dir / f".{plugin_id}.group-{group_id}.installing").resolve()
                     backup = (self._plugins_dir / f".{plugin_id}.group-{group_id}.backup").resolve()
@@ -397,11 +426,16 @@ class PluginInstaller:
                     manifest_validation.ensure_inside(self._plugins_dir, target)
                     if target.exists() and not overwrite:
                         raise ValueError(f"插件 {plugin_id} 已存在；如需更新请启用覆盖安装")
+                    self._guard_builtin_override(plugin_id, manifest)
                     if staging.exists() or backup.exists():
                         raise ValueError(f"插件 {plugin_id} 存在未清理的组安装现场")
-                    if target.exists():
+                    if target.exists() or plugin_id in self._plugins:
                         self._guard_package_mutation(plugin_id, "overwrite")
+                    planned_paths.append((plugin_id, source_dir, staging, backup, target))
+
+                for plugin_id, source_dir, staging, backup, target in planned_paths:
                     shutil.copytree(source_dir, staging)
+                    created_stagings.append(staging)
                     installed = self._plugins.get(plugin_id)
                     process = installed.process if installed else None
                     was_running[plugin_id] = bool(process and process.returncode is None)
@@ -429,13 +463,14 @@ class PluginInstaller:
                 }
                 # journal 携带 receipt 重建数据：commit 后中断时恢复逻辑可补写。
                 self._write_group_install_journal({**journal_record, "phase": "staged"})
+                journal_written = True
                 for entry in entries:
                     plugin_id = str(entry["plugin_id"])
                     target = Path(entry["target"])
                     backup = Path(entry["backup"])
+                    if was_running.get(plugin_id):
+                        await self._stop(plugin_id, keep_enabled=True)
                     if target.exists():
-                        if was_running.get(plugin_id):
-                            await self._stop(plugin_id, keep_enabled=True)
                         await self._rename_dir(target, backup)
                 self._write_group_install_journal({**journal_record, "phase": "backup_moved"})
                 published: list[str] = []
@@ -469,6 +504,10 @@ class PluginInstaller:
                     )
                 self._get_group_install_journal_path().unlink(missing_ok=True)
         except Exception:
+            if not journal_written:
+                for staging in created_stagings:
+                    if staging.exists():
+                        shutil.rmtree(staging, ignore_errors=True)
             # Leave the journal for the next publish-lock recovery pass
             # (startup or the next locked install) after a process
             # interruption.  Do an immediate best effort recovery as well so
@@ -483,6 +522,71 @@ class PluginInstaller:
                 await self._start(plugin_id)
         return [self._public_detail(plugin_id) for plugin_id, *_ in staged_sources]
 
+    @staticmethod
+    def _effective_marketplace_version(item: Mapping[str, Any]) -> tuple[str, str]:
+        """Return (effective_installable_version, approved_version).
+
+        When ``approved_commit`` is pinned, ``resolve_release()`` will ONLY install
+        that pinned release (never unapproved ``latest``). Do not fabricate an
+        ``approved_version`` from unapproved ``version``/``latest`` if the approved
+        tag is not parseable.
+        """
+        if str(item.get("approved_commit") or "").strip():
+            for raw_tag in (item.get("approved_release_tag"), item.get("release_tag")):
+                tag = str(raw_tag or "").strip()
+                if tag[:1] in {"v", "V"}:
+                    tag = tag[1:]
+                if tag and compare_plugin_versions(tag, tag) is not None:
+                    return tag, tag
+            return "", ""
+        latest = item.get("latest")
+        if isinstance(latest, Mapping) and latest.get("requires_approval") is not True:
+            latest_ver = str(latest.get("version") or "").strip()
+            if latest_ver:
+                return latest_ver, ""
+        return str(item.get("version") or "").strip(), ""
+
+    def _builtin_runtime_info(self, plugin_id: str) -> tuple[str, str] | None:
+        if self._builtin_dir is None or not self._builtin_dir.exists():
+            return None
+        candidate = (self._builtin_dir / plugin_id).resolve()
+        try:
+            manifest_validation.ensure_inside(self._builtin_dir, candidate)
+        except ValueError:
+            return None
+        if not (candidate / "plugin.json").is_file():
+            return None
+        try:
+            _, runtime = self._storage.load_runtime(candidate)
+        except Exception:
+            return None
+        return (
+            str(runtime.manifest.get("version") or "").strip(),
+            str(runtime.manifest.get("min_app_version") or "").strip(),
+        )
+
+    def _guard_builtin_override(self, plugin_id: str, manifest: Mapping[str, Any]) -> None:
+        builtin_info = self._builtin_runtime_info(plugin_id)
+        if builtin_info is None:
+            return
+        builtin_ver, builtin_min_app = builtin_info
+        if needs_core_update(builtin_min_app):
+            return
+        target_min_app = str(manifest.get("min_app_version") or "").strip()
+        if needs_core_update(target_min_app):
+            raise ValueError(t("plugin_host.marketplace.release_requires_newer_app", version=target_min_app))
+        target_ver = str(manifest.get("version") or "").strip()
+        cmp = compare_plugin_versions(target_ver, builtin_ver)
+        if cmp in (0, -1) or (cmp is None and compare_plugin_versions(builtin_ver, builtin_ver) is not None):
+            raise ValueError(
+                t(
+                    "plugin_host.host.builtin_version_newer",
+                    plugin_id=plugin_id,
+                    builtin_version=builtin_ver,
+                    target_version=target_ver or "?",
+                )
+            )
+
     def _install_lock(self, plugin_id: str) -> asyncio.Lock:
         lock = self._install_locks.get(plugin_id)
         if lock is None:
@@ -494,15 +598,34 @@ class PluginInstaller:
         if listing.get("ok"):
             installed = set(self._plugins)
             for item in listing.get("plugins", []):
+                effective_ver, approved_ver = self._effective_marketplace_version(item)
+                if approved_ver:
+                    item["approved_version"] = approved_ver
                 item["installed"] = item.get("id") in installed
                 if item["installed"]:
-                    current = self._plugins[item["id"]].manifest
-                    item["installed_version"] = current.get("version", "")
-                    metadata = self._storage.load_marketplace_metadata(item["id"])
-                    item["installed_commit_sha"] = metadata.get("commit_sha", "")
-                    item["installed_update_policy"] = metadata.get("update_policy", "")
-                    receipt = self._storage.load_install_receipt(item["id"])
-                    item["installed_manifest_digest"] = str(receipt.get("manifest_digest") or "")
+                    runtime = self._plugins[item["id"]]
+                    current = runtime.manifest
+                    installed_ver = str(current.get("version") or "")
+                    item["installed_version"] = installed_ver
+                    item["installed_source"] = runtime.source
+                    if runtime.source == "user":
+                        metadata = self._storage.load_marketplace_metadata(item["id"])
+                        item["installed_commit_sha"] = metadata.get("commit_sha", "")
+                        item["installed_update_policy"] = metadata.get("update_policy", "")
+                        receipt = self._storage.load_install_receipt(item["id"])
+                        item["installed_manifest_digest"] = str(receipt.get("manifest_digest") or "")
+                    else:
+                        item["installed_commit_sha"] = ""
+                        item["installed_update_policy"] = ""
+                        item["installed_manifest_digest"] = ""
+                    has_update = bool(
+                        item.get("installable", True)
+                        and not item.get("needs_core_update", False)
+                        and bool(effective_ver)
+                        and is_newer_plugin_version(effective_ver, installed_ver)
+                    )
+                    item["has_update"] = has_update
+                    item["update_available"] = has_update
         return listing
 
     async def install_from_marketplace(
@@ -519,6 +642,53 @@ class PluginInstaller:
                 expected_plugin_type=expected_plugin_type,
             )
 
+    def _preflight_marketplace_version(
+        self,
+        plugin_id: str,
+        target_version: str,
+        commit_sha: str,
+        *,
+        overwrite: bool,
+        market_item: Mapping[str, Any],
+        source: Mapping[str, Any],
+    ) -> dict[str, Any] | None:
+        current = self._plugins.get(plugin_id)
+        if current is not None:
+            current_ver = str(current.manifest.get("version") or "").strip()
+            cmp = compare_plugin_versions(target_version, current_ver)
+            if cmp == -1:
+                raise ValueError(
+                    t(
+                        "plugin_host.host.marketplace_downgrade_blocked",
+                        plugin_id=plugin_id,
+                        target_version=target_version,
+                        current_version=current_ver,
+                    )
+                )
+            if cmp == 0 and current.source == "builtin":
+                return {
+                    "source": dict(source),
+                    "marketplace": dict(market_item),
+                    "up_to_date": True,
+                    **self._public_detail(plugin_id),
+                }
+        existing_metadata = self._storage.load_marketplace_metadata(plugin_id)
+        if (
+            overwrite
+            and commit_sha
+            and current is not None
+            and current.source == "user"
+            and current.error != "installed manifest digest mismatch"
+            and existing_metadata.get("commit_sha") == commit_sha
+        ):
+            return {
+                "source": dict(source),
+                "marketplace": dict(market_item),
+                "up_to_date": True,
+                **self._public_detail(plugin_id),
+            }
+        return None
+
     async def _install_from_marketplace_unlocked(
         self,
         plugin_id: str,
@@ -526,9 +696,33 @@ class PluginInstaller:
         overwrite: bool = False,
         expected_plugin_type: str = "",
     ) -> dict[str, Any]:
-        package = await self._marketplace.package_for_plugin(plugin_id)
+        def _before_download(resolved_item: dict[str, Any]) -> dict[str, Any] | None:
+            resolved_ver = str(resolved_item.get("version") or "").strip()
+            resolved_sha = str(resolved_item.get("commit_sha") or "").strip()
+            short_circuit = self._preflight_marketplace_version(
+                plugin_id,
+                resolved_ver,
+                resolved_sha,
+                overwrite=overwrite,
+                market_item=resolved_item,
+                source={},
+            )
+            if short_circuit is not None:
+                return {"ok": True, "short_circuit": short_circuit}
+            return None
+
+        try:
+            package = await self._marketplace.package_for_plugin(
+                plugin_id,
+                before_download=_before_download,
+            )
+        except TypeError:
+            # Backward compatibility with monkeypatched test stubs accepting only (plugin_id).
+            package = await self._marketplace.package_for_plugin(plugin_id)
         if not package.get("ok"):
             raise ValueError(str(package.get("error") or "插件市场安装失败"))
+        if isinstance(package.get("short_circuit"), dict):
+            return package["short_circuit"]
         package_plugin_id, package_manifest = self._storage.inspect_zip_manifest(package["payload"])
         market_item = package.get("plugin") if isinstance(package.get("plugin"), dict) else {}
         expected_version = str(market_item.get("version") or "")
@@ -537,19 +731,27 @@ class PluginInstaller:
             raise ValueError(t("plugin_host.host.package_id_index_mismatch"))
         if not expected_version or package_version != expected_version:
             raise ValueError(t("plugin_host.host.package_version_index_mismatch"))
-        existing_metadata = self._storage.load_marketplace_metadata(plugin_id)
         commit_sha = str(market_item.get("commit_sha") or "")
-        if overwrite and commit_sha and existing_metadata.get("commit_sha") == commit_sha:
-            return {
-                "source": package.get("source", {}),
-                "marketplace": market_item,
-                "up_to_date": True,
-                **self._public_detail(plugin_id),
-            }
+        post_check = self._preflight_marketplace_version(
+            plugin_id,
+            package_version,
+            commit_sha,
+            overwrite=overwrite,
+            market_item=market_item,
+            source=package.get("source") if isinstance(package.get("source"), Mapping) else {},
+        )
+        if post_check is not None:
+            return post_check
+        current = self._plugins.get(plugin_id)
+        effective_overwrite = overwrite or bool(
+            current is not None
+            and current.source == "builtin"
+            and (self._plugins_dir / plugin_id).exists()
+        )
         install_zip = self._install_from_zip_fn or self.install_from_zip
         detail = await install_zip(
             package["payload"],
-            overwrite=overwrite,
+            overwrite=effective_overwrite,
             allow_any_root=True,
             expected_plugin_type=expected_plugin_type,
         )
@@ -587,6 +789,9 @@ class PluginInstaller:
         results: list[dict[str, Any]] = []
         install_market = self._install_from_marketplace_fn or self.install_from_marketplace
         for plugin_id in list(self._plugins):
+            runtime = self._plugins.get(plugin_id)
+            if runtime is None or runtime.source == "builtin":
+                continue
             metadata = self._storage.load_marketplace_metadata(plugin_id)
             if metadata.get("update_policy") != "automatic":
                 continue
@@ -633,7 +838,34 @@ class PluginInstaller:
             manifest_validation.ensure_inside(self._data_dir, data_dir)
             if data_dir.exists():
                 shutil.rmtree(data_dir)
-        self._plugins.pop(plugin_id, None)
+        else:
+            # 清理仅属于已卸载用户包的安装/市场元数据，保留用户配置与运行数据。
+            data_dir = (self._data_dir / plugin_id).resolve()
+            manifest_validation.ensure_inside(self._data_dir, data_dir)
+            for meta_name in ("install.json", "marketplace.json"):
+                meta_path = data_dir / meta_name
+                if meta_path.is_file():
+                    meta_path.unlink(missing_ok=True)
         self._auth.revoke(plugin_id)
+        reverted_to_builtin = False
+        if self._builtin_runtime_info(plugin_id) is not None:
+            if self._restore_builtin_plugin is not None:
+                reverted_to_builtin = bool(self._restore_builtin_plugin(plugin_id))
+            else:
+                self._discover()
+                reverted_to_builtin = (
+                    plugin_id in self._plugins
+                    and self._plugins[plugin_id].source == "builtin"
+                )
+        else:
+            self._plugins.pop(plugin_id, None)
         await self._anotify_ruleset_runtime_changed()
-        return {"id": plugin_id, "uninstalled": True, "data_deleted": bool(delete_data)}
+        result: dict[str, Any] = {
+            "id": plugin_id,
+            "uninstalled": True,
+            "data_deleted": bool(delete_data),
+        }
+        if reverted_to_builtin:
+            result["reverted_to_builtin"] = True
+            result["version"] = str(self._plugins[plugin_id].manifest.get("version") or "")
+        return result

@@ -365,9 +365,9 @@ export function usePluginsPage() {
     if (!p) return
     busyId.value = p.id
     try {
-      await pluginsApi.uninstall(p.id, uninstallDeleteData.value)
+      const res = await pluginsApi.uninstall(p.id, uninstallDeleteData.value) as Record<string, unknown> | undefined
       const ownedTheme = pluginThemes.value.find(th => String(th.plugin_id || '') === p.id)
-      if (ownedTheme && pluginThemeId.value === String(ownedTheme.id || '')) {
+      if (!res?.reverted_to_builtin && ownedTheme && pluginThemeId.value === String(ownedTheme.id || '')) {
         clearPluginTheme()
       }
       uninstallTarget.value = null

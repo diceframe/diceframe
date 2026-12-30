@@ -17,6 +17,8 @@
   bridge_returned_payload_not_object: "The payload returned by a Bot Bridge extension must be an object"
   bridge_stage_unsupported: "Unsupported Bot Bridge extension stage: %{stage}"
   builtin_not_uninstallable: "Built-in plugins cannot be uninstalled"
+  builtin_version_newer: "Plugin %{plugin_id} already ships a same or newer built-in version (built-in v%{builtin_version}, package v%{target_version}); overwrite installation was skipped"
+  marketplace_downgrade_blocked: "Plugin %{plugin_id} is already at v%{current_version}, which is newer than the approved store version v%{target_version}; downgrade was blocked"
   capability_alias_unsupported: "capability %{capability} does not support the method alias: %{method_alias}"
   capability_not_declared: "Plugin %{plugin_id} does not declare the capability: %{capability}"
   config_required_missing: "A required setting is missing: %{field}"

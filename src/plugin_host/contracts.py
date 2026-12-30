@@ -94,6 +94,9 @@ class PluginPublicDetail(TypedDict, total=False):
     permission_details: list[dict[str, str]]
     min_app_version: str
     needs_core_update: bool
+    source: str
+    has_builtin: bool
+    builtin_version: str
     tool_ui: str
     tools: list[ToolDescriptor]
     bridge_extensions: list[BridgeExtensionDescriptor]

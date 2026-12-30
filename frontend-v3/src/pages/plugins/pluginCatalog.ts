@@ -27,12 +27,15 @@ export function pluginTypeCategory(raw?: string): PluginCategory {
 function parseSemver(raw?: string): { core: number[]; pre: string[] } | null {
   const cleaned = String(raw || '').trim().replace(/^v/i, '').split('+')[0] || ''
   if (!cleaned) return null
-  const [corePart, prePart] = cleaned.split('-', 2)
-  if (!corePart) return null
+  const dashIdx = cleaned.indexOf('-')
+  const corePart = dashIdx >= 0 ? cleaned.slice(0, dashIdx) : cleaned
+  const prePart = dashIdx >= 0 ? cleaned.slice(dashIdx + 1) : ''
+  if (!corePart || (dashIdx >= 0 && !prePart)) return null
   const core = corePart.split('.').map(part => (/^\d+$/.test(part) ? Number(part) : Number.NaN))
   if (!core.length || core.some(n => !Number.isFinite(n))) return null
-  const pre = prePart ? prePart.split('.').filter(Boolean) : []
-  return { core, pre }
+  const pre = prePart ? prePart.split('.') : []
+  if (pre.some(seg => !seg)) return null
+  return { core, pre: pre.map(seg => seg.toLowerCase()) }
 }
 
 /** Compare two semantic versions; returns >0 if a > b, <0 if a < b, 0 if equal or unparseable. */
@@ -73,13 +76,20 @@ export function resolvePluginUpdate(
   const latestObj = rec.latest && typeof rec.latest === 'object' ? (rec.latest as Record<string, unknown>) : null
   const useLatestRelease = Boolean(latestObj && latestObj.requires_approval !== true)
   const installedVersion = String(installedPlugin?.version || marketItem?.installed_version || '').trim()
-  const latestVersion = String(
-    (useLatestRelease ? latestObj?.version : '') || marketItem?.version || '',
+  const approvedCommit = String(rec.approved_commit || '').trim()
+  const rawApprovedTag = String(rec.approved_release_tag || rec.release_tag || '').trim().replace(/^v/i, '')
+  const approvedVersion = String(
+    rec.approved_version || (approvedCommit ? rawApprovedTag : ''),
   ).trim()
-  const latestCommitSha = String(
-    (useLatestRelease ? latestObj?.commit_sha : '') || rec.commit_sha || '',
-  ).trim()
+  const hasValidApproved = Boolean(approvedCommit && approvedVersion && parseSemver(approvedVersion))
+  const latestVersion = approvedCommit
+    ? (hasValidApproved ? approvedVersion : '')
+    : String((useLatestRelease ? latestObj?.version : '') || marketItem?.version || '').trim()
+  const latestCommitSha = approvedCommit
+    ? approvedCommit
+    : String((useLatestRelease ? latestObj?.commit_sha : '') || rec.commit_sha || '').trim()
   const isInstalled = Boolean(installedPlugin || marketItem?.installed)
+  const installedSource = String(installedPlugin?.source || rec.installed_source || '').trim()
 
   let hasUpdate = false
   if (isInstalled && marketItem) {
@@ -87,7 +97,7 @@ export function resolvePluginUpdate(
       const cmp = comparePluginVersions(latestVersion, installedVersion)
       if (cmp > 0) {
         hasUpdate = true
-      } else if (cmp === 0) {
+      } else if (cmp === 0 && installedSource !== 'builtin') {
         const installedSha = String(rec.installed_commit_sha || '').trim()
         if (latestCommitSha && installedSha && latestCommitSha !== installedSha) {
           hasUpdate = true
