@@ -1920,7 +1920,7 @@
   "creatorExportLanguagesHint": "声明这个包里的世界、资料册或模组能用哪些语言阅读。商店按它显示语言徽章并支持按语言筛选；一个都不勾等于没声明。",
   "creatorExportLicenseLabel": "许可证标识（源码导出必填）",
   "creatorExportLicenseRequired": "导出源码仓库前请填写许可证标识",
-  "creatorExportLicenseSourceHint": "请填写你拥有权利或符合上游许可的标识（如 CC-BY-4.0、MIT）。工具不再默认填 CC BY-NC；公开分享前请核对版权来源与署名。",
+  "creatorExportLicenseSourceHint": "填写的标识会写入包信息（plugin.json）和 LICENSE 文件（如 CC-BY-4.0、MIT）。",
   "creatorExportLoading": "正在读取可导出的内容…",
   "creatorExportMapNeedsWorld": "先选择一个世界，才能把它的地图一起打包。",
   "creatorExportMedia": "图片与地图",

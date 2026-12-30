@@ -46,7 +46,7 @@ python scripts/validate_content_module.py dist/plugins/starter-content-v2-0.1.0.
 
 - **多语言**。`default_locale` 指定原文语言。`supported_locales` 列出读者能用的语言，例如 `["zh-CN", "en"]`。使用 BCP-47 标签。内容可用任意语言，内置语义解析支持中、英、日、德、俄。翻译只改显示文字，保留 ID 和规则数值。测试缺译回退和重复 ID。
 - **封面**。可写 `"cover": "assets/cover.webp"`。图片放在包内 `assets/` 下，格式为 WebP、PNG 或 JPG，最大 512 KB，短边至少 360 像素。安装后从本机读取。
-- **许可**。导出源码（平铺）仓库时必须显式传 `license`（如 `CC-BY-4.0`、`MIT` 或 `LicenseRef-...` 自定义声明），工具不再默认填写 CC BY-NC 4.0，也不生成带 `<你的名字>` 占位版权行的文件。不提供 `license_text` 时，`LICENSE` 只记录 `plugin.json` 里的声明标识（不声明版权归属）；公开发布时建议同时传 `license_text`（UTF-8 原文，不超过 256 KB）提供完整许可条款与真实署名，使 `LICENSE` 与 `plugin.json.license` 保持一致。声明许可证本身不等于取得第三方内容的授权；引用 CC BY 内容（如 SRD 5.2.1）时须保留原署名、许可链接并标明改动。
+- **许可**。导出源码（平铺）仓库时必须显式传 `license`（如 `CC-BY-4.0`、`MIT` 或 `LicenseRef-...` 自定义标识），工具不再默认填写 CC BY-NC 4.0，也不生成占位版权行。传入值原样写入 `plugin.json.license`。可选 `license_text`（UTF-8 原文，不超过 256 KB）原样写入 `LICENSE` 文件；不传时 `LICENSE` 只记录声明的标识并注明不含完整条款正文。安装包（非平铺）导出默认不写入许可字段，传入 `license` 时同样写入 `plugin.json.license`。
 - **货币**。参照[月光规则](../../plugins/examples/starter-content-v2/content/rules/moonlight.json)填写 `currency_system`。格式版本为 2，`base_unit` 用来记账，汇率为 1。`display_unit` 用来显示。各单位的 `rate` 必须是正整数。只填 `currency` 的旧规则按汇率 1 处理。
 - **冒险**。设置 `"content_profile": "adventure-module"` 和 `"content_delivery_mode": "catalog"`，在 `adventure_packages` 列出冒险。此模式不允许 `entrypoint`，玩家开局时自行选择冒险。旧包未指定分发模式时沿用原行为，带进程的包仍按进程权限处理。
 

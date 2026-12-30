@@ -74,7 +74,6 @@ def _declared_license_notice(license_id: str, language: str) -> bytes:
     lines = [
         t(f"{_NS}.license_notice_declared", lang, license=license_id),
         t(f"{_NS}.license_notice_scope", lang),
-        t(f"{_NS}.license_notice_full_terms", lang),
     ]
     return ("\n\n".join(lines) + "\n").encode("utf-8")
 
