@@ -448,34 +448,7 @@ def validate_worn_declaration(
         raise ItemActivationError(f"worn declares resistance and immunity for {both[0]}")
 
 
-def validate_enchantment_layer_declaration(
-    item: Mapping[str, Any], *, armor_ids: Collection[str] | None = None,
-) -> None:
-    """A generic enchantment layer names its base kind and no base-item fields.
-
-    Shape errors fail for every bundle: a layer whose ``item_type`` disagrees
-    with ``base_kind`` could never resolve, and a layer that restates base
-    stats would silently fight the merge in ``items.composition.resolve_item``.
-    """
-
-    from .composition import BASE_KINDS, BASE_OWNED_FIELDS
-    from .composition import validate_armor_overrides_declaration
-
-    if "base_kind" not in item:
-        validate_armor_overrides_declaration(item, armor_ids=armor_ids)
-        return
-
-    kind = item["base_kind"]
-    if not isinstance(kind, str) or kind not in BASE_KINDS:
-        raise ItemActivationError("base_kind must be armor or weapon")
-    if str(item.get("item_type") or "") != kind:
-        raise ItemActivationError("enchantment layer item_type must match base_kind")
-    forbidden = sorted(set(item) & BASE_OWNED_FIELDS)
-    if forbidden:
-        raise ItemActivationError(
-            f"enchantment layer must not declare base item field: {forbidden[0]}"
-        )
-    validate_armor_overrides_declaration(item, armor_ids=armor_ids)
+from .composition import validate_enchantment_layer_declaration  # noqa: E402,F401
 
 
 def _has_weapon_form(item: Mapping[str, Any]) -> bool:

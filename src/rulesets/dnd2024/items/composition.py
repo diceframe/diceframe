@@ -235,6 +235,27 @@ def validate_armor_overrides_declaration(
             )
 
 
+def validate_enchantment_layer_declaration(
+    item: Mapping[str, Any], *, armor_ids: Collection[str] | None = None,
+) -> None:
+    """A generic enchantment layer names its base kind and no base-item fields."""
+
+    if "base_kind" not in item:
+        validate_armor_overrides_declaration(item, armor_ids=armor_ids)
+        return
+    kind = item["base_kind"]
+    if not isinstance(kind, str) or kind not in BASE_KINDS:
+        raise ItemActivationError("base_kind must be armor or weapon")
+    if str(item.get("item_type") or "") != kind:
+        raise ItemActivationError("enchantment layer item_type must match base_kind")
+    forbidden = sorted(set(item) & BASE_OWNED_FIELDS)
+    if forbidden:
+        raise ItemActivationError(
+            f"enchantment layer must not declare base item field: {forbidden[0]}"
+        )
+    validate_armor_overrides_declaration(item, armor_ids=armor_ids)
+
+
 def _armor_overrides_allow(
     layer: Mapping[str, Any], base: Mapping[str, Any], base_id: str,
 ) -> bool:
