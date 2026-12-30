@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""CLI entry point for the local author content-pack toolchain (df_content, T1–T3).
+"""CLI entry point for the local author content-pack toolchain (df_content, T1–T4).
 
 Usage:
     python scripts/df_content.py describe-schema
     python scripts/df_content.py scaffold [<plan.json>] --work-dir <dir> [--overwrite]
+    python scripts/df_content.py extract <foundry.json|jsonl|yaml> --out <draft-plan.json> [--report <extract_report.json>]
     python scripts/df_content.py plan-check <plan.json> [--plugin-dir <dir> ...] [--source-dir <crate>] [--skip-guest-compile]
     python scripts/df_content.py build <plan.json> --work-dir <dir> [--source-dir <crate>] [--plugin-dir <dir> ...]
     python scripts/df_content.py doctor <plan.json> --work-dir <dir> [--license-file LICENSE] [--fix] [--plugin-dir <dir> ...]
@@ -107,6 +108,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     sm.add_argument("--source-dir", type=Path, default=None, help="Explicit Rust guest source dir for mechanics build (default: <work-dir>/mechanics-src).")
     sm.add_argument("--plugin-dir", type=Path, action="append", default=[], help="Local source pack directory for cross-package Patch targets (repeatable).")
 
+    ex = sub.add_parser("extract", help="Convert a local flat Foundry JSON/JSONL/YAML source into a reviewed=false draft Plan and extract_report.json.")
+    ex.add_argument("input", type=Path, help="Local flat compendium source file (JSON array, JSONL/NDJSON or YAML; never LevelDB).")
+    ex.add_argument("--out", type=Path, required=True, help="Output draft Plan JSON path (starts with provenance.reviewed=false).")
+    ex.add_argument("--report", type=Path, default=None, help="Output report path (default: <stem>.extract_report.json next to --out so multiple drafts in one folder never collide).")
+    ex.add_argument("--pack-type", default="", help="Declared Foundry document type when records omit documentName (e.g. Item, Actor).")
+    ex.add_argument("--plugin-id", default="", help="Draft plugin id slug (default derived from pack/file name).")
+    ex.add_argument("--license", default="", help="Explicit SPDX license id supplied by author (never defaulted by extract).")
+    ex.add_argument("--overwrite", action="store_true", help="Allow replacing an existing --out or --report file (never overwrites source input).")
+
     pkg = sub.add_parser("package", help="Package a doctor-verified build directory into .dfplugin (refuses stale builds).")
     pkg.add_argument("plan", type=Path, help="Path to content.plan.json (same Plan that passed doctor).")
     pkg.add_argument("--work-dir", type=Path, required=True, help="Workspace directory containing doctor.json and build/.")
@@ -142,6 +152,38 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         _print_json(report)
         return 0 if report.get("ok") else 1
+
+    if args.command == "extract":
+        from tools.df_content.foundry_extract import extract_foundry_draft
+        from tools.df_content.package import write_json_atomic
+
+        out_path: Path = args.out
+        report_path: Path = args.report or (out_path.parent / f"{out_path.stem}.extract_report.json")
+        src_resolved = args.input.resolve()
+        bad_msg = ""
+        if out_path.is_symlink() or report_path.is_symlink():
+            bad_msg = "--out and --report must not be symlinks"
+        elif out_path.resolve() == report_path.resolve():
+            bad_msg = "--out and --report must be different files"
+        elif out_path.resolve() == src_resolved or report_path.resolve() == src_resolved:
+            bad_msg = "--out and --report must never overwrite the input source file"
+        elif not args.overwrite and (out_path.exists() or report_path.exists()):
+            bad_msg = "output Plan or report already exists (pass --overwrite to replace outputs, never source)"
+        if bad_msg:
+            _print_json({"ok": False, "error_code": "extract_output_invalid", "errors": [{"code": "extract_output_invalid", "message": bad_msg}]})
+            return 2
+
+        res = extract_foundry_draft(args.input, pack_type=args.pack_type, plugin_id=args.plugin_id, license_spdx=args.license)
+        write_json_atomic(report_path, res["report"])
+        if not res["ok"] or res["plan"] is None:
+            _print_json({"ok": False, "report": str(report_path), "errors": res["report"].get("errors") or []})
+            return 1
+        write_json_atomic(out_path, res["plan"])
+        _print_json({
+            "ok": True, "out": str(out_path), "report": str(report_path), "reviewed": False,
+            "counts": res["report"].get("counts") or {}, "errors": [],
+        })
+        return 0
 
     plan, error = _load_plan_file(args.plan)
     if plan is None or error is not None:

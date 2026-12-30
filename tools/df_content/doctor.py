@@ -35,6 +35,7 @@ _DOC_SECTION_BY_CODE = {
     "ruleset": "EXTENDING_CN.md › 怎么写版本要求",
     "mechanics": "MECHANICS_ABI_CN.md › 清单声明与请求信封",
     "guest_": "MECHANICS_ABI_CN.md › Guest 二进制与内存约定",
+    "extract_": "df_content Skill references › 草稿审核与未映射报告",
 }
 
 
@@ -290,6 +291,33 @@ def run_doctor(
     applied_fixes: list[dict[str, str]] = []
     fix_written = False
     fix_errors: list[dict[str, Any]] = []
+
+    prov = plan.get("provenance") if isinstance(plan, Mapping) else None
+    if isinstance(prov, Mapping) and prov.get("kind") == "foundry-extract" and prov.get("reviewed") is not True:
+        review_err = _issue("extract_plan_not_reviewed", "$.provenance.reviewed", "extract draft Plan must be manually reviewed against extract_report.json and set provenance.reviewed=true; --fix never approves drafts")
+        review_err.setdefault("doc_section", _doc_section(str(review_err.get("code", "")), ""))
+        report = {
+            "schema_version": 1,
+            "doctor_version": 1,
+            "ok": False,
+            "plan_sha256": plan_digest(plan) if isinstance(plan, Mapping) else "",
+            "package_dir": "",
+            "package_dir_sha256": "",
+            "smoke": {"ok": False, "mode": "not_run"},
+            "index_compatibility": {
+                "ok": False, "skipped": True, "issues": [], "snapshot": deepcopy(INDEX_POLICY_SNAPSHOT),
+                "note": "Index compatibility evaluation skipped because extract draft Plan is not reviewed.",
+            },
+            "errors": [review_err],
+            "warnings": [],
+            "applied_fixes": [],
+            "fix_written": False,
+            "plan_bytes_sha256_note": "plan_sha256 hashes canonical generated JSON of the evaluated Plan (fixed copy when --fix applied)",
+            "summary": {},
+        }
+        write_json_atomic(doctor_path, report)
+        return report
+
     if fix:
         fixed_copy, applied_fixes = apply_safe_fixes(plan)
         shape_after = check_plan_shape(fixed_copy)

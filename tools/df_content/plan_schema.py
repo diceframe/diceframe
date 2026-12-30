@@ -28,10 +28,11 @@ LORE_MATCH_MODES = frozenset({"any", "all", "not_any", "not_all"})
 LORE_TYPES = frozenset({"other", "npc", "item", "spell", "class"})
 
 from tools.df_content.guest_template import MECHANICS_PLAN_JSON_SCHEMA, check_mechanics_shape
+from tools.df_content.plan_provenance import PROVENANCE_JSON_SCHEMA, check_provenance_shape
 
 PLAN_TOP_KEYS = frozenset({
     "schema_version", "plugin", "ruleset", "requires_plugins",
-    "entries", "patches", "custom_kinds", "lorebooks", "views", "view_locales", "mechanics",
+    "entries", "patches", "custom_kinds", "lorebooks", "views", "view_locales", "mechanics", "provenance",
 })
 # Reserved for future slices not yet enabled (currently none after T3).
 FUTURE_SLICE_TOP_KEYS: dict[str, str] = {}
@@ -188,6 +189,8 @@ def check_plan_shape(plan: Any, *, default_runtime_id: str = "core:dnd2024") -> 
     errors.extend(_check_views(plan.get("views", []), plan.get("view_locales")))
     if "mechanics" in plan:
         errors.extend(check_mechanics_shape(plan["mechanics"]))
+    if "provenance" in plan:
+        errors.extend(check_provenance_shape(plan["provenance"]))
     return errors
 
 
@@ -569,6 +572,6 @@ PLAN_JSON_SCHEMA: dict[str, Any] = {
         "custom_kinds": {"type": "array", "items": {"type": "object"}},
         "lorebooks": {"type": "array", "items": {"type": "object"}},
         "views": {"type": "array", "items": {"type": "object"}}, "view_locales": {"type": "object"},
-        "mechanics": MECHANICS_PLAN_JSON_SCHEMA,
+        "mechanics": MECHANICS_PLAN_JSON_SCHEMA, "provenance": PROVENANCE_JSON_SCHEMA,
     },
 }
