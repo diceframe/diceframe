@@ -24,6 +24,7 @@ from src.rulesets.bundle import LoadedRulesetBundle
 from src.rulesets.dnd2024.character.item_targets import apply_live_item_events, sync_item_instance_counter
 from src.rulesets.dnd2024.character.health_display import sync_health_display
 from src.rulesets.dnd2024.character.reconciliation import Dnd2024CharacterStateReconciler, merge_live_character_projection
+from .disintegrate import DISINTEGRATED_EVENT, is_disintegrated, strip_nonmagical_items
 from src.rulesets.dnd2024.combat.attack_budget import attack_budget
 from src.rulesets.dnd2024.combat.catalog import Dnd2024CombatCatalog
 from src.rulesets.dnd2024.encounters import monster_records
@@ -811,6 +812,11 @@ class Dnd2024CombatEngine(
             ruleset_state = updated["ruleset_state"]
             ruleset_state["version"] = updated["version"]
             updated_sheets: dict[str, dict[str, Any]] = {}
+            dust_actor_ids = {
+                str(entry.get("actor_id"))
+                for entry in (result_batch.get("events") or [])
+                if isinstance(entry, dict) and entry.get("type") == DISINTEGRATED_EVENT
+            }
             for uid, canonical in updated["characters"].items():
                 existing = deepcopy(instance.get_character_sheet(uid))
                 projection = merge_live_character_projection(existing, self._project_character(canonical))
@@ -818,6 +824,8 @@ class Dnd2024CombatEngine(
                 # conjure 在 canonical 根上领了 inst 号：live 计数器立刻追上，
                 # 否则战斗后新获得的真实物品可能复用同一个 id。
                 sync_item_instance_counter(existing, canonical)
+                if f"player:{uid}" in dust_actor_ids and is_disintegrated(canonical):
+                    strip_nonmagical_items(existing, self.bundle)
                 if uid in dead_uids or ability_overlay_key((before_characters.get(uid) or {}).get("conditions"), self.catalog.conditions) != ability_overlay_key(canonical.get("conditions"), self.catalog.conditions):
                     # 死亡清空同调、或限时属性设定（力量药水）施加/到期后，AC
                     # 等属性派生必须立刻重算，不能等下一次换装或休息才纠正。名字

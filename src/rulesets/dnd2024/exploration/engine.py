@@ -49,6 +49,10 @@ from src.rulesets.dnd2024.combat.action_adapter import (
 )
 from src.rulesets.dnd2024.combat.catalog import Dnd2024CombatCatalog
 from src.rulesets.dnd2024.combat.check_modes import condition_flags
+from src.rulesets.dnd2024.combat.disintegrate import (
+    DISINTEGRATED_EVENT, is_disintegrated, reduce_disintegrated, revival_forbidden_refusal,
+    strip_nonmagical_items,
+)
 from src.rulesets.dnd2024.combat.revive_window import revive_remains_refusal, revive_window_refusal
 from src.rulesets.dnd2024.combat.conditions import (
     worn_item_expired_codes,
@@ -668,6 +672,11 @@ class Dnd2024ExplorationEngine:
             remains_refusal = revive_remains_refusal(state.get("combat") or {}, target_id)
             if remains_refusal:
                 raise ExplorationIntentError(remains_refusal[1], code=remains_refusal[0])
+            dust_refusal = revival_forbidden_refusal(
+                self._canonical_of(instance, target_id), spell_ref,
+            )
+            if dust_refusal:
+                raise ExplorationIntentError(dust_refusal[1], code=dust_refusal[0])
             max_dead = effect.get("max_dead_minutes") if isinstance(effect, dict) else None
             if max_dead is None:
                 max_dead = revive.get("max_dead_minutes")
@@ -1130,6 +1139,11 @@ class Dnd2024ExplorationEngine:
             ruleset_state = updated["ruleset_state"]
             ruleset_state["version"] = updated["version"]
             updated_sheets: dict[str, dict[str, Any]] = {}
+            dust_actor_ids = {
+                str(entry.get("actor_id"))
+                for entry in (batch.get("events") or [])
+                if isinstance(entry, dict) and entry.get("type") == DISINTEGRATED_EVENT
+            }
             for uid, canonical in updated["characters"].items():
                 if uid not in instance.players:
                     continue
@@ -1138,6 +1152,9 @@ class Dnd2024ExplorationEngine:
                 apply_live_item_events(
                     sheet, batch.get("events") or [], f"player:{uid}",
                 )
+                if f"player:{uid}" in dust_actor_ids and is_disintegrated(canonical):
+                    strip_nonmagical_items(sheet, self.bundle)
+                    self._reconciler().reconcile(sheet, frozenset({"equipment"}))
                 sync_health_display(sheet, canonical)
                 if before_ability_conditions.get(uid) != ability_overlay_key(
                     canonical.get("conditions"), self.catalog.conditions
@@ -1170,6 +1187,9 @@ class Dnd2024ExplorationEngine:
             return
         if event_type == "dnd2024.travel.completed":
             self._apply_travel(snapshot, event)
+            return
+        if event_type == DISINTEGRATED_EVENT:
+            reduce_disintegrated(snapshot, event)
             return
         if event_type == "dnd2024.character.revived":
             # 探索态没有 combat state，但 P9 的状态语义仍然适用：仅 player、
