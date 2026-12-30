@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "potion_of_poison"
+  },
+  "fields": {
+    "name": "Potion of Poison",
+    "description": "Potion of Poison: drink as a Bonus Action. You take 4d6 Poison damage and must succeed on a DC 13 Constitution saving throw or have the Poisoned condition for 1 hour. Consumed after one use."
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "purify_food_and_drink"
+  },
+  "fields": {
+    "hint": "Removes poison and rot from nonmagical food and drink in a 5-ft-radius Sphere centered on the declared point within 10 ft (ritual option). Instantaneous: resolve immediately and reply with what is now clean, or what was unaffected (magical taint by GM ruling)."
+  }
+}

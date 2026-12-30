@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "meld_into_stone"
+  },
+  "fields": {
+    "hint": "Caster merges with touched stone and own equipment for 8 hours, non-concentration. Invisible to nonmagical senses; cannot see outside; Wisdom (Perception) to hear outside at Disadvantage. Can cast spells on self; leave using 5 ft of movement where entered (ends spell). Partial destruction or shape change expels for 6d6 Force; complete destruction or transmutation for 50 Force (Prone nearby)."
+  }
+}

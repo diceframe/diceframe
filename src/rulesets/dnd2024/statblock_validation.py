@@ -15,6 +15,7 @@ from .abilities.errors import AbilityRuleError
 from .abilities.schema import validate_ability_rules
 from .statblock_schema import CREATURE_TYPES, ENEMY_KEYS
 from .combat.action_adapter import validate_damage_formula
+from .combat.afflictions import validate_condition_affliction
 from .combat.effect_items import validate_effect_item
 from .combat.primitives import (
     CONDITION_CODES,
@@ -37,6 +38,7 @@ from .combat.validation_conversion import validate_convert_action
 from .combat.validation_forms_enemy import validate_form_change
 from .combat.validation_move_grant import validate_grant_move
 from .combat.validation_swallow import validate_swallow_action
+from .combat.validation_teleport import validate_teleport_action
 from .combat.validation_multiattack import (
     validate_multiattack_action,
     validate_save_action,
@@ -51,6 +53,8 @@ from .combat.validation_traits import validate_trait_rows
 # swim 现在有消费者（深水按会不会游泳加价，见 terrain.deep_water_extra_ft），climb / burrow 仍只投影。
 
 _HIT_DICE_RE = re.compile(r"^(\d{1,2})d(\d{1,2})(?:[+-]\d{1,3})?$")
+#: S0-MM20：失败链升级后条件可带的小时级时长（`24_hours`）。
+_TIMED_DURATION_RE = re.compile(r"^\d+_(?:round|minute|hour|day)s?$")
 _SPEED_MODES = ("walk", "fly", "swim", "climb", "burrow")
 # 感官档位：blindsight 已接入观察链；truesight/darkvision/tremorsense 只存不接。
 _SENSE_MODES = ("darkvision", "blindsight", "tremorsense", "truesight")
@@ -375,7 +379,7 @@ def _validate_rider(rider: dict[str, Any], label: str) -> None:
 
     allowed = {"kind", "save", "max_target_size", "duration"}
     if kind == "condition":
-        allowed.add("condition")
+        allowed.update({"condition", "repeat_save", "repeat_fail", "meta"})
     if kind == "grapple":
         allowed.add("escape_dc")
     if kind == "push":
@@ -424,6 +428,39 @@ def _validate_rider(rider: dict[str, Any], label: str) -> None:
             raise CombatIntentError(f"{label} rider save ability is invalid")
         if isinstance(dc, bool) or not isinstance(dc, int) or not 1 <= dc <= 30:
             raise CombatIntentError(f"{label} rider save DC is invalid")
+    if "repeat_save" in rider or "repeat_fail" in rider:
+        if kind != "condition":
+            raise CombatIntentError(f"{label} rider repeat_save needs a condition rider")
+        repeat_ability = rider.get("repeat_save")
+        if not isinstance(repeat_ability, str) or repeat_ability not in SAVE_ABILITIES:
+            raise CombatIntentError(f"{label} rider repeat_save ability is invalid")
+        if "repeat_fail" not in rider:
+            raise CombatIntentError(f"{label} rider repeat_save requires repeat_fail")
+        repeat_fail = rider.get("repeat_fail")
+        if not isinstance(repeat_fail, list) or not 1 <= len(repeat_fail) <= 3:
+            raise CombatIntentError(f"{label} rider repeat_fail is invalid")
+        for row in repeat_fail:
+            if not isinstance(row, dict) or set(row) - {"condition", "duration"}:
+                raise CombatIntentError(f"{label} rider repeat_fail entry is invalid")
+            if str(row.get("condition") or "") not in CONDITION_CODES:
+                raise CombatIntentError(
+                    f"{label} rider repeat_fail condition is not canonical"
+                )
+            upgraded_duration = row.get("duration")
+            if upgraded_duration is not None and not (
+                upgraded_duration in RIDER_DURATIONS
+                or _TIMED_DURATION_RE.fullmatch(str(upgraded_duration))
+            ):
+                raise CombatIntentError(
+                    f"{label} rider repeat_fail duration is not supported"
+                )
+    rider_meta = rider.get("meta")
+    if rider_meta is not None:
+        if kind != "condition" or not isinstance(rider_meta, dict):
+            raise CombatIntentError(f"{label} rider meta is invalid")
+        if set(rider_meta) - {"affliction"}:
+            raise CombatIntentError(f"{label} rider meta has unknown field(s)")
+        validate_condition_affliction(rider_meta, f"{label} rider")
 
 
 def _validate_attack_ranged(ranged: Any) -> None:
@@ -608,6 +645,9 @@ def _validate_enemy_actions(
             continue
         if kind == "swallow":
             validate_swallow_action(action, f"{label} {action_id}", attack_ids)
+            continue
+        if kind == "teleport":
+            validate_teleport_action(action, f"{label} {action_id}")
             continue
         raise CombatIntentError(f"{label} action kind is not supported")
 

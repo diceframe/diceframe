@@ -9,7 +9,7 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import TYPE_CHECKING, Any
 
-from ..character.derivation import derive_armor_class
+from ..character.derivation import derive_armor_class_parts
 from ..character.item_targets import canonical_equipment_items
 from ..forms import (
     FormState, FormStateError, StatPanel, assume_form, inactive_refs_for,
@@ -64,18 +64,29 @@ class CombatFormViewMixin:
         if inactive_refs:
             # merged / dropped 装备在形态内都没有穿戴效果，所以"你自己的 AC"要按
             # **去掉它们**重算，而不是把一个含护甲加值的数拿去和形态 AC 比高。
+            unshaped_parts = self._armor_class_parts_without(character, inactive_refs)
             character_panel = StatPanel(
                 **{
                     **character_panel.__dict__,
-                    "armor_class": self._armor_class_without(character, inactive_refs),
+                    "armor_class": unshaped_parts["total"],
                 }
             )
+        else:
+            unshaped_parts = None
         merged = assume_form(character_panel, entry, state)
         limits = restrictions(state)
         view = {
             **view,
             "abilities": dict(merged.abilities),
             "armor_class": merged.armor_class,
+            "unarmored_ac_bonus": (
+                0 if merged.sources.get("armor_class") == "form"
+                else (
+                    unshaped_parts["unarmored_ac_bonus"]
+                    if unshaped_parts is not None
+                    else int(view.get("unarmored_ac_bonus", 0) or 0)
+                )
+            ),
             "speed": int(merged.speeds.get("walk", view.get("speed", 0)) or 0),
             "saving_throws": dict(merged.saving_throws),
             "skill_values": dict(merged.skills),
@@ -139,9 +150,9 @@ class CombatFormViewMixin:
         )
         return refresh_worn_after_shape(view, character, self.bundle)
 
-    def _armor_class_without(
+    def _armor_class_parts_without(
         self, character: dict[str, Any], merged_refs: list[str],
-    ) -> int:
+    ) -> dict[str, int]:
         """AC 重算：只排除 merged 装备，其余输入与角色派生一致。
 
         无甲防御（武僧/野蛮人）的额外能力加值这里没有传：druid 没有它，而漏传
@@ -155,7 +166,12 @@ class CombatFormViewMixin:
             if str(entry.get("item_ref") or "") not in merged_refs
         ]
         proficiencies = character.get("proficiencies") or {}
-        return derive_armor_class(
+        return derive_armor_class_parts(
             character.get("abilities") or {}, equipped, self.bundle,
             armor_category_refs=proficiencies.get("armor_category_refs") or [],
         )
+
+    def _armor_class_without(
+        self, character: dict[str, Any], merged_refs: list[str],
+    ) -> int:
+        return self._armor_class_parts_without(character, merged_refs)["total"]

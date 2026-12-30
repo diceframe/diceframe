@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "potion_of_poison"
+  },
+  "fields": {
+    "name": "剧毒药水",
+    "description": "剧毒药水：以附赠动作饮用。你受到 4d6 毒素伤害，并须通过 DC 13 体质豁免，否则陷入中毒状态，持续 1 小时；饮用后消耗。"
+  }
+}

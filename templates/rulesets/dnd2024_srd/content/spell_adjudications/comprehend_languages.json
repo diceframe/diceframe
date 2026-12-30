@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "comprehend_languages",
+  "source_ref": "srd-5.2.1:p117:comprehend_languages",
+  "automation_level": "guided",
+  "spell": "comprehend_languages",
+  "hint": "Lasts 1 hour, non-concentration (ritual option: +10 minutes casting time, no slot). The caster understands the literal meaning of heard or signed languages and written language on a touched surface (about 1 minute per page). GM: give plain literal meaning in dialogue; this spell does not decode symbols, codes, or secret messages.",
+  "targets": {
+    "kind": "self",
+    "required": false,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

@@ -1,4 +1,9 @@
 "ja":
+  license_id_invalid: "ライセンス識別子はプレースホルダーではない内容（120文字以内、山括弧や制御文字を含まないもの）にしてください"
+  license_notice_declared: "パッケージ作者が指定したライセンス：%{license}。"
+  license_notice_scope: "このファイルは plugin.json のライセンス識別子のみを記録しており、完全なライセンス条文は含まれていません。"
+  license_required: "ソースリポジトリの書き出しには明示的なライセンス識別子（例：CC-BY-4.0、MIT）が必要です。既定のライセンスは自動入力されません"
+  license_text_invalid: "license_text は256 KB以下の空でない UTF-8 テキストで、<name> などの未記入プレースホルダーを含めないでください"
   readme_content: "## 内容"
   readme_world: "- ワールドテンプレート（ロアブックエントリを含み、有効化時に自動で取り込みます）"
   readme_rule: "- ルール"

@@ -872,3 +872,253 @@ def test_plugin_version_satisfies_matches_compare_plugin_versions() -> None:
     assert plugin_version_satisfies("1.0.0", "vv1.0.0") is False
     assert plugin_version_satisfies("1.0.0", "1.².0") is False
     assert plugin_version_satisfies("1.0.0", "1.0.0.0.1") is False
+
+
+def _catalog_pack_zip(plugin_id: str, *, version: str) -> bytes:
+    buf = io.BytesIO()
+    manifest: dict[str, Any] = {
+        "schema_version": 1,
+        "id": plugin_id,
+        "name": "Demo Pack",
+        "version": version,
+        "description": "demo catalog pack",
+        "plugin_type": "content-pack",
+        "content_delivery_mode": "catalog",
+        "permissions": ["content.read"],
+    }
+    with zipfile.ZipFile(buf, "w") as archive:
+        archive.writestr(f"{plugin_id}/plugin.json", json.dumps(manifest))
+        archive.writestr(
+            f"{plugin_id}/config.schema.json",
+            json.dumps({
+                "type": "object",
+                "properties": {"enabled": {"type": "boolean", "default": False}},
+            }),
+        )
+    return buf.getvalue()
+
+
+@pytest.mark.asyncio
+async def test_builtin_superseding_community_store_pack_allows_official_upgrade(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Scenario A: builtin >= old community-store user pack must not deadlock official upgrade."""
+    builtin = tmp_path / "builtin"
+    user = tmp_path / "user"
+    data = tmp_path / "data"
+
+    write_plugin(
+        builtin,
+        "demo-pack",
+        plugin_type="content-pack",
+        entrypoint=False,
+        manifest_extra={"version": "2.0.0", "content_delivery_mode": "catalog"},
+    )
+    write_plugin(
+        user,
+        "demo-pack",
+        plugin_type="content-pack",
+        entrypoint=False,
+        manifest_extra={"version": "1.0.0", "content_delivery_mode": "catalog"},
+    )
+    host = PluginHost(user, data, builtin_dir=builtin)
+    host._save_install_receipt(
+        "demo-pack",
+        {"id": "demo-pack", "version": "1.0.0", "plugin_type": "content-pack"},
+        artifact_hash="a" * 64,
+        source="content-store:s1",
+    )
+
+    host.discover()
+    assert host.plugins["demo-pack"].source == "builtin"
+    assert host.plugins["demo-pack"].manifest["version"] == "2.0.0"
+    assert host.plugins["demo-pack"].user_override_superseded is True
+    assert host._installer._external("demo-pack") is False
+
+    async def fake_list_plugins() -> dict[str, Any]:
+        return {
+            "ok": True,
+            "plugins": [{
+                "id": "demo-pack",
+                "name": "Demo Pack",
+                "plugin_type": "content-pack",
+                "content_profile": "content-pack",
+                "version": "2.5.0",
+                "approved_release_tag": "v2.5.0",
+                "approved_commit": "a" * 40,
+                "installable": True,
+                "needs_core_update": False,
+            }],
+        }
+
+    newer_zip = _catalog_pack_zip("demo-pack", version="2.5.0")
+
+    async def fake_pkg(plugin_id: str, before_download: Any = None) -> dict[str, Any]:
+        return {
+            "ok": True,
+            "plugin": {"id": plugin_id, "version": "2.5.0", "commit_sha": "b" * 40, "update_policy": "notify"},
+            "payload": newer_zip,
+            "source": {},
+        }
+
+    monkeypatch.setattr(host.marketplace, "list_plugins", fake_list_plugins)
+    monkeypatch.setattr(host.marketplace, "package_for_plugin", fake_pkg)
+
+    listing = await host.marketplace_plugins()
+    item = listing["plugins"][0]
+    assert item.get("source_conflict") is not True
+    assert item["installable"] is True
+    assert item["installed_source"] == "builtin"
+    assert item["has_update"] is True
+    assert item["update_available"] is True
+
+    installed = await host.install_from_marketplace("demo-pack", overwrite=False)
+    assert installed["source"] == "user"
+    assert installed["version"] == "2.5.0"
+    assert host._storage.load_install_receipt("demo-pack")["source"] == "zip"
+
+
+@pytest.mark.asyncio
+async def test_active_community_store_pack_preserves_receipt_and_suppresses_official_updates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Scenario B: active community-store user pack keeps receipt source and suppresses official updates."""
+    import hashlib
+
+    from src.plugin_host.store_catalog import StoreError, StoreSelection
+    from src.webui.services.modules import ModuleDependencies, module_marketplace
+
+    builtin = tmp_path / "builtin"
+    user = tmp_path / "user"
+    data = tmp_path / "data"
+    host = PluginHost(user, data, builtin_dir=builtin)
+    host.discover()
+
+    payload = _catalog_pack_zip("demo-pack", version="1.0.0")
+    digest = hashlib.sha256(payload).hexdigest()
+    selection = StoreSelection(
+        store_id="s1",
+        package_id="demo-pack",
+        version="1.0.0",
+        sha256=digest,
+        expected_state="install",
+    )
+    await host._installer.install_store_pack(selection, payload)
+
+    assert host.plugins["demo-pack"].source == "user"
+    receipt = host._storage.load_install_receipt("demo-pack")
+    assert receipt["source"] == "content-store:s1"
+    assert host._installer._external("demo-pack") is True
+
+    async def fake_list_plugins() -> dict[str, Any]:
+        return {
+            "ok": True,
+            "plugins": [{
+                "id": "demo-pack",
+                "name": "Demo Pack",
+                "plugin_type": "content-pack",
+                "content_profile": "content-pack",
+                "version": "2.0.0",
+                "installable": True,
+                "needs_core_update": False,
+                "cover_sha256": "c" * 64,
+                "cover_kind": "pack",
+            }],
+        }
+
+    monkeypatch.setattr(host.marketplace, "list_plugins", fake_list_plugins)
+    listing = await host.marketplace_plugins()
+    item = listing["plugins"][0]
+    assert item["source_conflict"] is True
+    assert item["installable"] is False
+    assert item["has_update"] is False
+    assert item["update_available"] is False
+
+    deps = ModuleDependencies(
+        plugin_host=host,
+        adventure_registry=None,
+        list_marketplace_plugins=host.marketplace_plugins,
+    )
+    modules_resp = await module_marketplace(deps)
+    assert modules_resp["ok"] is True
+    mod = modules_resp["modules"][0]
+    assert mod["source_conflict"] is True
+    assert mod["update_available"] is False
+    assert "cover_sha256" not in mod
+    assert "cover_kind" not in mod
+
+    # Even if an upstream listing item erroneously passes update_available=True with source_conflict=True,
+    # module_marketplace must still suppress update_available.
+    async def fake_conflicted_listing() -> dict[str, Any]:
+        return {
+            "ok": True,
+            "plugins": [{
+                "id": "demo-pack",
+                "name": "Demo Pack",
+                "plugin_type": "content-pack",
+                "content_profile": "content-pack",
+                "version": "2.0.0",
+                "installed": True,
+                "installed_version": "1.0.0",
+                "source_conflict": True,
+                "update_available": True,
+                "cover_sha256": "c" * 64,
+                "cover_kind": "pack",
+            }],
+        }
+
+    conflicted_resp = await module_marketplace(
+        ModuleDependencies(
+            plugin_host=host,
+            adventure_registry=None,
+            list_marketplace_plugins=fake_conflicted_listing,
+        ),
+    )
+    conflicted_mod = conflicted_resp["modules"][0]
+    assert conflicted_mod["source_conflict"] is True
+    assert conflicted_mod["update_available"] is False
+    assert "cover_sha256" not in conflicted_mod
+
+    # Direct overwrite via install_from_zip_locked with selection must reject missing/builtin targets.
+    missing_selection = StoreSelection(
+        store_id="s1",
+        package_id="missing-pack",
+        version="1.0.0",
+        sha256=hashlib.sha256(_catalog_pack_zip("missing-pack", version="1.0.0")).hexdigest(),
+        expected_state="update",
+    )
+    with pytest.raises(StoreError):
+        async with host._installer._publish_lock:
+            await host._installer.install_from_zip_locked(
+                _catalog_pack_zip("missing-pack", version="1.0.0"),
+                overwrite=True,
+                allow_any_root=False,
+                expected_plugin_type="content-pack",
+                selection=missing_selection,
+            )
+
+    write_plugin(
+        builtin,
+        "builtin-only",
+        plugin_type="content-pack",
+        entrypoint=False,
+        manifest_extra={"version": "1.0.0", "content_delivery_mode": "catalog"},
+    )
+    host.discover()
+    builtin_payload = _catalog_pack_zip("builtin-only", version="2.0.0")
+    builtin_selection = StoreSelection(
+        store_id="s1",
+        package_id="builtin-only",
+        version="2.0.0",
+        sha256=hashlib.sha256(builtin_payload).hexdigest(),
+        expected_state="update",
+    )
+    with pytest.raises(StoreError):
+        async with host._installer._publish_lock:
+            await host._installer.install_from_zip_locked(
+                builtin_payload,
+                overwrite=True,
+                allow_any_root=False,
+                expected_plugin_type="content-pack",
+                selection=builtin_selection,
+            )

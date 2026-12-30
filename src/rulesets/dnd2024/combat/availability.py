@@ -73,7 +73,7 @@ from .enemy_spellcasting_view import enemy_spellcasting_rows
 from .enemy_spellcasting_ai import automatic_enemy_spellcasting
 from .legendary_window_view import legendary_window_rows
 from .legendary_action_ai import automatic_legendary_action
-from .teleport_projection import attach_teleport_rows
+from .teleport_projection import attach_teleport_rows, companion_candidates
 from .spell_origin import cast_origins
 from .readiness import required_encounter_player_ids
 from .hit_triggers import HIT_TRIGGER_DECISION
@@ -561,14 +561,14 @@ class CombatAvailabilityMixin:
                 action_id = str(declaration.get("id") or "")
                 if not action_id or kind not in {
                     "multiattack", "save_action", "form_change", "grant_move",
-                    "convert_action", "swallow",
+                    "convert_action", "swallow", "teleport",
                 }:
                     continue
                 if actor.get("can_attack") is False and kind == "multiattack":
                     continue
                 if not action_available_in_form(declaration, actor.get("form")):
                     continue
-                if kind == "save_action" and not self._action_usage(actor, action_id)["available"]:
+                if kind in {"save_action", "convert_action", "teleport"} and not self._action_usage(actor, action_id)["available"]:
                     continue
                 # S0-MM9A：成本是声明的一部分，按动作/附赠动作各自门禁；主动作已花后
                 # 附赠动作仍必须可见，附赠动作耗尽后则隐藏。
@@ -645,26 +645,47 @@ class CombatAvailabilityMixin:
                         if isinstance(active_form, dict) else ""
                     )
                     entry["targets"] = []
+                if kind == "teleport":
+                    entry["targets"] = []
+                    entry["distance_ft"] = int(
+                        (declaration.get("distance") or {}).get("feet") or 0,
+                    )
+                    if declaration.get("willing_ally_within_ft") is not None:
+                        within = int(declaration["willing_ally_within_ft"])
+                        entry["willing_ally_within_ft"] = within
+                        entry["targets"] = companion_candidates(
+                            combat, actor, {"companions": {"within_ft": within}},
+                            roster=[
+                                str(t["actor_id"])
+                                for t in self._all_targets(instance, combat)
+                            ],
+                            view_of=lambda tid: self._actor_view(instance, combat, tid),
+                        )
                 if kind == "save_action":
                     excluded = [
                         str(code) for code in declaration.get("exclude_conditions") or ()
                         if str(code)
                     ]
-                    if excluded:
+                    required = [
+                        str(code)
+                        for code in declaration.get("requires_target_conditions") or ()
+                        if str(code)
+                    ]
+                    if excluded or required:
                         # 投影和校验读同一份有效条件：已被同类效果命中的目标不能
-                        # 出现在候选里，否则点下去才被校验拒一次。
+                        # 出现在候选里，缺少前提条件的目标也一样。
+                        def _allows(candidate: dict[str, Any]) -> bool:
+                            conditions = self._effective_conditions(
+                                instance, combat,
+                                self._actor_view(instance, combat, str(candidate["actor_id"])),
+                            )
+                            return not any(
+                                code in conditions for code in excluded
+                            ) and all(code in conditions for code in required)
+
                         entry["targets"] = [
                             candidate for candidate in entry["targets"]
-                            if not any(
-                                code in self._effective_conditions(
-                                    instance, combat,
-                                    self._actor_view(
-                                        instance, combat,
-                                        str(candidate["actor_id"]),
-                                    ),
-                                )
-                                for code in excluded
-                            )
+                            if _allows(candidate)
                         ]
                 if kind == "save_action" and declaration.get("area") is not None:
                     # S0-MM8e：区域动作能一次点名多个目标，界面要知道这件事，

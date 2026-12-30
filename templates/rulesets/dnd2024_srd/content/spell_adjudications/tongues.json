@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "tongues",
+  "source_ref": "srd-5.2.1:p169:tongues",
+  "automation_level": "guided",
+  "spell": "tongues",
+  "hint": "Touch the declared creature. For 1 hour (non-concentration) it understands any spoken or signed language it hears or sees, and its speech or signing is understood by any creature that knows at least one language and can hear or see it. GM: bridge spoken/signed comprehension in dialogue scenes during the hour.",
+  "targets": {
+    "kind": "creature",
+    "required": true,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

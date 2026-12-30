@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "elementalism",
+  "source_ref": "srd-5.2.1:p127:elementalism",
+  "automation_level": "guided",
+  "spell": "elementalism",
+  "hint": "Cantrip (no slot). Ask which of the five effects was chosen within 30 ft: Beckon Air (5-ft Cube breeze closing unheld doors), Beckon Earth (5-ft dust cover or one word in dirt/sand), Beckon Fire (harmless embers/scented smoke lighting small flames; scent 1 min), Beckon Water (cool mist or 1 cup water evaporating in 1 min), or Sculpt Element (1-ft Cube crude shape for 1 hour).",
+  "targets": {
+    "kind": "place",
+    "required": true,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

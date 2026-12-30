@@ -8,6 +8,13 @@ import pytest
 from src.webui import assistant_knowledge
 
 
+def test_community_store_handbook_is_public_and_internal_plans_are_excluded():
+    for lang in ("zh", "en"):
+        assert "community-store.md" in assistant_knowledge._CONTENT_DOC_PATHS[lang]
+        for source in (*assistant_knowledge._DOCUMENTS[lang], *assistant_knowledge._CONTENT_DOC_PATHS[lang]):
+            assert not {"internal", "archive"}.intersection(source.split("/"))
+
+
 def test_content_doc_paths_include_standalone_webui_guide():
     assert "standalone-webui.md" in assistant_knowledge._CONTENT_DOC_PATHS["zh"]
     assert "standalone-webui.md" in assistant_knowledge._CONTENT_DOC_PATHS["en"]

@@ -135,7 +135,17 @@ def _build_condition_events(
     # meta（``expires_at_minute`` / ``ends_on`` / ``while_worn``），这里不解释
     # 规则，只把加载期校验过的事实搬到事件上。
     minutes = effect.get("duration_minutes")
-    return [_with_combat_duration(build_item_condition_event(
+    events: list[dict[str, Any]] = []
+    if effect.get("temp_hp") is not None:
+        # IT-30（英勇药水）：一次饮用先垫临时生命池，再挂不带专注的祝福状态。
+        # 两个事件都复用各自 mode 的同一个 builder，归约侧无需新事件类型。
+        events.append(build_item_temp_hp_event(
+            item_ref=item_ref,
+            target_id=target_id,
+            amount=int(effect["temp_hp"]),
+            source_actor_id=source_actor_id,
+        ))
+    events.append(_with_combat_duration(build_item_condition_event(
         item_ref=item_ref,
         target_id=target_id,
         condition=str(effect["condition"]),
@@ -144,7 +154,8 @@ def _build_condition_events(
         source_actor_id=source_actor_id,
         ends_on=effect.get("ends_on") or (),
         while_worn=effect.get("while_worn") is True,
-    ), minutes)]
+    ), minutes))
+    return events
 
 
 def _build_set_ability_events(

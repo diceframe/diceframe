@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "spellguard_shield",
+  "source_ref": "dmg-2024:treasure:spellguard-shield",
+  "srd_scope": "srd-5.2.1:p244:magic-item:208",
+  "automation_level": "deterministic",
+  "item_type": "shield",
+  "ac_bonus": 2,
+  "rarity": "very_rare",
+  "requires_attunement": true,
+  "worn": [
+    { "mode": "advantage", "scope": "spell_save" },
+    { "mode": "disadvantage", "scope": "spell_attack" }
+  ]
+}

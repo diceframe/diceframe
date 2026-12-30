@@ -1049,8 +1049,9 @@ def test_c1_spider_cast_records_exact_event_and_view() -> None:
     targets = engine._all_targets(instance, combat)
     summon_row = [row for row in targets if row["actor_id"] == SUMMON]
     assert summon_row == [{
-        "actor_id": SUMMON, "kind": "summon", "side": "party", "hp": 30,
-        "max_hp": 30, "position": 10, "name": "Giant Spider", "is_dead": False,
+        "actor_id": SUMMON, "kind": "summon", "side": "party",
+        "owner_actor_id": PLAYER, "source_spell_ref": "spell:giant_insect",
+        "hp": 30, "max_hp": 30, "position": 10, "name": "Giant Spider", "is_dead": False,
     }]
 
     view = _view(engine, instance, SUMMON)

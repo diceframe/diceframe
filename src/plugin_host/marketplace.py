@@ -12,6 +12,8 @@ from typing import Any
 from urllib.parse import quote
 
 from .kind_schema_versions import marketplace_kind_schema_versions
+from .official_covers import OfficialCovers
+from .store_covers import cover_digest, cover_kind
 from .package_limits import MAX_PLUGIN_PACKAGE_BYTES
 from .policy import effective_plugin_permissions, plugin_risk_level, plugin_update_policy
 from .requirements import marketplace_ruleset_requirements
@@ -56,12 +58,13 @@ class PluginMarketplace:
         self.source = source or MarketplaceSource()
         self.hub_client = hub_client
         self.cache_path = Path(cache_path) if cache_path is not None else None
+        self.covers = OfficialCovers(mirrors, self.source, self.cache_path)
 
     async def list_plugins(self) -> dict[str, Any]:
         if self.hub_client is not None:
             hub_listing = await self.hub_client.catalog()
             if hub_listing.get("ok"):
-                plugins = _normalize_market_items(hub_listing.get("items", []))
+                plugins = self.covers.remember(_normalize_market_items(hub_listing.get("items", [])), hub=True)
                 self._write_cache(hub_listing.get("items", []), hub_listing.get("source", {}))
                 return {
                     "ok": True,
@@ -79,7 +82,7 @@ class PluginMarketplace:
             cached = self._read_cache()
             if cached is not None:
                 raw_items, source = cached
-                plugins = _normalize_market_items(raw_items)
+                plugins = self.covers.remember(_normalize_market_items(raw_items), hub=bool(source.get("hub")))
                 source.update({"stale": True, "error": fetched.error or t("plugin_host.marketplace.index_read_failed")})
                 return {"ok": True, "plugins": plugins, "total": len(plugins), "source": source}
             return {"ok": False, "error": fetched.error or t("plugin_host.marketplace.index_read_failed"), "plugins": [], "source": fetched.to_dict()}
@@ -92,7 +95,7 @@ class PluginMarketplace:
         source = fetched.to_dict()
         source.pop("data", None)
         self._write_cache(raw_items, source)
-        plugins = _normalize_market_items(raw_items)
+        plugins = self.covers.remember(_normalize_market_items(raw_items), hub=False)
         return {"ok": True, "plugins": plugins, "total": len(plugins), "source": source}
 
     def _read_cache(self) -> tuple[list[Any], dict[str, Any]] | None:
@@ -450,7 +453,7 @@ def _normalize_market_item(item: Any) -> dict[str, Any] | None:
     if not repository_url:
         repository_url = str(urls.get("repository") or "")
     name = str(manifest.get("name") or item.get("name") or plugin_id)
-    description = str(manifest.get("description") or item.get("description") or "")
+    description = str(manifest.get("description") or item.get("description") or item.get("summary") or "")
     version = str(manifest.get("version") or item.get("version") or "")
     plugin_type = str(manifest.get("plugin_type") or item.get("plugin_type") or item.get("pluginType") or "")
     support = plugin_type_support(plugin_type)
@@ -491,12 +494,22 @@ def _normalize_market_item(item: Any) -> dict[str, Any] | None:
     elif update_policy in {"approval-required", "blocked"}:
         installable = False
         verification_error = verification_error or "该版本需要重新审核"
-    ruleset_targets = _marketplace_ruleset_targets(manifest)
+    # Public catalog entries flatten content metadata. An attached manifest
+    # stays authoritative, including fields it intentionally leaves absent.
+    info = manifest if manifest else item
+    ruleset_targets = (_marketplace_ruleset_targets(manifest) if manifest
+                       else marketplace_ruleset_labels(item.get("ruleset_targets")))
+    locales = manifest.get("supported_locales") if manifest else item.get("languages")
+    count = len(manifest["adventure_packages"]) if isinstance(manifest.get("adventure_packages"), list) else 0
+    if not manifest and type(item.get("adventure_count")) is int:
+        count = max(0, item["adventure_count"])
     return {
         "id": plugin_id,
         "name": name,
         "version": version,
         "description": description,
+        **({"cover_sha256": item["cover_sha256"]} if plugin_type == "content-pack" and installable
+           and cover_digest(item.get("cover_sha256")) else {}),
         "plugin_type": plugin_type,
         "support": support,
         "repository_url": repository_url,
@@ -517,8 +530,11 @@ def _normalize_market_item(item: Any) -> dict[str, Any] | None:
         "trust_level": trust_level,
         # 模组元数据（LIFE-03，母方案 §126）：仅 content-pack 携带；
         # 规则目标 / 冒险数 / 自动化等级 / 语言供模块库过滤与卡片展示。
-        "content_profile": str(manifest.get("content_profile") or "content-pack"),
-        "content_delivery_mode": str(manifest.get("content_delivery_mode") or "legacy_autoimport"),
+        "cover_kind": cover_kind(
+            info.get("content_profile"), _string_list(manifest.get("capabilities") or item.get("capabilities")),
+        ),
+        "content_profile": str(info.get("content_profile") or "content-pack"),
+        "content_delivery_mode": str(info.get("content_delivery_mode") or "legacy_autoimport"),
         "ruleset_targets": ruleset_targets,
         # 「没声明」和「声明了别的」是两件事：前者是通用/未标注，后者才是不兼容。
         # 目录筛选需要这个区分，否则未声明的包会被当成不匹配而被静默丢掉。
@@ -526,20 +542,10 @@ def _normalize_market_item(item: Any) -> dict[str, Any] | None:
         # C3：区间依赖与 per-kind schema 版本的宽容只读摘要（市场展示与安装预检对齐）。
         "ruleset_requirements": marketplace_ruleset_requirements(manifest),
         "kind_schema_versions": marketplace_kind_schema_versions(manifest),
-        "system_agnostic": manifest.get("system_agnostic") is True,
-        "adventure_count": (
-            len(manifest.get("adventure_packages") or [])
-            if isinstance(manifest.get("adventure_packages"), list) else 0
-        ),
-        # automation_level 只能在 manifest 顶层显式声明（冒险实体的自动化
-        # 等级要等包下载后才能统计，Marketplace 清单不猜，母方案 §12/§165）。
-        "automation_level": str(manifest.get("automation_level") or ""),
-        "languages": [
-            str(locale) for locale in (
-                manifest.get("supported_locales") or []
-                if isinstance(manifest.get("supported_locales"), list) else []
-            )
-        ],
+        "system_agnostic": info.get("system_agnostic") is True,
+        "adventure_count": count,
+        "automation_level": str(info.get("automation_level") or ""),
+        "languages": [str(locale) for locale in locales] if isinstance(locales, list) else [],
         "commit_sha": str(item.get("commit_sha") or item.get("commitSha") or ""),
         "approved_release_tag": str(item.get("approved_release_tag") or ""),
         "approved_release_url": str(item.get("approved_release_url") or ""),

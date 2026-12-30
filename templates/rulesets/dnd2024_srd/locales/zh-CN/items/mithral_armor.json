@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "mithral_armor"
+  },
+  "fields": {
+    "name": "秘银{base}",
+    "description": "秘银护甲：由轻盈柔韧的秘银制成，可穿在正常衣物之下；不会使敏捷（隐匿）检定具有劣势，也没有力量需求。适用于中甲或重甲（兽皮甲除外）；无需同调。"
+  }
+}

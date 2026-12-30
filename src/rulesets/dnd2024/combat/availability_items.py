@@ -128,6 +128,10 @@ def build_item_row(
         "cost": cost,
         "target": declaration["target"],
     }
+    effect = declaration.get("effect") or {}
+    range_ft = effect.get("range_ft") if isinstance(effect, Mapping) else None
+    if isinstance(range_ft, int) and not isinstance(range_ft, bool):
+        row["range_ft"] = range_ft
     if deactivating:
         row["action"] = "deactivate"
     return row

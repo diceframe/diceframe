@@ -1402,7 +1402,7 @@ class CombatCheckWindowsMixin:
                 "type", "kind", "actor_id", "source_actor_id", "ability",
                 "modifier", "check_bonus", "check_bonus_rolls", "aura_bonus",
                 "aura_sources", "target", "repeat_save", "death_save_crit_threshold",
-                "check_penalty", "check_penalty_rolls", "revive_penalty",
+                "check_penalty", "check_penalty_rolls", "revive_penalty", "ability_check_bonus",
             ) if key in check
         }
         rerolled = {

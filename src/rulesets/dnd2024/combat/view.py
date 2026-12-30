@@ -615,6 +615,7 @@ class CombatViewMixin(CombatFormViewMixin):
             # （声明式命中选项的 Hit Die 治疗）与视图都要读同一份投影。
             "hit_dice": deepcopy(resources.get("hit_dice") or {}),
             "armor_class": int(character.get("derived", {}).get("armor_class", 10) or 10),
+            "unarmored_ac_bonus": int(character.get("derived", {}).get("unarmored_ac_bonus", 0) or 0),
             # 护甲力量惩罚已经由 ``derive_speed`` 扣过一次。战斗侧若在这里
             # 再减一遍 ``armor_training.speed_penalty``，角色卡与战斗就会报出
             # 两个不同的速度（力量 8 穿链甲：卡 20 尺、战斗 10 尺），而两边
@@ -1264,11 +1265,13 @@ class CombatViewMixin(CombatFormViewMixin):
                 "name": str(self._companion(instance, companion_id).get("name") or companion_id),
                 "is_dead": "dead" in view.get("conditions", {}),
             })
-        for summon_id in sorted(self._active_summons(instance)):
-            actor_id = str(self._active_summons(instance)[summon_id]["actor_id"])
+        for summon_id, record in sorted(self._active_summons(instance).items()):
+            actor_id = str(record["actor_id"])
             view = self._actor_view(instance, combat, actor_id)
             targets.append({
                 "actor_id": view["actor_id"], "kind": "summon", "side": "party",
+                "owner_actor_id": str(record.get("owner_actor_id") or ""),
+                "source_spell_ref": str(record.get("source_spell_ref") or ""),
                 "hp": view["hp"], "max_hp": view["max_hp"],
                 "position": self._position(combat, view["actor_id"]),
                 "name": str(view.get("name") or summon_id),

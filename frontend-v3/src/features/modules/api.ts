@@ -55,7 +55,10 @@ export interface ModuleMarketItem {
   languages?: string[]
   tags?: string[]
   trust_level?: string
-  cover_url?: string
+  cover_sha256?: string
+  cover_lookup?: boolean
+  cover_kind?: string
+  source_conflict?: boolean
   repository_url?: string
   release_url?: string
   homepage?: string

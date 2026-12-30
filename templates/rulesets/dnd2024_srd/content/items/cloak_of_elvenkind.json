@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "cloak_of_elvenkind",
+  "source_ref": "dmg-2024:treasure:cloak-of-elvenkind",
+  "srd_scope": "srd-5.2.1:p215:magic-item:42",
+  "automation_level": "deterministic",
+  "item_type": "wondrous",
+  "rarity": "uncommon",
+  "requires_attunement": true,
+  "worn": [
+    { "mode": "advantage", "scope": "skill:stealth" },
+    { "mode": "disadvantage", "scope": "skill:perception" }
+  ]
+}

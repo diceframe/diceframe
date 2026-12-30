@@ -47,6 +47,7 @@ from .contracts import (
     PluginPublicDetail,
     PluginStoppedCallback,
 )
+from .store_catalog import StoreSelection
 from .install_journal import PluginHostInstallJournalMixin
 from .installer import PluginInstaller
 from .marketplace import PluginMarketplace
@@ -779,6 +780,12 @@ class PluginHost(
         self, payloads: list[bytes], *, overwrite: bool,
     ) -> list[PluginPublicDetail]:
         return await self._installer.install_group_from_zips_locked(payloads, overwrite=overwrite)
+
+    def store_state(self, selection: StoreSelection) -> str:
+        return self._installer.store_state(selection)
+
+    async def install_store_pack(self, selection: StoreSelection, payload: bytes) -> PluginPublicDetail:
+        return await self._installer.install_store_pack(selection, payload)
 
     async def marketplace_plugins(self) -> dict[str, Any]:
         listing = await self._installer.marketplace_plugins()

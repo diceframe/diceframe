@@ -138,15 +138,23 @@ def effective_armor_class(
             value = ((registry or {}).get(str(condition_id)) or {}).get("armor_class_bonus")
         if isinstance(value, int) and not isinstance(value, bool):
             bonus += value
-    base = int(target["armor_class"])
-    # Mage Armor replaces the base before any bonus lands.
+    raw_unarmored_bonus = target.get("unarmored_ac_bonus")
+    unarmored_item_bonus = (
+        raw_unarmored_bonus
+        if isinstance(raw_unarmored_bonus, int)
+        and not isinstance(raw_unarmored_bonus, bool)
+        and raw_unarmored_bonus > 0
+        else 0
+    )
+    base = int(target["armor_class"]) - unarmored_item_bonus
+    # Mage Armor replaces the unarmored base AC before item and spell bonuses land.
     for row in conditions.values():
         if not isinstance(row, dict):
             continue
         floor = row.get("armor_class_base_min")
         if isinstance(floor, int) and not isinstance(floor, bool) and floor > base:
             base = floor
-    result = base + bonus
+    result = base + unarmored_item_bonus + bonus
     # Barkskin floors the *final* AC: bonuses cannot lift the wearer past it.
     for row in conditions.values():
         if not isinstance(row, dict):

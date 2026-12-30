@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "floating_disk"
+  },
+  "fields": {
+    "hint": "在指定点离地 3 尺处生成直径 3 尺、厚 1 寸的水平力场浮碟，持续 1 小时（可仪式）。承重上限 500 磅，超重即法术终止且所载物掉落。施法者在 20 尺内时静止不动，超出则跟随并保持距施法者不超过 20 尺。GM：记录落点并追踪所载与移动。"
+  }
+}

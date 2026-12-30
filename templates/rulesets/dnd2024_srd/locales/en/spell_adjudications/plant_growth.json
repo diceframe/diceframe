@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "plant_growth"
+  },
+  "fields": {
+    "hint": "Check the adjudication casting_time line. Overgrowth (Action): point within 150 ft, normal plants in a 100-ft-radius Sphere become thick; moving there costs 4 ft per 1 ft; caster may exclude areas. Enrichment (8 hours): plants in a 0.5-mile radius yield double food for 365 days; 1 benefit/yr each."
+  }
+}

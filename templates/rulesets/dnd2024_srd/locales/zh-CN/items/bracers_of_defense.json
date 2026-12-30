@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "bracers_of_defense"
+  },
+  "fields": {
+    "name": "防御护腕",
+    "description": "防御护腕：佩戴这副护腕时，若你未穿戴护甲且未使用盾牌，你的护甲等级获得 +2 加值。"
+  }
+}
