@@ -24,12 +24,19 @@ SCHEMA_VERSION = 1
 # pids=None returns the stamp-domain candidates; a set asks current enabled rows
 # for exactly those pids (bypassing domain filters for baseline comparison).
 _InventoryProvider = Callable[[Any, set[str] | None], Mapping[str, Mapping[str, Any]]]
+_DriftProvider = Callable[[Any, set[str]], list[dict[str, Any]]]
 _inventory_provider: _InventoryProvider | None = None
+_environment_drift_provider: _DriftProvider | None = None
 
 
 def set_inventory_provider(provider: _InventoryProvider | None) -> None:
     global _inventory_provider
     _inventory_provider = provider
+
+
+def set_environment_drift_provider(provider: _DriftProvider | None) -> None:
+    global _environment_drift_provider
+    _environment_drift_provider = provider
 
 
 def _save_runtime_id(instance: Any) -> str:
@@ -116,6 +123,15 @@ def evaluate(instance: Any) -> dict[str, Any]:
                 "change": "version_changed" if cur_version != expected["version"] else "digest_changed",
                 "expected_version": expected["version"], "actual_version": cur_version,
             })
+    if _environment_drift_provider is not None:
+        try:
+            extra_diffs = _environment_drift_provider(instance, set(packages)) or []
+            for item in extra_diffs:
+                if isinstance(item, Mapping):
+                    diffs.append(dict(item))
+        except Exception as exc:
+            logger.warning("content pack lock drift check failed (%s); keeping save read-only", exc)
+            diffs.append({"id": "", "change": "inventory_unavailable"})
     return {"stamped": True, "locked": bool(diffs), "stamp_fingerprint": fingerprint, "diffs": diffs}
 
 
@@ -138,26 +154,39 @@ def rebase_lock(instance: Any, packages: Mapping[str, Any], runtime_id: str = ""
 
 
 def _write_allowed(instance: Any) -> bool | None:
-    if _raw_slot(instance) is not None:
-        return False if evaluate(instance)["locked"] else None
-    # First write on a new or legacy unstamped save: stamp current candidate domain.
-    if _inventory_provider is None:
+    """Pure read-only write admission; never materializes or mutates save state."""
+
+    if _raw_slot(instance) is None:
         return None
-    try:
-        pkgs = _normalize_packages(_inventory_provider(instance, None) or {})
-    except Exception as exc:
-        logger.warning("content pack lock stamp failed (%s); refusing write", exc)
-        return False
+    return False if evaluate(instance)["locked"] else None
+
+
+def ensure_stamped(instance: Any) -> None:
+    """Stamp an unstamped save right before an authoritative non-admin persist."""
+
+    if _raw_slot(instance) is not None or _inventory_provider is None:
+        return
+    pkgs = _normalize_packages(_inventory_provider(instance, None) or {})
     if pkgs:
         rebase_lock(instance, pkgs, _save_runtime_id(instance))
-    return None
+
+
+def _preflight_inventory(instance: Any) -> None:
+    """Fail closed before reset / new-run if the inventory provider is unavailable."""
+
+    if _inventory_provider is None:
+        if _raw_slot(instance) is not None:
+            raise RuntimeError("content pack lock inventory provider unavailable")
+        return
+    _inventory_provider(instance, None)
 
 
 def _restamp_current(instance: Any) -> None:
-    try:
-        pkgs = _normalize_packages(_inventory_provider(instance, None) or {}) if _inventory_provider else {}
-    except Exception:
-        pkgs = {}
+    if _inventory_provider is None:
+        if _raw_slot(instance) is not None:
+            raise RuntimeError("content pack lock inventory provider unavailable")
+        return
+    pkgs = _normalize_packages(_inventory_provider(instance, None) or {})
     rebase_lock(instance, pkgs, _save_runtime_id(instance))
 
 
@@ -170,5 +199,8 @@ def _instance_new_run(candidate: Any, _source: Any = None) -> None:
 
 
 module_hooks.register(module_hooks.AUTHORITATIVE_WRITE_ALLOWED, MODULE_NAME, _write_allowed)
+module_hooks.register(module_hooks.SAVE_BEFORE_PERSIST, MODULE_NAME, ensure_stamped)
+module_hooks.register(module_hooks.INSTANCE_RESET_PREFLIGHT, MODULE_NAME, _preflight_inventory)
+module_hooks.register(module_hooks.INSTANCE_NEW_RUN_PREFLIGHT, MODULE_NAME, _preflight_inventory)
 module_hooks.register(module_hooks.INSTANCE_RESET, MODULE_NAME, _instance_reset)
 module_hooks.register(module_hooks.INSTANCE_NEW_RUN, MODULE_NAME, _instance_new_run)

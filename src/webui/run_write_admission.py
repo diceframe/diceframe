@@ -18,6 +18,14 @@ FREEZE_EXEMPT = frozenset({
     # Ticket issuance authorizes a role-filtered read stream; it never mutates
     # game state. Frozen archives must remain subscribable after reconnect.
     ('POST', f'{GAME}/sse-ticket'),
+    # Room password verification only grants read access tokens for passworded
+    # rooms (never rewrites story/gameplay state), so locked/archived rooms stay
+    # viewable.
+    ('POST', f'{GAME}/verify-room-password'),
+    # Deleting a local save (guarded by X-TRPG-Confirm + GM/owner auth) stays
+    # consistent with /api/games/batch-delete so archived or locked saves remain
+    # removable.
+    ('DELETE', GAME),
     # GM re-stamp only replaces the content-pack baseline after explicit review;
     # it never writes story/gameplay state and runs its own administrative gate.
     ('POST', f'{GAME}/content-pack-lock/restamp'),
@@ -40,7 +48,7 @@ SELF_GATED = frozenset({
 })
 
 
-def read_only_response(instance) -> web.Response:
+def read_only_payload(instance) -> dict:
     code = 'RUN_ENDED' if instance.state == GameState.ENDED else 'RUN_READ_ONLY'
     message = t("webui.run_write_admission.run_read_only")
     payload = {'ok': False, 'error_code': code, 'error': message}
@@ -57,7 +65,11 @@ def read_only_response(instance) -> web.Response:
                 'diffs': list(status.get('diffs') or [])[:16],
                 'stamp_fingerprint': status.get('stamp_fingerprint') or '',
             }
-    return web.json_response(payload, status=409)
+    return payload
+
+
+def read_only_response(instance) -> web.Response:
+    return web.json_response(read_only_payload(instance), status=409)
 
 
 @web.middleware

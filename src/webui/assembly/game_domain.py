@@ -938,10 +938,81 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
     )
 
     from src.webui.services import content_pack_lock as content_pack_lock_service
+    from src.webui.services.module_composition import (
+        ModuleCompositionContext, compose_materials_strict, has_l5b_composition,
+        load_package_material, runtime_is_enabled,
+    )
+
+    def _l5b_composition_health_checker(
+        runtimes: tuple[Any, ...], save_rt: str, default_rt: str,
+    ) -> str:
+        enabled_l5b = [
+            rt for rt in runtimes
+            if runtime_is_enabled(rt)
+            and isinstance(getattr(rt, "manifest", None), dict)
+            and getattr(rt, "manifest", {}).get("plugin_type") == "content-pack"
+            and has_l5b_composition(getattr(rt, "manifest", {}) or {})
+        ]
+        if not enabled_l5b:
+            return ""
+        getter = getattr(ruleset_registry, "get", None)
+        runtime_for = (lambda rid: getter(rid)) if callable(getter) else (lambda _rid: None)
+        context = ModuleCompositionContext(
+            installed_plugins=runtimes,
+            ruleset_registry=ruleset_registry,
+            core_sources_provider=lambda rid: (
+                hook() if callable(hook := getattr(runtime_for(rid), "core_content_sources", None)) else ()
+            ),
+            post_validate_provider=lambda rid: (
+                hook() if callable(hook := getattr(runtime_for(rid), "composed_catalog_validator", None)) else None
+            ),
+            default_runtime_requirement=lambda: {"id": default_rt},
+        )
+        materials = []
+        blockers: list[str] = []
+        for rt in runtimes:
+            manifest = dict(getattr(rt, "manifest", {}) or {})
+            if manifest.get("plugin_type") != "content-pack" or not manifest.get("id"):
+                continue
+            is_on = runtime_is_enabled(rt)
+            if not is_on and not has_l5b_composition(manifest):
+                continue
+            mat = load_package_material(
+                manifest, getattr(rt, "directory", None), enabled=is_on,
+                default_runtime_id=default_rt, load_catalogs=is_on and bool(manifest.get("ruleset_catalogs")),
+            )
+            if is_on and mat.blockers:
+                affects_save = (
+                    mat.ruleset_runtime_id == save_rt
+                    or any(
+                        getattr(t, "scope", "") == "host"
+                        or (getattr(t, "scope", "") == "ruleset" and getattr(t, "runtime_id", "") == save_rt)
+                        for t in ([*(s.target for s in mat.declarations), *(p.target for p in mat.patches)])
+                    )
+                )
+                if affects_save:
+                    blockers.extend(mat.blockers)
+            materials.append(mat)
+        comp_blockers, summary = compose_materials_strict(materials, context)
+        blockers.extend(comp_blockers)
+        if not blockers and summary.get("ok"):
+            return ""
+        targets = summary.get("targets") or []
+        if targets and not any(
+            not row.get("ok") and (
+                (row.get("target") or {}).get("scope") == "host"
+                or ((row.get("target") or {}).get("scope") == "ruleset" and (row.get("target") or {}).get("runtime_id") == save_rt)
+            )
+            for row in targets
+        ) and not any(b.startswith("ruleset_catalog_invalid:") for b in blockers):
+            return ""
+        return ";".join(blockers[:4]) or "composition_failed"
 
     content_pack_lock_service.setup_content_pack_lock(
         lambda: tuple(getattr(get_plugin_host(), "plugins", {}).values()) if get_plugin_host() is not None else (),
         lambda: str(default_module_runtime_requirement().get("id") or ""),
+        revision_provider=lambda: getattr(get_plugin_host(), "mechanics_revision", None) if get_plugin_host() is not None else None,
+        composition_health_checker=_l5b_composition_health_checker,
     )
 
     def _list_map_assets(world_id: str) -> Any:

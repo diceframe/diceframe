@@ -165,6 +165,11 @@ async def api_game_content_pack_lock(request: web.Request) -> web.Response:
 
 async def api_game_content_pack_lock_restamp(request: web.Request) -> web.Response:
     """GM explicit re-stamp adopting current content-pack versions after review."""
+    from src.webui.routes._common import _get_api, _require_confirmed_request
+
+    confirm_denied = _require_confirmed_request(request)
+    if confirm_denied is not None:
+        return confirm_denied
     inst, denied = _gm_only_inst(request, request.match_info["game_key"])
     if denied is not None:
         return denied
@@ -174,14 +179,24 @@ async def api_game_content_pack_lock_restamp(request: web.Request) -> web.Respon
         body = {}
     if not isinstance(body, dict):
         body = {}
-    from src.webui.routes._common import _get_api
+    from src.engine.modules import ruleset_runtime
     from src.webui.services import content_pack_lock as lock_service
 
+    api = _get_api(request)
+    game_key = request.match_info["game_key"]
     status, result = await lock_service.restamp_game_lock(
-        inst, _get_api(request).save_game_instance, str(body.get("expected_fingerprint") or ""),
+        inst,
+        api.save_game_instance,
+        str(body.get("expected_fingerprint") or ""),
+        get_instance=lambda: api.get_game_instance(game_key),
     )
     if status == 200:
-        await _broadcast_ruleset_change(request, request.match_info["game_key"], result)
+        state_version = int(ruleset_runtime.read_state(inst).get("version", 0) or 0)
+        await _broadcast_ruleset_change(
+            request,
+            request.match_info["game_key"],
+            {"ok": True, "gameplay": {"state_version": state_version}},
+        )
     return web.json_response(result, status=status)
 
 

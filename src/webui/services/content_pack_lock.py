@@ -2,22 +2,42 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Iterable, Mapping
+from copy import deepcopy
 import hashlib
 import json
 from pathlib import Path
 from typing import Any
 
-from src.engine.modules import content_pack_lock as lock_mod
+from src.engine.game_state import GameState
+from src.engine.modules import content_pack_lock as lock_mod, run_finale
 from src.localization.messages import t
 
 _SEMANTIC_BLOCK_KINDS = frozenset({"definition_patch", "mechanics", "content"})
+_SEMANTIC_CONTRIBUTE_FIELDS = frozenset({
+    "rules", "world_templates", "worlds", "lorebooks", "adventure_resources",
+    "character_templates", "characters", "npcs", "npc", "items", "spells",
+    "classes", "map_definitions", "map_locations",
+})
 _DIGEST_CACHE: dict[tuple[Any, ...], list[list[str]]] = {}
+_COMPOSITION_HEALTH_CACHE: dict[tuple[Any, ...], str] = {}
 _service_get_runtimes: Callable[[], Iterable[Any]] | None = None
 _service_default_rt: Callable[[], str] | None = None
+_service_revision_provider: Callable[[], Any] | None = None
+_service_composition_checker: Callable[[tuple[Any, ...], str, str], str] | None = None
 
 
 def clear_digest_cache() -> None:
     _DIGEST_CACHE.clear()
+    _COMPOSITION_HEALTH_CACHE.clear()
+
+
+def _current_revision() -> Any:
+    if _service_revision_provider is None:
+        return None
+    try:
+        return _service_revision_provider()
+    except Exception:
+        return None
 
 
 def _ruleset_reqs(manifest: Mapping[str, Any]) -> list[str]:
@@ -44,8 +64,64 @@ def _runtime_enabled(rt: Any) -> bool:
     return not (isinstance(config, Mapping) and config.get("enabled") is False)
 
 
+def _is_locale_path(rel_posix: str) -> bool:
+    return "locales" in Path(rel_posix).parts
+
+
+def _add_root_file(root: Path, path: Path, by_rel: dict[str, Path]) -> None:
+    try:
+        if path.is_symlink() or not path.is_file():
+            return
+        rp = path.resolve()
+        rel = rp.relative_to(root).as_posix()
+    except (OSError, ValueError):
+        return
+    if not _is_locale_path(rel):
+        by_rel[rel] = rp
+
+
+def _add_json_tree(root: Path, base: Path, subdir: str, by_rel: dict[str, Path]) -> None:
+    try:
+        base_r = base.resolve()
+        target = (base_r / subdir).resolve()
+        target.relative_to(base_r)
+    except (OSError, ValueError):
+        return
+    if not target.is_dir():
+        return
+    for path in target.rglob("*.json"):
+        _add_root_file(root, path, by_rel)
+
+
+def _collect_contribute_files(root: Path, manifest: Mapping[str, Any], by_rel: dict[str, Path]) -> None:
+    contributes = manifest.get("contributes")
+    if not isinstance(contributes, Mapping):
+        return
+    for field, raw_value in contributes.items():
+        if str(field) not in _SEMANTIC_CONTRIBUTE_FIELDS:
+            continue
+        patterns = raw_value if isinstance(raw_value, list) else [raw_value]
+        for pattern in patterns:
+            if not isinstance(pattern, str) or not pattern.strip():
+                continue
+            normalized = pattern.strip().replace("\\", "/")
+            candidate = Path(normalized)
+            if candidate.is_absolute() or any(part in ("..", "") for part in candidate.parts):
+                continue
+            try:
+                matches = sorted(root.glob(normalized))
+            except (OSError, ValueError):
+                continue
+            for match in matches:
+                if match.is_dir() and not match.is_symlink():
+                    for path in match.rglob("*.json"):
+                        _add_root_file(root, path, by_rel)
+                else:
+                    _add_root_file(root, match, by_rel)
+
+
 def _data_files_for_digest(runtime: Any, manifest: Mapping[str, Any]) -> list[tuple[str, Path]]:
-    """Collect sorted (relpath, path) for rule-data JSON files inside package root."""
+    """Collect sorted (relpath, path) for rule-semantic files inside package root."""
 
     root = Path(getattr(runtime, "directory", "") or ".").resolve()
     cat_base = Path(getattr(runtime, "ruleset_catalogs_root", None) or root)
@@ -61,26 +137,27 @@ def _data_files_for_digest(runtime: Any, manifest: Mapping[str, Any]) -> list[tu
         for d in (getattr(runtime, "adventure_package_directories", None) or ()):
             if isinstance(d, str):
                 pairs.append((Path(adv_base), d))
-    for entry in manifest.get("declared_contributions") or ():
-        if isinstance(entry, Mapping) and entry.get("kind") == "content" and isinstance(entry.get("directory"), str):
-            pairs.append((root, str(entry["directory"])))
+    else:
+        for d in (manifest.get("adventure_packages") or ()) if isinstance(manifest.get("adventure_packages"), list) else ():
+            if isinstance(d, str):
+                pairs.append((root, d))
 
     by_rel: dict[str, Path] = {}
+    for entry in manifest.get("declared_contributions") or ():
+        if not isinstance(entry, Mapping):
+            continue
+        kind = entry.get("kind")
+        if kind == "content" and isinstance(entry.get("directory"), str):
+            pairs.append((root, str(entry["directory"])))
+        elif kind == "mechanics" and isinstance(entry.get("entry"), str):
+            rel_entry = str(entry["entry"]).strip().replace("\\", "/")
+            cand = Path(rel_entry)
+            if rel_entry and not cand.is_absolute() and ".." not in cand.parts:
+                _add_root_file(root, root / cand, by_rel)
+
     for base, subdir in pairs:
-        try:
-            base_r = base.resolve()
-            target = (base_r / subdir).resolve()
-            target.relative_to(base_r)
-        except (OSError, ValueError):
-            continue
-        if not target.is_dir():
-            continue
-        for path in target.glob("*.json"):
-            try:
-                rp = path.resolve()
-                by_rel[rp.relative_to(root).as_posix()] = rp
-            except (OSError, ValueError):
-                continue  # Skip symlinks or paths escaping package root.
+        _add_json_tree(root, base, subdir, by_rel)
+    _collect_contribute_files(root, manifest, by_rel)
     return sorted(by_rel.items())
 
 
@@ -94,7 +171,7 @@ def _semantic_file_hashes(runtime: Any, manifest: Mapping[str, Any]) -> list[lis
             stat_sig.append((rel, st.st_mtime_ns, st.st_size))
         except OSError:
             stat_sig.append((rel, -1, -1))
-    key = (str(root), id(runtime), tuple(stat_sig))
+    key = (str(root), id(runtime), _current_revision(), str(manifest.get("version") or ""), tuple(stat_sig))
     cached = _DIGEST_CACHE.get(key)
     if cached is not None:
         return cached
@@ -118,8 +195,15 @@ def package_semantic_digest(runtime: Any, *, manifest: Mapping[str, Any] | None 
         entry for entry in (m.get("declared_contributions") or ())
         if isinstance(entry, Mapping) and entry.get("kind") in _SEMANTIC_BLOCK_KINDS
     ]
+    raw_contributes = m.get("contributes")
+    semantic_contributes = (
+        {str(k): raw_contributes[k] for k in sorted(raw_contributes) if str(k) in _SEMANTIC_CONTRIBUTE_FIELDS}
+        if isinstance(raw_contributes, Mapping)
+        else {}
+    )
     payload = {
         "version": str(m.get("version") or ""), "ruleset_catalogs": m.get("ruleset_catalogs"),
+        "contributes": semantic_contributes,
         "blocks": blocks, "files": _semantic_file_hashes(runtime, m),
     }
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str).encode("utf-8")
@@ -128,6 +212,25 @@ def package_semantic_digest(runtime: Any, *, manifest: Mapping[str, Any] | None 
 
 def _ref_from_module(ref: Any, pid: str) -> bool:
     return isinstance(ref, Mapping) and str(ref.get("source_id") or "") == pid and str(ref.get("source_kind") or "") in {"module", "plugin"}
+
+
+def _target_matches_save(target: Any, save_rt: str) -> bool:
+    if not isinstance(target, Mapping):
+        return False
+    scope = target.get("scope")
+    return scope == "host" or (scope == "ruleset" and bool(save_rt) and target.get("runtime_id") == save_rt)
+
+
+def _has_applicable_definition_patch(rt: Any, save_rt: str) -> bool:
+    manifest = getattr(rt, "manifest", None)
+    if not isinstance(manifest, Mapping):
+        return False
+    raw_contribs = manifest.get("declared_contributions")
+    for entry in (raw_contribs if isinstance(raw_contribs, list) else []):
+        if isinstance(entry, Mapping) and entry.get("kind") == "definition_patch":
+            if _target_matches_save(entry.get("target"), save_rt):
+                return True
+    return False
 
 
 def content_pack_applies_to_save(rt: Any, instance: Any, save_rt: str, default_rt: str) -> bool:
@@ -151,20 +254,29 @@ def content_pack_applies_to_save(rt: Any, instance: Any, save_rt: str, default_r
         return True
 
     reqs = _ruleset_reqs(manifest)
-    if reqs:
-        return bool(save_rt) and save_rt in reqs
-    # Ruleset-neutral manifest: include only when catalogs or patches target this runtime.
-    if (manifest.get("ruleset_catalogs") or getattr(rt, "ruleset_catalog_directories", ())) and save_rt and save_rt == default_rt:
+    if reqs and save_rt and save_rt in reqs:
         return True
+
+    # Declared contributions may target host or this ruleset even when requires.rulesets differs.
     raw_contribs = manifest.get("declared_contributions")
     for entry in (raw_contribs if isinstance(raw_contribs, list) else []):
-        if not isinstance(entry, Mapping) or entry.get("kind") != "definition_patch":
+        if not isinstance(entry, Mapping):
             continue
-        raw_target = entry.get("target")
-        target: Mapping[str, Any] = raw_target if isinstance(raw_target, Mapping) else {}
-        if target.get("scope") == "host" or (target.get("scope") == "ruleset" and save_rt and target.get("runtime_id") == save_rt):
-            return True
-    return False
+        kind = entry.get("kind")
+        if kind in {"definition_patch", "content", "mechanics"}:
+            if _target_matches_save(entry.get("target"), save_rt):
+                return True
+            if kind == "mechanics" and not isinstance(entry.get("target"), Mapping) and not reqs:
+                return True
+
+    if reqs:
+        return False
+    # Ruleset-neutral legacy catalog pack targets the host's default ruleset runtime.
+    return bool(
+        (manifest.get("ruleset_catalogs") or getattr(rt, "ruleset_catalog_directories", ()))
+        and save_rt
+        and save_rt == default_rt
+    )
 
 
 def candidate_entries(
@@ -190,12 +302,83 @@ def candidate_entries(
     return out
 
 
+def _l5b_composition_error(
+    runtimes: tuple[Any, ...],
+    save_rt: str,
+    default_rt: str,
+) -> str:
+    checker = _service_composition_checker
+    if checker is None:
+        return ""
+    sig = (
+        _current_revision(),
+        save_rt,
+        default_rt,
+        tuple(sorted(
+            (
+                str((getattr(rt, "manifest", {}) or {}).get("id") or ""),
+                str((getattr(rt, "manifest", {}) or {}).get("version") or ""),
+                str(getattr(rt, "directory", "") or ""),
+                _runtime_enabled(rt),
+                package_semantic_digest(rt) if _runtime_enabled(rt) else "",
+            )
+            for rt in runtimes
+            if isinstance(getattr(rt, "manifest", None), Mapping)
+        )),
+    )
+    cached = _COMPOSITION_HEALTH_CACHE.get(sig)
+    if cached is not None:
+        return cached
+    try:
+        err = str(checker(runtimes, save_rt, default_rt) or "")
+    except Exception as exc:
+        err = str(exc) or "composition_failed"
+    if len(_COMPOSITION_HEALTH_CACHE) > 128:
+        _COMPOSITION_HEALTH_CACHE.clear()
+    _COMPOSITION_HEALTH_CACHE[sig] = err
+    return err
+
+
+def _environment_drift(instance: Any, stamped_pids: set[str]) -> list[dict[str, Any]]:
+    from src.engine.modules.ruleset_runtime import bound_runtime_id
+
+    if _service_get_runtimes is None or _service_default_rt is None:
+        return []
+    runtimes = tuple(_service_get_runtimes() or ())
+    default_rt = str(_service_default_rt() or "")
+    save_rt = bound_runtime_id(instance)
+    diffs: list[dict[str, Any]] = []
+    added_patches: list[tuple[str, str]] = []
+    for rt in runtimes:
+        if not _runtime_enabled(rt):
+            continue
+        manifest = getattr(rt, "manifest", None) or {}
+        pid = str(manifest.get("id") or "")
+        if not pid or pid in stamped_pids:
+            continue
+        if _has_applicable_definition_patch(rt, save_rt):
+            added_patches.append((pid, str(manifest.get("version") or "")))
+    for pid, ver in sorted(added_patches):
+        diffs.append({"id": pid, "change": "patch_added", "actual_version": ver})
+    comp_err = _l5b_composition_error(runtimes, save_rt, default_rt)
+    if comp_err:
+        diffs.append({"id": "", "change": "composition_failed", "detail": comp_err})
+    return diffs
+
+
 def setup_content_pack_lock(
     get_runtimes: Callable[[], Iterable[Any]],
     default_runtime_id_provider: Callable[[], str],
+    *,
+    revision_provider: Callable[[], Any] | None = None,
+    composition_health_checker: Callable[[tuple[Any, ...], str, str], str] | None = None,
 ) -> None:
-    global _service_get_runtimes, _service_default_rt
-    _service_get_runtimes, _service_default_rt = get_runtimes, default_runtime_id_provider
+    global _service_get_runtimes, _service_default_rt, _service_revision_provider, _service_composition_checker
+    _service_get_runtimes = get_runtimes
+    _service_default_rt = default_runtime_id_provider
+    _service_revision_provider = revision_provider
+    _service_composition_checker = composition_health_checker
+    clear_digest_cache()
 
     def _provider(instance: Any, pids: set[str] | None = None) -> Mapping[str, Mapping[str, str]]:
         return candidate_entries(
@@ -203,12 +386,15 @@ def setup_content_pack_lock(
         )
 
     lock_mod.set_inventory_provider(_provider)
+    lock_mod.set_environment_drift_provider(_environment_drift)
 
 
 async def restamp_game_lock(
     instance: Any,
     save_instance: Callable[[Any], Awaitable[None]],
     expected_fingerprint: str,
+    *,
+    get_instance: Callable[[], Any] | None = None,
 ) -> tuple[int, dict[str, Any]]:
     """GM-only atomic baseline re-stamp; caller must enforce GM authorization."""
 
@@ -220,17 +406,60 @@ async def restamp_game_lock(
                 "ok": False, "error_code": "RUN_READ_ONLY",
                 "error": t("webui.run_write_admission.run_read_only"),
             }
+        if get_instance is not None and get_instance() is not instance:
+            return 409, {
+                "ok": False, "error_code": "STALE_GUARD",
+                "error": t("webui.services.content_pack_lock.stale_fingerprint"),
+            }
+        if instance.state == GameState.ENDED:
+            return 409, {
+                "ok": False, "error_code": "RUN_ENDED",
+                "error": t("webui.run_write_admission.run_read_only"),
+            }
+        if not run_finale.writable(instance):
+            return 409, {
+                "ok": False, "error_code": "RUN_READ_ONLY",
+                "error": t("webui.run_write_admission.run_read_only"),
+            }
+        in_flight = getattr(instance, "round_processing_in_flight", None)
+        process_lock = getattr(instance, "_process_lock", None)
+        if (callable(in_flight) and in_flight()) or (process_lock is not None and process_lock.locked()):
+            return 409, {
+                "ok": False, "error_code": "ROUND_PROCESSING",
+                "error": t("webui.run_write_admission.run_read_only"),
+            }
         current = lock_mod.evaluate(instance)
         if not expected_fingerprint or current["stamp_fingerprint"] != expected_fingerprint:
             return 409, {
                 "ok": False, "error_code": "STALE_GUARD",
                 "error": t("webui.services.content_pack_lock.stale_fingerprint"),
             }
-        entries: dict[str, Any] = {}
-        if _service_get_runtimes is not None and _service_default_rt is not None:
-            entries = candidate_entries(
-                tuple(_service_get_runtimes() or ()), instance, str(_service_default_rt() or ""), pids=None,
-            )
-        new_fp = lock_mod.rebase_lock(instance, entries, bound_runtime_id(instance))
-        await save_instance(instance)
+        if _service_get_runtimes is None or _service_default_rt is None:
+            return 409, {
+                "ok": False, "error_code": "RUN_READ_ONLY",
+                "error": t("webui.run_write_admission.run_read_only"),
+            }
+        runtimes = tuple(_service_get_runtimes() or ())
+        default_rt = str(_service_default_rt() or "")
+        save_rt = bound_runtime_id(instance)
+        comp_err = _l5b_composition_error(runtimes, save_rt, default_rt)
+        if comp_err:
+            return 409, {
+                "ok": False, "error_code": "RUN_READ_ONLY",
+                "error": t("webui.services.content_pack_lock.run_locked", packs=comp_err),
+            }
+        entries = candidate_entries(runtimes, instance, default_rt, pids=None)
+        modules = getattr(instance, "modules", None)
+        had_slot = isinstance(modules, dict) and lock_mod.MODULE_NAME in modules
+        old_slot = deepcopy(modules.get(lock_mod.MODULE_NAME)) if had_slot and isinstance(modules, dict) else None
+        new_fp = lock_mod.rebase_lock(instance, entries, save_rt)
+        try:
+            await save_instance(instance)
+        except BaseException:
+            if isinstance(modules, dict):
+                if had_slot:
+                    modules[lock_mod.MODULE_NAME] = old_slot
+                else:
+                    modules.pop(lock_mod.MODULE_NAME, None)
+            raise
     return 200, {"ok": True, "locked": False, "stamp_fingerprint": new_fp}
