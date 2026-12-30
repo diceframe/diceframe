@@ -9,17 +9,17 @@ from collections.abc import Collection, Iterable, Mapping
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+from .activation_save import SAVE_EFFECT_KEYS, validate_save_effect
 from .errors import ItemActivationError
 
 logger = logging.getLogger(__name__)
 
 POTION_ITEM_TYPE = "potion"
 ACTIVATION_COSTS = frozenset({"action", "bonus_action"})
-#: 单效果物品的目标轴：``self`` 只对自己，``ally`` 只能给队友。**没有
-#: ``creature``**——"可以指向任何生物"是法术自己的性质（射程与作用轴写在
-#: 法术目录里），由 ``activation.spells`` 的表达承载；物品再声明一遍就是把
-#: 法术目录抄成第二份，必然漂。
-ACTIVATION_TARGETS = frozenset({"self", "ally"})
+#: 单效果物品的目标轴：``self`` 只对自己，``ally`` 只能给队友；``creature``
+#: （IT-28 起）只对 ``save`` 效果开放，供 Wand of Paralysis 这类指定一只可见
+#: 生物的豁免射线使用，射程写在效果的 ``range_ft`` 并由战斗校验强制。
+ACTIVATION_TARGETS = frozenset({"self", "ally", "creature"})
 _ACTIVATION_KEYS = frozenset({
     "cost", "target", "effect", "charge_cost", "spells", "cast_fixed",
     "deactivate",
@@ -47,12 +47,13 @@ CAST_FIXED_BOUNDS: dict[str, tuple[int, int]] = {
 #: 一条 ``spell.cast``，读的一侧只能挑一个。
 ACTIVATION_EFFECT_MODES = frozenset({
     "healing", "temp_hp", "resistance", "condition", "set_ability",
-    "weapon_state",
+    "weapon_state", "save",
 })
 _EFFECT_KEYS = frozenset({
     "mode", "healing", "temp_hp", "resistance", "duration_minutes",
     "condition", "ends_on", "while_worn", "ability", "score", "state",
     "bright_light_radius", "dim_light_beyond",
+    "dc", "repeat_save", "damage", "damage_type", "damage_on_success", "range_ft",
 })
 #: 每个 mode 的**载荷键闭集**。``resistance`` 是唯一的两键 mode：抗什么与抗
 #: 多久必须一起给——只给一个，读的一方就得替数据编一个默认值，而"默认抗 1 小时"
@@ -85,6 +86,7 @@ WEAPON_STATE_LIGHT_MAX = 120
 _EFFECT_MODE_KEYS: dict[str, frozenset[str]] = {
     "condition": _CONDITION_EFFECT_KEYS,
     "weapon_state": WEAPON_STATE_EFFECT_KEYS,
+    "save": SAVE_EFFECT_KEYS,
     **_EFFECT_PAYLOAD_KEYS,
 }
 #: 提前结束触发词，与法术效果的 ``ends_on`` 同一词表（见 ``combat.catalog``）。
@@ -1161,7 +1163,7 @@ def validate_activation_declaration(
         raise ItemActivationError("activation.cast_fixed requires spells")
     target = declaration.get("target")
     if target not in ACTIVATION_TARGETS:
-        raise ItemActivationError("activation.target must be self or ally")
+        raise ItemActivationError("activation.target must be self, ally or creature")
     if deactivate_raw is not None:
         # 重新显形的是自己：目标轴不是自己能决定的就不是这条规则。
         if target != "self":
@@ -1189,7 +1191,11 @@ def validate_activation_declaration(
     if not isinstance(mode, str) or mode not in ACTIVATION_EFFECT_MODES:
         raise ItemActivationError(
             "activation.effect.mode must be healing, temp_hp, resistance, condition, "
-            "set_ability or weapon_state"
+            "set_ability, weapon_state or save"
+        )
+    if target == "creature" and mode != "save":
+        raise ItemActivationError(
+            "activation.target creature is only allowed on a save effect"
         )
     payload_keys = frozenset(set(effect) - {"mode"})
     unknown = sorted(payload_keys - _EFFECT_MODE_KEYS[mode])
@@ -1245,6 +1251,13 @@ def validate_activation_declaration(
             normalised["ends_on"] = list(dict.fromkeys(ends_on))
         if while_worn is True:
             normalised["while_worn"] = True
+    elif mode == "save":
+        from ..combat.catalog import DICE_RE, DAMAGE_TYPES
+
+        normalised = validate_save_effect(
+            effect, target=target, condition_ids=condition_ids,
+            dice_re=DICE_RE, damage_types=DAMAGE_TYPES,
+        )
     elif mode == "weapon_state":
         from .weapon_riders import WEAPON_STATE_ENDS_ON, WEAPON_STATE_NAME_RE
 

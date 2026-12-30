@@ -272,10 +272,10 @@ def test_bundles_validate_and_counts_after_it27a(runtime, bundle) -> None:
     tiers: dict[str, int] = {}
     for item in items:
         tiers[item["automation_level"]] = tiers.get(item["automation_level"], 0) + 1
-    assert len(items) == 362
-    assert len(magic) == 247
-    assert len(scoped) == 247
-    assert tiers == {"deterministic": 161, "guided": 97, "reference": 104}
+    assert len(items) == 364
+    assert len(magic) == 249
+    assert len(scoped) == 249
+    assert tiers == {"deterministic": 163, "guided": 97, "reference": 104}
     assert len(I0B_IDS) == 89
     for converted in (*WAND_IDS, STONE_ID, ELVEN_ID):
         assert converted not in I0B_IDS
