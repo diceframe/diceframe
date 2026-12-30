@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "cloak_of_elvenkind"
+  },
+  "fields": {
+    "name": "Cloak of Elvenkind",
+    "description": "Cloak of Elvenkind: requires attunement; while you wear this cloak, Wisdom (Perception) checks made to perceive you have Disadvantage, and you have Advantage on Dexterity (Stealth) checks."
+  }
+}

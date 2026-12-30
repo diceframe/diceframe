@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "spellguard_shield"
+  },
+  "fields": {
+    "name": "Spellguard Shield",
+    "description": "Spellguard Shield: requires attunement; while holding this Shield, you have Advantage on saving throws against spells and other magical effects, and spell attack rolls have Disadvantage against you."
+  }
+}

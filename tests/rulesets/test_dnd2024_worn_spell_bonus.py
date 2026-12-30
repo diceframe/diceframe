@@ -123,7 +123,7 @@ def _empty() -> dict[str, Any]:
         "advantage": {},
         "weapon_attack_bonus": {}, "weapon_damage_bonus": {},
         "weapon_proficiency": {},
-        "ability_check_bonus": 0, "ignore_cover": {},
+        "ability_check_bonus": 0, "ignore_cover": {}, "disadvantage": {},
         "speed_grants": [], "difficult_terrain_immune": False,
         "speed_reduction_immune": False, "weapon_riders": {},
     }
@@ -525,7 +525,7 @@ def test_the_worn_payload_carries_both_axes(bundle) -> None:
         "advantage",
         "weapon_attack_bonus", "weapon_damage_bonus", "weapon_proficiency",
         "speed_grants", "difficult_terrain_immune", "speed_reduction_immune",
-        "weapon_riders", "ability_check_bonus", "ignore_cover",
+        "weapon_riders", "ability_check_bonus", "ignore_cover", "disadvantage",
     ]
     assert json.dumps(effects.as_payload()["spell_bonus"], sort_keys=True) == (
         '{"attack": 1, "dc": 0}'

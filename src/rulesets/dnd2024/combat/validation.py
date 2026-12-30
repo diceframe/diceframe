@@ -220,7 +220,7 @@ class CombatValidationMixin(
         if intent_type == "ability_check":
             # 成本可变的检定不属于"动作经济块"，所以放在通用分支之前：
             # 挂在 hide 那段里会因为外层的动作成本守卫而永远不执行。
-            self._validate_ability_check(intent, state.get("combat", {}))
+            self._validate_ability_check(instance, intent, state.get("combat", {}))
         expected = intent.get("expected_version")
         if isinstance(expected, bool) or not isinstance(expected, int):
             raise CombatIntentError("expected_version must be an integer")

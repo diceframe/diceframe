@@ -10,7 +10,9 @@ from src.engine.modules.check_modes import scoped
 
 from ..character.species_rules import SpeciesTraitResolver
 from ..features.feat_parameters import grapple_attack_advantage
-from ..items.worn import worn_flag, worn_speed_grants
+from ..items.worn import (
+    worn_disadvantage_sources, worn_flag, worn_speed_grants,
+)
 from .flanking import _positions_known, flanking_source
 from .obscurement import SENSE_KINDS
 from .primitives import CombatIntentError, weapon_attack_is_ranged
@@ -1042,7 +1044,7 @@ def attack_mode(engine: Any, instance: Any, actor: dict, target: dict,
                 ranged: bool = False,
                 space: dict[str, Any] | None = None,
                 observer: dict[str, Any] | None = None,
-                ability: str = "") -> dict:
+                ability: str = "", spell_attack: bool = False) -> dict:
     """Both sides of the roll, with suppressed conditions already removed.
 
     ``combat`` is optional so the pure pre-roll callers can keep passing just
@@ -1127,6 +1129,9 @@ def attack_mode(engine: Any, instance: Any, actor: dict, target: dict,
         grant = scoped(instance, actor["actor_id"].removeprefix("player:"), context_id(engine, instance)).get("grant")
         if grant:
             sources.append({"code": "gm_grant", "mode": grant["mode"], "reason": grant["reason"]})
+    if spell_attack:
+        # 守方穿戴轴（法术守卫之盾）：只对法术攻击生效，武器攻击不传该标志。
+        sources.extend(worn_disadvantage_sources(target.get("worn"), "spell_attack"))
     return {"mode": mode_from_sources(sources), "sources": sources}
 
 
@@ -1170,7 +1175,7 @@ def policy(engine: Any, instance: Any, uid: str) -> dict:
                     if engine.validate_intent(instance, intent).get("ok"):
                         result["previews"].append({"spell_ref": spell["spell_ref"], "target_id": target["actor_id"],
                             "label": f"{spell['name']} → {target.get('name') or target['actor_id']}",
-                            **attack_mode(engine, instance, actor, engine._actor_view(instance, combat, target["actor_id"]), False, combat=combat, ranged=spell_ranged, ability=str(actor.get("spell_ability") or ""))})
+                            **attack_mode(engine, instance, actor, engine._actor_view(instance, combat, target["actor_id"]), False, combat=combat, ranged=spell_ranged, ability=str(actor.get("spell_ability") or ""), spell_attack=True)})
         if available["type"] != "attack":
             continue
         for weapon in available.get("weapons", []):
