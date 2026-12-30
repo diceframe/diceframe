@@ -390,6 +390,20 @@ def test_s0mm7_only_admits_cr5_creatures_that_need_nothing_new(catalog) -> None:
     assert catalog.skipped()["vampire-familiar"] == [
         "Umbral Dagger (condition without a stated duration)",
     ]
+    # S0-MM22：blink-dog 的 Teleport 落成 teleport 动作后转正；balor / marilith /
+    # nalfeshnee 去掉 Teleport 缺口但仍因其它缺口留在 skipped。
+    assert "blink-dog" not in catalog.incomplete()
+    blink_dog_teleport = next(
+        row for row in by_id["blink-dog"]["actions"] if row["kind"] == "teleport"
+    )
+    assert blink_dog_teleport["cost"] == "bonus_action"
+    assert blink_dog_teleport["distance"] == {"kind": "fixed", "feet": 40}
+    assert blink_dog_teleport["usage_limits"] == {"recharge": {"from": 4, "to": 6}}
+    assert catalog.skipped()["marilith"] == ["Multiattack", "Reactive"]
+    assert catalog.skipped()["balor"] == [
+        "Death Throes", "Fire Aura", "Lightning Blade (rider)",
+    ]
+    assert catalog.skipped()["nalfeshnee"] == ["Pursuit (Reaction)"]
     # GAP-105/104 转正的两只：Allosaurus 爪击的体型门击倒、Minotaur of
     # Baphomet 的 Gore 都带充能限次，且都能在契约里找到落点。
     allosaurus_claws = next(

@@ -680,6 +680,7 @@ class CombatValidationMixin(
             "attack", "multiattack", "save_action", "spellcasting", "form.change", "escape",
             "stand_up", "cast_spell", "activate_item", "class_capability", "familiar_attack",
             "dash", "dodge", "disengage", "hide", "stabilize", "land_aid", "swallow",
+            "teleport",
         } or detach_by_action):
             raise CombatIntentError("an incapacitated actor cannot take actions")
         if flags["speed_zero"] and (
@@ -698,7 +699,7 @@ class CombatValidationMixin(
         )
         if intent_type in {
             "attack", "multiattack", "save_action", "spellcasting", "form.change",
-            "dash", "dodge", "disengage", "hide", "stabilize", "swallow",
+            "dash", "dodge", "disengage", "hide", "stabilize", "swallow", "teleport",
         }:
             # S0-MM9A / MM10A：按 intent_type 精确匹配声明的 kind 与 cost，
             # 不允许跨类型错配把其他动作误判为附赠动作。
@@ -714,6 +715,8 @@ class CombatValidationMixin(
                 if intent_type == "form.change"
                 else "convert_action"
                 if intent_type in {"dash", "dodge", "disengage", "hide"}
+                else "teleport"
+                if intent_type == "teleport"
                 else ""
             )
             if expected_kind:
@@ -876,6 +879,8 @@ class CombatValidationMixin(
             self._validate_spellcasting_intent(instance, combat, intent, actor, economy)
         if intent_type == "form.change":
             self._validate_form_change_intent(combat, intent, actor)
+        if intent_type == "teleport":
+            self._validate_teleport_intent(instance, combat, intent, actor)
 
         if intent_type == "escape":
             self._validate_escape(intent, actor, economy)

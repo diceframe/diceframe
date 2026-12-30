@@ -2372,6 +2372,7 @@ def map_actions(
     move_actions: list[dict] = []
     convert_actions: list[dict] = []
     swallow_actions: list[dict] = []
+    teleport_actions: list[dict] = []
     primary_spellcasting = next(
         (
             parsed
@@ -2409,6 +2410,12 @@ def map_actions(
                 swallow_actions.append(parsed_swallow)
                 by_index[index] = parsed_swallow
                 continue
+        teleport_action = parse_teleport_action(action)
+        if teleport_action is not None:
+            teleport_action["id"] = f"teleport-{len(teleport_actions)}"
+            teleport_actions.append(teleport_action)
+            by_index[index] = teleport_action
+            continue
         if action_type == "BONUS_ACTION":
             # 形态优先：Shape-Shift 的正文里没有豁免，不会被误判成存档动作，
             # 但把顺序写死能让"两种都像"的情况有唯一答案。
@@ -3884,6 +3891,52 @@ def parse_convert_action(action: dict) -> dict | None:
     return row
 
 
+_TELEPORT_SELF_RE = re.compile(
+    r"^The (?P<who>[a-z' -]+?) teleports up to (?P<feet>\d+) feet to an "
+    r"unoccupied space (?:it|the (?P=who)) can see\.$",
+    re.IGNORECASE,
+)
+_TELEPORT_ALLY_RE = re.compile(
+    r"^The (?P<who>[a-z' -]+?) teleports itself or a willing [a-z]+ within "
+    r"(?P<within>\d+) feet of itself up to (?P<feet>\d+) feet to an "
+    r"unoccupied space (?:it|the (?P=who)) can see\.$",
+    re.IGNORECASE,
+)
+
+
+def parse_teleport_action(action: dict) -> dict | None:
+    """S0-MM22：``teleports up to N feet to an unoccupied space it can see``。
+
+    只认整句：位移目标（树、位面）与附带伤害的传奇传送都不匹配。Balor 的
+    「自身或 10 尺内一个自愿生物」写成可选 ``willing_ally_within_ft``。
+    """
+
+    text = " ".join(str(action.get("desc") or "").split())
+    match = _TELEPORT_SELF_RE.fullmatch(text) or _TELEPORT_ALLY_RE.fullmatch(text)
+    if match is None:
+        return None
+    row: dict = {
+        "id": "teleport-0",
+        "name": str(action.get("name") or "Teleport"),
+        "kind": "teleport",
+        "distance": {"kind": "fixed", "feet": int(match.group("feet"))},
+        # 两句正则都要求原文印着 "space it can see"：落点可见是规则前提，
+        # 引擎侧按这个声明校 blinded 与棋盘视线。
+        "requires_sight": True,
+    }
+    if str(action.get("action_type") or "ACTION").upper() == "BONUS_ACTION":
+        row["cost"] = "bonus_action"
+    within = match.groupdict().get("within")
+    if within:
+        row["willing_ally_within_ft"] = int(within)
+    if action.get("usage_limits"):
+        # 只接受结构化限制（Recharge / Per Day）；读不出就整条不解析。
+        _attach_save_action_usage(action, text, row)
+        if "usage_limits" not in row:
+            return None
+    return row
+
+
 def parse_move_grant(action: dict) -> dict | None:
     """``moves up to its Speed without provoking …`` 作为一个 ``grant_move``。
 
@@ -4080,6 +4133,8 @@ def unmapped(record: dict) -> list[str]:
                     continue
                 if parse_convert_action(action) is not None:
                     continue
+                if parse_teleport_action(action) is not None:
+                    continue
                 if not bonus_action_maps_to_save(action):
                     dropped.append(f"{name} (Bonus Action: {_bonus_action_shape(desc)})")
                     continue
@@ -4107,6 +4162,8 @@ def unmapped(record: dict) -> list[str]:
             if parse_spellcasting_action(action) is not None:
                 continue
         if parse_named_spellcasting_action(action, primary_spellcasting) is not None:
+            continue
+        if parse_teleport_action(action) is not None:
             continue
         if kind == "ACTION" and name in mapped:
             gap = _claimed_rider_gap(name, desc, list(mapped[name].get("riders") or []))
