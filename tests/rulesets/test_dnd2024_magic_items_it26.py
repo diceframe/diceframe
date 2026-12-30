@@ -522,8 +522,8 @@ def test_bundles_validate_and_counts_after_it26(runtime, bundle) -> None:
     assert len(items) == 362
     assert len(magic) == 247
     assert len(scoped) == 247
-    assert tiers == {"deterministic": 156, "guided": 102, "reference": 104}
-    assert len(I0B_IDS) == 93
+    assert tiers == {"deterministic": 161, "guided": 97, "reference": 104}
+    assert len(I0B_IDS) == 89
     assert FLAME_ID not in I0B_IDS
 
 

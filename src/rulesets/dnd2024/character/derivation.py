@@ -17,6 +17,7 @@ from src.rulesets.dnd2024.features.feat_provenance import (
     owned_feat_refs,
 )
 from src.rulesets.dnd2024.items.composition import entry_item_refs, resolve_item
+from src.rulesets.dnd2024.items.worn import item_grants_armor_proficiency
 
 from .attunement import AttunementError as _AttunementError
 from .attunement import attunement_capacity as _attunement_capacity
@@ -779,7 +780,10 @@ def derive_armor_training_state(
             raise ValueError(
                 f"armor item {ref!r} has an invalid category: {category!r}"
             )
-        if f"armor_category:{category}" not in armor_category_refs:
+        if (
+            f"armor_category:{category}" not in armor_category_refs
+            and not item_grants_armor_proficiency(item)
+        ):
             untrained = True
         minimum = item.get("strength_minimum")
         if minimum is not None and int(minimum) > strength:

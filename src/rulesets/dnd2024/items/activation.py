@@ -230,10 +230,11 @@ def validate_worn_declaration(
     from .worn import (
         DAMAGE_TYPE_MODES, MAX_WORN_BONUS, MIN_WORN_BONUS, SPELL_BONUS_AXES,
         VALUE_MODES, WEAPON_ONLY_MODES, WORN_DAMAGE_TYPES,
+        WORN_IGNORE_COVER_APPLIES_TO, WORN_IGNORE_COVER_LEVELS,
         WORN_MODE_KEYS, WORN_MODES, advantage_skill_id, is_advantage_scope,
         is_weapon_bonus_scope, normalise_ability_bonus,
         normalise_set_ability, normalise_worn_speed_grant,
-        weapon_scope_target,
+        validate_armor_proficiency_row, weapon_scope_target,
     )
 
     if not isinstance(item, Mapping):
@@ -386,6 +387,32 @@ def validate_worn_declaration(
             key = (str(mode), scope)
         elif mode == "weapon_proficiency":
             # 一件物品一条即可带全部武器；重复声明是数据错误。
+            key = (str(mode), "")
+        elif mode == "ability_check_bonus":
+            value = row.get("value")
+            if (
+                isinstance(value, bool) or not isinstance(value, int)
+                or not MIN_WORN_BONUS <= value <= MAX_WORN_BONUS
+            ):
+                raise ItemActivationError(
+                    "worn.ability_check_bonus value must be an integer "
+                    "between 1 and 3"
+                )
+            key = (str(mode), "")
+        elif mode == "ignore_cover":
+            applies_to = row.get("applies_to")
+            if applies_to not in WORN_IGNORE_COVER_APPLIES_TO:
+                raise ItemActivationError(
+                    "worn.ignore_cover applies_to must be spell_attack"
+                )
+            level = row.get("value")
+            if not isinstance(level, str) or level not in WORN_IGNORE_COVER_LEVELS:
+                raise ItemActivationError(
+                    "worn.ignore_cover value must be half"
+                )
+            key = (str(mode), f"{applies_to}:{level}")
+        elif mode == "armor_proficiency":
+            validate_armor_proficiency_row(item, item_type)
             key = (str(mode), "")
         elif mode == "speed_grant":
             # 同一速度类型只能授予一次；飞行与游泳可同时写。

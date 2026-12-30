@@ -29,7 +29,7 @@ from ..items.activation import (
     validate_activation_declaration,
 )
 from ..items.activation_spells import resolve_item_activation
-from ..items.worn import worn_advantage_sources
+from ..items.worn import worn_ability_check_bonus, worn_advantage_sources
 from ..items.charges import (
     ChargesError,
     charge_spend_events,
@@ -632,7 +632,10 @@ class CombatResolutionMixin(
             sources.append({"code": condition_id, "mode": "disadvantage"})
         sources.extend(worn_advantage_sources(worn, "initiative"))
         sources.extend(dict(row) for row in (extra_sources or ()))
-        return roll_initiative(modifier, sources, rng, revive_penalty_of(character))
+        return roll_initiative(
+            modifier, sources, rng, revive_penalty_of(character),
+            ability_check_bonus=worn_ability_check_bonus({"worn": worn}),
+        )
 
     def _natures_ward_source(self, target: dict[str, Any], damage_type: str) -> str:
         """Nature's Ward, on the owner or shared inside their Sanctuary.
@@ -765,7 +768,8 @@ class CombatResolutionMixin(
             )
         ]
         rolls, natural, mode = d20_check_roll(declared, rng)
-        total = natural + bonus
+        item_bonus = worn_ability_check_bonus(actor)
+        total = natural + bonus + item_bonus
         total, revive_penalty = penalized_total(actor, total)
         check: dict[str, Any] = {
             "type": "check.resolved", "kind": "escape", "actor_id": actor_id,
@@ -774,6 +778,8 @@ class CombatResolutionMixin(
             "success": total >= dc,
             "roll_id": self._roll_id(events, "escape", actor_id),
         }
+        if item_bonus:
+            check["ability_check_bonus"] = item_bonus
         if revive_penalty:
             check["revive_penalty"] = revive_penalty
         if mode:

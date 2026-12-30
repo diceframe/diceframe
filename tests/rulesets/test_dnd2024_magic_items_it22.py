@@ -212,7 +212,7 @@ def test_tier_counts_after_it22(bundle) -> None:
 
     assert len(items) == 362
     assert len(magic) == 247
-    assert tiers == {"deterministic": 156, "guided": 102, "reference": 104}
+    assert tiers == {"deterministic": 161, "guided": 97, "reference": 104}
 
 
 # --------------------------------------------------------------------------

@@ -746,7 +746,7 @@ class Dnd2024CharacterStateReconciler:
             skill_values = rederive_skill_values(skill_parts, effective)
             perception = skill_values.get("perception")
             if isinstance(perception, int) and not isinstance(perception, bool):
-                passive_perception = 10 + perception
+                passive_perception = 10 + perception + int(worn.ability_check_bonus or 0)
         return {
             "abilities": effective,
             "armor_training": armor_training,

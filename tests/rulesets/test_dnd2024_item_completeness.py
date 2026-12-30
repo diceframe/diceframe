@@ -219,8 +219,8 @@ def test_every_packaged_guided_item_localizes_its_guided_choice() -> None:
         if item.get("automation_level") == "guided"
     ]
     # 4 件黄金集 + I0-B 余下 93 件 guided 物品（IT-20 转过 2 件，IT-22 转过
-    # potion_of_speed，IT-25 转过 dagger_of_venom）+ IT-21 的 2 件矮人魔法物品
-    assert len(guided_ids) == 102
+    # potion_of_speed，IT-25 转过 dagger_of_venom，IT-27a 转过 5 件）+ IT-21 的 2 件矮人魔法物品
+    assert len(guided_ids) == 97
     for item_id in guided_ids:
         en_item = en.get("item", item_id)
         zh_item = zh.get("item", item_id)
