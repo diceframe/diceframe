@@ -2389,7 +2389,29 @@
           ],
           "range": 5,
           "long_range": 5,
-          "description": "Melee Attack Roll: +4, reach 5 ft. 4 (1d4 + 2) Piercing damage. If the target is a creature, it is subjected to the following effect. Constitution Saving Throw: DC 12. First Failure The target has the Poisoned condition. While Poisoned, the target's Hit Point maximum doesn't return to normal when finishing a Long Rest, and it repeats the save every 24 hours that elapse, ending the effect on itself on a success. Subsequent Failures: The Poisoned target's Hit Point maximum decreases by 5 (1d10)."
+          "description": "Melee Attack Roll: +4, reach 5 ft. 4 (1d4 + 2) Piercing damage. If the target is a creature, it is subjected to the following effect. Constitution Saving Throw: DC 12. First Failure The target has the Poisoned condition. While Poisoned, the target's Hit Point maximum doesn't return to normal when finishing a Long Rest, and it repeats the save every 24 hours that elapse, ending the effect on itself on a success. Subsequent Failures: The Poisoned target's Hit Point maximum decreases by 5 (1d10).",
+          "riders": [
+            {
+              "kind": "condition",
+              "condition": "poisoned",
+              "meta": {
+                "affliction": {
+                  "save": {
+                    "ability": "con",
+                    "dc": 12
+                  },
+                  "hp_max_drain": "1d10",
+                  "on_success": "remove_condition",
+                  "blocks_max_hp_recovery": true
+                }
+              },
+              "save": {
+                "ability": "con",
+                "dc": 12
+              },
+              "duration": "until_removed"
+            }
+          ]
         }
       ],
       "actions": [
@@ -4271,7 +4293,25 @@
           ],
           "range": 5,
           "long_range": 5,
-          "description": "Melee Attack Roll: +3, reach 5 ft. 3 (1d4 + 1) Piercing damage. If the target is a creature, it is subjected to the following effect. Constitution Saving Throw: DC 11. First Failure The target has the Restrained condition. The target repeats the save at the end of its next turn if it is still Restrained, ending the effect on itself on a success. Second Failure The target has the Petrified condition, instead of the Restrained condition, for 24 hours."
+          "description": "Melee Attack Roll: +3, reach 5 ft. 3 (1d4 + 1) Piercing damage. If the target is a creature, it is subjected to the following effect. Constitution Saving Throw: DC 11. First Failure The target has the Restrained condition. The target repeats the save at the end of its next turn if it is still Restrained, ending the effect on itself on a success. Second Failure The target has the Petrified condition, instead of the Restrained condition, for 24 hours.",
+          "riders": [
+            {
+              "kind": "condition",
+              "condition": "restrained",
+              "save": {
+                "ability": "con",
+                "dc": 11
+              },
+              "duration": "until_removed",
+              "repeat_save": "con",
+              "repeat_fail": [
+                {
+                  "condition": "petrified",
+                  "duration": "24_hours"
+                }
+              ]
+            }
+          ]
         }
       ],
       "actions": [],
@@ -19346,6 +19386,107 @@
       "traits": []
     },
     {
+      "id": "basilisk",
+      "name": "Basilisk",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_basilisk",
+      "creature_type": "monstrosity",
+      "subtype": "",
+      "size": "medium",
+      "cr": "3",
+      "xp": 700,
+      "proficiency_bonus": 2,
+      "armor_class": 15,
+      "hp": 52,
+      "hit_dice": "8d8+16",
+      "speeds": {
+        "walk": 20
+      },
+      "abilities": {
+        "str": 16,
+        "dex": 8,
+        "con": 15,
+        "int": 2,
+        "wis": 8,
+        "cha": 7
+      },
+      "saving_throws": {},
+      "skills": {},
+      "passive_perception": 9,
+      "languages": [],
+      "senses": {
+        "darkvision": 60
+      },
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [],
+      "attacks": [
+        {
+          "id": "bite-0",
+          "name": "Bite",
+          "attack_bonus": 5,
+          "damage": [
+            {
+              "dice": "2d6+3",
+              "type": "piercing"
+            },
+            {
+              "dice": "2d6",
+              "type": "poison"
+            }
+          ],
+          "range": 5,
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 10 (2d6 + 3) Piercing damage plus 7 (2d6) Poison damage."
+        }
+      ],
+      "actions": [
+        {
+          "id": "save-0",
+          "name": "Petrifying Gaze (Recharge 4-6)",
+          "kind": "save_action",
+          "ability": "con",
+          "dc": 12,
+          "on_fail": [
+            {
+              "condition": {
+                "code": "restrained"
+              },
+              "lifetime": {
+                "duration": "until_removed"
+              },
+              "upkeep": {
+                "repeat_save": "con",
+                "repeat_fail": [
+                  {
+                    "condition": {
+                      "code": "petrified"
+                    },
+                    "lifetime": {
+                      "duration": "until_removed"
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "area": {
+            "shape": "cone",
+            "size_ft": 30
+          },
+          "usage_limits": {
+            "recharge": {
+              "from": 4,
+              "to": 6
+            }
+          },
+          "cost": "bonus_action",
+          "description": "Constitution Saving Throw: DC 12, each creature in a 30-foot Cone. If the basilisk sees its reflection within the Cone, the basilisk must make this save. First Failure The target has the Restrained condition and repeats the save at the end of its next turn if it is still Restrained, ending the effect on itself on a success. Second Failure The target has the Petrified condition instead of the Restrained condition."
+        }
+      ],
+      "traits": []
+    },
+    {
       "id": "bearded-devil",
       "name": "Bearded Devil",
       "source_ref": "srd-5.2.1:creatures:srd-2024_bearded-devil",
@@ -22222,6 +22363,151 @@
       "traits": []
     },
     {
+      "id": "otyugh",
+      "name": "Otyugh",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_otyugh",
+      "creature_type": "aberration",
+      "subtype": "",
+      "size": "large",
+      "cr": "5",
+      "xp": 1800,
+      "proficiency_bonus": 3,
+      "armor_class": 14,
+      "hp": 104,
+      "hit_dice": "11d10+44",
+      "speeds": {
+        "walk": 30
+      },
+      "abilities": {
+        "str": 16,
+        "dex": 11,
+        "con": 19,
+        "int": 6,
+        "wis": 13,
+        "cha": 6
+      },
+      "saving_throws": {
+        "con": 7
+      },
+      "skills": {},
+      "passive_perception": 11,
+      "languages": [],
+      "senses": {
+        "darkvision": 120
+      },
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [],
+      "attacks": [
+        {
+          "id": "bite-0",
+          "name": "Bite",
+          "attack_bonus": 6,
+          "damage": [
+            {
+              "dice": "2d8+3",
+              "type": "piercing"
+            }
+          ],
+          "range": 5,
+          "long_range": 5,
+          "description": "Melee Attack Roll: +6, reach 5 ft. 12 (2d8 + 3) Piercing damage, and the target has the Poisoned condition. Whenever the Poisoned target finishes a Long Rest, it is subjected to the following effect. Constitution Saving Throw: DC 15. Failure: The target's Hit Point maximum decreases by 5 (1d10) and doesn't return to normal until the Poisoned condition ends on the target. Success: The Poisoned condition ends.",
+          "riders": [
+            {
+              "kind": "condition",
+              "condition": "poisoned",
+              "meta": {
+                "affliction": {
+                  "save": {
+                    "ability": "con",
+                    "dc": 15
+                  },
+                  "hp_max_drain": "1d10",
+                  "on_success": "remove_condition",
+                  "blocks_max_hp_recovery": true
+                }
+              },
+              "duration": "until_removed"
+            }
+          ]
+        },
+        {
+          "id": "tentacle-0",
+          "name": "Tentacle",
+          "attack_bonus": 6,
+          "damage": [
+            {
+              "dice": "2d8+3",
+              "type": "piercing"
+            }
+          ],
+          "range": 10,
+          "long_range": 10,
+          "description": "Melee Attack Roll: +6, reach 10 ft. 12 (2d8 + 3) Piercing damage. If the target is a Medium or smaller creature, it has the Grappled condition (escape DC 13) from one of two tentacles.",
+          "riders": [
+            {
+              "kind": "grapple",
+              "escape_dc": 13,
+              "max_target_size": "medium"
+            }
+          ]
+        }
+      ],
+      "actions": [
+        {
+          "id": "multiattack-0",
+          "name": "Multiattack",
+          "kind": "multiattack",
+          "combo": [
+            {
+              "attack_id": "bite-0",
+              "count": 1
+            },
+            {
+              "attack_id": "tentacle-0",
+              "count": 2
+            }
+          ],
+          "description": "The otyugh makes one Bite attack and two Tentacle attacks."
+        },
+        {
+          "id": "save-0",
+          "name": "Tentacle Slam",
+          "kind": "save_action",
+          "ability": "con",
+          "dc": 14,
+          "on_fail": [
+            {
+              "damage": [
+                {
+                  "dice": "3d8+3",
+                  "type": "bludgeoning"
+                }
+              ]
+            },
+            {
+              "condition": "stunned",
+              "duration": "attacker_next_turn_start"
+            }
+          ],
+          "on_success": [
+            {
+              "damage": [
+                {
+                  "dice": "3d8+3",
+                  "type": "bludgeoning",
+                  "half": true
+                }
+              ]
+            }
+          ],
+          "description": "Constitution Saving Throw: DC 14, each creature Grappled by the otyugh. Failure: 16 (3d8 + 3) Bludgeoning damage, and the target has the Stunned condition until the start of the otyugh's next turn. Success: Half damage only."
+        }
+      ],
+      "traits": []
+    },
+    {
       "id": "triceratops",
       "name": "Triceratops",
       "source_ref": "srd-5.2.1:creatures:srd-2024_triceratops",
@@ -23057,6 +23343,173 @@
           "settles": false
         }
       ]
+    },
+    {
+      "id": "medusa",
+      "name": "Medusa",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_medusa",
+      "creature_type": "monstrosity",
+      "subtype": "",
+      "size": "medium",
+      "cr": "6",
+      "xp": 2300,
+      "proficiency_bonus": 3,
+      "armor_class": 15,
+      "hp": 127,
+      "hit_dice": "17d8+51",
+      "speeds": {
+        "walk": 30
+      },
+      "abilities": {
+        "str": 10,
+        "dex": 17,
+        "con": 16,
+        "int": 12,
+        "wis": 13,
+        "cha": 15
+      },
+      "saving_throws": {
+        "wis": 4
+      },
+      "skills": {
+        "deception": 5,
+        "perception": 4,
+        "stealth": 6
+      },
+      "passive_perception": 14,
+      "languages": [
+        "language:common"
+      ],
+      "senses": {
+        "darkvision": 150
+      },
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [],
+      "attacks": [
+        {
+          "id": "claw-0",
+          "name": "Claw",
+          "attack_bonus": 6,
+          "damage": [
+            {
+              "dice": "2d6+3",
+              "type": "slashing"
+            }
+          ],
+          "range": 5,
+          "long_range": 5,
+          "description": "Melee Attack Roll: +6, reach 5 ft. 10 (2d6 + 3) Slashing damage."
+        },
+        {
+          "id": "poison-ray-0",
+          "name": "Poison Ray",
+          "attack_bonus": 5,
+          "damage": [
+            {
+              "dice": "2d8+2",
+              "type": "poison"
+            }
+          ],
+          "range": 150,
+          "long_range": 150,
+          "description": "Ranged Attack Roll: +5, range 150 ft. 11 (2d8 + 2) Poison damage."
+        },
+        {
+          "id": "snake-hair-0",
+          "name": "Snake Hair",
+          "attack_bonus": 6,
+          "damage": [
+            {
+              "dice": "1d4+3",
+              "type": "piercing"
+            },
+            {
+              "dice": "4d6",
+              "type": "poison"
+            }
+          ],
+          "range": 5,
+          "long_range": 5,
+          "description": "Melee Attack Roll: +6, reach 5 ft. 5 (1d4 + 3) Piercing damage plus 14 (4d6) Poison damage."
+        }
+      ],
+      "actions": [
+        {
+          "id": "multiattack-0",
+          "name": "Multiattack",
+          "kind": "multiattack",
+          "choice": [
+            {
+              "label": "claw_snake",
+              "parts": [
+                {
+                  "attack_id": "claw-0",
+                  "count": 2
+                },
+                {
+                  "attack_id": "snake-hair-0",
+                  "count": 1
+                }
+              ]
+            },
+            {
+              "label": "poison",
+              "parts": [
+                {
+                  "attack_id": "poison-ray-0",
+                  "count": 3
+                }
+              ]
+            }
+          ],
+          "description": "The medusa makes two Claw attacks and one Snake Hair attack, or it makes three Poison Ray attacks."
+        },
+        {
+          "id": "save-0",
+          "name": "Petrifying Gaze",
+          "kind": "save_action",
+          "ability": "con",
+          "dc": 13,
+          "on_fail": [
+            {
+              "condition": {
+                "code": "restrained"
+              },
+              "lifetime": {
+                "duration": "until_removed"
+              },
+              "upkeep": {
+                "repeat_save": "con",
+                "repeat_fail": [
+                  {
+                    "condition": {
+                      "code": "petrified"
+                    },
+                    "lifetime": {
+                      "duration": "until_removed"
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "area": {
+            "shape": "cone",
+            "size_ft": 30
+          },
+          "usage_limits": {
+            "recharge": {
+              "from": 5,
+              "to": 6
+            }
+          },
+          "cost": "bonus_action",
+          "description": "Constitution Saving Throw: DC 13, each creature in a 30-foot Cone. If the medusa sees its reflection in the Cone, the medusa must make this save. First Failure The target has the Restrained condition and repeats the save at the end of its next turn if it is still Restrained, ending the effect on itself on a success. Second Failure The target has the Petrified condition instead of the Restrained condition."
+        }
+      ],
+      "traits": []
     },
     {
       "id": "wyvern",
@@ -24619,15 +25072,9 @@
       "Abduct",
       "Light Hammer (rider)"
     ],
-    "cockatrice": [
-      "Petrifying Bite (condition without a stated duration)"
-    ],
     "darkmantle": [
       "Crush (rider)",
       "Darkness Aura"
-    ],
-    "death-dog": [
-      "Bite (condition without a stated duration)"
     ],
     "dretch": [
       "Fetid Cloud"
@@ -24761,9 +25208,6 @@
     "barbed-devil": [
       "Barbed Hide"
     ],
-    "basilisk": [
-      "Petrifying Gaze (Recharge 4-6) (Bonus Action: save)"
-    ],
     "black-pudding": [
       "Corrosive Form",
       "Parry (Reaction)"
@@ -24868,7 +25312,6 @@
       "Pummel"
     ],
     "gorgon": [
-      "Petrifying Breath",
       "Trample (Bonus Action: save)"
     ],
     "green-hag": [
@@ -24929,9 +25372,6 @@
       "Reactive",
       "Teleport (Bonus Action: movement)"
     ],
-    "medusa": [
-      "Petrifying Gaze (Bonus Action: save)"
-    ],
     "mimic": [
       "Adhesive (Object Form Only)",
       "Bite (rider)",
@@ -24963,9 +25403,6 @@
     "oni": [
       "Regeneration",
       "Shape-Shift"
-    ],
-    "otyugh": [
-      "Bite (disease effect)"
     ],
     "phase-spider": [
       "Ethereal Jaunt (Bonus Action: movement)"

@@ -220,6 +220,175 @@ _CLAIMS_STATE_DEPENDENT = re.compile(
     re.IGNORECASE,
 )
 
+#: S0-MM20：怪物失败链与疾病段（GAP-118 / GAP-120）。
+#: open5e 的正文在 "First Failure"/"Second Failure" 后可以没有冒号。
+_FAILURE_SAVE_HEAD_RE = re.compile(
+    r"(?P<ability>Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma) "
+    r"Saving Throw: DC (?P<dc>\d+)",
+)
+_FIRST_FAILURE_COND_RE = re.compile(
+    r"First Failure:?\s+The target has the (?P<condition>"
+    + _CONDITION_ALT + r") condition",
+)
+_REPEAT_TURN_END_RE = re.compile(
+    r"repeats the save at the end of its next turn if it is still (?P<still>"
+    + _CONDITION_ALT + r")",
+    re.IGNORECASE,
+)
+_SECOND_FAILURE_COND_RE = re.compile(
+    r"(?:Second Failure|Subsequent Failures):?\s+The target has the (?P<condition>"
+    + _CONDITION_ALT + r") condition"
+    r"(?:,?\s+instead of the (?P<instead>" + _CONDITION_ALT + r") condition)?"
+    r"(?:,?\s+for (?P<duration>\d+\s+(?:hour|minute|day)s?))?",
+    re.IGNORECASE,
+)
+_HP_MAX_CLAUSE_RE = re.compile(
+    r"Hit Point maximum decreases by \d+ \((?P<dice>\d+d\d+)\)", re.IGNORECASE,
+)
+_NO_MAX_HP_RECOVERY_RE = re.compile(
+    r"(?:doesn't return to normal when finishing a Long Rest|"
+    r"doesn't return to normal until the Poisoned condition ends)",
+    re.IGNORECASE,
+)
+_SAVE_ENDS_POISONED_RE = re.compile(
+    r"(?:ending the effect on itself on a success|"
+    r"Success: The Poisoned condition ends)",
+    re.IGNORECASE,
+)
+_DAILY_REPEAT_RE = re.compile(
+    r"(?:repeats the save every 24 hours that elapse|"
+    r"Whenever the Poisoned target finishes a Long Rest)",
+    re.IGNORECASE,
+)
+_LONG_REST_DISEASE_RE = re.compile(
+    r"Whenever the (?P<cond>Poisoned) target finishes a Long Rest.*?"
+    r"Saving Throw: DC (?P<dc>\d+).*?"
+    r"Hit Point maximum decreases by \d+ \((?P<dice>\d+d\d+)\)",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def _parse_failure_chain_item(desc: str) -> tuple[dict, dict] | None:
+    """S0-MM20：First/Second/Subsequent Failure 或疾病段的 v2 条件项。
+
+    返回值是 ``(item, save)``；``item`` 是可直接作存活动作结果行 / 攻击
+    rider 的 v2 条件项（调用方决定是否加 `gate`），``save`` 是原文的豁免
+    能力与 DC。认不出完整形状返回 ``None``——宁留缺口，不半解析。
+    """
+
+    head = _FAILURE_SAVE_HEAD_RE.search(desc)
+    if head is None:
+        return None
+    ability = _ABILITIES[head.group("ability").lower()]
+    dc = int(head.group("dc"))
+    save = {"ability": ability, "dc": dc}
+    first = _FIRST_FAILURE_COND_RE.search(desc)
+    second = _SECOND_FAILURE_COND_RE.search(desc)
+    if first is not None and second is not None:
+        first_code = first.group("condition").lower()
+        if str(second.group("instead") or "").lower() != first_code:
+            return None
+        if _REPEAT_TURN_END_RE.search(desc) is None:
+            return None
+        written = str(second.group("duration") or "").strip().lower()
+        upgraded_duration = written.replace(" ", "_") if written else "until_removed"
+        item = {
+            "condition": {"code": first_code},
+            "lifetime": {"duration": "until_removed"},
+            "upkeep": {
+                "repeat_save": ability,
+                "repeat_fail": [{
+                    "condition": {"code": second.group("condition").lower()},
+                    "lifetime": {"duration": upgraded_duration},
+                }],
+            },
+        }
+        return item, save
+    if first is not None and first.group("condition").lower() == "poisoned":
+        if _DAILY_REPEAT_RE.search(desc) is not None:
+            drain = _HP_MAX_CLAUSE_RE.search(desc)
+            if drain is None:
+                return None
+            affliction: dict = {"save": save, "hp_max_drain": drain.group("dice")}
+            if _SAVE_ENDS_POISONED_RE.search(desc) is not None:
+                affliction["on_success"] = "remove_condition"
+            if _NO_MAX_HP_RECOVERY_RE.search(desc) is not None:
+                affliction["blocks_max_hp_recovery"] = True
+            return {
+                "condition": {
+                    "code": "poisoned",
+                    "meta": {"affliction": affliction},
+                },
+                "lifetime": {"duration": "until_removed"},
+            }, save
+    disease = _LONG_REST_DISEASE_RE.search(desc)
+    if disease is not None:
+        rest_dc = int(disease.group("dc"))
+        affliction = {
+            "save": {"ability": ability, "dc": rest_dc},
+            "hp_max_drain": disease.group("dice"),
+            "on_success": "remove_condition",
+        }
+        if _NO_MAX_HP_RECOVERY_RE.search(desc) is not None:
+            affliction["blocks_max_hp_recovery"] = True
+        return {
+            "condition": {"code": "poisoned", "meta": {"affliction": affliction}},
+            "lifetime": {"duration": "until_removed"},
+        }, {"ability": ability, "dc": rest_dc}
+    return None
+
+
+def _affliction_covers_state_clause(riders: list[dict]) -> bool:
+    """S0-MM20：疾病 meta 已落地时，`While Poisoned …` 不是未认领从句。"""
+
+    for rider in riders:
+        meta = rider.get("meta")
+        if isinstance(meta, dict) and isinstance(meta.get("affliction"), dict):
+            return True
+        condition = rider.get("condition")
+        if not isinstance(condition, dict):
+            continue
+        meta = condition.get("meta")
+        if isinstance(meta, dict) and isinstance(meta.get("affliction"), dict):
+            return True
+    return False
+
+
+def _condition_item_to_rider(item: dict, save: dict, *, initial_save: bool) -> dict:
+    """S0-MM20：把失败链的 v2 条件项压回攻击 rider 方言。
+
+    攻击子树不在 manifest 的 ``delegated_subtrees`` 里，bundle 装载器会拒绝
+    ``code`` 键；目录因此沿用旧 rider 形状，由 ``effect_legacy`` 在消费端
+    翻回 v2（``repeat_save`` / ``repeat_fail`` / ``meta``）。
+    """
+
+    condition = item["condition"]
+    rider: dict = {"kind": "condition", "condition": condition["code"]}
+    meta = condition.get("meta")
+    if isinstance(meta, dict) and meta:
+        rider["meta"] = meta
+    if initial_save:
+        rider["save"] = dict(save)
+    lifetime = item.get("lifetime")
+    if isinstance(lifetime, dict) and lifetime.get("duration"):
+        rider["duration"] = str(lifetime["duration"])
+    upkeep = item.get("upkeep")
+    if isinstance(upkeep, dict):
+        if upkeep.get("repeat_save"):
+            rider["repeat_save"] = upkeep["repeat_save"]
+        upgraded: list[dict] = []
+        for row in upkeep.get("repeat_fail") or []:
+            if not isinstance(row, dict) or not isinstance(row.get("condition"), dict):
+                continue
+            entry: dict = {"condition": row["condition"]["code"]}
+            row_lifetime = row.get("lifetime")
+            if isinstance(row_lifetime, dict) and row_lifetime.get("duration"):
+                entry["duration"] = row_lifetime["duration"]
+            upgraded.append(entry)
+        if upgraded:
+            rider["repeat_fail"] = upgraded
+    return rider
+
 
 def _grapple_link_riders(desc: str) -> list[dict]:
     """The conditions that ride a grapple clause, when the whole sentence is ours."""
@@ -642,10 +811,16 @@ def parse_riders(desc: str) -> list[dict]:
         # "isn't an Undead or elf" 是"对谁生效"的生物类型前提，本片没有这个
         # 谓词；不解析比默默对所有目标生效安全。
         return riders
-    if "Failure by 5 or More" in desc or "Second Failure" in desc:
-        # 分档失败（差 5 点以上 / 第二次失败）需要"差多少"这个事实，当前
-        # 没有。整条不解析，避免把两阶段效果压成一段。
+    if "Failure by 5 or More" in desc:
+        # 差 5 点以上的分档需要“差多少”这个事实，当前没有；整条不解析。
         return riders
+    chain = _parse_failure_chain_item(desc)
+    if chain is not None:
+        item, save = chain
+        return [_condition_item_to_rider(
+            item, save,
+            initial_save=_FIRST_FAILURE_COND_RE.search(desc) is not None,
+        )]
     gated = _RIDER_SIZE_GATE_RE.search(desc)
     if gated is not None:
         condition = gated.group("condition").lower()
@@ -1705,6 +1880,39 @@ def parse_save_action(action: dict) -> dict | None:
             "kind": "save_action",
             **breath,
         }
+    # S0-MM20：只有条件、没有伤害的两阶段失败（Petrifying Gaze / Breath）。
+    # 首段 Restrained 走 v2 `upkeep.repeat_save/repeat_fail`，第二段替换为
+    # Petrified；豁免 DC 由动作自身记录。
+    chain = _parse_failure_chain_item(text)
+    if (
+        chain is not None and "upkeep" in chain[0]
+        and "Attack Roll:" not in text
+    ):
+        item, save = chain
+        item = {key: value for key, value in item.items() if key != "gate"}
+        action_row: dict = {
+            "id": "save-0",
+            "name": str(action.get("name") or "Save action"),
+            "kind": "save_action",
+            "ability": save["ability"],
+            "dc": int(save["dc"]),
+            "on_fail": [item],
+        }
+        area = parse_save_area(text)
+        if area is not None:
+            action_row["area"] = area
+        marker = text.find("First Failure")
+        target_sentence = text[:marker] if marker >= 0 else text
+        sized = _SAVE_TARGET_SIZE_RE.search(target_sentence)
+        if sized is not None:
+            action_row["max_target_size"] = sized.group("size").lower()
+        ranged = _SAVE_TARGET_RANGE_RE.search(target_sentence)
+        if ranged is not None:
+            action_row["range_ft"] = int(ranged.group("range"))
+        if _SAVE_TARGET_SIGHT_RE.search(target_sentence):
+            action_row["requires_sight"] = True
+        _attach_save_action_usage(action, text, action_row)
+        return action_row
     head = _SAVE_ACTION_RE.search(text)
     if head is None:
         return None
@@ -1778,27 +1986,31 @@ def parse_save_action(action: dict) -> dict | None:
             else:
                 pool = {"dice": fail_formula, "type": kind.lower(), "half": True}
             action_row["on_success"] = [{"damage": [pool]}]
-    # feed 的结构化字段才是权威：``RECHARGE_ON_ROLL`` 5 就是"掷出 5-6 恢复"。
-    # 描述文本里的 "(Recharge 5-6)" 只是同一件事的另一种写法。
+    _attach_save_action_usage(action, text, action_row)
+    return action_row
+
+
+def _attach_save_action_usage(action: dict, text: str, row: dict) -> None:
+    """Attach Recharge / per-day usage to one parsed save action."""
+
     structured = action.get("usage_limits")
     if isinstance(structured, dict) and structured.get("type"):
-        kind_of_limit = str(structured["type"])
+        kind = str(structured["type"])
         param = int(structured.get("param") or 0)
-        if kind_of_limit in {"RECHARGE_ON_ROLL", "RECHARGE"} and param:
-            action_row["usage_limits"] = {"recharge": {"from": param, "to": 6}}
-            return action_row
-        if kind_of_limit == "PER_DAY" and param:
-            action_row["usage_limits"] = {"per_day": param}
-            return action_row
+        if kind in {"RECHARGE_ON_ROLL", "RECHARGE"} and param:
+            row["usage_limits"] = {"recharge": {"from": param, "to": 6}}
+            return
+        if kind == "PER_DAY" and param:
+            row["usage_limits"] = {"per_day": param}
+            return
     usage = _USAGE_RE.search(text)
     per_day = _USAGE_PER_DAY_RE.search(text)
     if usage is not None:
         start = int(usage.group("from"))
         end = int(usage.group("to") or 6)
-        action_row["usage_limits"] = {"recharge": {"from": start, "to": max(start, end)}}
+        row["usage_limits"] = {"recharge": {"from": start, "to": max(start, end)}}
     elif per_day is not None:
-        action_row["usage_limits"] = {"per_day": int(per_day.group("count"))}
-    return action_row
+        row["usage_limits"] = {"per_day": int(per_day.group("count"))}
 
 
 _SPELLCASTING_ABILITY_RE = re.compile(
@@ -3245,7 +3457,12 @@ def _claimed_rider_gap(name: str, desc: str, riders: list[dict], *, exclude: int
     # GAP-105：otyugh 这类"Whenever the Poisoned target finishes a Long Rest…"
     # 的疾病段仍然是未建模的后续效果：无期限条件本身已能表达，但不能因此把
     # 整段疾病当作已兑现——它照样是一条缺口，只是名义不再是"缺期限"。
-    if re.search(r"Whenever the \w+ target finishes a (?:Long|Short) Rest", body):
+    # S0-MM20：疾病段落成 `meta.affliction` 之后才算兑现。
+    affliction_covered = _affliction_covers_state_clause(riders)
+    if (
+        not affliction_covered
+        and re.search(r"Whenever the \w+ target finishes a (?:Long|Short) Rest", body)
+    ):
         return f"{name} (disease effect)"
     # 复合状态：抓到了 Grappled 的 rider 不代表后面那句 "While Grappled ..."
     # 也跟着落地了。没有 until_grapple_ends 行就仍是缺口（tarrasque 的 Bite
@@ -3260,7 +3477,7 @@ def _claimed_rider_gap(name: str, desc: str, riders: list[dict], *, exclude: int
         return f"{name} (rider)"
     if not _has_engine_fallbacks(riders) and _NO_STATED_DURATION.search(body):
         return f"{name} (condition without a stated duration)"
-    if _CLAIMS_STATE_DEPENDENT.search(body):
+    if not affliction_covered and _CLAIMS_STATE_DEPENDENT.search(body):
         return f"{name} (rider)"
     if _has_engine_fallbacks(riders):
         return ""

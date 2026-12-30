@@ -69,18 +69,21 @@ def test_every_creature_loads_through_the_combat_contract(catalog) -> None:
     # 复审修正 Behir / Purple Worm 的 Swallow 假零缺口（带 "Grappled by"
     # 前提的附赠动作曾被误读成无条件 6d6 酸伤 + 倒地），两条退回 skipped；
     # S0-MM19 吞下切片把 Swallow 落成独立动作，Behir / Purple Worm 转正，
-    # Giant Frog / Giant Toad 也清掉 Swallow 缺口 = 239。只收零缺口条目。
-    assert len(entries) == 239
+    # Giant Frog / Giant Toad 也清掉 Swallow 缺口 = 239。S0-MM20 失败链与
+    # 疾病段把 Basilisk / Medusa / Otyugh 转正 = 242。只收零缺口条目。
+    assert len(entries) == 242
     low = [entry for entry in entries if float(cr_value(entry["cr"])) <= 1]
     high = [entry for entry in entries if float(cr_value(entry["cr"])) > 1]
     assert len(low) == 135, "既有 CR 0–1 条目一条都不许少"
-    assert len(high) == 104
+    assert len(high) == 107
     five = {entry["id"] for entry in high if float(cr_value(entry["cr"])) == 5}
     assert five == {
         # S0-MM11A：giant-crocodile 的 Hold Breath 现在作为声明入库。
         # S0-MM13：Air Elemental / Earth Elemental / Xorn 只剩被动声明或规则行。
         "air-elemental", "earth-elemental", "giant-shark",
         "gladiator", "hill-giant", "triceratops", "unicorn", "werebear", "xorn",
+        # S0-MM20：Bite 的 Poisoned 疾病段落成 affliction 元数据。
+        "otyugh",
     }, five
     beyond = {
         entry["id"] for entry in entries
@@ -95,7 +98,7 @@ def test_every_creature_loads_through_the_combat_contract(catalog) -> None:
         "ancient-gold-dragon", "ancient-green-dragon", "ancient-red-dragon",
         "ancient-silver-dragon", "ancient-white-dragon",
         "behir", "chimera", "deva", "dragon-turtle", "drider",
-        "giant-ape", "ice-devil", "purple-worm", "spirit-naga", "stone-golem",
+        "giant-ape", "ice-devil", "medusa", "purple-worm", "spirit-naga", "stone-golem",
         "wyvern", "young-black-dragon", "young-blue-dragon",
         "young-brass-dragon", "young-bronze-dragon", "young-copper-dragon",
         "young-gold-dragon", "young-green-dragon", "young-red-dragon",
@@ -285,8 +288,8 @@ def test_s0mm7_only_admits_cr5_creatures_that_need_nothing_new(catalog) -> None:
     传奇动作要新的动作预算，再生/复原要新的维护者。剩下的才轮得到内容。
     """
 
-    assert len(catalog.find(cr_max="5")) == 198
-    assert len(catalog.find(cr_max="4")) == 189
+    assert len(catalog.find(cr_max="5")) == 200
+    assert len(catalog.find(cr_max="4")) == 190
     by_id = {entry["id"]: entry for entry in catalog.all()}
     for monster_id in ("giant-shark", "hill-giant", "triceratops"):
         entry = by_id[monster_id]
@@ -302,11 +305,75 @@ def test_s0mm7_only_admits_cr5_creatures_that_need_nothing_new(catalog) -> None:
         "id": "parry", "kind": "ac_bonus", "bonus": 3,
     }
     assert parry["name"] == "Parry" and "_Trigger:_" in parry["description"]
-    # Otyugh 不在里面：GAP-105 之后 Poisoned 已能落成无期限条件，但
-    # "Whenever ... Long Rest" 的疾病段仍未建模，所以仍记缺口、仍不入库。
-    assert "otyugh" not in by_id
-    assert catalog.skipped()["otyugh"] == [
-        "Bite (disease effect)",
+    # S0-MM20：otyugh 的 Bite 疾病段（每次长休 DC 15 Con 豁免失败削 HP 上限）
+    # 落成 affliction 元数据后转正；basilisk / medusa 的条件失败链、cockatrice
+    # 的 Petrifying Bite 与 death-dog 的疾病链一并落盘。
+    assert "otyugh" in by_id and "otyugh" not in catalog.skipped()
+    otyugh_bite = next(
+        attack for attack in by_id["otyugh"]["attacks"] if attack["id"] == "bite-0"
+    )
+    otyugh_affliction = otyugh_bite["riders"][0]
+    assert otyugh_affliction["kind"] == "condition"
+    assert otyugh_affliction["condition"] == "poisoned"
+    assert otyugh_affliction["duration"] == "until_removed"
+    assert otyugh_affliction["meta"]["affliction"] == {
+        "save": {"ability": "con", "dc": 15},
+        "hp_max_drain": "1d10",
+        "on_success": "remove_condition",
+        "blocks_max_hp_recovery": True,
+    }
+    for petrifier, action_id, dc, recharge_from in (
+        ("basilisk", "save-0", 12, 4),
+        ("medusa", "save-0", 13, 5),
+    ):
+        entry = by_id[petrifier]
+        gaze = next(row for row in entry["actions"] if row["id"] == action_id)
+        assert gaze["kind"] == "save_action"
+        assert gaze["ability"] == "con" and gaze["dc"] == dc
+        assert gaze["cost"] == "bonus_action"
+        assert gaze["usage_limits"] == {"recharge": {"from": recharge_from, "to": 6}}
+        assert gaze["area"] == {"shape": "cone", "size_ft": 30}
+        assert gaze["on_fail"] == [{
+            "condition": {"code": "restrained"},
+            "lifetime": {"duration": "until_removed"},
+            "upkeep": {
+                "repeat_save": "con",
+                "repeat_fail": [{
+                    "condition": {"code": "petrified"},
+                    "lifetime": {"duration": "until_removed"},
+                }],
+            },
+        }]
+        assert gaze["description"].startswith("Constitution Saving Throw")
+    cockatrice = next(
+        attack for attack in by_id["cockatrice"]["attacks"]
+        if attack["id"] == "petrifying-bite-0"
+    )
+    assert cockatrice["riders"] == [{
+        "kind": "condition", "condition": "restrained",
+        "save": {"ability": "con", "dc": 11},
+        "duration": "until_removed",
+        "repeat_save": "con",
+        "repeat_fail": [{"condition": "petrified", "duration": "24_hours"}],
+    }]
+    assert "cockatrice" not in catalog.incomplete()
+    death_dog = next(
+        attack for attack in by_id["death-dog"]["attacks"]
+        if attack["id"] == "bite-0"
+    )
+    assert death_dog["riders"][0]["save"] == {"ability": "con", "dc": 12}
+    assert death_dog["riders"][0]["meta"]["affliction"] == {
+        "save": {"ability": "con", "dc": 12},
+        "hp_max_drain": "1d10",
+        "on_success": "remove_condition",
+        "blocks_max_hp_recovery": True,
+    }
+    assert "death-dog" not in catalog.incomplete()
+    # Gorgon 只剩 Trample（目标前提条件）仍 skipped；vampire-familiar 的
+    # 0 HP → Stable/Paralyzed 联动不在 S0-MM20。
+    assert catalog.skipped()["gorgon"] == ["Trample (Bonus Action: save)"]
+    assert catalog.skipped()["vampire-familiar"] == [
+        "Umbral Dagger (condition without a stated duration)",
     ]
     # GAP-105/104 转正的两只：Allosaurus 爪击的体型门击倒、Minotaur of
     # Baphomet 的 Gore 都带充能限次，且都能在契约里找到落点。
