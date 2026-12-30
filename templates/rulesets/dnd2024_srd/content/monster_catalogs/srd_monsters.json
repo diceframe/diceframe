@@ -5907,7 +5907,19 @@
           "description": "Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Necrotic damage, and the target's Strength score decreases by 1d4. The target dies if this reduces that score to 0. If a Humanoid is slain by this attack, a Shadow rises from the corpse 1d4 hours later."
         }
       ],
-      "actions": [],
+      "actions": [
+        {
+          "id": "convert-0",
+          "name": "Shadow Stealth",
+          "kind": "convert_action",
+          "cost": "bonus_action",
+          "grants": [
+            "hide"
+          ],
+          "requires_light": "dim_or_dark",
+          "description": "While in Dim Light or darkness, the shadow takes the Hide action."
+        }
+      ],
       "traits": [
         {
           "id": "amorphous",
@@ -25639,7 +25651,6 @@
       "Bubble Dash"
     ],
     "shadow": [
-      "Shadow Stealth (Bonus Action: conversion)",
       "Sunlight Weakness"
     ],
     "shrieker-fungus": [

@@ -126,11 +126,13 @@ def test_a_bonus_action_of_an_unmapped_shape_is_a_gap_with_a_reason() -> None:
     账本才看得出下一片该做哪件事。"""
 
     record = _record(actions=[{
-        "name": "Shadow Stealth", "action_type": "BONUS_ACTION",
-        "desc": "While in Dim Light or darkness, the shadow takes the Hide action.",
+        "name": "Ignited Illumination", "action_type": "BONUS_ACTION",
+        "desc": "The magmin sets itself ablaze or extinguishes its flames. While "
+                "ablaze, the magmin sheds Bright Light in a 10-foot radius and Dim "
+                "Light for an additional 10 feet.",
     }])
 
-    assert IMP.unmapped(record) == ["Shadow Stealth (Bonus Action: conversion)"]
+    assert IMP.unmapped(record) == ["Ignited Illumination (Bonus Action: other)"]
 
 
 def test_a_recharge_attack_keeps_its_limit_on_the_attack_profile() -> None:
@@ -1558,12 +1560,25 @@ def test_a_three_way_conversion_keeps_every_verb() -> None:
     assert parsed["grants"] == ["dash", "disengage", "hide"]
 
 
-def test_a_conversion_with_a_light_precondition_is_left_alone() -> None:
-    """Shadow Stealth 的前提是"昏暗或黑暗"，我们没有光照状态。"""
+def test_a_conversion_with_a_light_precondition_keeps_the_clause() -> None:
+    """S0-MM24：Shadow Stealth 的整句前缀落成 requires_light，而不是丢掉。"""
 
-    assert IMP.parse_convert_action({
+    parsed = IMP.parse_convert_action({
         "name": "Shadow Stealth",
         "desc": "While in Dim Light or darkness, the shadow takes the Hide action.",
+    })
+
+    assert parsed["kind"] == "convert_action"
+    assert parsed["cost"] == "bonus_action"
+    assert parsed["grants"] == ["hide"]
+    assert parsed["requires_light"] == "dim_or_dark"
+
+
+def test_a_light_conversion_with_another_clause_is_left_alone() -> None:
+    assert IMP.parse_convert_action({
+        "name": "Shadow Stealth",
+        "desc": "While in Dim Light or darkness, the shadow takes the Hide action "
+                "and gains 5 Temporary Hit Points.",
     }) is None
 
 

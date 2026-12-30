@@ -55,6 +55,7 @@ from .primitives import (
     stand_up_declaration,
 )
 from .validation_move_grant import move_grant_distance
+from .environment_gates import environment_precondition_error
 from .targeting import (
     AreaCandidate,
     area_candidates_for_effect,
@@ -84,7 +85,7 @@ from .spell_healing import (
     automatic_power_word_heal_intent,
 )
 from .legendary_resistance import LEGENDARY_RESISTANCE_DECISION
-from .availability_helpers import companion_healing_options, usable_enemy_attacks
+from .availability_helpers import companion_healing_options, hide_conversion_entry, usable_enemy_attacks
 from .multiattack_parts import (
     multiattack_damage_type_rows, multiattack_part_usage_keys,
     multiattack_usage_blocked, usable_pool_attack_ids,
@@ -596,10 +597,7 @@ class CombatAvailabilityMixin:
                             **({"cost": action_cost} if action_cost != "action" else {}),
                         }
                         if str(verb) == "hide":
-                            # 转换不改变 Hide 的前提：没有遮蔽/掩护照样不可用。
-                            gate = self.hide_preconditions(instance, combat, current)
-                            converted["available"] = bool(gate["allowed"])
-                            converted["unavailable_reason"] = str(gate["reason"])
+                            hide_conversion_entry(converted, self.hide_preconditions(instance, combat, current), environment_precondition_error(combat, current, declaration))
                         actions.append(converted)
                     continue
                 entry_type = (

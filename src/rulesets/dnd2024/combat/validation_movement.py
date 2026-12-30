@@ -17,6 +17,7 @@ from .primitives import (
     slot_available,
     stand_up_declaration,
 )
+from .environment_gates import environment_precondition_error
 from .spatial import DOOR_STATES
 from .teleport_action import teleport_action_plan
 
@@ -36,11 +37,14 @@ class CombatValidationMovementMixin:
 
     def _validate_convert_intent(
         self, intent: dict[str, Any], intent_type: str, actor: dict[str, Any],
+        combat: dict[str, Any],
     ) -> None:
         """S0-MM10A：这次 Dash / Disengage / Hide 由哪条能力买单。
 
         没有 `action_id` 就是普通动作：什么都不用验。有的话，声明必须存在、必须是
         `convert_action`，并且真的授予了这个动词——"能做哪几件事"只有声明一个答案。
+        S0-MM24：声明还可以带环境前提（Shadow Stealth 的微光/黑暗），这里按权威
+        光照出口校一次。
         """
 
         if not str(intent.get("action_id") or ""):
@@ -55,6 +59,9 @@ class CombatValidationMovementMixin:
             )
         if not self._action_usage(actor, str(declared.get("id") or ""))["available"]:
             raise CombatIntentError("this action is not available yet")
+        refusal = environment_precondition_error(combat, str(actor["actor_id"]), declared)
+        if refusal:
+            raise CombatIntentError(refusal)
 
     def _validate_move_grant(
         self, intent: dict[str, Any], actor: dict[str, Any],
