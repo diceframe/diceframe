@@ -86,6 +86,10 @@ export interface RulesetCombatActor {
   name: string
   kind?: string
   side?: string
+  /** Summon rows only: actor id of the caster who controls this summon. */
+  owner_actor_id?: string
+  /** Summon rows only: source spell ref (e.g. `spell:animate_dead`). */
+  source_spell_ref?: string
   hp?: number
   max_hp?: number
   temp_hp?: number
@@ -151,6 +155,7 @@ export interface RulesetCombatSpell {
   name: string
   level?: number
   casting_time?: string
+  casting_time_modes?: Array<{ id: string; casting_time: string; time_cost_seconds: number }>
   mode?: string
   shape?: string
   size_ft?: number

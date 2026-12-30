@@ -70,6 +70,8 @@ from ..spells.adjudications import adjudication_entry, branch_spell_ids, has_bra
 from ..spells.wish import WishRefusal, has_wish_keys
 from .adjudication_spells import AdjudicationCombatRefusal
 from .item_cast import validate_wish_item_cast
+from .item_save_effects import validate_item_save_target
+from ..items.activation_save import ACTIVATION_SAVE_MODES
 from ..character.primitives import ability_modifier
 from .cover import COVER_LEVELS
 from .obscurement import (
@@ -678,6 +680,7 @@ class CombatValidationMixin(
             "attack", "multiattack", "save_action", "spellcasting", "form.change", "escape",
             "stand_up", "cast_spell", "activate_item", "class_capability", "familiar_attack",
             "dash", "dodge", "disengage", "hide", "stabilize", "land_aid", "swallow",
+            "teleport",
         } or detach_by_action):
             raise CombatIntentError("an incapacitated actor cannot take actions")
         if flags["speed_zero"] and (
@@ -696,7 +699,7 @@ class CombatValidationMixin(
         )
         if intent_type in {
             "attack", "multiattack", "save_action", "spellcasting", "form.change",
-            "dash", "dodge", "disengage", "hide", "stabilize", "swallow",
+            "dash", "dodge", "disengage", "hide", "stabilize", "swallow", "teleport",
         }:
             # S0-MM9A / MM10A：按 intent_type 精确匹配声明的 kind 与 cost，
             # 不允许跨类型错配把其他动作误判为附赠动作。
@@ -712,6 +715,8 @@ class CombatValidationMixin(
                 if intent_type == "form.change"
                 else "convert_action"
                 if intent_type in {"dash", "dodge", "disengage", "hide"}
+                else "teleport"
+                if intent_type == "teleport"
                 else ""
             )
             if expected_kind:
@@ -874,6 +879,8 @@ class CombatValidationMixin(
             self._validate_spellcasting_intent(instance, combat, intent, actor, economy)
         if intent_type == "form.change":
             self._validate_form_change_intent(combat, intent, actor)
+        if intent_type == "teleport":
+            self._validate_teleport_intent(instance, combat, intent, actor)
 
         if intent_type == "escape":
             self._validate_escape(intent, actor, economy)
@@ -1394,6 +1401,12 @@ class CombatValidationMixin(
             raise CombatIntentError("item cannot target a dead actor")
         if selected is not None:
             self._validate_item_spell_target(instance, combat, actor, target_id, selected, intent)
+            return
+        if str((declaration.get("effect") or {}).get("mode") or "") in ACTIVATION_SAVE_MODES:
+            validate_item_save_target(
+                self, instance, combat, actor, declaration,
+                target_id=target_id, explicit_target=bool(raw_target),
+            )
             return
         if target["kind"] not in {"player", "companion"}:
             raise CombatIntentError("item targets a party member or the user")

@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "darkvision",
+  "source_ref": "srd-5.2.1:p122:darkvision",
+  "automation_level": "guided",
+  "spell": "darkvision",
+  "hint": "Touch a willing creature (declared). It gains Darkvision out to 150 feet for 8 hours, non-concentration. Casting on the caster is fine. No mechanical condition row is written: note the beneficiary and the 8-hour expiry in your reply so later darkness and sight rulings use 150 ft Darkvision.",
+  "targets": {
+    "kind": "creature",
+    "required": true,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

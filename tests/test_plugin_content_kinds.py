@@ -423,7 +423,7 @@ def test_no_runtime_widening_or_new_dependencies() -> None:
 ])
 def test_extending_docs_describe_custom_kinds_honestly(name: str, needle: str) -> None:
     text = (ROOT / "docs" / "plugins" / name).read_text(encoding="utf-8")
-    item = next(line for line in text.splitlines() if line.startswith("12. "))
+    item = next(section for section in text.split("\n### ") if 'kind: "content"' in section.splitlines()[0])
     assert "kind: \"content\"" in item
     assert "describe-schema --module" in item
     assert needle in item

@@ -247,6 +247,16 @@ describe('T14: Dynamic V3 player operation coverage gate & bridge parity', () =>
     expect(onMutation).toHaveBeenCalled()
   })
 
+  it('forwards casting_time_mode on ruleset.intent without dropping it', () => {
+    expect(sanitizePayload('ruleset.intent', {
+      type: 'cast_spell', spell_ref: 'spell:plant_growth', slot_level: 3,
+      casting_time_mode: 'overgrowth', unlisted_extra: 'drop-me',
+    })).toEqual({
+      type: 'cast_spell', spell_ref: 'spell:plant_growth', slot_level: 3,
+      casting_time_mode: 'overgrowth',
+    })
+  })
+
   it('forwards wish branch, replicate and wish_text on ruleset.intent without dropping them', async () => {
     const spec = PLAYER_OPERATION_SPECS.find(item => item.operation === 'ruleset.intent')
     for (const key of ['branch', 'replicate', 'wish_text', 'spell']) expect(spec?.allowedFields).toContain(key)

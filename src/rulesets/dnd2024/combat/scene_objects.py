@@ -306,6 +306,38 @@ def removed_event(object_id: str, reason: str) -> dict[str, Any]:
     }
 
 
+def consumed_remains_ids(combat: Any, actor_id: str) -> list[str]:
+    """Object ids of ``actor_id``'s remains currently consumed by an undead servant."""
+
+    store = combat.get("scene_objects") if isinstance(combat, Mapping) else None
+    if not isinstance(store, Mapping):
+        return []
+    target = str(actor_id)
+    result: list[str] = []
+    for object_id, record in store.items():
+        if not isinstance(record, Mapping) or str(record.get("state") or "") != "consumed":
+            continue
+        if provenance_source(record) == target or str(record.get("id") or "") == actor_object_id(target):
+            result.append(str(object_id))
+    return sorted(result)
+
+
+def restore_remains_record(combat: Any, object_id: str, consumer_actor_id: str) -> bool:
+    """Return a dismissed servant's consumed remains record to ``available``."""
+
+    store = combat.get("scene_objects") if isinstance(combat, Mapping) else None
+    record = store.get(str(object_id)) if isinstance(store, dict) else None
+    if not isinstance(record, dict):
+        return False
+    if str(record.get("state") or "") != "consumed":
+        return False
+    if str(record.get("consumed_by") or "") != str(consumer_actor_id):
+        return False
+    record["state"] = "available"
+    record.pop("consumed_by", None)
+    return True
+
+
 __all__ = [
     "OBJECT_STATES",
     "PAUSED_MINUTES",
@@ -318,6 +350,7 @@ __all__ = [
     "actor_object_id",
     "available_scene_objects",
     "consumed_event",
+    "consumed_remains_ids",
     "created_event",
     "next_preserve_attrs",
     "normalize_scene_object_record",
@@ -329,4 +362,5 @@ __all__ = [
     "remains_object_distance",
     "remains_record",
     "removed_event",
+    "restore_remains_record",
 ]

@@ -1221,4 +1221,6 @@ def check_window_total(check: dict[str, Any], natural: int) -> int:
         # 破甲一击的 +5 不是 modifier 的一部分（事件里单独成项），所以重掷
         # 或改骰重算总额时必须自己把它加回来；漏掉会让同一份事件前后差 5。
         + int(check.get("sundering_bonus", 0) or 0)
+        # 穿戴物品的属性/技能检定加值同样独立于 modifier，重掷须加回。
+        + int(check.get("ability_check_bonus", 0) or 0)
     )

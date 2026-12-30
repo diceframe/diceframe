@@ -1918,6 +1918,9 @@
   "creatorExportIdInvalid": "ID пакета может содержать только строчные латинские буквы, цифры и дефисы.",
   "creatorExportLanguages": "Языки контента",
   "creatorExportLanguagesHint": "Укажите, на каких языках можно читать миры, книги и модули в этом пакете. Магазин покажет языковой бейдж и позволит фильтровать по нему; если ничего не выбрано, язык считается не указанным.",
+  "creatorExportLicenseLabel": "Лицензия (обязательно для экспорта исходников)",
+  "creatorExportLicenseRequired": "Перед экспортом репозитория исходников укажите лицензию",
+  "creatorExportLicenseSourceHint": "Указанный идентификатор записывается в сведения пакета (plugin.json) и файл LICENSE (например, CC-BY-4.0, MIT).",
   "creatorExportLoading": "Загрузка доступного содержимого…",
   "creatorExportMapNeedsWorld": "Выберите мир, чтобы включить его карту.",
   "creatorExportMedia": "Изображения и карта",
@@ -6679,6 +6682,10 @@
   "fieldAdjudicationKindCreature": "Существо",
   "fieldAdjudicationKindObject": "Предмет",
   "fieldAdjudicationKindPlace": "Место",
+  "fieldAdjudicationKindCastingTime": "Время сотворения",
+  "castingTimeModeLabel": "Режим сотворения",
+  "castingTimeModeOvergrowth": "Заросли (действие)",
+  "castingTimeModeEnrichment": "Плодородие (8 часов)",
   "fieldAdjudicationKindOther": "Другое",
   "fieldAdjudicationFactLight": "Источник света",
   "fieldAdjudicationFactAmbientLight": "Фоновый свет",
@@ -7658,5 +7665,8 @@
   "removalCondBlinded": "Слепота",
   "removalCondDeafened": "Глухота",
   "removalCondParalyzed": "Паралич",
-  "removalCondPoisoned": "Отравление"
+  "removalCondPoisoned": "Отравление",
+  "remainsModeLabel": "Режим работы с останками",
+  "remainsModeAnimate": "Оживить останки",
+  "remainsModeReassert": "Продлить контроль"
 }

@@ -1918,6 +1918,9 @@
   "creatorExportIdInvalid": "包 ID 只能使用小写字母、数字和连字符。",
   "creatorExportLanguages": "内容语言",
   "creatorExportLanguagesHint": "声明这个包里的世界、资料册或模组能用哪些语言阅读。商店按它显示语言徽章并支持按语言筛选；一个都不勾等于没声明。",
+  "creatorExportLicenseLabel": "许可证标识（源码导出必填）",
+  "creatorExportLicenseRequired": "导出源码仓库前请填写许可证标识",
+  "creatorExportLicenseSourceHint": "填写的标识会写入包信息（plugin.json）和 LICENSE 文件（如 CC-BY-4.0、MIT）。",
   "creatorExportLoading": "正在读取可导出的内容…",
   "creatorExportMapNeedsWorld": "先选择一个世界，才能把它的地图一起打包。",
   "creatorExportMedia": "图片与地图",
@@ -6679,6 +6682,10 @@
   "fieldAdjudicationKindCreature": "生物",
   "fieldAdjudicationKindObject": "物件",
   "fieldAdjudicationKindPlace": "地点",
+  "fieldAdjudicationKindCastingTime": "施法时间",
+  "castingTimeModeLabel": "施法模式",
+  "castingTimeModeOvergrowth": "繁茂（动作）",
+  "castingTimeModeEnrichment": "滋养（8 小时）",
   "fieldAdjudicationKindOther": "其他",
   "fieldAdjudicationFactLight": "光源",
   "fieldAdjudicationFactAmbientLight": "环境光",
@@ -7658,5 +7665,8 @@
   "removalCondBlinded": "目盲",
   "removalCondDeafened": "耳聋",
   "removalCondParalyzed": "麻痹",
-  "removalCondPoisoned": "中毒"
+  "removalCondPoisoned": "中毒",
+  "remainsModeLabel": "遗骸施法模式",
+  "remainsModeAnimate": "唤起亡灵",
+  "remainsModeReassert": "重施控制"
 }

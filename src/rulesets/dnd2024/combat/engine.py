@@ -87,6 +87,7 @@ from .preset_enemies import resolve_preset_enemies
 from .reducer import CombatReducerMixin
 from .attachments import detach_events
 from .swallows import swallow_escape_events, swallow_intent_events
+from .teleport_action import teleport_action_events
 from .resolution import CombatResolutionMixin
 from .spell_resolution import CombatSpellResolutionMixin
 from .spell_resolution_helpers import CombatSpellResolutionHelpersMixin
@@ -524,6 +525,8 @@ class Dnd2024CombatEngine(
         elif intent_type == "move":
             pending, movement_events = self._movement_events(instance, combat, intent, rng)
             events.extend(movement_events)
+        elif intent_type == "teleport":
+            events.extend(teleport_action_events(self, instance, combat, intent))
         elif intent_type in {"dash", "dodge", "disengage"}:
             conversion = self._convert_declaration(instance, combat, intent, actor_id, intent_type)
             if conversion is not None:
@@ -653,7 +656,8 @@ class Dnd2024CombatEngine(
         view = self._initiative_view(instance, str(user_id), canonical)
         modifier = self._initiative_modifier(canonical, view)
         rolled = self._initiative_roll(
-            canonical, modifier, rng if rng is not None else server_rng(), worn=view.get("worn"),
+            canonical, modifier, rng if rng is not None else server_rng(),
+            worn=(view or {}).get("worn"),
         )
         expected_version = int(state.get("version", 0) or 0)
         intent = {

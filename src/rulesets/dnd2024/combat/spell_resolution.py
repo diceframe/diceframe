@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from src.rulesets.dnd2024.character.builder import ability_modifier
+from ..items.worn import worn_ability_check_bonus, worn_ignored_cover_source
 from src.engine.player_control import is_ai_controlled
 from src.rulesets.dnd2024.features.resources import (
     OVERCHANNEL_FEATURE_ID, OVERCHANNEL_OWNER, USAGE_SCOPE_LONG_REST, feature_usage_count,
@@ -878,11 +879,16 @@ class CombatSpellResolutionMixin:
                 cover = self._cover_record(
                     instance, strike_combat, target, observer_id=strike_space_id,
                 )
+                ignored_ref = worn_ignored_cover_source(
+                    visible_actor.get("worn"), "spell_attack:half",
+                )
+                cover_ignored = bool(ignored_ref) and str(cover["level"]) == "half"
+                cover_ac = 0 if cover_ignored else int(cover["armor_class_bonus"])
                 total = roll + bonus + check_bonus + sundering_bonus - check_penalty
                 total, revive_penalty = penalized_total(actor, total)
                 target_ac = effective_armor_class(
                     target, self.catalog.conditions,
-                ) + int(cover["armor_class_bonus"])
+                ) + cover_ac
                 succeeded = roll != 1 and (roll == 20 or total >= target_ac)
                 if defer_seq is not None and len(defer_positions) == len(rolls):
                     self._deferred_after_check(
@@ -952,7 +958,11 @@ class CombatSpellResolutionMixin:
                             "cover_bonus": int(cover["armor_class_bonus"]),
                             "cover_sources": cover["sources"],
                         }
-                        if int(cover["armor_class_bonus"]) else {}
+                        if cover_ac else {}
+                    ),
+                    **(
+                        {"cover_ignored": "half", "cover_ignored_by": ignored_ref}
+                        if cover_ignored else {}
                     ),
                 }
                 if defer_seq is not None:
@@ -1381,16 +1391,17 @@ class CombatSpellResolutionMixin:
                     source_level = int(meta.get("source_spell_level", 0) or 0)
                     if source_level > slot_level:
                         modifier = ability_modifier(actor["abilities"][actor["spell_ability"]])
+                        item_bonus = worn_ability_check_bonus(actor)
                         roll = int(rng.randint(1, 20))
                         penalty, penalty_fields = condition_check_penalty_fields(
                             self.catalog.conditions,
                             self._effective_conditions(instance, combat, actor),
                             "ability_check", rng,
                         )
-                        total = roll + modifier - penalty
+                        total = roll + modifier + item_bonus - penalty
                         total, revive_penalty = penalized_total(actor, total)
                         success = total >= 10 + source_level
-                        events.append({
+                        event = {
                             "type": "check.resolved", "kind": "ability_check",
                             "actor_id": actor_id, "target_id": target_id,
                             "ability": actor["spell_ability"], "rolls": [roll],
@@ -1401,7 +1412,10 @@ class CombatSpellResolutionMixin:
                             "success": success, "condition": condition_id,
                             **({"revive_penalty": revive_penalty} if revive_penalty else {}),
                             **penalty_fields,
-                        })
+                        }
+                        if item_bonus:
+                            event["ability_check_bonus"] = item_bonus
+                        events.append(event)
                         if not success:
                             continue
                     owner = str(meta.get("concentration_owner") or "")

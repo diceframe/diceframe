@@ -1558,6 +1558,9 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
         cover_data: str = "",
         cover_filename: str = "",
         supported_locales: list[str] | None = None,
+        *,
+        license: str = "",
+        license_text: str = "",
     ) -> dict[str, Any]:
         return plugins.export_content_pack(
             self._plugin_export_dependencies,
@@ -1567,6 +1570,7 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
             adventure_ids, lorebook_ids, adventure_refs,
             cover_data=cover_data, cover_filename=cover_filename,
             supported_locales=supported_locales,
+            license=license, license_text=license_text,
         )
 
     def package_content_map(
@@ -3270,6 +3274,8 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
 
         self._sync_plugin_adventure_sources()
         self._sync_module_catalogs()
+        from src.webui.services import content_pack_lock as content_pack_lock_service
+        content_pack_lock_service.clear_digest_cache()
 
     def _sync_plugin_adventure_sources(self) -> None:
         if self._adventure_source_registry is None or self._plugins is None:

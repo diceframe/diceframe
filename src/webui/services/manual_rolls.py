@@ -1,5 +1,6 @@
 """GM initiated, independent dice requests."""
 from __future__ import annotations
+from contextlib import AsyncExitStack
 from dataclasses import dataclass
 import inspect
 from datetime import datetime, timezone
@@ -9,6 +10,7 @@ from src.engine.dice_rng import parse_dice_expression, roll
 from src.engine.modules import checks, progression_state, session_stats
 from src.engine.visibility_rules import manual_roll_visible_to
 from src.webui.errors import error_payload
+from src.webui.run_write_admission import read_only_payload
 
 # 防止自由掷骰无限堆积导致存档膨胀；超限时仅裁剪最旧的已完成 quick 自由掷骰。
 MAX_QUICK_ROLLS_PER_INSTANCE = 200
@@ -118,11 +120,25 @@ class ManualRollService:
         # CoC percentile checks succeed below the target; d20-style checks
         # succeed at or above it. This remains a generic dice contract.
         return "at_most" if str(getattr(rule, "dice_system", "d20")).lower() == "d100" else "at_least"
+    async def _enter_write(self, stack: AsyncExitStack, inst: Any) -> dict[str, Any] | None:
+        gate = getattr(inst, "authoritative_write", None)
+        if not callable(gate):
+            return None
+        entered = await stack.enter_async_context(gate())
+        return None if entered else read_only_payload(inst)
+
     async def create(self,key,uid,body,*,is_gm:bool=False):
         inst=self._inst(key)
         if not inst: return error_payload("webui.services.manual_rolls.game_not_found", code="game_not_found")
         caller_is_gm = bool(is_gm) or (bool(uid) and uid == inst.gm_uid)
         if not caller_is_gm: return error_payload("webui.services.manual_rolls.gm_only", code="gm_only")
+        async with AsyncExitStack() as stack:
+            denied = await self._enter_write(stack, inst)
+            if denied is not None:
+                return denied
+            return await self._create_locked(inst, uid, body, caller_is_gm=caller_is_gm)
+
+    async def _create_locked(self, inst, uid, body, *, caller_is_gm: bool):
         actor_uid = str(uid or getattr(inst, "gm_uid", "") or "").strip()
         if str(body.get("run_id") or "") != inst.run_id: return error_payload("webui.services.manual_rolls.run_changed", code="manual_rolls_run_changed")
         try: formula = parse_dice_expression(body.get("formula","d20")).formula
@@ -194,6 +210,13 @@ class ManualRollService:
     async def resolve(self,key,uid,rid,body,*,is_gm:bool=False):
         inst=self._inst(key)
         if not inst: return error_payload("webui.services.manual_rolls.game_not_found", code="game_not_found")
+        async with AsyncExitStack() as stack:
+            denied = await self._enter_write(stack, inst)
+            if denied is not None:
+                return denied
+            return await self._resolve_locked(inst, uid, rid, body, is_gm=is_gm)
+
+    async def _resolve_locked(self, inst, uid, rid, body, *, is_gm: bool = False):
         req=next((r for r in checks.manual_roll_requests(inst) if r.get("id")==rid),None)
         if not req or req.get("run_id")!=body.get("run_id"): return error_payload("webui.services.manual_rolls.request_missing", code="manual_rolls_request_missing")
         target=str(body.get("target_uid") or uid)
@@ -243,6 +266,13 @@ class ManualRollService:
         inst=self._inst(key)
         caller_is_gm = bool(is_gm) or (bool(uid) and uid == getattr(inst, "gm_uid", None))
         if not inst or not caller_is_gm: return error_payload("webui.services.manual_rolls.gm_only", code="gm_only")
+        async with AsyncExitStack() as stack:
+            denied = await self._enter_write(stack, inst)
+            if denied is not None:
+                return denied
+            return await self._cancel_locked(inst, rid, body)
+
+    async def _cancel_locked(self, inst, rid, body):
         req=next((r for r in checks.manual_roll_requests(inst) if r.get("id")==rid),None)
         if not req or req.get("run_id")!=body.get("run_id"): return error_payload("webui.services.manual_rolls.request_missing", code="manual_rolls_request_missing")
         # A fully rolled request is final: cancelling it would drop its results from the AI context.
@@ -278,6 +308,13 @@ class ManualRollService:
         is_member = caller_is_gm or (bool(actor_uid) and actor_uid in inst.players)
         if not is_member:
             return error_payload("webui.services.manual_rolls.not_allowed_to_roll", code="manual_rolls_not_allowed_to_roll")
+        async with AsyncExitStack() as stack:
+            denied = await self._enter_write(stack, inst)
+            if denied is not None:
+                return denied
+            return await self._quick_roll_locked(inst, actor_uid, body, caller_is_gm=caller_is_gm)
+
+    async def _quick_roll_locked(self, inst: Any, actor_uid: str, body: dict[str, Any], *, caller_is_gm: bool) -> dict[str, Any]:
         if str(body.get("run_id") or "") != inst.run_id:
             return error_payload("webui.services.manual_rolls.run_changed", code="manual_rolls_run_changed")
         try:

@@ -1,0 +1,4 @@
+# src/engine/modules/content_pack_lock.py and run_write_admission lock prompts.
+"en":
+  run_locked: "Content pack lock: save is read-only because content packs changed (%{packs}). Restore matching pack versions or ask the GM to review and re-stamp."
+  stale_fingerprint: "The content-pack lock state changed before confirmation. Refresh and review again."

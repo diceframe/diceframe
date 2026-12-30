@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "water_breathing",
+  "source_ref": "srd-5.2.1:p173:water_breathing",
+  "automation_level": "guided",
+  "spell": "water_breathing",
+  "hint": "Grants willing creatures within 30 ft the ability to breathe underwater for 24 hours while keeping their normal respiration (ritual option). Original text allows up to 10 creatures; declaration chips are capped at 8 by schema — record any remaining named targets from your reply. Note all beneficiaries in your answer.",
+  "targets": {
+    "kind": "creature",
+    "required": true,
+    "max": 8
+  },
+  "parts": [
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

@@ -414,6 +414,8 @@ async def api_plugin_export(request: web.Request) -> web.Response:
               cover_data=body.get("cover_data") or "",
               cover_filename=body.get("cover_filename") or "",
               supported_locales=body.get("supported_locales") or [],
+              license=body.get("license") or "",
+              license_text=body.get("license_text") or "",
           )
     except ValueError as exc:
         return _failure("webui.routes.plugins.plugin_request_rejected", exc, code="plugin_request_rejected", status=400)

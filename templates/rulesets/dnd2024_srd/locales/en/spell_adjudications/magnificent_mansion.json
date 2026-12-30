@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "magnificent_mansion"
+  },
+  "fields": {
+    "hint": "A 5x10-ft shimmering door appears within 300 ft for 24 hours leading to an extradimensional dwelling. Only caster and creatures designated at casting may enter; caster can open/close it freely within 30 ft (imperceptible while closed). GM: record allowed creatures and door spot; adjudicate interior rooms, amenities, food, and invisible servants from the spell text."
+  }
+}

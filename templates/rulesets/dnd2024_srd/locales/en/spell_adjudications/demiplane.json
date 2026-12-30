@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "demiplane"
+  },
+  "fields": {
+    "hint": "A shadowy Medium door on a flat solid surface within 60 ft opens to an empty 30-ft wooden or stone room for 1 hour. Choose a new demiplane or connect to one from an earlier casting (also another caster's whose nature and contents you know). When door vanishes, objects inside stay; creatures stay unless they choose to be shunted out landing Prone nearby. Record which room and who enters."
+  }
+}

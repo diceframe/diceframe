@@ -37,6 +37,7 @@ from ..character.attunement import (
     requires_attunement,
 )
 from ..character.primitives import ABILITY_IDS
+from .errors import ItemActivationError
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +46,11 @@ WORN_MODES = frozenset({
     "condition_immunity", "set_ability", "ability_bonus", "spell_bonus",
     "advantage", "weapon_proficiency", "speed_grant",
     "difficult_terrain_immune", "speed_reduction_immune",
+    "ability_check_bonus", "ignore_cover", "armor_proficiency",
 })
+# ``ignore_cover`` 本期只支持法术攻击无视半掩护（战法师魔杖），作用域显式声明。
+WORN_IGNORE_COVER_APPLIES_TO = frozenset({"spell_attack"})
+WORN_IGNORE_COVER_LEVELS = frozenset({"half"})
 # 每个 mode 的键集合必须**恰好**匹配：多一个键是写错的内容，不是可选扩展。
 WORN_MODE_KEYS: dict[str, frozenset[str]] = {
     "attack_bonus": frozenset({"mode", "value", "applies_to"}),
@@ -69,6 +74,9 @@ WORN_MODE_KEYS: dict[str, frozenset[str]] = {
     # 两个移动免疫是纯标志模式：出现即成立，不携带值。
     "difficult_terrain_immune": frozenset({"mode"}),
     "speed_reduction_immune": frozenset({"mode"}),
+    "ability_check_bonus": frozenset({"mode", "value"}),
+    "ignore_cover": frozenset({"mode", "applies_to", "value"}),
+    "armor_proficiency": frozenset({"mode"}),
 }
 #: ``advantage`` 的两条固定轴：先攻，以及对法术的豁免。技能轴写成
 #: ``skill:<skill_id>``，id 属于内容包的技能目录（加载期查，运行期只判形状）。
@@ -361,6 +369,10 @@ class WornEffects:
     #: 的被动事实，所以和其余穿戴效果同走这一个投影；命中结算只读当前
     #: 攻击武器那一桶，别把副手武器或背包里的同伴也算进来。
     weapon_riders: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    #: IT-27a：属性与技能检定的平坦穿戴加值（幸运石）。
+    ability_check_bonus: int = 0
+    #: IT-27a：``"applies_to:value"``（如 ``spell_attack:half``）-> 来源物品 ref。
+    ignore_cover: dict[str, str] = field(default_factory=dict)
 
     def as_payload(self) -> dict[str, Any]:
         """Every key, always -- consumers read ``.get()`` without probing."""
@@ -390,6 +402,8 @@ class WornEffects:
             "weapon_riders": {
                 ref: deepcopy(rows) for ref, rows in self.weapon_riders.items()
             },
+            "ability_check_bonus": int(self.ability_check_bonus),
+            "ignore_cover": dict(self.ignore_cover),
         }
 
 
@@ -490,6 +504,8 @@ def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
     speed_reduction_immune = False
     weapon_riders: dict[str, list[dict[str, Any]]] = {}
     save_bonus = 0
+    ability_check_bonus = 0
+    ignore_cover: dict[str, str] = {}
     for ref in equipment:
         item = bundle.get("item", ref.removeprefix("item:"))
         if not isinstance(item, Mapping):
@@ -625,6 +641,24 @@ def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
                 difficult_terrain_immune = True
             elif mode == "speed_reduction_immune":
                 speed_reduction_immune = True
+            elif mode == "ability_check_bonus":
+                # 运行期 fail closed：坏值不猜、不落进 save_bonus。
+                if (
+                    isinstance(value, int)
+                    and not isinstance(value, bool)
+                    and MIN_WORN_BONUS <= value <= MAX_WORN_BONUS
+                ):
+                    ability_check_bonus += value
+            elif mode == "ignore_cover":
+                applies = row.get("applies_to")
+                level = row.get("value")
+                if (
+                    isinstance(applies, str)
+                    and applies in WORN_IGNORE_COVER_APPLIES_TO
+                    and isinstance(level, str)
+                    and level in WORN_IGNORE_COVER_LEVELS
+                ):
+                    ignore_cover.setdefault(f"{applies}:{level}", ref)
     return WornEffects(
         attack_bonus=attack,
         damage_bonus=damage,
@@ -643,6 +677,8 @@ def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
         difficult_terrain_immune=difficult_terrain_immune,
         speed_reduction_immune=speed_reduction_immune,
         weapon_riders=weapon_riders,
+        ability_check_bonus=ability_check_bonus,
+        ignore_cover=ignore_cover,
     )
 
 
@@ -679,6 +715,56 @@ def worn_save_bonus(actor: Mapping[str, Any] | None) -> int:
     worn = (actor or {}).get("worn")
     bonus = worn.get("save_bonus") if isinstance(worn, Mapping) else None
     return int(bonus) if isinstance(bonus, int) and not isinstance(bonus, bool) else 0
+
+
+def worn_ability_check_bonus(actor: Mapping[str, Any] | None) -> int:
+    """The flat bonus worn items add to ability and skill checks (0 if none)."""
+
+    worn = actor.get("worn") if isinstance(actor, Mapping) else None
+    bonus = worn.get("ability_check_bonus") if isinstance(worn, Mapping) else None
+    return int(bonus) if isinstance(bonus, int) and not isinstance(bonus, bool) else 0
+
+
+def worn_ignored_cover_source(worn: Mapping[str, Any] | None, scope: str) -> str:
+    """Source ref of the worn item ignoring cover for ``scope`` (``""`` if none)."""
+
+    ignored = worn.get("ignore_cover") if isinstance(worn, Mapping) else None
+    if not isinstance(ignored, Mapping):
+        return ""
+    ref = ignored.get(scope)
+    return ref if isinstance(ref, str) else ""
+
+
+def item_grants_armor_proficiency(item: Mapping[str, Any] | None) -> bool:
+    """Whether an armor item declares ``worn.armor_proficiency`` (self-trained)."""
+
+    rows = item.get("worn") if isinstance(item, Mapping) else None
+    if not isinstance(rows, list):
+        return False
+    return any(
+        isinstance(row, Mapping) and row.get("mode") == "armor_proficiency"
+        for row in rows
+    )
+
+
+def validate_armor_proficiency_row(
+    item: Mapping[str, Any], item_type: str,
+) -> None:
+    """Load-time gate for ``armor_proficiency``: non-attunement armor only.
+
+    ``derive_armor_training_state`` grants self-training per equipped armor ref
+    without attunement filtering, so pairing the mode with attunement would
+    silently ignore the binding requirement.
+    """
+
+    if item_type != "armor":
+        raise ItemActivationError(
+            "worn.armor_proficiency is only allowed on armor"
+        )
+    if item.get("requires_attunement"):
+        raise ItemActivationError(
+            "worn.armor_proficiency cannot be combined with requires_attunement"
+        )
 
 
 def condition_set_ability(conditions: Any) -> dict[str, int]:

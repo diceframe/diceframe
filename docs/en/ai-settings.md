@@ -103,6 +103,14 @@ is sent with thinking disabled while unset; an explicit level goes out as
 `reasoning_effort` instead (that endpoint accepts `low`, `high` and `max`; other
 levels are collapsed or rejected by the provider).
 
+## External AI Access
+
+If your build includes **System → Settings → External AI Access**, you can let another tool inspect or edit selected modules. To have it review a draft, start with read-only access.
+
+1. Create a token for that tool, set an expiry and select only the creator module (`creator`). **An empty module selection allows access to all general domains.**
+2. Save the token when issued. Its full value appears only once. Use the setup example for CLI with `SKILL.md`, HTTP/MCP or the local stdio bridge. Keep configurations containing the token out of source control.
+3. Grant write access only if the tool needs to edit the draft. Revoke the token in the token list when the task is complete.
+
 ## DF Agent budget
 
 **System → Settings → Gameplay & Assistant** contains DF Agent visibility, launcher-position recovery and its independent

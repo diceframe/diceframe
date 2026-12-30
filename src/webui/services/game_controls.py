@@ -152,16 +152,22 @@ class GameControlService:
                 "error_code": "CONTROL_MODE_UNSUPPORTED",
                 "error": t("webui.services.game_controls.control_mode_invalid"),
             }
-        code = await instance.apply_player_control_change(user_id, mode)
-        if code:
-            if code == "UNKNOWN_PLAYER":
-                message = t(f"{_NS}.unknown_player")
-            elif code == "CONTROL_REJECTED":
-                message = t(f"{_NS}.control_rejected")
-            else:
-                message = t(f"{_NS}.control_change_busy")
-            return {"ok": False, "error_code": code, "error": message}
-        await self._dependencies.save_instance(instance)
+        async with instance.authoritative_write() as entered:
+            if not entered and not instance.run_writable():
+                from src.webui.run_write_admission import read_only_payload
+                return read_only_payload(instance)
+            code = await instance.apply_player_control_change(user_id, mode)
+            if code:
+                if code == "UNKNOWN_PLAYER":
+                    message = t(f"{_NS}.unknown_player")
+                elif code == "CONTROL_REJECTED":
+                    message = t(f"{_NS}.control_rejected")
+                else:
+                    message = t(f"{_NS}.control_change_busy")
+                return {"ok": False, "error_code": code, "error": message}
+            if not entered:
+                return {"ok": False, "error_code": "control_change_busy", "error": t(f"{_NS}.control_change_busy")}
+            await self._dependencies.save_instance(instance)
         result = {
             "ok": True,
             "user_id": user_id,

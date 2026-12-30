@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "knock",
+  "source_ref": "srd-5.2.1:p143:knock",
+  "automation_level": "guided",
+  "spell": "knock",
+  "hint": "One visible door, box, chest, manacles, padlock, or similar barred object within 60 ft. Unlocks, unstucks, or unbars mundane locks or bars (only one lock if multiple). Suppresses Arcane Lock on the target for 10 minutes. A loud knock sounds from the target, audible up to 300 feet away — apply alert/reinforcement consequences in your reply.",
+  "targets": {
+    "kind": "object",
+    "required": true,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

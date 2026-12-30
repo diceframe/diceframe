@@ -14,7 +14,9 @@ This boundary lets D&D, CoC, cyberpunk, wuxia, and custom content packs share on
 | CoC 7e-inspired Investigation | d100 at or below the skill/attribute threshold | 1 is a critical success; fumbles follow the CoC 7e threshold; regular, hard, and extreme success levels are supported | Bonus dice keep the lower final candidate and penalty dice keep the higher one; `00 + 0` is correctly treated as 100 |
 | Freeform narrative | No automatic check | None | None |
 
-The 5E 2024 SRD advanced ruleset provides the unified professional character builder, Full Character Dossier, default 2D Grid authoritative combat (with line-of-sight Fog of War), Surprise initiative, spell slots, attunement requirements, and class resources. D&D 5e-inspired Lite and CoC remain lightweight, natural-language-friendly assisted rules, not complete reproductions of commercial rulebooks. Individual rules and house rules may add further constraints for attacks, spells, and class abilities.
+The 5E 2024 SRD advanced ruleset provides the unified professional character builder, Full Character Dossier, default 2D Grid authoritative combat (with line-of-sight Fog of War), Surprise initiative, spell slots, attunement requirements, and class resources. D&D 5e-inspired Lite and CoC Lite remain lightweight, natural-language-friendly assisted rules, not complete reproductions of commercial rulebooks. Individual rules and house rules may add further constraints for attacks, spells, and class abilities.
+
+Choose **CoC 7e Advanced Investigation** (`coc7_advanced`) when creating a game to track daily sanity loss, bouts of madness and investigator development. It uses a separate runtime, `coc7:advanced`. Existing Lite saves keep their original rules.
 
 ## When to roll
 

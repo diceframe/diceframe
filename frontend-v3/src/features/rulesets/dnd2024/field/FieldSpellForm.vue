@@ -11,7 +11,7 @@ import WishBranchControls from '../wish/WishBranchControls.vue'
 import RemoveConditionSelect from '../removal/RemoveConditionSelect.vue'
 import { removeConditionSelectionValid } from '../removal/removalCondition'
 import FieldSpellText from './FieldSpellText.vue'
-import { fieldSpellPayload } from './fieldPanelHelpers'
+import { castingTimeModeLabelKey, fieldSpellPayload } from './fieldPanelHelpers'
 import {
   buildFieldWishCastPayload,
   initialWishBranchState,
@@ -44,6 +44,7 @@ const targetId = defineModel<string>('targetId', { required: true })
 const { t } = useAppLocale()
 const slotLevel = ref(0)
 const ritual = ref(false)
+const castingTimeMode = ref('')
 const declarationLabel = ref('')
 const removeCondition = ref('')
 const wishState = ref<WishBranchState>(initialWishBranchState())
@@ -55,6 +56,7 @@ watch(() => props.selectedSpell, spell => {
   const levels = spell?.available_slot_levels || []
   slotLevel.value = levels.find(level => level > 0) ?? levels[0] ?? 0
   ritual.value = Boolean(spell?.ritual_only)
+  castingTimeMode.value = spell?.casting_time_modes?.[0]?.id || ''
   declarationLabel.value = ''
   removeCondition.value = ''
   wishState.value = initialWishBranchState()
@@ -70,6 +72,7 @@ const canSubmit = computed(() => {
     )
   }
   if (!props.selectedSpell.available_slot_levels.includes(slotLevel.value)) return false
+  if (props.selectedSpell.casting_time_modes?.length && !castingTimeMode.value) return false
   if (props.selectedSpell.target_count && !props.selectedSpell.adjudication && !targetId.value) return false
   if (props.selectedSpell.remove_condition_choices?.length && !removeConditionSelectionValid(
     props.selectedSpell.remove_condition_choices, removeCondition.value, targetId.value, props.targets,
@@ -85,7 +88,8 @@ function submitSpell(): void {
     ? buildFieldWishCastPayload(spell, String(props.spellAction.actor_id || ''), wishState.value)
     : fieldSpellPayload(
         spell, props.spellAction.actor_id, slotLevel.value,
-        ritual.value, declarationLabel.value, targetId.value, removeCondition.value,
+        ritual.value, declarationLabel.value, targetId.value,
+        removeCondition.value, castingTimeMode.value,
       )
   if (payload) emit('submit', payload)
 }
@@ -118,6 +122,15 @@ function submitSpell(): void {
       </DfField>
     </div>
     <FieldSpellText :spell="selectedSpell" />
+    <DfField v-if="selectedSpell?.casting_time_modes?.length && !isWishBranch" :label="t('castingTimeModeLabel')" class="space-y-1">
+      <template #default="{ id }">
+        <DfSelect :id="id" v-model="castingTimeMode" size="xs" class="rounded-lg" data-testid="field-casting-time-mode">
+          <option v-for="mode in selectedSpell.casting_time_modes" :key="mode.id" :value="mode.id">
+            {{ castingTimeModeLabelKey(mode.id) ? t(castingTimeModeLabelKey(mode.id)) : mode.id }}
+          </option>
+        </DfSelect>
+      </template>
+    </DfField>
     <label v-if="selectedSpell?.ritual && !isWishBranch" class="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)] cursor-pointer">
       <DfSwitch v-model="ritual" :disabled="Boolean(selectedSpell.ritual_only)" :label="t('fieldRitualCast')" />
       <span>{{ t('fieldRitualCast') }}</span>

@@ -60,7 +60,7 @@ class CombatValidationChoicesMixin:
         if intent_type in {
             "attack", "multiattack", "save_action", "spellcasting", "form.change",
             "dash", "dodge", "disengage", "hide", "stabilize", "activate_item",
-            "swallow",
+            "swallow", "teleport",
         }:
             # S0-MM10A：仅当该动作类型确实由对应的声明授予且成本为 bonus_action 时，
             # 才按附赠动作槽计入 Abjure Foes 的三选一限制，防止 attack 等动作带
@@ -75,6 +75,8 @@ class CombatValidationChoicesMixin:
                 if intent_type == "form.change" and kind == "form_change":
                     return "bonus_action"
                 if intent_type == "swallow" and kind == "swallow":
+                    return "bonus_action"
+                if intent_type == "teleport" and kind == "teleport":
                     return "bonus_action"
                 if (
                     intent_type in {"dash", "dodge", "disengage", "hide"}

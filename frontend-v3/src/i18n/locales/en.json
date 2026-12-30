@@ -1918,6 +1918,9 @@
   "creatorExportIdInvalid": "Package ID must use lowercase letters, numbers, and hyphens.",
   "creatorExportLanguages": "Content languages",
   "creatorExportLanguagesHint": "Declare which languages the worlds, lorebooks or adventures in this package can be read in. The store shows a badge and filters on it; ticking none means \"not declared\".",
+  "creatorExportLicenseLabel": "License identifier (required for source export)",
+  "creatorExportLicenseRequired": "Enter a license identifier before exporting a source repository",
+  "creatorExportLicenseSourceHint": "The identifier you enter is written to the package manifest (plugin.json) and LICENSE file (e.g. CC-BY-4.0, MIT).",
   "creatorExportLoading": "Loading exportable content…",
   "creatorExportMapNeedsWorld": "Choose a world to package its map.",
   "creatorExportMedia": "Images and map",
@@ -6679,6 +6682,10 @@
   "fieldAdjudicationKindCreature": "Creature",
   "fieldAdjudicationKindObject": "Object",
   "fieldAdjudicationKindPlace": "Place",
+  "fieldAdjudicationKindCastingTime": "Casting time",
+  "castingTimeModeLabel": "Casting mode",
+  "castingTimeModeOvergrowth": "Overgrowth (Action)",
+  "castingTimeModeEnrichment": "Enrichment (8 hours)",
   "fieldAdjudicationKindOther": "Other",
   "fieldAdjudicationFactLight": "Light source",
   "fieldAdjudicationFactAmbientLight": "Ambient light",
@@ -7658,5 +7665,8 @@
   "removalCondBlinded": "Blinded",
   "removalCondDeafened": "Deafened",
   "removalCondParalyzed": "Paralyzed",
-  "removalCondPoisoned": "Poisoned"
+  "removalCondPoisoned": "Poisoned",
+  "remainsModeLabel": "Remains mode",
+  "remainsModeAnimate": "Animate remains",
+  "remainsModeReassert": "Reassert control"
 }

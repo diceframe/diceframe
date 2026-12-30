@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "wand_of_paralysis"
+  },
+  "fields": {
+    "name": "Wand of Paralysis",
+    "description": "Wand of Paralysis: requires attunement by a Spellcaster and has 7 charges (regains 1d6+1 at dawn). As a Magic action while holding it, expend 1 charge to target a creature you can see within 60 feet: the target must succeed on a DC 15 Constitution saving throw or have the Paralyzed condition for 1 minute, repeating the save at the end of each of its turns to end the effect on a success. If you expend the last charge, roll 1d20: on a 1 the wand crumbles to ashes and is destroyed."
+  }
+}

@@ -53,12 +53,15 @@ def initiative_rank(combat: dict[str, Any], actor_id: str) -> tuple[int, str]:
 def roll_initiative(
     modifier: int, sources: list[dict[str, Any]], rng: Any,
     penalty: int = 0,
+    ability_check_bonus: int = 0,
 ) -> dict[str, Any]:
     """Roll Initiative once; ``sources`` are normalised ``{"mode": ...}`` rows.
 
     ``penalty`` is the revive penalty (a flat subtraction from the D20 Test
-    total, never from the modifier itself).  It is recorded on the payload
-    only when non-zero so existing rows keep their exact shape.
+    total, never from the modifier itself).  ``ability_check_bonus`` is the
+    flat worn bonus (e.g. Stone of Good Luck), since Initiative is a Dexterity
+    ability check.  Both are recorded on the payload only when non-zero so
+    existing rows keep their exact shape.
     """
 
     mode = mode_from_sources(sources)
@@ -71,9 +74,12 @@ def roll_initiative(
     elif mode == "disadvantage":
         natural = min(rolls)
     value = int(penalty or 0)
+    check_bonus = int(ability_check_bonus or 0)
     payload: dict[str, Any] = {
-        "roll": natural, "total": natural + int(modifier) - value,
+        "roll": natural, "total": natural + int(modifier) + check_bonus - value,
     }
+    if check_bonus:
+        payload["ability_check_bonus"] = check_bonus
     if value:
         payload["revive_penalty"] = value
     if sources:

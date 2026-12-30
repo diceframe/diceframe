@@ -3,13 +3,12 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { Wand2 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfField from '@/components/ui/DfField.vue'
-import DfInput from '@/components/ui/DfInput.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
 import { rulesetGameplayApi, type JsonRecord } from '@/api/modules/rulesetGameplay'
 import { useAppLocale } from '@/lib/i18n'
 import CastOriginSelect from './CastOriginSelect.vue'
-import FieldSpellText from '../field/FieldSpellText.vue'
+import CombatAdjudicationFields from './CombatAdjudicationFields.vue'
 import SpellChoiceSelect from './SpellChoiceSelect.vue'
 import SpellPlacementPanel from './SpellPlacementPanel.vue'
 import SummonControls from './SummonControls.vue'
@@ -17,11 +16,12 @@ import TeleportControls from './TeleportControls.vue'
 import { tokenAnchor, type BattleToken } from './battleView'
 import { formatCombatError, formatSpellBlockedReason } from './combatSupport'
 import { aimDegrees } from './spellAim'
-import { buildCastPayload, fallbackAnchorName, remainsCountLimit, remainsTargetKind } from './spellPayload'
+import { buildCastPayload, fallbackAnchorName, remainsCountLimit } from './spellPayload'
 import type { GridCombat } from './useGridCombat'
 import { useSpellPreview } from './useSpellPreview'
 import { useTeleportCast, type TeleportCast } from './useTeleportCast'
 import { useRemainsTargets } from './useRemainsTargets'
+import RemainsModeSelect from './RemainsModeSelect.vue'
 import WishBranchControls from '../wish/WishBranchControls.vue'
 import RemoveConditionSelect from '../removal/RemoveConditionSelect.vue'
 import { removeConditionSelectionValid } from '../removal/removalCondition'
@@ -61,6 +61,7 @@ const selectedSummonCreatureType = ref('')
 const declareLuck = ref(false)
 const declareMaximize = ref(false)
 const declarationLabel = ref('')
+const castingTimeMode = ref('')
 const wishState = ref<WishBranchState>(initialWishBranchState())
 
 const spells = computed<RulesetCombatSpell[]>(() => props.spellAction?.spells || [])
@@ -90,10 +91,11 @@ const ownTeleport = useTeleportCast({
 })
 const tp = computed<TeleportCast>(() => props.teleport ?? ownTeleport)
 
-const { isRemainsSpell, remainsObjectTargets, remainsKind } = useRemainsTargets({
+const { isRemainsSpell, remainsMode, remainsObjectTargets, animateTargets, reassertTargets } = useRemainsTargets({
   spell: () => effectiveSpell.value,
   sceneObjects: () => props.sceneObjects,
   targets: () => props.spellAction?.targets || [],
+  casterId: () => String(props.spellAction?.actor_id || ''),
   selectedTargets,
   t,
 })
@@ -102,7 +104,7 @@ const effectiveSlotLevel = computed(() => (isWishDuplicateBranch.value ? Number(
 const spellTargetLimit = computed(() => {
   const spell = effectiveSpell.value
   if (isRemainsSpell.value && spell) {
-    const limit = remainsCountLimit(spell, remainsKind.value || 'animate', effectiveSlotLevel.value)
+    const limit = remainsCountLimit(spell, remainsMode.value, effectiveSlotLevel.value)
     return Math.max(1, limit)
   }
   const base = Math.max(1, Number(spell?.target_count ?? 1))
@@ -117,6 +119,7 @@ const legalTargets = computed<RulesetCombatActor[]>(() => {
   const spell = effectiveSpell.value
   if (!spell) return all
   if (spell.mode === 'preserve') return remainsObjectTargets.value
+  if (isRemainsSpell.value) return remainsMode.value === 'reassert' ? reassertTargets.value : animateTargets.value
   if (!props.currentActor) return all
   if (spell.mode === 'construct') {
     // S0-SUMMON S3: the strike is optional and reaches from the construct's
@@ -127,12 +130,6 @@ const legalTargets = computed<RulesetCombatActor[]>(() => {
       && actor.is_dead !== true
       && Number(actor.hp ?? 0) > 0
     ))
-  }
-  if (isRemainsSpell.value) {
-    return [
-      ...remainsObjectTargets.value,
-      ...all.filter(actor => remainsTargetKind(actor) === 'reassert'),
-    ]
   }
   if (spell.target_scope === 'self') {
     return all.filter(actor => actor.actor_id === props.currentActor?.actor_id)
@@ -167,6 +164,7 @@ watch([effectiveSpell, () => props.spellAction?.actor_id], ([spell, actorId], [p
     selectedSlot.value = spell.available_slot_levels[0] ?? 0
   }
   declarationLabel.value = ''
+  castingTimeMode.value = spell.casting_time_modes?.[0]?.id || ''
   selectedResistType.value = spell.resist_choice?.[0] || ''
   const sameCast = actorId === previousActorId && spell.spell_ref === previous?.spell_ref
   if (!sameCast || !spell.damage_type_choice?.includes(selectedDamageType.value)) {
@@ -221,7 +219,7 @@ const spellTargetsValid = computed(() => {
     const types = spell.summon_creature_types || []
     if (!form?.creature_type && types.length > 1 && !types.includes(selectedSummonCreatureType.value)) return false
   }
-  if (isRemainsSpell.value && !remainsKind.value) return false
+  if (isRemainsSpell.value && !ids.length) return false
   return true
 })
 
@@ -252,8 +250,8 @@ const castPayload = computed<JsonRecord | null>(() => {
     summonCell: tp.value.usableCell,
     constructDistance: tp.value.distance,
     constructCell: tp.value.usableCell,
-    summonRemains: isRemainsSpell.value && remainsKind.value === 'animate' ? picked : [],
-    summonReassert: isRemainsSpell.value && remainsKind.value === 'reassert' ? picked : [],
+    summonRemains: isRemainsSpell.value && remainsMode.value === 'animate' ? picked : [],
+    summonReassert: isRemainsSpell.value && remainsMode.value === 'reassert' ? picked : [],
     spendLuck: isWish.value ? false : declareLuck.value,
     overchannel: isWish.value ? false : declareMaximize.value,
     originActorId: isWish.value ? '' : castOriginId.value,
@@ -265,6 +263,8 @@ const adjudicationPayload = computed<JsonRecord | null>(() => {
   if (!spell?.adjudication || !props.spellAction) return null
   const label = declarationLabel.value.trim()
   if (spell.required_targets && !label) return null
+  const modes = spell.casting_time_modes || []
+  if (modes.length && !modes.some(mode => mode.id === castingTimeMode.value)) return null
   const payload: JsonRecord = {
     type: 'cast_spell',
     actor_id: String(props.spellAction.actor_id || ''),
@@ -277,6 +277,7 @@ const adjudicationPayload = computed<JsonRecord | null>(() => {
       label,
     }]
   }
+  if (modes.length) payload.casting_time_mode = castingTimeMode.value
   return payload
 })
 
@@ -362,26 +363,14 @@ function stageSpell(): void {
         </DfField>
       </div>
 
-      <!-- Adjudication spell: show the printed spell and require a declaration -->
-      <template v-if="selectedSpell?.adjudication">
-        <FieldSpellText :spell="selectedSpell" />
-        <DfField
-          v-if="selectedSpell.required_targets && !isWish"
-          for-id="combat-adjudication-declaration"
-          :label="t('fieldAdjudicationDeclarations')"
-          class="space-y-1"
-        >
-          <template #default="{ id }">
-            <DfInput
-              :id="id"
-              v-model="declarationLabel"
-              :placeholder="t('fieldAdjudicationDeclarationPlaceholder')"
-              class="h-8 text-xs"
-              data-testid="combat-adjudication-declaration"
-            />
-          </template>
-        </DfField>
-      </template>
+      <!-- Adjudication spell: printed text, mode pick and declaration -->
+      <CombatAdjudicationFields
+        v-if="selectedSpell?.adjudication"
+        :spell="selectedSpell"
+        :is-wish="isWish"
+        v-model:declaration="declarationLabel"
+        v-model:casting-time-mode="castingTimeMode"
+      />
 
       <WishBranchControls
         v-if="isWish && selectedSpell?.branches"
@@ -409,7 +398,7 @@ function stageSpell(): void {
         :origins="spellAction.origins"
       />
 
-      <!-- AoE Placement & Multi-Target / Multi-Beam -->
+      <RemainsModeSelect v-if="isRemainsSpell" v-model="remainsMode" />
       <SpellPlacementPanel
         v-if="!selectedSpell?.adjudication || isWishDuplicateBranch"
         v-model:targets="selectedTargets"

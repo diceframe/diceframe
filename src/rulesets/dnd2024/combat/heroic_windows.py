@@ -1019,6 +1019,7 @@ class CombatHeroicInspirationMixin:
             check["natural"] = natural
             check["total"] = (
                 natural + int(check.get("modifier", 0) or 0)
+                + int(check.get("ability_check_bonus", 0) or 0)
                 - int(check.get("check_penalty", 0) or 0)
                 - int(check.get("revive_penalty", 0) or 0)
             )
@@ -1269,6 +1270,7 @@ class CombatHeroicInspirationMixin:
                 row["roll"] = natural
                 row["total"] = (
                     natural + int(row.get("modifier", 0) or 0)
+                    + int(row.get("ability_check_bonus", 0) or 0)
                     - int(row.get("revive_penalty", 0) or 0)
                 )
                 row["roll_id"] = f"{old_roll_id}-{suffix}"

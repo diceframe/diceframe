@@ -1918,6 +1918,9 @@
   "creatorExportIdInvalid": "Die Paket-ID darf nur Kleinbuchstaben, Ziffern und Bindestriche enthalten.",
   "creatorExportLanguages": "Inhaltssprachen",
   "creatorExportLanguagesHint": "Lege fest, in welchen Sprachen die Welten, Regelwerke oder Abenteuer dieses Pakets lesbar sind. Der Store zeigt ein Sprachabzeichen und filtert danach; ohne Auswahl gilt der Inhalt als nicht deklariert.",
+  "creatorExportLicenseLabel": "Lizenzkennung (Pflicht bei Quell-Export)",
+  "creatorExportLicenseRequired": "Geben Sie vor dem Export eines Quell-Repositorys eine Lizenzkennung ein",
+  "creatorExportLicenseSourceHint": "Die eingegebene Kennung wird in die Paketinformationen (plugin.json) und die Datei LICENSE geschrieben (z. B. CC-BY-4.0, MIT).",
   "creatorExportLoading": "Exportierbare Inhalte werden geladen…",
   "creatorExportMapNeedsWorld": "Wähle eine Welt, um ihre Karte mitzuliefern.",
   "creatorExportMedia": "Bilder und Karte",
@@ -6679,6 +6682,10 @@
   "fieldAdjudicationKindCreature": "Kreatur",
   "fieldAdjudicationKindObject": "Objekt",
   "fieldAdjudicationKindPlace": "Ort",
+  "fieldAdjudicationKindCastingTime": "Zauberzeit",
+  "castingTimeModeLabel": "Zaubermodus",
+  "castingTimeModeOvergrowth": "Überwucherung (Aktion)",
+  "castingTimeModeEnrichment": "Anreicherung (8 Stunden)",
   "fieldAdjudicationKindOther": "Sonstiges",
   "fieldAdjudicationFactLight": "Lichtquelle",
   "fieldAdjudicationFactAmbientLight": "Umgebungslicht",
@@ -7658,5 +7665,8 @@
   "removalCondBlinded": "Blind",
   "removalCondDeafened": "Taub",
   "removalCondParalyzed": "Gelähmt",
-  "removalCondPoisoned": "Vergiftet"
+  "removalCondPoisoned": "Vergiftet",
+  "remainsModeLabel": "Modus für Überreste",
+  "remainsModeAnimate": "Überreste beleben",
+  "remainsModeReassert": "Kontrolle erneuern"
 }

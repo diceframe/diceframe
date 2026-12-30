@@ -18,6 +18,7 @@ from typing import Any
 from ..combat.capability_projection import project_capability_action
 from ..combat.check_modes import condition_flags
 from ..items.activation import ItemActivationError, validate_activation_declaration
+from ..items.activation_save import ACTIVATION_SAVE_MODES
 from ..spells.adjudications import (
     adjudication_entry,
     comm_part,
@@ -27,6 +28,7 @@ from ..spells.adjudications import (
 )
 from ..spells.wish import MAX_REPLICATE_LEVEL, WISH_SPELL_ID
 from ..spells.casting import free_cast_resource
+from ..spells.casting_time_modes import casting_time_mode_rows, has_casting_time_modes
 from ..spells.ritual import ritual_capable_refs, spellbook_refs
 from ..timeunits import casting_time_to_seconds
 from .adjudications import has_gm_text
@@ -57,7 +59,10 @@ def _item_field_allowed(engine: Any, item_ref: Any) -> bool:
         # 物品施法走战斗结算（目标规则、掩体、先攻内的动作经济）；脱战
         # 这条路径没有战斗引擎的目标校验，不能在这里悄悄放出一发法术。
         return False
-    return str((declaration.get("effect") or {}).get("mode") or "") != "spell"
+    mode = str((declaration.get("effect") or {}).get("mode") or "")
+    if mode in ACTIVATION_SAVE_MODES:
+        return False
+    return mode != "spell"
 
 
 def _field_targets(
@@ -179,6 +184,8 @@ def _field_spell_rows(
         if not isinstance(spell, dict):
             continue
         row.update(_spell_text_fields(spell))
+        if has_casting_time_modes(spell_ref.removeprefix("spell:")):
+            row["casting_time_modes"] = casting_time_mode_rows(spell_ref.removeprefix("spell:"))
         adj_entry = adjudication_entry(engine.bundle, spell_ref)
         if has_branch(adj_entry):
             row["branches"] = project_branch_options(adj_entry)
@@ -276,6 +283,7 @@ def _field_spell_rows(
             "available_slot_levels": levels,
             "mode": "adjudication",
             "adjudication": True,
+            **({"casting_time_modes": casting_time_mode_rows(spell_ref.removeprefix("spell:"))} if has_casting_time_modes(spell_ref.removeprefix("spell:")) else {}),
             "needs_gm_reply": has_gm_text(entry),
             "target_kind": str(targets.get("kind") or "self"),
             "required_targets": bool(targets.get("required")),
@@ -355,7 +363,10 @@ def _field_wish_replicate_options(
                 row["remove_condition_choices"] = list(effect["remove_condition_choices"])
             options.append(row)
             continue
-        if not isinstance(entry, dict) or has_branch(entry) or comm_part(entry) is not None:
+        if (
+            not isinstance(entry, dict) or has_branch(entry)
+            or comm_part(entry) is not None or has_casting_time_modes(bare)
+        ):
             continue
         targets = entry.get("targets") or {}
         options.append({

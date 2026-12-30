@@ -1,0 +1,4 @@
+# src/engine/modules/content_pack_lock.py 与 run_write_admission 的锁定提示。
+"zh-CN":
+  run_locked: "内容包锁定：本局使用的扩展包已变更（%{packs}），为防止规则含义静默变化已只读保护。恢复匹配版本的扩展包可自动解锁，或由 GM 审阅差异后重新盖章继续。"
+  stale_fingerprint: "确认前内容包状态又发生了变化，请刷新差异后再试。"

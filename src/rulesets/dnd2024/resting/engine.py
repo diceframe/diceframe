@@ -24,6 +24,7 @@ from src.rulesets.dnd2024.spells.font_of_magic import clear_font_slots
 from src.rulesets.dnd2024.spells.selection import Dnd2024SpellSelection
 
 from ..combat.revive_penalty import LONG_REST_DECAY, revive_penalty_of
+from .afflictions import apply_long_rest_afflictions
 from .book_of_shadows import apply_conjure, plan_conjure, plan_rest_conjure, rest_book_of_shadows_options
 from .rituals import (
     RestError as RestError,
@@ -385,6 +386,7 @@ class Dnd2024RestEngine(
         wild_shape_forms: dict[str, Any] | None = None,
         book_of_shadows: dict[str, Any] | None = None,
         species_cantrips: dict[str, Any] | None = None, now_minute: int | None = None,
+        rng: Any = None,
     ) -> dict[str, Any]:
         character = self.sync_resources(payload)
         self._require_conscious(character, "long_rest")
@@ -433,8 +435,8 @@ class Dnd2024RestEngine(
             events.append({"type": "wild_shape_forms_replaced", "forms": list(form_plan)})
         resources = character["resources"]
         previous_hp = int(resources.get("hp", 0) or 0)
+        events.extend(apply_long_rest_afflictions(character, rng=rng, bundle=self.bundle))
         resources["hp"] = int(resources.get("max_hp", 0) or 0)
-        resources["max_hp_reduction"] = 0
         if resources["hp"] != previous_hp:
             events.append({"type": "restore_hp", "before": previous_hp, "after": resources["hp"]})
         class_entity = self.bundle.get("class", class_ref.removeprefix("class:")) or {}

@@ -42,6 +42,7 @@ export function fieldSpellPayload(
   declarationLabel: string,
   targetId: string,
   removeCondition?: string,
+  castingTimeMode = '',
 ): JsonRecord {
   const asRitual = ritual && Boolean(spell.ritual)
   const payload: JsonRecord = {
@@ -58,12 +59,19 @@ export function fieldSpellPayload(
   } else if (targetId) {
     payload.target_ids = [targetId]
   }
+  if (castingTimeMode) payload.casting_time_mode = castingTimeMode
   if (asRitual) payload.ritual = true
   if (
     spell.remove_condition_choices?.length && removeCondition
     && spell.remove_condition_choices.includes(removeCondition)
   ) payload.remove_condition = removeCondition
   return payload
+}
+
+export function castingTimeModeLabelKey(modeId: string): string {
+  if (modeId === 'overgrowth') return 'castingTimeModeOvergrowth'
+  if (modeId === 'enrichment') return 'castingTimeModeEnrichment'
+  return ''
 }
 
 export function fieldCapabilityPayload(

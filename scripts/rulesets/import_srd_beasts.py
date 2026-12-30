@@ -173,6 +173,8 @@ _RIDER_SAVE_RE = re.compile(
     r"(?P<ability>Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma) "
     r"Saving Throw: DC (?P<dc>\d+)[^.]*\.\s*(?:First )?Failure: The target has the "
     r"(?P<condition>" + _CONDITION_ALT + r") condition"
+    # S0-MM21：挣脱难度紧跟在条件括号里（Bugbear Stalker 的 Quick Grapple）。
+    r"(?: \(escape DC (?P<escape>\d+)\))?"
     r"(?: until the (?P<when>start|end) of (?:its|the (?P<owner>[A-Za-z' -]+?)'s) next turn)?",
 )
 #: 复合状态：目标的 Grappled 子句以 "The target has the Grappled condition" 起句
@@ -219,6 +221,175 @@ _CLAIMS_STATE_DEPENDENT = re.compile(
     r"Paralyzed|Petrified|Poisoned|Prone|Restrained|Stunned|Unconscious)\b",
     re.IGNORECASE,
 )
+
+#: S0-MM20：怪物失败链与疾病段（GAP-118 / GAP-120）。
+#: open5e 的正文在 "First Failure"/"Second Failure" 后可以没有冒号。
+_FAILURE_SAVE_HEAD_RE = re.compile(
+    r"(?P<ability>Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma) "
+    r"Saving Throw: DC (?P<dc>\d+)",
+)
+_FIRST_FAILURE_COND_RE = re.compile(
+    r"First Failure:?\s+The target has the (?P<condition>"
+    + _CONDITION_ALT + r") condition",
+)
+_REPEAT_TURN_END_RE = re.compile(
+    r"repeats the save at the end of its next turn if it is still (?P<still>"
+    + _CONDITION_ALT + r")",
+    re.IGNORECASE,
+)
+_SECOND_FAILURE_COND_RE = re.compile(
+    r"(?:Second Failure|Subsequent Failures):?\s+The target has the (?P<condition>"
+    + _CONDITION_ALT + r") condition"
+    r"(?:,?\s+instead of the (?P<instead>" + _CONDITION_ALT + r") condition)?"
+    r"(?:,?\s+for (?P<duration>\d+\s+(?:hour|minute|day)s?))?",
+    re.IGNORECASE,
+)
+_HP_MAX_CLAUSE_RE = re.compile(
+    r"Hit Point maximum decreases by \d+ \((?P<dice>\d+d\d+)\)", re.IGNORECASE,
+)
+_NO_MAX_HP_RECOVERY_RE = re.compile(
+    r"(?:doesn't return to normal when finishing a Long Rest|"
+    r"doesn't return to normal until the Poisoned condition ends)",
+    re.IGNORECASE,
+)
+_SAVE_ENDS_POISONED_RE = re.compile(
+    r"(?:ending the effect on itself on a success|"
+    r"Success: The Poisoned condition ends)",
+    re.IGNORECASE,
+)
+_DAILY_REPEAT_RE = re.compile(
+    r"(?:repeats the save every 24 hours that elapse|"
+    r"Whenever the Poisoned target finishes a Long Rest)",
+    re.IGNORECASE,
+)
+_LONG_REST_DISEASE_RE = re.compile(
+    r"Whenever the (?P<cond>Poisoned) target finishes a Long Rest.*?"
+    r"Saving Throw: DC (?P<dc>\d+).*?"
+    r"Hit Point maximum decreases by \d+ \((?P<dice>\d+d\d+)\)",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def _parse_failure_chain_item(desc: str) -> tuple[dict, dict] | None:
+    """S0-MM20：First/Second/Subsequent Failure 或疾病段的 v2 条件项。
+
+    返回值是 ``(item, save)``；``item`` 是可直接作存活动作结果行 / 攻击
+    rider 的 v2 条件项（调用方决定是否加 `gate`），``save`` 是原文的豁免
+    能力与 DC。认不出完整形状返回 ``None``——宁留缺口，不半解析。
+    """
+
+    head = _FAILURE_SAVE_HEAD_RE.search(desc)
+    if head is None:
+        return None
+    ability = _ABILITIES[head.group("ability").lower()]
+    dc = int(head.group("dc"))
+    save = {"ability": ability, "dc": dc}
+    first = _FIRST_FAILURE_COND_RE.search(desc)
+    second = _SECOND_FAILURE_COND_RE.search(desc)
+    if first is not None and second is not None:
+        first_code = first.group("condition").lower()
+        if str(second.group("instead") or "").lower() != first_code:
+            return None
+        if _REPEAT_TURN_END_RE.search(desc) is None:
+            return None
+        written = str(second.group("duration") or "").strip().lower()
+        upgraded_duration = written.replace(" ", "_") if written else "until_removed"
+        item = {
+            "condition": {"code": first_code},
+            "lifetime": {"duration": "until_removed"},
+            "upkeep": {
+                "repeat_save": ability,
+                "repeat_fail": [{
+                    "condition": {"code": second.group("condition").lower()},
+                    "lifetime": {"duration": upgraded_duration},
+                }],
+            },
+        }
+        return item, save
+    if first is not None and first.group("condition").lower() == "poisoned":
+        if _DAILY_REPEAT_RE.search(desc) is not None:
+            drain = _HP_MAX_CLAUSE_RE.search(desc)
+            if drain is None:
+                return None
+            affliction: dict = {"save": save, "hp_max_drain": drain.group("dice")}
+            if _SAVE_ENDS_POISONED_RE.search(desc) is not None:
+                affliction["on_success"] = "remove_condition"
+            if _NO_MAX_HP_RECOVERY_RE.search(desc) is not None:
+                affliction["blocks_max_hp_recovery"] = True
+            return {
+                "condition": {
+                    "code": "poisoned",
+                    "meta": {"affliction": affliction},
+                },
+                "lifetime": {"duration": "until_removed"},
+            }, save
+    disease = _LONG_REST_DISEASE_RE.search(desc)
+    if disease is not None:
+        rest_dc = int(disease.group("dc"))
+        affliction = {
+            "save": {"ability": ability, "dc": rest_dc},
+            "hp_max_drain": disease.group("dice"),
+            "on_success": "remove_condition",
+        }
+        if _NO_MAX_HP_RECOVERY_RE.search(desc) is not None:
+            affliction["blocks_max_hp_recovery"] = True
+        return {
+            "condition": {"code": "poisoned", "meta": {"affliction": affliction}},
+            "lifetime": {"duration": "until_removed"},
+        }, {"ability": ability, "dc": rest_dc}
+    return None
+
+
+def _affliction_covers_state_clause(riders: list[dict]) -> bool:
+    """S0-MM20：疾病 meta 已落地时，`While Poisoned …` 不是未认领从句。"""
+
+    for rider in riders:
+        meta = rider.get("meta")
+        if isinstance(meta, dict) and isinstance(meta.get("affliction"), dict):
+            return True
+        condition = rider.get("condition")
+        if not isinstance(condition, dict):
+            continue
+        meta = condition.get("meta")
+        if isinstance(meta, dict) and isinstance(meta.get("affliction"), dict):
+            return True
+    return False
+
+
+def _condition_item_to_rider(item: dict, save: dict, *, initial_save: bool) -> dict:
+    """S0-MM20：把失败链的 v2 条件项压回攻击 rider 方言。
+
+    攻击子树不在 manifest 的 ``delegated_subtrees`` 里，bundle 装载器会拒绝
+    ``code`` 键；目录因此沿用旧 rider 形状，由 ``effect_legacy`` 在消费端
+    翻回 v2（``repeat_save`` / ``repeat_fail`` / ``meta``）。
+    """
+
+    condition = item["condition"]
+    rider: dict = {"kind": "condition", "condition": condition["code"]}
+    meta = condition.get("meta")
+    if isinstance(meta, dict) and meta:
+        rider["meta"] = meta
+    if initial_save:
+        rider["save"] = dict(save)
+    lifetime = item.get("lifetime")
+    if isinstance(lifetime, dict) and lifetime.get("duration"):
+        rider["duration"] = str(lifetime["duration"])
+    upkeep = item.get("upkeep")
+    if isinstance(upkeep, dict):
+        if upkeep.get("repeat_save"):
+            rider["repeat_save"] = upkeep["repeat_save"]
+        upgraded: list[dict] = []
+        for row in upkeep.get("repeat_fail") or []:
+            if not isinstance(row, dict) or not isinstance(row.get("condition"), dict):
+                continue
+            entry: dict = {"condition": row["condition"]["code"]}
+            row_lifetime = row.get("lifetime")
+            if isinstance(row_lifetime, dict) and row_lifetime.get("duration"):
+                entry["duration"] = row_lifetime["duration"]
+            upgraded.append(entry)
+        if upgraded:
+            rider["repeat_fail"] = upgraded
+    return rider
 
 
 def _grapple_link_riders(desc: str) -> list[dict]:
@@ -642,10 +813,16 @@ def parse_riders(desc: str) -> list[dict]:
         # "isn't an Undead or elf" 是"对谁生效"的生物类型前提，本片没有这个
         # 谓词；不解析比默默对所有目标生效安全。
         return riders
-    if "Failure by 5 or More" in desc or "Second Failure" in desc:
-        # 分档失败（差 5 点以上 / 第二次失败）需要"差多少"这个事实，当前
-        # 没有。整条不解析，避免把两阶段效果压成一段。
+    if "Failure by 5 or More" in desc:
+        # 差 5 点以上的分档需要“差多少”这个事实，当前没有；整条不解析。
         return riders
+    chain = _parse_failure_chain_item(desc)
+    if chain is not None:
+        item, save = chain
+        return [_condition_item_to_rider(
+            item, save,
+            initial_save=_FIRST_FAILURE_COND_RE.search(desc) is not None,
+        )]
     gated = _RIDER_SIZE_GATE_RE.search(desc)
     if gated is not None:
         condition = gated.group("condition").lower()
@@ -666,9 +843,16 @@ def parse_riders(desc: str) -> list[dict]:
         return _with_grapple_links(riders, desc)
     saved = _RIDER_SAVE_RE.search(desc)
     if saved is not None:
-        rider: dict = {"kind": "condition", "condition": saved.group("condition").lower(),
+        escape = saved.group("escape")
+        condition = saved.group("condition").lower()
+        rider: dict = {"kind": "condition", "condition": condition,
                        "save": {"ability": _ABILITIES[saved.group("ability").lower()],
                                 "dc": int(saved.group("dc"))}}
+        if condition == "grappled" and escape:
+            # 引擎只允许 `kind:"grapple"` 携带 escape_dc（见 `_validate_rider`）。
+            rider["kind"] = "grapple"
+            rider.pop("condition")
+            rider["escape_dc"] = int(escape)
         duration = rider_duration(saved.group("when") or "", saved.group("owner") or "")
         if duration is None:
             return riders
@@ -1705,19 +1889,63 @@ def parse_save_action(action: dict) -> dict | None:
             "kind": "save_action",
             **breath,
         }
+    # S0-MM20：只有条件、没有伤害的两阶段失败（Petrifying Gaze / Breath）。
+    # 首段 Restrained 走 v2 `upkeep.repeat_save/repeat_fail`，第二段替换为
+    # Petrified；豁免 DC 由动作自身记录。
+    chain = _parse_failure_chain_item(text)
+    if (
+        chain is not None and "upkeep" in chain[0]
+        and "Attack Roll:" not in text
+    ):
+        item, save = chain
+        item = {key: value for key, value in item.items() if key != "gate"}
+        action_row: dict = {
+            "id": "save-0",
+            "name": str(action.get("name") or "Save action"),
+            "kind": "save_action",
+            "ability": save["ability"],
+            "dc": int(save["dc"]),
+            "on_fail": [item],
+        }
+        area = parse_save_area(text)
+        if area is not None:
+            action_row["area"] = area
+        marker = text.find("First Failure")
+        target_sentence = text[:marker] if marker >= 0 else text
+        sized = _SAVE_TARGET_SIZE_RE.search(target_sentence)
+        if sized is not None:
+            action_row["max_target_size"] = sized.group("size").lower()
+        ranged = _SAVE_TARGET_RANGE_RE.search(target_sentence)
+        if ranged is not None:
+            action_row["range_ft"] = int(ranged.group("range"))
+        if _SAVE_TARGET_SIGHT_RE.search(target_sentence):
+            action_row["requires_sight"] = True
+        _attach_save_action_usage(action, text, action_row)
+        return action_row
     head = _SAVE_ACTION_RE.search(text)
     if head is None:
         return None
     # 目标已经被某个状态占住才轮得到这条动作（"one creature … that has the
-    # Prone condition" / "Grappled by the behir"）。前提既不能在意图里声明、
-    # 也不在结算前验，所以整条不解析——把 Elephant 的 Trample 或 Swallow
-    # 当成"打谁都可以"比不导入更糟。只看目标句（到 Failure: 为止）：动作
-    # 正文后半的"it can have only one creature Grappled by this action" 是
-    # 容量声明，不是选谁的前提。
+    # Prone condition" / "Grappled by the behir"）。S0-MM21 起只放行单条件
+    # "that has the X condition"（写进 `requires_target_conditions`，由选谁
+    # 的校验与可用性过滤强制执行）；其余前提（"that is …"、Grappled by、
+    # 多个条件）仍整条不解析——把 Elephant 的 Trample 或 Swallow 当成"打谁都
+    # 可以"比不导入更糟。只看目标句（到 Failure: 为止）：动作正文后半的
+    # "it can have only one creature Grappled by this action" 是容量声明，
+    # 不是选谁的前提。
     scope_end = text.find("Failure:")
     target_scope = text[head.start():scope_end] if scope_end >= 0 else text
-    if _SAVE_TARGET_PRECONDITION_RE.search(target_scope):
-        return None
+    required_conditions: list[str] | None = None
+    precondition = _SAVE_TARGET_PRECONDITION_RE.search(target_scope)
+    if precondition is not None:
+        condition_match = _SAVE_TARGET_CONDITION_RE.search(target_scope)
+        if (
+            condition_match is None
+            or precondition.group(0) != condition_match.group(0)
+            or len(re.findall(r"\bcondition\b", target_scope)) != 1
+        ):
+            return None
+        required_conditions = [condition_match.group("condition").lower()]
     if text.count("Saving Throw:") > 1 or any(
         word in text for word in ("repeats the save", "Failure by", "Second Failure")
     ):
@@ -1727,8 +1955,14 @@ def parse_save_action(action: dict) -> dict | None:
     if failure < 0:
         return None
     fail_rows = _SAVE_ROLL_RE.findall(text[failure:])
+    if not fail_rows:
+        # S0-MM21：失败只施加条件、没有伤害（"Failure: The target has the
+        # Charmed condition until …"）。成功句里若有别的效果（Moan 的 24h
+        # 免疫）不猜，整条留给缺口账本。
+        return _condition_only_save_action(
+            action, text, head, target_scope, required_conditions,
+        )
     if len(fail_rows) != 1:
-        # 0 条表示"失败只施加条件"（本片用条件 rider 表达，不是这里）；
         # 多条表示一次豁免打两种伤害，当前契约只收一条 outcome 的骰子。
         return None
     flat, count, sides, bonus, kind = fail_rows[0]
@@ -1753,6 +1987,8 @@ def parse_save_action(action: dict) -> dict | None:
         action_row["range_ft"] = int(ranged.group("range"))
     if _SAVE_TARGET_SIGHT_RE.search(target_sentence):
         action_row["requires_sight"] = True
+    if required_conditions:
+        action_row["requires_target_conditions"] = required_conditions
     # 失败句里若还施加了条件，它必须真的进结果行——只记进缺口账本不算落地。
     extra_rows = _save_action_condition_rows(text)
     if extra_rows:
@@ -1778,27 +2014,79 @@ def parse_save_action(action: dict) -> dict | None:
             else:
                 pool = {"dice": fail_formula, "type": kind.lower(), "half": True}
             action_row["on_success"] = [{"damage": [pool]}]
-    # feed 的结构化字段才是权威：``RECHARGE_ON_ROLL`` 5 就是"掷出 5-6 恢复"。
-    # 描述文本里的 "(Recharge 5-6)" 只是同一件事的另一种写法。
+    _attach_save_action_usage(action, text, action_row)
+    return action_row
+
+
+def _condition_only_save_action(
+    action: dict, text: str, head: re.Match[str], target_scope: str,
+    required_conditions: list[str] | None,
+) -> dict | None:
+    """S0-MM21: a save action whose failure only applies conditions.
+
+    The engine has accepted condition-only outcome rows since S0-EFFECT1 P3;
+    this branch only lets the importer reach that shape.  A ``Success:`` clause
+    is not modelled here (Moan's "immune for the next 24 hours" needs an
+    action-immunity state the engine does not have), so such actions stay gaps.
+    """
+
+    if "Success:" in text:
+        return None
+    # 只收"整句就是这一条条件 rider"的失败句；后面还有从句（Web 的 "until the
+    # web is destroyed (AC 10; HP 5; …)"、Fetid Cloud 的 "While Poisoned …"）
+    # 时整条不解析——半条原文比没有更糟，这些仍由缺口账本记账。
+    failure_text = text[text.find("Failure:"):].strip()
+    if _CONDITION_ONLY_FAILURE_RE.fullmatch(failure_text) is None:
+        return None
+    rows = _save_action_condition_rows(text)
+    if not rows:
+        return None
+    action_row: dict = {
+        "id": "save-0",
+        "name": str(action.get("name") or "Save action"),
+        "kind": "save_action",
+        "ability": _ABILITIES[head.group("ability").lower()],
+        "dc": int(head.group("dc")),
+        "on_fail": rows,
+    }
+    area = parse_save_area(text)
+    if area is not None:
+        action_row["area"] = area
+    sized = _SAVE_TARGET_SIZE_RE.search(target_scope)
+    if sized is not None:
+        action_row["max_target_size"] = sized.group("size").lower()
+    ranged = _SAVE_TARGET_RANGE_RE.search(target_scope)
+    if ranged is not None:
+        action_row["range_ft"] = int(ranged.group("range"))
+    if _SAVE_TARGET_SIGHT_RE.search(target_scope):
+        action_row["requires_sight"] = True
+    if required_conditions:
+        action_row["requires_target_conditions"] = required_conditions
+    _attach_save_action_usage(action, text, action_row)
+    return action_row
+
+
+def _attach_save_action_usage(action: dict, text: str, row: dict) -> None:
+    """Attach Recharge / per-day usage to one parsed save action."""
+
     structured = action.get("usage_limits")
     if isinstance(structured, dict) and structured.get("type"):
-        kind_of_limit = str(structured["type"])
+        kind = str(structured["type"])
         param = int(structured.get("param") or 0)
-        if kind_of_limit in {"RECHARGE_ON_ROLL", "RECHARGE"} and param:
-            action_row["usage_limits"] = {"recharge": {"from": param, "to": 6}}
-            return action_row
-        if kind_of_limit == "PER_DAY" and param:
-            action_row["usage_limits"] = {"per_day": param}
-            return action_row
+        if kind in {"RECHARGE_ON_ROLL", "RECHARGE"} and param:
+            row["usage_limits"] = {"recharge": {"from": param, "to": 6}}
+            return
+        if kind == "PER_DAY" and param:
+            row["usage_limits"] = {"per_day": param}
+            return
     usage = _USAGE_RE.search(text)
     per_day = _USAGE_PER_DAY_RE.search(text)
     if usage is not None:
         start = int(usage.group("from"))
         end = int(usage.group("to") or 6)
-        action_row["usage_limits"] = {"recharge": {"from": start, "to": max(start, end)}}
+        row["usage_limits"] = {"recharge": {"from": start, "to": max(start, end)}}
     elif per_day is not None:
-        action_row["usage_limits"] = {"per_day": int(per_day.group("count"))}
-    return action_row
+        row["usage_limits"] = {"per_day": int(per_day.group("count"))}
 
 
 _SPELLCASTING_ABILITY_RE = re.compile(
@@ -2084,6 +2372,7 @@ def map_actions(
     move_actions: list[dict] = []
     convert_actions: list[dict] = []
     swallow_actions: list[dict] = []
+    teleport_actions: list[dict] = []
     primary_spellcasting = next(
         (
             parsed
@@ -2121,6 +2410,12 @@ def map_actions(
                 swallow_actions.append(parsed_swallow)
                 by_index[index] = parsed_swallow
                 continue
+        teleport_action = parse_teleport_action(action)
+        if teleport_action is not None:
+            teleport_action["id"] = f"teleport-{len(teleport_actions)}"
+            teleport_actions.append(teleport_action)
+            by_index[index] = teleport_action
+            continue
         if action_type == "BONUS_ACTION":
             # 形态优先：Shape-Shift 的正文里没有豁免，不会被误判成存档动作，
             # 但把顺序写死能让"两种都像"的情况有唯一答案。
@@ -3203,7 +3498,10 @@ def _save_action_condition_rows(desc: str) -> list[dict]:
     """
 
     rows: list[dict] = []
-    for rider in parse_riders(desc[desc.find("Failure:"):] if "Failure:" in desc else desc):
+    # 传整段而不是从 Failure: 切片：S0-MM21 起 `_RIDER_SAVE_RE` 需要看到
+    # "Saving Throw: DC …" 才能认出无伤害的条件句（Quick Grapple / Captain's
+    # Charm）；切片会把它挡在正则之外。
+    for rider in parse_riders(desc):
         kind = str(rider.get("kind") or "")
         if kind == "prone":
             code = "prone"
@@ -3232,6 +3530,12 @@ def _claimed_rider_gap(name: str, desc: str, riders: list[dict], *, exclude: int
     """
 
     body = desc[exclude:]
+    # S0-MM21：目标前提句 "one creature … that has the Prone condition" 是"选谁"
+    # 的门槛（已写进 `requires_target_conditions`），不是失败后施加的效果；先从
+    # 文本里摘掉它，否则会被 `_NO_STATED_DURATION` 误判成无期限 rider。
+    precondition = _SAVE_TARGET_CONDITION_RE.search(body)
+    if precondition is not None:
+        body = body[:precondition.start()] + body[precondition.end():]
     if _ATTACH_START_RE.search(body) or re.search(
         r"\battaches to (?:the target|it)\b", body, re.IGNORECASE,
     ):
@@ -3245,7 +3549,12 @@ def _claimed_rider_gap(name: str, desc: str, riders: list[dict], *, exclude: int
     # GAP-105：otyugh 这类"Whenever the Poisoned target finishes a Long Rest…"
     # 的疾病段仍然是未建模的后续效果：无期限条件本身已能表达，但不能因此把
     # 整段疾病当作已兑现——它照样是一条缺口，只是名义不再是"缺期限"。
-    if re.search(r"Whenever the \w+ target finishes a (?:Long|Short) Rest", body):
+    # S0-MM20：疾病段落成 `meta.affliction` 之后才算兑现。
+    affliction_covered = _affliction_covers_state_clause(riders)
+    if (
+        not affliction_covered
+        and re.search(r"Whenever the \w+ target finishes a (?:Long|Short) Rest", body)
+    ):
         return f"{name} (disease effect)"
     # 复合状态：抓到了 Grappled 的 rider 不代表后面那句 "While Grappled ..."
     # 也跟着落地了。没有 until_grapple_ends 行就仍是缺口（tarrasque 的 Bite
@@ -3260,7 +3569,7 @@ def _claimed_rider_gap(name: str, desc: str, riders: list[dict], *, exclude: int
         return f"{name} (rider)"
     if not _has_engine_fallbacks(riders) and _NO_STATED_DURATION.search(body):
         return f"{name} (condition without a stated duration)"
-    if _CLAIMS_STATE_DEPENDENT.search(body):
+    if not affliction_covered and _CLAIMS_STATE_DEPENDENT.search(body):
         return f"{name} (rider)"
     if _has_engine_fallbacks(riders):
         return ""
@@ -3375,6 +3684,21 @@ def proficiency_bonus_for_cr(record: dict) -> int:
 _SAVE_TARGET_PRECONDITION_RE = re.compile(
     r"one (?:[A-Za-z]+ or smaller )?creature[^.]*?"
     r"(?:that has the \w+ condition|that is \w+|Grappled by\b)",
+    re.IGNORECASE,
+)
+#: S0-MM21：放行的前提形状——单条件 "that has the X condition"（Trample 的
+#: Prone）。其它前提（"that is …"、Grappled by、多条件）仍由上面那条拒绝。
+_SAVE_TARGET_CONDITION_RE = re.compile(
+    r"one (?:[A-Za-z]+ or smaller )?creature[^.]*?"
+    r"that has the (?P<condition>[A-Za-z]+) condition",
+    re.IGNORECASE,
+)
+#: S0-MM21：无伤害存活动作的失败句必须是"整句只有这条条件"（含可选挣脱 DC
+#: 与"到某方下回合起/止"）。多一句从句就留给缺口账本，不半解析。
+_CONDITION_ONLY_FAILURE_RE = re.compile(
+    r"Failure: The target has the (?:" + _CONDITION_ALT + r") condition"
+    r"(?: \(escape DC \d+\))?"
+    r"(?: until the (?:start|end) of (?:its|the [A-Za-z' -]+?'s) next turn)?\.?",
     re.IGNORECASE,
 )
 
@@ -3507,7 +3831,7 @@ def parse_shape_shift(action: dict, own_size: str = "") -> dict | None:
 
 
 _MOVE_GRANT_RE = re.compile(
-    r"(?:moves?|jumps?) up to (?:(?P<half>half )?its "
+    r"(?:moves?|jumps?|swims?) up to (?:(?P<half>half )?its "
     r"(?P<kind>speed|swim speed|fly speed|climb speed)|(?P<feet>\d+) feet)",
     re.IGNORECASE,
 )
@@ -3522,8 +3846,8 @@ _ONLY_FORM_RE = re.compile(r"\((?P<forms>[A-Z][a-z]+(?: or [A-Z][a-z]+)*) Form O
 _CONVERT_SENTENCE_RE = re.compile(
     r"^(?:the [a-z' -]+?\s)?takes the "
     r"(?P<verbs>(?:dash|dodge|disengage|hide)"
-    r"(?:(?:,\s*(?:or\s+)?|\s+or\s+)(?:dash|dodge|disengage|hide))*)"
-    r" action\.?$",
+    r"(?:(?:,\s*(?:or\s+)?|\s+or\s+|\s+and\s+)(?:dash|dodge|disengage|hide))*)"
+    r" actions?\.?$",
     re.IGNORECASE,
 )
 _CONVERT_VERB_RE = re.compile(r"\b(dash|dodge|disengage|hide)\b", re.IGNORECASE)
@@ -3532,12 +3856,13 @@ _CONVERT_VERB_RE = re.compile(r"\b(dash|dodge|disengage|hide)\b", re.IGNORECASE)
 def parse_convert_action(action: dict) -> dict | None:
     """"The goblin takes the Disengage or Hide action." —— 一个成本声明。
 
-    只认**整句**：正文必须就是这么一句。多一个从句（前提、附带效果、第二个动作、
-    次数/充能/形态限制）就整条不解析——半条原文比没有更糟，这条规则在 Trampling Charge
-    上已经付过学费。
+    只认**整句**：正文必须就是这么一句。多一个从句（前提、附带效果、形态限制）
+    就整条不解析——半条原文比没有更糟，这条规则在 Trampling Charge 上已经付过
+    学费。S0-MM21 起带结构化 ``usage_limits``（Hasten 的 Recharge 5-6）可解析，
+    限制写进动作行、由引擎的动作使用账管；无结构化的限制仍整条拒。
     """
 
-    if action.get("usage_limits") or _ONLY_FORM_RE.search(str(action.get("name") or "")):
+    if _ONLY_FORM_RE.search(str(action.get("name") or "")):
         return None
     text = " ".join(str(action.get("desc") or "").split())
     match = _CONVERT_SENTENCE_RE.fullmatch(text)
@@ -3550,13 +3875,66 @@ def parse_convert_action(action: dict) -> dict | None:
             verbs.append(normalized)
     if not verbs:
         return None
-    return {
+    row = {
         "id": "convert-0",
         "name": str(action.get("name") or "Convert"),
         "kind": "convert_action",
         "cost": "bonus_action",
         "grants": verbs,
     }
+    if action.get("usage_limits"):
+        # S0-MM21：Hasten 印着 (Recharge 5-6)。只接受结构化限制；读不出就
+        # 整条不解析，不把限制静默丢掉。引擎侧 convert_action 已有 usage_limits。
+        _attach_save_action_usage(action, text, row)
+        if "usage_limits" not in row:
+            return None
+    return row
+
+
+_TELEPORT_SELF_RE = re.compile(
+    r"^The (?P<who>[a-z' -]+?) teleports up to (?P<feet>\d+) feet to an "
+    r"unoccupied space (?:it|the (?P=who)) can see\.$",
+    re.IGNORECASE,
+)
+_TELEPORT_ALLY_RE = re.compile(
+    r"^The (?P<who>[a-z' -]+?) teleports itself or a willing [a-z]+ within "
+    r"(?P<within>\d+) feet of itself up to (?P<feet>\d+) feet to an "
+    r"unoccupied space (?:it|the (?P=who)) can see\.$",
+    re.IGNORECASE,
+)
+
+
+def parse_teleport_action(action: dict) -> dict | None:
+    """S0-MM22：``teleports up to N feet to an unoccupied space it can see``。
+
+    只认整句：位移目标（树、位面）与附带伤害的传奇传送都不匹配。Balor 的
+    「自身或 10 尺内一个自愿生物」写成可选 ``willing_ally_within_ft``。
+    """
+
+    text = " ".join(str(action.get("desc") or "").split())
+    match = _TELEPORT_SELF_RE.fullmatch(text) or _TELEPORT_ALLY_RE.fullmatch(text)
+    if match is None:
+        return None
+    row: dict = {
+        "id": "teleport-0",
+        "name": str(action.get("name") or "Teleport"),
+        "kind": "teleport",
+        "distance": {"kind": "fixed", "feet": int(match.group("feet"))},
+        # 两句正则都要求原文印着 "space it can see"：落点可见是规则前提，
+        # 引擎侧按这个声明校 blinded 与棋盘视线。
+        "requires_sight": True,
+    }
+    if str(action.get("action_type") or "ACTION").upper() == "BONUS_ACTION":
+        row["cost"] = "bonus_action"
+    within = match.groupdict().get("within")
+    if within:
+        row["willing_ally_within_ft"] = int(within)
+    if action.get("usage_limits"):
+        # 只接受结构化限制（Recharge / Per Day）；读不出就整条不解析。
+        _attach_save_action_usage(action, text, row)
+        if "usage_limits" not in row:
+            return None
+    return row
 
 
 def parse_move_grant(action: dict) -> dict | None:
@@ -3755,6 +4133,8 @@ def unmapped(record: dict) -> list[str]:
                     continue
                 if parse_convert_action(action) is not None:
                     continue
+                if parse_teleport_action(action) is not None:
+                    continue
                 if not bonus_action_maps_to_save(action):
                     dropped.append(f"{name} (Bonus Action: {_bonus_action_shape(desc)})")
                     continue
@@ -3782,6 +4162,8 @@ def unmapped(record: dict) -> list[str]:
             if parse_spellcasting_action(action) is not None:
                 continue
         if parse_named_spellcasting_action(action, primary_spellcasting) is not None:
+            continue
+        if parse_teleport_action(action) is not None:
             continue
         if kind == "ACTION" and name in mapped:
             gap = _claimed_rider_gap(name, desc, list(mapped[name].get("riders") or []))
