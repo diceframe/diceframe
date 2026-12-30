@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""CLI entry point for the local author content-pack toolchain (df_content, T1–T2).
+"""CLI entry point for the local author content-pack toolchain (df_content, T1–T3).
 
 Usage:
     python scripts/df_content.py describe-schema
-    python scripts/df_content.py scaffold --work-dir <dir> [--overwrite]
+    python scripts/df_content.py scaffold [<plan.json>] --work-dir <dir> [--overwrite]
     python scripts/df_content.py plan-check <plan.json> [--plugin-dir <dir> ...]
-    python scripts/df_content.py build <plan.json> --work-dir <dir> [--plugin-dir <dir> ...]
+    python scripts/df_content.py build <plan.json> --work-dir <dir> [--source-dir <crate>] [--plugin-dir <dir> ...]
     python scripts/df_content.py doctor <plan.json> --work-dir <dir> [--license-file LICENSE] [--fix] [--plugin-dir <dir> ...]
+    python scripts/df_content.py smoke <plan.json> --work-dir <dir> [--plugin-dir <dir> ...]
     python scripts/df_content.py package <plan.json> --work-dir <dir> [--output out.dfplugin] [--overwrite]
 """
 from __future__ import annotations
@@ -75,7 +76,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
     sub.add_parser("describe-schema", help="Print the Plan JSON Schema as JSON.")
 
-    scaffold = sub.add_parser("scaffold", help="Create a starter workspace whose Plan passes plan-check.")
+    scaffold = sub.add_parser("scaffold", help="Create a starter workspace (optionally from an explicit Plan JSON).")
+    scaffold.add_argument("plan", type=Path, nargs="?", default=None, help="Optional Plan JSON used as the scaffold Plan (enables mechanics-src scaffold).")
     scaffold.add_argument("--work-dir", type=Path, required=True, help="Existing or new workspace directory (must not be a symlink).")
     scaffold.add_argument("--overwrite", action="store_true", help="Explicitly overwrite an existing content.plan.json.")
 
@@ -94,6 +96,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         if name == "doctor":
             p.add_argument("--license-file", type=Path, default=None, help="Author-supplied LICENSE file copied verbatim (default: LICENSE next to Plan if present).")
             p.add_argument("--fix", action="store_true", help="Apply only explicit allowlisted normalizations to Plan and re-run doctor.")
+        if name == "build":
+            p.add_argument("--source-dir", type=Path, default=None, help="Explicit Rust guest source dir containing src/lib.rs (default: <work-dir>/mechanics-src).")
+
+    sm = sub.add_parser("smoke", help="Run isolated build and sandbox/game smoke (mechanics) or doctor smoke and write smoke_report.json.")
+    sm.add_argument("plan", type=Path, help="Path to content.plan.json.")
+    sm.add_argument("--work-dir", type=Path, required=True, help="Workspace directory.")
+    sm.add_argument("--plugin-dir", type=Path, action="append", default=[], help="Local source pack directory for cross-package Patch targets (repeatable).")
 
     pkg = sub.add_parser("package", help="Package a doctor-verified build directory into .dfplugin (refuses stale builds).")
     pkg.add_argument("plan", type=Path, help="Path to content.plan.json (same Plan that passed doctor).")
@@ -114,8 +123,14 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "scaffold":
         from tools.df_content.generate import scaffold_workspace
 
+        scaffold_plan = None
+        if args.plan is not None:
+            scaffold_plan, p_err = _load_plan_file(args.plan)
+            if scaffold_plan is None:
+                _print_json(p_err or {"ok": False, "error_code": "plan_file_invalid"})
+                return 2
         try:
-            report = scaffold_workspace(args.work_dir, overwrite=args.overwrite)
+            report = scaffold_workspace(args.work_dir, overwrite=args.overwrite, plan=scaffold_plan)
         except FileExistsError as exc:
             _print_json({"ok": False, "error_code": "workspace_exists", "error": str(exc)})
             return 2
@@ -137,12 +152,40 @@ def main(argv: list[str] | None = None) -> int:
     plugin_dirs = tuple(Path(p) for p in (getattr(args, "plugin_dir", None) or []))
     if args.command == "plan-check":
         from tools.df_content.plan_check import check_plan
+        from tools.df_content.plan_schema import check_plan_shape
 
-        report = check_plan(plan, extra_plugin_dirs=plugin_dirs)
+        if plan.get("mechanics") and not check_plan_shape(plan):
+            from tools.df_content.guest_build import compile_mechanics
+
+            comp = compile_mechanics(plan, None)
+            if not comp.get("ok"):
+                report = {"ok": False, "errors": comp.get("errors") or [], "warnings": comp.get("warnings") or []}
+            else:
+                report = check_plan(plan, extra_plugin_dirs=plugin_dirs, extra_files={str(comp["entry"]): comp["wasm_bytes"]})
+                report["warnings"] = list(report.get("warnings") or []) + list(comp.get("warnings") or [])
+                report["mechanics_build"] = {k: v for k, v in comp.items() if k not in ("wasm_bytes", "warnings", "errors")}
+        else:
+            report = check_plan(plan, extra_plugin_dirs=plugin_dirs)
     elif args.command == "build":
         from tools.df_content.generate import build_package
 
-        report = build_package(plan, args.work_dir, extra_plugin_dirs=plugin_dirs)
+        report = build_package(plan, args.work_dir, extra_plugin_dirs=plugin_dirs, source_dir=args.source_dir)
+    elif args.command == "smoke":
+        from tools.df_content.doctor import run_doctor
+        from tools.df_content.generate import build_package
+        from tools.df_content.guest_build import run_mechanics_smoke
+        from tools.df_content.package import write_json_atomic
+
+        b = build_package(plan, args.work_dir, extra_plugin_dirs=plugin_dirs)
+        if not b.get("ok"):
+            report = {"ok": False, "stage": "build", "errors": b.get("errors") or []}
+        elif plan.get("mechanics"):
+            sm = run_mechanics_smoke(plan, Path(str(b["package_dir"])))
+            report = {"ok": bool(sm.get("ok")), "package_dir": str(b["package_dir"]), "smoke": sm, "errors": sm.get("errors") or []}
+        else:
+            d = run_doctor(plan, args.work_dir, extra_plugin_dirs=plugin_dirs)
+            report = {"ok": bool(d.get("ok")), "smoke": d.get("smoke"), "errors": d.get("errors") or []}
+        write_json_atomic(args.work_dir / "smoke_report.json", report)
     elif args.command == "doctor":
         from tools.df_content.doctor import run_doctor
 

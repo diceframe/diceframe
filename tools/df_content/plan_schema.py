@@ -25,12 +25,14 @@ LORE_TIERS = frozenset({"core", "background", "archived"})
 LORE_MATCH_MODES = frozenset({"any", "all", "not_any", "not_all"})
 LORE_TYPES = frozenset({"other", "npc", "item", "spell", "class"})
 
+from tools.df_content.guest_template import MECHANICS_PLAN_JSON_SCHEMA, check_mechanics_shape
+
 PLAN_TOP_KEYS = frozenset({
     "schema_version", "plugin", "ruleset", "requires_plugins",
-    "entries", "patches", "custom_kinds", "lorebooks", "views", "view_locales",
+    "entries", "patches", "custom_kinds", "lorebooks", "views", "view_locales", "mechanics",
 })
-# Later slices add these explicitly; naming them gives a precise error code.
-FUTURE_SLICE_TOP_KEYS = {"mechanics": "T3"}
+# Reserved for future slices not yet enabled (currently none after T3).
+FUTURE_SLICE_TOP_KEYS: dict[str, str] = {}
 PLUGIN_KEYS = frozenset({
     "id", "name", "version", "license", "description", "license_url",
     "source_note", "default_locale", "supported_locales", "min_app_version",
@@ -141,6 +143,8 @@ def check_plan_shape(plan: Any, *, default_runtime_id: str = "core:dnd2024") -> 
     errors.extend(_check_lorebooks(plan.get("lorebooks", [])))
     errors.extend(_check_patches(plan.get("patches", [])))
     errors.extend(_check_views(plan.get("views", []), plan.get("view_locales")))
+    if "mechanics" in plan:
+        errors.extend(check_mechanics_shape(plan["mechanics"]))
     return errors
 
 
@@ -432,7 +436,7 @@ _PLAN_RECORD_SCHEMA = {
 
 PLAN_JSON_SCHEMA: dict[str, Any] = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "title": "DiceFrame content pack author Plan (T1)", "type": "object",
+    "title": "DiceFrame content pack author Plan (T1-T3)", "type": "object",
     "additionalProperties": False, "required": ["schema_version", "plugin"],
     "properties": { "schema_version": {"const": 1},
         "plugin": { "type": "object", "additionalProperties": False,
@@ -481,5 +485,6 @@ PLAN_JSON_SCHEMA: dict[str, Any] = {
         "custom_kinds": {"type": "array", "items": {"type": "object"}},
         "lorebooks": {"type": "array", "items": {"type": "object"}},
         "views": {"type": "array", "items": {"type": "object"}}, "view_locales": {"type": "object"},
+        "mechanics": MECHANICS_PLAN_JSON_SCHEMA,
     },
 }

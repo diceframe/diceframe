@@ -34,6 +34,8 @@ files = [
     "scripts/validate_tactical_maps.py",
     "tools/df_content/doctor.py",
     "tools/df_content/generate.py",
+    "tools/df_content/guest_build.py",
+    "tools/df_content/guest_template.py",
     "tools/df_content/package.py",
     "tools/df_content/plan_check.py",
     "tools/df_content/plan_schema.py",
