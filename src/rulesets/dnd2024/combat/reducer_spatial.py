@@ -9,6 +9,7 @@ from src.rulesets.events import EventBatchError
 
 from . import spatial
 from .grapple_ledger import DEFAULT_GRAPPLE_RANGE_FT
+from .move_requirements import record_move
 from .primitives import SURFACE_CONTACTS
 from .reducer_common import EventHandler, ReduceContext
 from .zone_walls import WALL_CHANNEL_FIELDS
@@ -84,8 +85,9 @@ def _reduce_position_changed(
             raise EventBatchError(str(exc)) from exc
         position_changed = previous_position != (combat.get("spatial_position") or {}).get(actor_id)
     else:
+        previous_position = int((combat.get("positions") or {}).get(actor_id, 0) or 0)
         delta = position_delta(combat, event)
-        combat["positions"][actor_id] = int(combat["positions"].get(actor_id, 0)) + delta
+        combat["positions"][actor_id] = previous_position + delta
         position_changed = delta != 0
     for attached_id, attachment in (combat.get("attachments") or {}).items():
         if isinstance(attachment, dict) and attachment.get("target_id") == actor_id:
@@ -101,6 +103,9 @@ def _reduce_position_changed(
         and not event.get("forced")
     ):
         combat["economy"]["moved"] = True
+    # S0-MM25：rider 的「命中前直线移动 N 尺」事实（GAP-28）。强制位移 / 传送
+    # 把这段直线作废；自愿移动按同向直线累加。位置已经在上面落账。
+    record_move(combat, actor_id, previous_position, forced=bool(event.get("forced")))
     if (
         event.get("move_allowance")
         or event.get("crit_move")

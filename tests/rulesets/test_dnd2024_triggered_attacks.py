@@ -169,8 +169,15 @@ def test_importer_resolves_allosaurus_free_bite_rider() -> None:
     attacks = _attacks(("Bite", ALLOSAURUS_BITE), ("Claws", ALLOSAURUS_CLAWS))
     claws = next(attack for attack in attacks if attack["id"] == "claws-0")
     assert claws["riders"] == [
-        {"kind": "prone", "max_target_size": "large", "duration": "until_stand"},
-        {"kind": "free_attack", "attack_id": "bite-0", "max_target_size": "large"},
+        {
+            "kind": "prone", "max_target_size": "large", "duration": "until_stand",
+            "requires_move": {"kind": "straight_toward", "min_feet": 30},
+        },
+        {
+            "kind": "free_attack", "max_target_size": "large",
+            "requires_move": {"kind": "straight_toward", "min_feet": 30},
+            "attack_id": "bite-0",
+        },
     ]
     assert IMP.unmapped({
         "name": "Allosaurus", "size": "Large",
@@ -323,8 +330,14 @@ def test_allosaurus_claws_hit_grants_one_free_bite() -> None:
     _start(engine, instance, _enemy(
         "allosaurus",
         attacks=_attacks(("Bite", ALLOSAURUS_BITE), ("Claws", ALLOSAURUS_CLAWS)),
-        size="large",
+        size="large", position=35, speed=30,
     ))
+    # S0-MM25：Claws 的两条 rider 都带「命中前直线移动 30 尺」前提，先跑再打。
+    charge = _resolve(engine, instance, {
+        "intent_id": "charge", "type": "move",
+        "actor_id": "enemy:allosaurus", "distance": -30,
+    })
+    assert charge["ok"] is True, charge
 
     hit = _attack_events(engine, instance, "allosaurus", "claws-0", [10, 4])
     assert hit["ok"] is True, hit

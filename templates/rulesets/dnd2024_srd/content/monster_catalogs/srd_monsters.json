@@ -4746,7 +4746,11 @@
             {
               "kind": "prone",
               "max_target_size": "large",
-              "duration": "until_stand"
+              "duration": "until_stand",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 20
+              }
             }
           ]
         }
@@ -6182,7 +6186,11 @@
             {
               "kind": "prone",
               "max_target_size": "large",
-              "duration": "until_stand"
+              "duration": "until_stand",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 20
+              }
             }
           ]
         }
@@ -6246,7 +6254,11 @@
             {
               "kind": "prone",
               "max_target_size": "large",
-              "duration": "until_stand"
+              "duration": "until_stand",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 20
+              }
             }
           ]
         }
@@ -6560,7 +6572,11 @@
             {
               "kind": "prone",
               "max_target_size": "medium",
-              "duration": "until_stand"
+              "duration": "until_stand",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 20
+              }
             }
           ]
         }
@@ -6840,7 +6856,11 @@
             {
               "kind": "prone",
               "max_target_size": "large",
-              "duration": "until_stand"
+              "duration": "until_stand",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 20
+              }
             }
           ]
         }
@@ -13823,11 +13843,19 @@
             {
               "kind": "prone",
               "max_target_size": "large",
-              "duration": "until_stand"
+              "duration": "until_stand",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 30
+              }
             },
             {
               "kind": "free_attack",
               "max_target_size": "large",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 30
+              },
               "attack_id": "bite-0"
             }
           ]
@@ -14856,7 +14884,11 @@
             {
               "kind": "prone",
               "max_target_size": "large",
-              "duration": "until_stand"
+              "duration": "until_stand",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 20
+              }
             }
           ]
         }
@@ -15054,7 +15086,11 @@
             {
               "kind": "prone",
               "max_target_size": "huge",
-              "duration": "until_stand"
+              "duration": "until_stand",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 20
+              }
             }
           ]
         }
@@ -15597,7 +15633,11 @@
             {
               "kind": "prone",
               "max_target_size": "large",
-              "duration": "until_stand"
+              "duration": "until_stand",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 20
+              }
             }
           ]
         },
@@ -16180,7 +16220,11 @@
             {
               "kind": "prone",
               "max_target_size": "large",
-              "duration": "until_stand"
+              "duration": "until_stand",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 20
+              }
             }
           ]
         }
@@ -20578,7 +20622,11 @@
             {
               "kind": "prone",
               "max_target_size": "large",
-              "duration": "until_stand"
+              "duration": "until_stand",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 10
+              }
             }
           ],
           "usage_limits": {
@@ -21393,7 +21441,11 @@
             {
               "kind": "prone",
               "max_target_size": "huge",
-              "duration": "until_stand"
+              "duration": "until_stand",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 20
+              }
             }
           ]
         }
@@ -21910,7 +21962,11 @@
             {
               "kind": "prone",
               "max_target_size": "medium",
-              "duration": "until_stand"
+              "duration": "until_stand",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 20
+              }
             }
           ]
         }
@@ -22593,7 +22649,11 @@
             {
               "kind": "prone",
               "max_target_size": "large",
-              "duration": "until_stand"
+              "duration": "until_stand",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 20
+              }
             }
           ]
         }
@@ -22969,7 +23029,11 @@
           "riders": [
             {
               "kind": "prone",
-              "duration": "until_stand"
+              "duration": "until_stand",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 20
+              }
             }
           ]
         }
@@ -23810,7 +23874,11 @@
             {
               "kind": "prone",
               "max_target_size": "huge",
-              "duration": "until_stand"
+              "duration": "until_stand",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 20
+              }
             }
           ]
         }

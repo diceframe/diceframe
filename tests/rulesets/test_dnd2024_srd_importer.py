@@ -283,7 +283,10 @@ def test_a_pronoun_subject_gated_prone_is_mapped() -> None:
     assert IMP.unmapped(record) == []
     attack = IMP.map_attacks(record["actions"])[0]
     assert attack["riders"] == [
-        {"kind": "prone", "max_target_size": "huge", "duration": "until_stand"},
+        {
+            "kind": "prone", "max_target_size": "huge", "duration": "until_stand",
+            "requires_move": {"kind": "straight_toward", "min_feet": 20},
+        },
     ]
 
 
