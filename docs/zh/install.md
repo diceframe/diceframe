@@ -4,6 +4,16 @@
 
 选择一种安装方式，然后开始[第一局](content-and-play.md#第一局怎么玩)。升级已有安装前，请阅读[应用更新](updates.md)及 [AI 配置契约变更](updates.md#ai-配置契约变更)。
 
+## 移动端 App
+
+在 Android 8.0 及以上的 64 位 ARM 设备（`arm64-v8a`）上，打开[安卓正式版发布页](https://github.com/diceframe/diceframe-android/releases/latest)，在 **Assets** 中下载并安装 `.apk` 文件。
+
+在手机上独立开团，使用内置的本机引擎即可。要继续电脑上的对局，请保持电脑端 DiceFrame 运行，在手机控制中心选择「连接远程主机」，输入手机能访问的服务器地址。远程模式下，存档仍保存在服务器上。
+
+如果希望关掉电脑后在手机上接着玩，请先确认两端都支持 **系统 → 设置 → 跨端接力同步**。选择离线接力包、局域网直连或 WebDAV 中转，把最新进度传到手机。换回电脑前先同步回去，避免两边分别推进同一存档。
+
+安卓端源码和问题反馈见 [diceframe-android](https://github.com/diceframe/diceframe-android)。
+
 ## Windows 便携版
 
 普通 Windows 用户建议直接下载便携版：
@@ -129,10 +139,6 @@ npm run build:standalone
 完整的 Cloudflare Pages 参数、后端 HTTPS、跨域白名单、安全建议与排错步骤见官网的[独立部署 WebUI 指南](https://diceframe.com/docs?doc=standalone)。Windows 便携版、Docker 和服务器自带 WebUI 继续使用默认同源模式，不需要单独配置。
 
 新手玩法、多人流程、群聊命令和状态变动说明见 [DiceFrame 用户手册](https://github.com/diceframe/diceframe-content/blob/main/docs/zh/guide.md)。
-
-## 移动端 App
-
-DiceFrame 提供独立的 Android 客户端，源码在 [diceframe-mobile](https://github.com/diceframe/diceframe-mobile) 仓库，安装包在 [Releases](https://github.com/diceframe/diceframe-mobile/releases) 页下载；使用问题、需求与贡献也请前往该仓库。4.0.0 起最低客户端版本为 0.7.0，旧客户端需要先升级。
 
 ## 数据与隐私
 

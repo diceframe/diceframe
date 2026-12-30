@@ -24,6 +24,7 @@ Main/fallback models, embedding, images and OpenAI-compatible/GPT-SoVITS speech 
 
 | Installation | How to update |
 |---|---|
+| Android | Check for app updates in the phone’s Control Center or install the [new stable APK](https://github.com/diceframe/diceframe-android/releases/latest) over the existing stable app without uninstalling it. Update remote servers separately |
 | Windows portable | Check, download, and apply updates from Settings |
 | Windows installer | Same as portable; running a newer setup over the installation also upgrades it |
 | Extracted source release | Apply the update from Settings, then restart manually |
