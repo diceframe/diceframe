@@ -5,6 +5,7 @@ import { BookOpen, ChevronDown, ChevronUp, Compass, ExternalLink, KeyRound, Scro
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import CreateAdventureSection from './CreateAdventureSection.vue'
+import { CREATE_SECTION_PANEL_CLASS } from './createSectionPanel'
 import CreateCatalogPickers, { type LorebookPolicy } from './CreateCatalogPickers.vue'
 import type { GeneratedWorldLoreEntry } from '@/api/modules/generation'
 import type { LorebookCard, RuleSummary, WorldSummary } from '@/api/types'
@@ -70,10 +71,11 @@ const emit = defineEmits<{
 
 const { t } = useAppLocale()
 const aiAssistOpen = ref(true)
+const sectionPanelClass = CREATE_SECTION_PANEL_CLASS
 </script>
 
 <template>
-  <div class="space-y-6">
+  <div class="space-y-4">
     <div class="space-y-2">
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-2" data-guide-target="create-mode-tabs">
         <button
@@ -94,7 +96,7 @@ const aiAssistOpen = ref(true)
       </div>
     </div>
 
-    <div v-if="launchMode === 'seed'" class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/55 p-5 space-y-3">
+    <div v-if="launchMode === 'seed'" :class="[sectionPanelClass, 'space-y-3']">
       <h3 class="text-sm font-bold text-[var(--text-primary)]">{{ t('seedLaunchTitle') }}</h3>
       <p class="text-xs text-[var(--text-muted)]">{{ t('seedLaunchHint') }}</p>
       <div class="flex flex-col sm:flex-row gap-2">
@@ -106,7 +108,9 @@ const aiAssistOpen = ref(true)
     </div>
 
     <template v-else>
-      <CreateCatalogPickers v-if="launchMode === 'template'" section="worlds" :worlds="worlds" :selected-world-id="selectedWorldId" @select-world="emit('select-world', $event)" />
+      <div v-if="launchMode === 'template'" :class="sectionPanelClass">
+        <CreateCatalogPickers section="worlds" :worlds="worlds" :selected-world-id="selectedWorldId" @select-world="emit('select-world', $event)" />
+      </div>
 
       <div v-else-if="launchMode === 'custom'" class="space-y-3">
         <div class="rounded-xl border border-[var(--accent-border)]/70 bg-[var(--accent-soft)]/30 p-3.5 space-y-2.5">
@@ -173,6 +177,7 @@ const aiAssistOpen = ref(true)
 
       <CreateAdventureSection
         v-else-if="launchMode === 'adventure'"
+        :class="sectionPanelClass"
         :catalogue="adventureCatalogue"
         :selected-key="adventureSelectedKey"
         :selected-adventure="selectedAdventure"
@@ -186,7 +191,7 @@ const aiAssistOpen = ref(true)
         @switch-free="emit('switch-mode', 'template')"
       />
 
-      <div class="space-y-3" data-guide-target="create-world-fields">
+      <div :class="[sectionPanelClass, 'space-y-3']" data-guide-target="create-world-fields">
         <div class="space-y-1.5">
           <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('adventureName') }}</label>
           <DfInput :model-value="activeWorldName" :placeholder="t('worldNamePlaceholder')" @update:model-value="emit('update:activeWorldName', String($event))" />
@@ -203,11 +208,11 @@ const aiAssistOpen = ref(true)
         </div>
       </div>
 
-      <div data-guide-target="create-rules">
+      <div :class="sectionPanelClass" data-guide-target="create-rules">
         <CreateCatalogPickers section="rules" :rules="rules" :selected-rule-id="selectedRuleId" @select-rule="emit('select-rule', $event)" />
       </div>
 
-      <div data-guide-target="create-lorebooks">
+      <div :class="sectionPanelClass" data-guide-target="create-lorebooks">
         <CreateCatalogPickers
           section="lorebooks"
           :worlds="worlds"

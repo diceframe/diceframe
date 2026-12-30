@@ -10,6 +10,7 @@ import DfTextarea from '@/components/ui/DfTextarea.vue'
 import { BUILTIN_MAP_BACKGROUNDS, MAP_BACKGROUND_ACCEPT } from '@/api/mapBackgrounds'
 import { LOCALE_OPTIONS, useAppLocale } from '@/lib/i18n'
 import { usePageGuide } from '@/components/guide/useGuidedTour'
+import { CREATE_SECTION_PANEL_CLASS } from './createSectionPanel'
 
 const playerRollMode = defineModel<string | number>('playerRollMode', { default: 'self' })
 defineProps<{
@@ -83,11 +84,13 @@ function onPickMapBg(e: Event) {
 </script>
 
 <template>
-  <div class="space-y-5">
+  <div class="space-y-4">
     <AdventureLanguageHint :content-locale="adventureContentLocale" :supported-locales="adventureSupportedLocales" :language="gameLanguage" />
-    <PlayerRollPreference v-if="showPlayerRoll" v-model="playerRollMode" :has-ai="Boolean(hasAi)" />
+    <div v-if="showPlayerRoll" :class="CREATE_SECTION_PANEL_CLASS">
+      <PlayerRollPreference v-model="playerRollMode" :has-ai="Boolean(hasAi)" />
+    </div>
     <!-- Core Session Experience -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+    <div :class="[CREATE_SECTION_PANEL_CLASS, 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4']">
       <div class="space-y-1.5">
         <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('language') }}</label>
         <DfSelect :model-value="gameLanguage" size="sm" @update:model-value="emit('update:gameLanguage', String($event))">
@@ -120,7 +123,7 @@ function onPickMapBg(e: Event) {
     </div>
 
     <!-- Authoritative Advancement Policy -->
-    <div v-if="supportsAdvancement && !isSeedMode" class="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/45 p-4">
+    <div v-if="supportsAdvancement && !isSeedMode" :class="[CREATE_SECTION_PANEL_CLASS, 'grid grid-cols-1 sm:grid-cols-2 gap-4']">
       <div class="space-y-1.5">
         <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('advancementModeLabel') }}</label>
         <DfSelect :model-value="advancementMode" size="sm" @update:model-value="emit('update:advancementMode', $event as 'milestone' | 'xp')">
@@ -138,7 +141,7 @@ function onPickMapBg(e: Event) {
     </div>
 
     <!-- Host Narration Style Overrides (Follow World Toggle + Controlled Enum Selects) -->
-    <div v-if="!isSeedMode" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/50 p-4 space-y-3">
+    <div v-if="!isSeedMode" :class="[CREATE_SECTION_PANEL_CLASS, 'space-y-3']">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="space-y-0.5">
           <h3 class="text-xs font-semibold text-[var(--accent-strong)]">{{ t('gmStyleTitle') }}</h3>
@@ -199,7 +202,7 @@ function onPickMapBg(e: Event) {
     </div>
 
     <!-- Optional QQ group binding after creation -->
-    <div v-if="!isSeedMode" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/45 p-4 space-y-2">
+    <div v-if="!isSeedMode" :class="[CREATE_SECTION_PANEL_CLASS, 'space-y-2']">
       <div class="flex items-center justify-between gap-3">
         <div class="space-y-0.5">
           <span class="block text-xs font-semibold text-[var(--text-primary)]">{{ t('createBotBindTitle') }}</span>
@@ -212,7 +215,7 @@ function onPickMapBg(e: Event) {
     </div>
 
     <!-- Custom Cover Upload -->
-    <div class="space-y-2">
+    <div :class="[CREATE_SECTION_PANEL_CLASS, 'space-y-2']">
       <input ref="coverInput" type="file" accept="image/*" class="hidden" @change="onPickCover" />
       <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('changeCover') }} ({{ t('optional') }})</label>
       <div class="flex items-center gap-3">
@@ -225,7 +228,7 @@ function onPickMapBg(e: Event) {
     </div>
 
     <!-- Map Background Picker -->
-    <div v-if="!isSeedMode" data-guide-target="create-map-background" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/45 p-4 space-y-3">
+    <div v-if="!isSeedMode" data-guide-target="create-map-background" :class="[CREATE_SECTION_PANEL_CLASS, 'space-y-3']">
       <input ref="mapBgInput" type="file" :accept="MAP_BACKGROUND_ACCEPT" class="hidden" @change="onPickMapBg" />
       <div class="flex items-center gap-2 text-xs font-semibold text-[var(--text-secondary)]">
         <MapIcon class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
