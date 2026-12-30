@@ -390,3 +390,18 @@ def test_wish_duplicate_intent_carries_mode_and_field_options_skip_modes(bundle)
 
     opts = _field_wish_replicate_options(engine, engine._actor_view(instance, _state(instance).get("combat") or {}, "player:gm"))
     assert all(row["spell_ref"] != SPELL_REF for row in opts)
+
+
+def test_combat_wish_replicate_options_skip_casting_time_modes(bundle, monkeypatch) -> None:
+    from src.rulesets.dnd2024.combat import adjudication_spells
+
+    engine, instance = _combat_start(bundle)
+    actor = engine._actor_view(instance, _state(instance)["combat"], "player:gm")
+    # Even if a spell declares an Action casting_time, multi-mode spells stay excluded symmetrically.
+    real_ok = adjudication_spells.adjudication_casting_time_ok
+    monkeypatch.setattr(
+        adjudication_spells, "adjudication_casting_time_ok",
+        lambda spell: True if spell.get("id") == "plant_growth" else real_ok(spell),
+    )
+    opts = adjudication_spells.combat_wish_replicate_options(engine, instance, actor)
+    assert all(row["spell_ref"] != SPELL_REF for row in opts)

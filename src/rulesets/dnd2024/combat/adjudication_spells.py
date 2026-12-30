@@ -30,6 +30,7 @@ from ..spells.casting import free_cast_resource
 from ..spells.casting_time_modes import (
     casting_time_mode_rows,
     combat_mode_refusal,
+    has_casting_time_modes,
     mode_casting_time,
 )
 from ..timeunits import casting_time_to_seconds
@@ -402,6 +403,7 @@ def combat_wish_replicate_options(
         entry = adjudication_entry(engine.bundle, bare)
         if (
             isinstance(entry, dict) and not has_branch(entry)
+            and not has_casting_time_modes(bare)
             and str((entry.get("targets") or {}).get("kind") or "") in COMBAT_TARGET_KINDS
             and adjudication_casting_time_ok(spell)
         ):
