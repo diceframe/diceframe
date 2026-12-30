@@ -14,6 +14,7 @@ import zipfile
 import pytest
 
 from src.content_modules.refs import CONTENT_KIND_REGISTRY
+from src.engine.modules import content_pack_lock as content_pack_lock_mod
 from src.engine.modules import ruleset_runtime
 from src.rulesets.dnd2024 import projections
 from src.rulesets.dnd2024.combat.catalog import Dnd2024CombatCatalog
@@ -35,6 +36,7 @@ from tests.test_dnd2024_custom_kind_patch_ingame import (
     _patch_pack as _g2_patch_pack,
     _src_pack as _g2_src_pack,
 )
+from tests.test_dnd2024_content_pack_save_lock import _http_client
 from tests.test_dnd2024_mechanics_actionbar_ingame import (
     PULSE_ACTION,
     _mech_pack,
@@ -339,6 +341,25 @@ async def test_extension_in_game_matrix(tmp_path: Path) -> None:
         en_off = await api.update_plugin_config("g2-patch", {"enabled": False})
         assert en_off.get("ok") is True, en_off
         assert await _game_view_texts(api, inst) == ["1", "Sun Seed"]
+
+        # 6b. L5d1 cross-feature contract: disabling a stamped pack locks the save
+        # against gameplay writes until the GM explicitly re-stamps via HTTP.
+        lock_state = content_pack_lock_mod.evaluate(inst)
+        assert lock_state["locked"] is True and inst.run_writable() is False, lock_state
+        assert any(d.get("id") == "g2-patch" and d.get("change") == "not_enabled" for d in lock_state["diffs"])
+        lock_client = await _http_client(api)
+        try:
+            lock_base = f"/api/games/{'|'.join(inst.game_key)}"
+            r_locked_http = await lock_client.post(f"{lock_base}/test-write")
+            assert r_locked_http.status == 409 and "g2-patch" in (await r_locked_http.json())["error"]
+            r_restamp = await lock_client.post(
+                f"{lock_base}/content-pack-lock/restamp",
+                json={"expected_fingerprint": lock_state["stamp_fingerprint"]},
+            )
+            assert r_restamp.status == 200, await r_restamp.text()
+            assert inst.run_writable() is True
+        finally:
+            await lock_client.close()
 
         # 7. G1 custom monster via encounter_profile ref preset in real combat.start.
         start = await api.ruleset_submit_intent(gk, "gm", True, {
