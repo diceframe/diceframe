@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path, PurePosixPath
+import re
 import shutil
 from typing import Any, Mapping
 import uuid
@@ -353,25 +354,28 @@ def build_package(
 
     if work_dir.is_symlink():
         raise ValueError(f"work_dir must not be a symlink: {work_dir}")
-    manifest, files = render_package(plan, default_rt=default_rt)
-    pid = str(manifest["id"])
     work_dir.mkdir(parents=True, exist_ok=True)
     build_root = work_dir / "build"
     if build_root.is_symlink():
         raise ValueError(f"refusing symlink build root: {build_root}")
-    build_root.mkdir(parents=True, exist_ok=True)
-    staging = build_root / f".staging-{pid}-{uuid.uuid4().hex}"
 
+    # Validate before rendering: malformed plans must produce a structured
+    # build_report.json rather than raising KeyError/TypeError inside render_package.
     report = check_plan(plan, extra_plugin_dirs=extra_plugin_dirs, default_rt=default_rt)
     if not report["ok"]:
-        if staging.exists():
-            shutil.rmtree(staging)
+        raw_pid = plan.get("plugin", {}).get("id") if isinstance(plan, Mapping) and isinstance(plan.get("plugin"), Mapping) else None
+        pid_label = raw_pid if isinstance(raw_pid, str) and re.fullmatch(r"[a-z0-9-]{1,64}", raw_pid) else "invalid-plan"
         full = {
             **report, "stage": "plan-check", "build_report_version": 1,
-            "published": False, "package_dir": str(build_root / pid),
+            "published": False, "package_dir": str(build_root / pid_label),
         }
         _write_json_atomic(work_dir / "build_report.json", full)
         return full
+
+    manifest, files = render_package(plan, default_rt=default_rt)
+    pid = str(manifest["id"])
+    build_root.mkdir(parents=True, exist_ok=True)
+    staging = build_root / f".staging-{pid}-{uuid.uuid4().hex}"
 
     try:
         write_package_files(staging, manifest, files)

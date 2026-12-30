@@ -139,8 +139,19 @@ def check_plan_shape(plan: Any, *, default_runtime_id: str = "core:dnd2024") -> 
     errors.extend(_check_entries(plan.get("entries", [])))
     errors.extend(_check_custom_kinds(plan.get("custom_kinds", [])))
     errors.extend(_check_lorebooks(plan.get("lorebooks", [])))
-    errors.extend(_check_patches(plan.get("patches", [])))
+    custom_cids = _custom_kind_contribution_ids(plan.get("custom_kinds"))
+    errors.extend(_check_patches(plan.get("patches", []), custom_contrib_ids=custom_cids))
     return errors
+
+
+def _custom_kind_contribution_ids(raw: Any) -> set[str]:
+    if not isinstance(raw, list):
+        return set()
+    return {
+        item["contribution_id"]
+        for item in raw
+        if isinstance(item, Mapping) and isinstance(item.get("contribution_id"), str)
+    }
 
 
 def _check_plugin(raw: Any) -> list[dict[str, str]]:
@@ -276,10 +287,12 @@ def _check_custom_kinds(raw: Any) -> list[dict[str, str]]:
                             errors.append(_err("custom_record_missing_field", f"{rpath}.{rk}", f"required field {rk!r} is missing"))
                     if isinstance(rid_field, str) and rid_field in rec:
                         rid_val = rec[rid_field]
-                        if isinstance(rid_val, str):
-                            if not CANONICAL_ID_RE.fullmatch(rid_val):
-                                errors.append(_err("custom_record_id_invalid", f"{rpath}.{rid_field}", "record id must be lowercase canonical id ^[a-z][a-z0-9_-]{0,95}$"))
-                            elif rid_val in seen_ids:
+                        if not isinstance(rid_val, str):
+                            errors.append(_err("custom_record_id_invalid", f"{rpath}.{rid_field}", "record id must be a string matching ^[a-z][a-z0-9_-]{0,95}$"))
+                        elif not CANONICAL_ID_RE.fullmatch(rid_val):
+                            errors.append(_err("custom_record_id_invalid", f"{rpath}.{rid_field}", "record id must be lowercase canonical id ^[a-z][a-z0-9_-]{0,95}$"))
+                        else:
+                            if rid_val in seen_ids:
                                 errors.append(_err("custom_record_duplicate_id", f"{rpath}.{rid_field}", f"duplicate record id {rid_val}"))
                             seen_ids.add(rid_val)
     return errors
@@ -334,12 +347,13 @@ def _check_lorebooks(raw: Any) -> list[dict[str, str]]:
     return errors
 
 
-def _check_patches(raw: Any) -> list[dict[str, str]]:
+def _check_patches(raw: Any, *, custom_contrib_ids: set[str] | None = None) -> list[dict[str, str]]:
     if not isinstance(raw, list):
         return [_err("patches_not_list", "$.patches", "patches must be a list")]
     errors: list[dict[str, str]] = []
     seen_pids: set[str] = set()
     seen_contribs: set[str] = set()
+    custom_ids = custom_contrib_ids or set()
     for idx, item in enumerate(raw):
         path = f"$.patches[{idx}]"
         if not isinstance(item, Mapping):
@@ -357,6 +371,8 @@ def _check_patches(raw: Any) -> list[dict[str, str]]:
             errors.extend(_valid_contribution_id(item["contribution_id"], f"{path}.contribution_id"))
             cid = item.get("contribution_id")
             if isinstance(cid, str) and cid in seen_contribs:
+                errors.append(_err("contribution_id_duplicate", f"{path}.contribution_id", f"duplicate contribution_id {cid} within patches"))
+            elif isinstance(cid, str) and cid in custom_ids:
                 errors.append(_err("contribution_id_duplicate", f"{path}.contribution_id", f"contribution_id {cid} also used by a custom kind"))
             elif isinstance(cid, str):
                 seen_contribs.add(cid)
