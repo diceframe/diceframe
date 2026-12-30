@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "create_or_destroy_water"
+  },
+  "fields": {
+    "hint": "Ask whether the caster creates or destroys water and the declared spot. Create: up to 10 gallons clean water in an open container, or rain in a 30-ft Cube extinguishing exposed flames. Destroy: up to 10 gallons from an open container, or all fog in a 30-ft Cube. Upcast: +10 gallons or +5 ft to the Cube side per slot above 1st; GM narrates fire/fog outcome."
+  }
+}

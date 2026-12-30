@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "rope_trick"
+  },
+  "fields": {
+    "hint": "The touched rope hangs upright (to ceiling or full length), opening an invisible 3-by-5-ft portal at its top for 1 hour. The space holds up to eight Medium-or-smaller creatures. Attacks, spells, and other effects cannot pass in or out, but creatures inside can see out. Rope can be pulled in or dropped out. Note who climbs inside."
+  }
+}

@@ -938,6 +938,7 @@ def test_export_content_pack_flat_has_plugin_json_at_root(tmp_path):
         "desc",
         world_id="w1",
         flat=True,
+        license="MIT",
     )
 
     assert result["ok"] is True
@@ -951,8 +952,8 @@ def test_export_content_pack_flat_has_plugin_json_at_root(tmp_path):
     assert not any(n.startswith("my-pack/") for n in names), names
 
 
-def test_export_content_pack_flat_ships_a_license(tmp_path):
-    """仓库格式（flat）自带 LICENSE 与 manifest.license；安装包（.dfplugin）不带。"""
+def test_export_content_pack_never_fabricates_a_license(tmp_path):
+    """flat 导出必须显式指定 license，绝不默认 CC BY-NC 或生成 <你的名字> 占位版权行。"""
     import zipfile
     from src.webui.services.plugins import export_content_pack
 
@@ -970,23 +971,120 @@ def test_export_content_pack_flat_ships_a_license(tmp_path):
         def list_character_cards(self): return {"cards": []}
 
     api = _Api()
+    deps = _plugin_export_dependencies(api)
+
+    for missing in ("", "   ", None, "<你的名字>", "lic<only", "lic>only", "MIT\nBAD", "x" * 121, "TODO", "TBD", "<name>"):
+        rejected = export_content_pack(
+            deps, "license-pack", "许可测试包", "1.0.0", "desc",
+            world_id="w1", flat=True, license=missing or "",
+        )
+        assert rejected["ok"] is False
+        assert rejected["error_code"] in {"content_pack_export_license_required", "content_pack_export_license_id_invalid"}
+        assert rejected["error"]
+
+    for bad_text in ("   ", "Copyright (c) 2026 <你的名字>", "Terms <name> here", "Copyright (c) <Your Name>", "x" * (256 * 1024 + 1)):
+        bad = export_content_pack(
+            deps, "license-pack", "许可测试包", "1.0.0", "desc",
+            world_id="w1", flat=True, license="CC-BY-4.0", license_text=bad_text,
+        )
+        assert bad["ok"] is False and bad["error_code"] == "content_pack_export_license_text_invalid"
+
     flat = export_content_pack(
-        _plugin_export_dependencies(api), "license-pack", "许可测试包", "1.0.0", "desc",
-        world_id="w1", flat=True,
+        deps, "license-pack", "许可测试包", "1.0.0", "desc",
+        world_id="w1", flat=True, license="CC-BY-4.0",
     )
     assert flat["ok"] is True
     archive = zipfile.ZipFile(io.BytesIO(flat["payload"]))
-    names = archive.namelist()
-    assert "LICENSE" in names
-    assert "Creative Commons" in archive.read("LICENSE").decode("utf-8")
-    assert json.loads(archive.read("plugin.json"))["license"] == "CC-BY-NC-4.0"
+    manifest = json.loads(archive.read("plugin.json"))
+    license_file = archive.read("LICENSE").decode("utf-8")
+    assert manifest["license"] == "CC-BY-4.0"
+    assert "CC-BY-4.0" in license_file
+    assert "CC-BY-NC" not in license_file
+    assert "<你的名字>" not in license_file and "Copyright (c) 2026 <" not in license_file
+
+    custom_text = "Custom Author Terms 2026\nCopyright (c) 2026 Jane Doe\nAll non-SRD original text CC BY 4.0.\n"
+    verbatim = export_content_pack(
+        deps, "license-pack-custom", "自定义许可", "1.0.0", "desc",
+        world_id="w1", flat=True, license="LicenseRef-AuthorTerms", license_text=custom_text,
+    )
+    assert verbatim["ok"] is True
+    v_archive = zipfile.ZipFile(io.BytesIO(verbatim["payload"]))
+    assert v_archive.read("LICENSE").decode("utf-8") == custom_text
+    assert json.loads(v_archive.read("plugin.json"))["license"] == "LicenseRef-AuthorTerms"
 
     package = export_content_pack(
-        _plugin_export_dependencies(api), "license-pack-2", "许可测试包 2", "1.0.0", "desc",
+        deps, "license-pack-2", "许可测试包 2", "1.0.0", "desc",
         world_id="w1", flat=False,
     )
-    package_names = zipfile.ZipFile(io.BytesIO(package["payload"])).namelist()
-    assert not any(name.endswith("/LICENSE") or name == "LICENSE" for name in package_names)
+    assert package["ok"] is True
+    p_archive = zipfile.ZipFile(io.BytesIO(package["payload"]))
+    assert "license" not in json.loads(p_archive.read("license-pack-2/plugin.json"))
+    assert "license-pack-2/LICENSE" not in p_archive.namelist()
+
+    pkg_with_license = export_content_pack(
+        deps, "license-pack-3", "带许可安装包", "1.0.0", "desc",
+        world_id="w1", flat=False, license="MIT",
+    )
+    assert pkg_with_license["ok"] is True
+    pl_archive = zipfile.ZipFile(io.BytesIO(pkg_with_license["payload"]))
+    assert json.loads(pl_archive.read("license-pack-3/plugin.json"))["license"] == "MIT"
+    assert "LICENSE" not in pl_archive.namelist()
+
+
+@pytest.mark.asyncio
+async def test_api_plugin_export_enforces_explicit_license(tmp_path, monkeypatch):
+    """HTTP 路由层：flat=True 缺 license 返回 400 与明确 error_code，显式传入后返回源码 zip。"""
+    from aiohttp.test_utils import make_mocked_request
+    from src.webui.routes import plugins as plugin_routes
+    from src.webui.services.plugins import export_content_pack
+
+    host = PluginHost(tmp_path / "plugins", tmp_path / "data")
+
+    class _Lore:
+        world = {"id": "w1", "name": "W", "description": "d", "language": "zh-CN"}
+        def get_world(self, wid): return self.world if wid == "w1" else None
+        def list_entries(self, wid): return []
+
+    class _Api(ContentMapApiFacade):
+        def __init__(self): self._plugins = host; self._lore = _Lore(); self._rules_dir = tmp_path
+        def list_character_cards(self): return {"cards": []}
+
+    api = _Api()
+    deps = _plugin_export_dependencies(api)
+
+    class _RouteApi:
+        def export_content_pack(self, *args, **kwargs):
+            return export_content_pack(deps, *args, **kwargs)
+
+    monkeypatch.setattr(plugin_routes, "_require_confirmed_request", lambda _req: None)
+    monkeypatch.setattr(plugin_routes, "_get_api", lambda _req: _RouteApi())
+
+    current_body: dict = {}
+
+    async def _fake_json(_self):
+        return current_body
+
+    from aiohttp import web as aio_web
+    monkeypatch.setattr(aio_web.Request, "json", _fake_json)
+
+    async def _post(payload: dict):
+        current_body.clear()
+        current_body.update(payload)
+        req = make_mocked_request("POST", "/api/plugins/export", headers={"Content-Type": "application/json"})
+        resp = await plugin_routes.api_plugin_export(req)
+        return resp.status, resp.body, json.loads(resp.text) if resp.content_type == "application/json" else None
+
+    base_payload = {"plugin_id": "route-pack", "name": "路由包", "version": "1.0.0", "world_id": "w1", "flat": True}
+    status, _raw, data = await _post(base_payload)
+    assert status == 400 and data is not None
+    assert data["error_code"] == "content_pack_export_license_required"
+    assert data["error"]
+
+    status, raw, _data = await _post({**base_payload, "license": "MIT"})
+    assert status == 200
+    archive = zipfile.ZipFile(io.BytesIO(raw))
+    assert json.loads(archive.read("plugin.json"))["license"] == "MIT"
+    assert "MIT" in archive.read("LICENSE").decode("utf-8")
 
 
 def test_export_content_pack_declares_supported_locales(tmp_path):
@@ -1016,6 +1114,7 @@ def test_export_content_pack_declares_supported_locales(tmp_path):
         "desc",
         world_id="w1",
         flat=True,
+        license="MIT",
         supported_locales=["zh-CN", "en", "english!", "en"],
     )
 
@@ -1035,6 +1134,7 @@ def test_export_content_pack_declares_supported_locales(tmp_path):
         "desc",
         world_id="w1",
         flat=True,
+        license="MIT",
     )
     defaulted_manifest = json.loads(zipfile.ZipFile(io.BytesIO(defaulted["payload"])).read("plugin.json"))
     assert defaulted_manifest["supported_locales"] == ["zh-CN"]

@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "tongues"
+  },
+  "fields": {
+    "hint": "触摸指定生物。持续 1 小时、非专注：它理解听到或看到的任何口语或手语；当它说话或打手语时，任何至少懂一种语言且能听到或看到它的生物都能理解。GM：在该时段内的对话场景中充当语言互通裁定。"
+  }
+}

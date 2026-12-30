@@ -201,7 +201,7 @@ def _reduce_combat_ended(
     # 一场已经结束的战斗的姿势。
     for key in (
         "hands", "mounted", "light_attacks", "loading_shots", "attack_marks",
-        "granted_attacks", "surfaces",
+        "granted_attacks", "armed_triggers", "surfaces",
     ):
         combat[key] = {}
     combat.pop("attachments", None)

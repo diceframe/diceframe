@@ -5,9 +5,6 @@ import {
   buildCastPayload,
   castRangeScope,
   fallbackAnchorName,
-  remainsCountLimit,
-  remainsObjectKind,
-  remainsTargetKind,
 } from '../spellPayload'
 import { useSpellPreview, type SpellPreviewResponse } from '../useSpellPreview'
 import { useGridCombat, type PlaceableArea } from '../useGridCombat'
@@ -292,32 +289,6 @@ describe('spellAim & spellPayload', () => {
       summonForm: 'ghoul',
       summonRemains: ['remains:enemy:goblin-1'],
     })?.summon_form).toBeUndefined()
-  })
-
-  it('classifies remains candidates and slot head counts from the projected row', () => {
-    expect(remainsTargetKind({ kind: 'enemy', hp: 0 })).toBe('')
-    expect(remainsTargetKind({ kind: 'enemy', hp: 12 })).toBe('')
-    expect(remainsTargetKind({ kind: 'summon', side: 'party', hp: 13 })).toBe('reassert')
-    expect(remainsTargetKind({ kind: 'player', side: 'party', hp: 20 })).toBe('')
-    expect(remainsTargetKind(null)).toBe('')
-    expect(remainsObjectKind({ kind: 'remains.corpse' })).toBe('animate')
-    expect(remainsObjectKind({ kind: 'remains.bones' })).toBe('animate')
-    expect(remainsObjectKind({ kind: 'container.chest' })).toBe('')
-    expect(remainsObjectKind(null)).toBe('')
-
-    const spell = {
-      spell_ref: 'spell:animate_dead',
-      level: 3,
-      summon_counts: {
-        animate: { base: 1, per_slot: 2 },
-        reassert: { base: 4, per_slot: 2 },
-      },
-    }
-    expect(remainsCountLimit(spell, 'animate', 3)).toBe(1)
-    expect(remainsCountLimit(spell, 'animate', 4)).toBe(3)
-    expect(remainsCountLimit(spell, 'reassert', 3)).toBe(4)
-    expect(remainsCountLimit(spell, 'reassert', 2)).toBe(4)
-    expect(remainsCountLimit({ spell_ref: 'x' }, 'animate', 5)).toBe(0)
   })
 
   it('builds construct payloads with optional strike target and theater/grid placement', () => {

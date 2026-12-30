@@ -18,6 +18,7 @@ from .primitives import (
     stand_up_declaration,
 )
 from .spatial import DOOR_STATES
+from .teleport_action import teleport_action_plan
 
 
 class CombatValidationMovementMixin:
@@ -52,6 +53,8 @@ class CombatValidationMovementMixin:
             raise CombatIntentError(
                 f"this action does not grant the {intent_type} action"
             )
+        if not self._action_usage(actor, str(declared.get("id") or ""))["available"]:
+            raise CombatIntentError("this action is not available yet")
 
     def _validate_move_grant(
         self, intent: dict[str, Any], actor: dict[str, Any],
@@ -73,6 +76,21 @@ class CombatValidationMovementMixin:
         if int(economy.get(cost, 0) or 0) < 1:
             raise CombatIntentError(f"the {cost.replace('_', ' ')} has already been spent")
         return action
+
+    def _validate_teleport_intent(
+        self, instance: Any, combat: dict[str, Any], payload: dict[str, Any],
+        actor: dict[str, Any],
+    ) -> None:
+        """S0-MM22：stat block 的传送动作（间隙落点规则见 `teleport_action`）。"""
+
+        action = self._declared_action(actor, payload)
+        if action is None or str(action.get("kind") or "") != "teleport":
+            raise CombatIntentError("teleport action profile is not available to the actor")
+        if not self._action_usage(actor, str(action["id"]))["available"]:
+            raise CombatIntentError("this action is not available yet")
+        teleport_action_plan(
+            self, instance, combat, str(actor["actor_id"]), action, payload,
+        )
 
     def _validate_form_change_intent(
         self, combat: dict[str, Any], intent: dict[str, Any],
@@ -184,6 +202,13 @@ class CombatValidationMovementMixin:
                 if any(code in conditions for code in excluded):
                     raise CombatIntentError(
                         f"{label} target {target_id} is already affected"
+                    )
+            required = action.get("requires_target_conditions") or ()
+            if required:
+                conditions = self._effective_conditions(instance, combat, target)
+                if any(code not in conditions for code in required):
+                    raise CombatIntentError(
+                        f"{label} target {target_id} lacks a required condition"
                     )
 
     def _save_action_space_error(

@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "rope_trick"
+  },
+  "fields": {
+    "hint": "被触绳索垂直悬起（至天花板或全长），顶端打开一个隐形 3×5 尺传送门，通向异次元空间，持续 1 小时。空间最多容纳 8 个中型或更小生物。攻击、法术和其他效果不能出入，但内部生物可向外看；绳子可拉入或垂下。GM：记录进入者名单并裁定进出。"
+  }
+}

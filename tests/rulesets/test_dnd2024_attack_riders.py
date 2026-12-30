@@ -438,8 +438,10 @@ def test_the_shipped_catalog_uses_the_structured_shape() -> None:
     # GAP-105 又把 Warhorse Skeleton 的"the target has the Prone condition."
     # 补回主语读了出来（19 → 20）；复合状态片给 Crocodile / Giant Octopus
     # 的 Grapple 各挂上一条 until_grapple_ends 的 Restrained（20 → 22）；
-    # S0-MM17 给 Stirge 的 Proboscis 挂上 attach rider（22 → 23）。
-    assert (riders, multipart) == (23, 22)
+    # S0-MM17 给 Stirge 的 Proboscis 挂上 attach rider（22 → 23）；
+    # S0-MM20 给 Cockatrice / Death Dog 的 Bite 挂上失败链 / 疾病 affliction
+    # （23 → 25）。
+    assert (riders, multipart) == (25, 22)
 
 
 def test_a_conditional_second_part_is_not_imported() -> None:

@@ -9,17 +9,17 @@ from collections.abc import Collection, Iterable, Mapping
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+from .activation_save import SAVE_EFFECT_KEYS, validate_save_effect
 from .errors import ItemActivationError
 
 logger = logging.getLogger(__name__)
 
 POTION_ITEM_TYPE = "potion"
 ACTIVATION_COSTS = frozenset({"action", "bonus_action"})
-#: 单效果物品的目标轴：``self`` 只对自己，``ally`` 只能给队友。**没有
-#: ``creature``**——"可以指向任何生物"是法术自己的性质（射程与作用轴写在
-#: 法术目录里），由 ``activation.spells`` 的表达承载；物品再声明一遍就是把
-#: 法术目录抄成第二份，必然漂。
-ACTIVATION_TARGETS = frozenset({"self", "ally"})
+#: 单效果物品的目标轴：``self`` 只对自己，``ally`` 只能给队友；``creature``
+#: （IT-28 起）只对 ``save`` 效果开放，供 Wand of Paralysis 这类指定一只可见
+#: 生物的豁免射线使用，射程写在效果的 ``range_ft`` 并由战斗校验强制。
+ACTIVATION_TARGETS = frozenset({"self", "ally", "creature"})
 _ACTIVATION_KEYS = frozenset({
     "cost", "target", "effect", "charge_cost", "spells", "cast_fixed",
     "deactivate",
@@ -47,12 +47,13 @@ CAST_FIXED_BOUNDS: dict[str, tuple[int, int]] = {
 #: 一条 ``spell.cast``，读的一侧只能挑一个。
 ACTIVATION_EFFECT_MODES = frozenset({
     "healing", "temp_hp", "resistance", "condition", "set_ability",
-    "weapon_state",
+    "weapon_state", "save",
 })
 _EFFECT_KEYS = frozenset({
     "mode", "healing", "temp_hp", "resistance", "duration_minutes",
     "condition", "ends_on", "while_worn", "ability", "score", "state",
     "bright_light_radius", "dim_light_beyond",
+    "dc", "repeat_save", "damage", "damage_type", "damage_on_success", "range_ft",
 })
 #: 每个 mode 的**载荷键闭集**。``resistance`` 是唯一的两键 mode：抗什么与抗
 #: 多久必须一起给——只给一个，读的一方就得替数据编一个默认值，而"默认抗 1 小时"
@@ -67,9 +68,7 @@ _EFFECT_PAYLOAD_KEYS: dict[str, frozenset[str]] = {
 #: ``condition`` 的载荷是可选的组合（时长 / 摘除即止 / 触发即止），所以不放进
 #: 严格等值的 ``_EFFECT_PAYLOAD_KEYS``：键闭集在这里，必填与至少一种结束方式
 #: 在分支里判。
-_CONDITION_EFFECT_KEYS = frozenset({
-    "condition", "duration_minutes", "ends_on", "while_worn",
-})
+_CONDITION_EFFECT_KEYS = frozenset({"condition", "duration_minutes", "ends_on", "while_worn", "temp_hp"})
 #: ``weapon_state`` 与 ``condition`` 同型：时长与结束方式至少给一种，键闭集
 #: 在这里，必填在分支里判。``bright_light_radius`` / ``dim_light_beyond`` 是
 #: 随状态一起消失的光照事实（与 Sacred Weapon / 法术光同键名，只报不判）。
@@ -85,6 +84,7 @@ WEAPON_STATE_LIGHT_MAX = 120
 _EFFECT_MODE_KEYS: dict[str, frozenset[str]] = {
     "condition": _CONDITION_EFFECT_KEYS,
     "weapon_state": WEAPON_STATE_EFFECT_KEYS,
+    "save": SAVE_EFFECT_KEYS,
     **_EFFECT_PAYLOAD_KEYS,
 }
 #: 提前结束触发词，与法术效果的 ``ends_on`` 同一词表（见 ``combat.catalog``）。
@@ -230,10 +230,11 @@ def validate_worn_declaration(
     from .worn import (
         DAMAGE_TYPE_MODES, MAX_WORN_BONUS, MIN_WORN_BONUS, SPELL_BONUS_AXES,
         VALUE_MODES, WEAPON_ONLY_MODES, WORN_DAMAGE_TYPES,
+        WORN_IGNORE_COVER_APPLIES_TO, WORN_IGNORE_COVER_LEVELS,
         WORN_MODE_KEYS, WORN_MODES, advantage_skill_id, is_advantage_scope,
         is_weapon_bonus_scope, normalise_ability_bonus,
         normalise_set_ability, normalise_worn_speed_grant,
-        weapon_scope_target,
+        validate_armor_proficiency_row, validate_disadvantage_row, weapon_scope_target,
     )
 
     if not isinstance(item, Mapping):
@@ -387,6 +388,48 @@ def validate_worn_declaration(
         elif mode == "weapon_proficiency":
             # 一件物品一条即可带全部武器；重复声明是数据错误。
             key = (str(mode), "")
+        elif mode == "ability_check_bonus":
+            value = row.get("value")
+            if (
+                isinstance(value, bool) or not isinstance(value, int)
+                or not MIN_WORN_BONUS <= value <= MAX_WORN_BONUS
+            ):
+                raise ItemActivationError(
+                    "worn.ability_check_bonus value must be an integer "
+                    "between 1 and 3"
+                )
+            key = (str(mode), "")
+        elif mode == "ignore_cover":
+            applies_to = row.get("applies_to")
+            if applies_to not in WORN_IGNORE_COVER_APPLIES_TO:
+                raise ItemActivationError(
+                    "worn.ignore_cover applies_to must be spell_attack"
+                )
+            level = row.get("value")
+            if not isinstance(level, str) or level not in WORN_IGNORE_COVER_LEVELS:
+                raise ItemActivationError(
+                    "worn.ignore_cover value must be half"
+                )
+            key = (str(mode), f"{applies_to}:{level}")
+        elif mode == "armor_proficiency":
+            validate_armor_proficiency_row(item, item_type)
+            key = (str(mode), "")
+        elif mode == "disadvantage":
+            key = (str(mode), validate_disadvantage_row(row))
+        elif mode == "unarmored_ac_bonus":
+            amount = row.get("value")
+            if (
+                isinstance(amount, bool) or not isinstance(amount, int)
+                or not MIN_WORN_BONUS <= amount <= MAX_WORN_BONUS
+            ):
+                raise ItemActivationError(
+                    "worn.unarmored_ac_bonus value must be an integer between 1 and 3"
+                )
+            if item_type in {"armor", "shield"}:
+                raise ItemActivationError(
+                    "worn.unarmored_ac_bonus is only allowed on non-armor items"
+                )
+            key = (str(mode), "")
         elif mode == "speed_grant":
             # 同一速度类型只能授予一次；飞行与游泳可同时写。
             key = (str(mode), str(row.get("speed")))
@@ -405,28 +448,7 @@ def validate_worn_declaration(
         raise ItemActivationError(f"worn declares resistance and immunity for {both[0]}")
 
 
-def validate_enchantment_layer_declaration(item: Mapping[str, Any]) -> None:
-    """A generic enchantment layer names its base kind and no base-item fields.
-
-    Shape errors fail for every bundle: a layer whose ``item_type`` disagrees
-    with ``base_kind`` could never resolve, and a layer that restates base
-    stats would silently fight the merge in ``items.composition.resolve_item``.
-    """
-
-    if "base_kind" not in item:
-        return
-    from .composition import BASE_KINDS, BASE_OWNED_FIELDS
-
-    kind = item["base_kind"]
-    if not isinstance(kind, str) or kind not in BASE_KINDS:
-        raise ItemActivationError("base_kind must be armor or weapon")
-    if str(item.get("item_type") or "") != kind:
-        raise ItemActivationError("enchantment layer item_type must match base_kind")
-    forbidden = sorted(set(item) & BASE_OWNED_FIELDS)
-    if forbidden:
-        raise ItemActivationError(
-            f"enchantment layer must not declare base item field: {forbidden[0]}"
-        )
+from .composition import validate_enchantment_layer_declaration  # noqa: E402,F401
 
 
 def _has_weapon_form(item: Mapping[str, Any]) -> bool:
@@ -630,6 +652,7 @@ def validate_item_completeness(item: Mapping[str, Any], *, strict: bool) -> None
             or "ac_bonus" in item
             or item.get("permanent_effect") is not None
             or item.get("weapon_riders") is not None
+            or item.get("armor_overrides") is not None
             or automation == "reference"
         )
         if not has_channel:
@@ -674,6 +697,9 @@ def validate_item_declarations(bundle: Any) -> None:
     # 读不到（没写 conditions 段、或替身 bundle 不实现该 kind）就是 ``None``，
     # 那一轴不校验——不能用"我们内置表里没有"去否决别人的物品。
     condition_ids: list[str] | None = None
+    # ``activation.effect.condition`` 还可挂 `condition_effects`（如祝福术 blessed）；
+    # 而 condition_immunity / 武器附状态只认核心 conditions 白名单。
+    effect_condition_ids: list[str] | None = None
     # 法术**名**来自内容包自己的法术目录（``spell_catalog``）：写错一个 id 是
     # 加载期就该拒绝的声明。这里**故意不查** ``spell_effects``——战斗目录允许是
     # 部分表（大量用例用 ``catalog_bundle`` 只塞一条效应），拿部分表去判"这个
@@ -693,6 +719,9 @@ def validate_item_declarations(bundle: Any) -> None:
         declared = catalog.get("conditions")
         if isinstance(declared, Mapping):
             condition_ids = [str(code) for code in declared]
+        effects_sec = catalog.get("condition_effects")
+        if condition_ids is not None and isinstance(effects_sec, Mapping):
+            effect_condition_ids = list(condition_ids) + [str(k) for k in effects_sec]
         declared_weapons = catalog.get("weapons")
         if isinstance(declared_weapons, Mapping):
             weapon_ids = {str(key) for key in declared_weapons}
@@ -713,6 +742,13 @@ def validate_item_declarations(bundle: Any) -> None:
         str(row["id"]) for row in items
         if isinstance(row, Mapping) and isinstance(row.get("id"), str)
     } or None
+    armor_ids = {
+        str(row["id"]) for row in items
+        if isinstance(row, Mapping)
+        and row.get("item_type") == "armor"
+        and "base_kind" not in row
+        and isinstance(row.get("id"), str)
+    } or None
     class_ids = {
         str(row["id"]) for row in bundle.list("class")
         if isinstance(row, Mapping) and isinstance(row.get("id"), str)
@@ -731,7 +767,7 @@ def validate_item_declarations(bundle: Any) -> None:
         item_id = str(item.get("id") or "<unknown>")
         activation = validate_activation_declaration(
             item, spell_ids=spell_ids, spell_levels=spell_levels,
-            condition_ids=condition_ids,
+            condition_ids=condition_ids, effect_condition_ids=effect_condition_ids,
         )
         _validate_attunement_declaration(
             item, class_ids=class_ids, species_ids=species_ids, item_ids=item_ids,
@@ -749,7 +785,7 @@ def validate_item_declarations(bundle: Any) -> None:
         # IT-1 未决 5：``ac_bonus`` 走派生，写错类型会被静默忽略。
         validate_ac_bonus_declaration(item)
         validate_weight_declaration(item)
-        validate_enchantment_layer_declaration(item)
+        validate_enchantment_layer_declaration(item, armor_ids=armor_ids)
         validate_permanent_effect_declaration(item)
         validate_srd_scope_declaration(item)
         validate_item_completeness(item, strict=strict)
@@ -1071,6 +1107,7 @@ def validate_activation_declaration(
     item: Mapping[str, Any], *, spell_ids: Iterable[str] | None = None,
     spell_levels: Mapping[str, int] | None = None,
     condition_ids: Iterable[str] | None = None,
+    effect_condition_ids: Iterable[str] | None = None,
 ) -> dict[str, Any] | None:
     """Validate ``item.activation`` and return a normalised copy.
 
@@ -1094,6 +1131,8 @@ def validate_activation_declaration(
     部分表（大量用例只塞一条效应），拿部分表判机制会把合法物品判死。那一轴由
     运行期入口（动作坞与战斗校验）拿完整表判，拒绝时给的是可读消息。
     """
+
+    from .activation_composite import condition_id_code, condition_temp_hp_grant, flat_temp_hp_grant
 
     if not isinstance(item, Mapping):
         raise ItemActivationError("item must be an object")
@@ -1134,7 +1173,7 @@ def validate_activation_declaration(
         raise ItemActivationError("activation.cast_fixed requires spells")
     target = declaration.get("target")
     if target not in ACTIVATION_TARGETS:
-        raise ItemActivationError("activation.target must be self or ally")
+        raise ItemActivationError("activation.target must be self, ally or creature")
     if deactivate_raw is not None:
         # 重新显形的是自己：目标轴不是自己能决定的就不是这条规则。
         if target != "self":
@@ -1162,7 +1201,11 @@ def validate_activation_declaration(
     if not isinstance(mode, str) or mode not in ACTIVATION_EFFECT_MODES:
         raise ItemActivationError(
             "activation.effect.mode must be healing, temp_hp, resistance, condition, "
-            "set_ability or weapon_state"
+            "set_ability, weapon_state or save"
+        )
+    if target == "creature" and mode != "save":
+        raise ItemActivationError(
+            "activation.target creature is only allowed on a save effect"
         )
     payload_keys = frozenset(set(effect) - {"mode"})
     unknown = sorted(payload_keys - _EFFECT_MODE_KEYS[mode])
@@ -1174,13 +1217,8 @@ def validate_activation_declaration(
             f"{mode}: {allowed}"
         )
     if mode == "condition":
-        code = effect.get("condition")
-        if not isinstance(code, str) or not code:
-            raise ItemActivationError(
-                "activation.effect.condition must be a condition id"
-            )
-        if condition_ids is not None and code not in frozenset(condition_ids):
-            raise ItemActivationError(f"unknown condition: {code!r}")
+        allowed = condition_ids if effect_condition_ids is None else effect_condition_ids
+        code = condition_id_code(effect.get("condition"), allowed)
         minutes = effect.get("duration_minutes")
         if minutes is not None and (
             isinstance(minutes, bool) or not isinstance(minutes, int) or minutes < 1
@@ -1212,12 +1250,22 @@ def validate_activation_declaration(
                 "activation.effect.ends_on must list attack_roll, damage_dealt or spell_cast"
             )
         normalised = {"mode": "condition", "condition": code}
+        temp_hp = condition_temp_hp_grant(effect)
+        if temp_hp is not None:
+            normalised["temp_hp"] = temp_hp
         if minutes is not None:
             normalised["duration_minutes"] = minutes
         if ends_on is not None:
             normalised["ends_on"] = list(dict.fromkeys(ends_on))
         if while_worn is True:
             normalised["while_worn"] = True
+    elif mode == "save":
+        from ..combat.catalog import DICE_RE, DAMAGE_TYPES
+
+        normalised = validate_save_effect(
+            effect, target=target, condition_ids=condition_ids,
+            dice_re=DICE_RE, damage_types=DAMAGE_TYPES,
+        )
     elif mode == "weapon_state":
         from .weapon_riders import WEAPON_STATE_ENDS_ON, WEAPON_STATE_NAME_RE
 
@@ -1348,16 +1396,10 @@ def validate_activation_declaration(
             "duration_minutes": minutes,
         }
     else:
-        # 剩下的就是 temp_hp：mode 已在闭集里、载荷键也已按 mode 核对过，
-        # 所以这里只做数值检查，不再问一次「是不是 temp_hp」——那句
-        # ``mode == "temp_hp"`` 会被 mode 名棘轮记成表分派之外的又一处分派。
-        # 临时生命值不是治疗：0 或负数不是"取消效果"的写法，是数据错误。
-        grant = effect.get("temp_hp")
-        if isinstance(grant, bool) or not isinstance(grant, int) or grant < 1:
-            raise ItemActivationError(
-                "activation.effect.temp_hp must be a positive integer"
-            )
-        normalised = {"mode": "temp_hp", "temp_hp": grant}
+        # 剩下的就是 temp_hp：载荷数值与 condition 伴随临时生命共用同一校验。
+        normalised = {"mode": "temp_hp", "temp_hp": flat_temp_hp_grant(
+            effect.get("temp_hp"), label="activation.effect.temp_hp",
+        )}
     charge_cost = declaration.get("charge_cost")
     if charge_cost is not None and (
         isinstance(charge_cost, bool)

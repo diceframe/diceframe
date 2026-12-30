@@ -18,7 +18,11 @@ const route = useRoute()
 const router = useRouter()
 const peerSession = usePeerSessionStore()
 const hideShell = computed(() => Boolean(route.meta.noShell) || isGuestPlayRoute(route))
-const isPlayFullscreen = computed(() => hideShell.value && route.name === 'play')
+// Full-bleed noShell views (Play, Town lobby/play) size themselves with height: 100%
+// inside the shellless wrapper, so that wrapper must have a definite viewport height.
+const isPlayFullscreen = computed(() => hideShell.value && (
+  route.name === 'play' || route.name === 'town-play' || route.name === 'town-lobby'
+))
 const languageChosen = ref(hasStoredLocaleChoice())
 let unmounted = false
 let restoreCheckInFlight = false

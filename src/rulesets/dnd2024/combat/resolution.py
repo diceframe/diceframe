@@ -21,6 +21,7 @@ from .initiative import initiative_choices, roll_initiative
 from ..surprise import surprise_actor_ids, surprise_event, surprise_sources
 from .activation_effects import activation_effect_events
 from .item_cast import selected_item_spell_events
+from .item_save_effects import ENGINE_ACTIVATION_EFFECT_HANDLERS
 from ..spells.adjudications import branch_spell_ids
 from ..forms import wild_shape_state
 from ..items.activation import (
@@ -29,7 +30,7 @@ from ..items.activation import (
     validate_activation_declaration,
 )
 from ..items.activation_spells import resolve_item_activation
-from ..items.worn import worn_advantage_sources
+from ..items.worn import worn_ability_check_bonus, worn_advantage_sources
 from ..items.charges import (
     ChargesError,
     charge_spend_events,
@@ -227,11 +228,21 @@ class CombatResolutionMixin(
                 cast_fixed=declaration.get("cast_fixed"), bundle=self.bundle,
             ))
         else:
-            events.extend(activation_effect_events(
-                declaration, item_ref=item_ref, target_id=target_id,
-                source_actor_id=actor_id, target=target, rng=rng,
-                now_minute=world_minutes(instance), instance_id=instance_id,
-            ))
+            engine_handler = ENGINE_ACTIVATION_EFFECT_HANDLERS.get(
+                str(declaration["effect"].get("mode") or "")
+            )
+            if engine_handler is not None:
+                events.extend(engine_handler(
+                    self, instance, combat, declaration, item_ref=item_ref,
+                    target_id=target_id, source_actor_id=actor_id,
+                    target=target, rng=rng,
+                ))
+            else:
+                events.extend(activation_effect_events(
+                    declaration, item_ref=item_ref, target_id=target_id,
+                    source_actor_id=actor_id, target=target, rng=rng,
+                    now_minute=world_minutes(instance), instance_id=instance_id,
+                ))
         events.append({
             "type": "dnd2024.item.activated",
             "actor_id": actor_id,
@@ -632,7 +643,10 @@ class CombatResolutionMixin(
             sources.append({"code": condition_id, "mode": "disadvantage"})
         sources.extend(worn_advantage_sources(worn, "initiative"))
         sources.extend(dict(row) for row in (extra_sources or ()))
-        return roll_initiative(modifier, sources, rng, revive_penalty_of(character))
+        return roll_initiative(
+            modifier, sources, rng, revive_penalty_of(character),
+            ability_check_bonus=worn_ability_check_bonus({"worn": worn}),
+        )
 
     def _natures_ward_source(self, target: dict[str, Any], damage_type: str) -> str:
         """Nature's Ward, on the owner or shared inside their Sanctuary.
@@ -765,7 +779,8 @@ class CombatResolutionMixin(
             )
         ]
         rolls, natural, mode = d20_check_roll(declared, rng)
-        total = natural + bonus
+        item_bonus = worn_ability_check_bonus(actor)
+        total = natural + bonus + item_bonus
         total, revive_penalty = penalized_total(actor, total)
         check: dict[str, Any] = {
             "type": "check.resolved", "kind": "escape", "actor_id": actor_id,
@@ -774,6 +789,8 @@ class CombatResolutionMixin(
             "success": total >= dc,
             "roll_id": self._roll_id(events, "escape", actor_id),
         }
+        if item_bonus:
+            check["ability_check_bonus"] = item_bonus
         if revive_penalty:
             check["revive_penalty"] = revive_penalty
         if mode:
@@ -1255,7 +1272,7 @@ class CombatResolutionMixin(
         resource = CombatResolutionMixin._spend_action_resource(
             combat, str(declared.get("cost") or "action"), verb=intent_type,
         )
-        return convert_spend_events(actor_id, resource)
+        return convert_spend_events(actor_id, resource, declared)
 
     @staticmethod
     def _basic_action_events(

@@ -27,6 +27,7 @@ from .check_modes import apply_damage_roll_penalty, condition_flags, damage_roll
 from .effect_items import ORDER_RIDER, normalize_rider
 from .primitives import CombatIntentError
 from .swallows import filter_swallow_blocked_attacks
+from .triggered_attacks import free_attack_rider_events
 
 ATTACH_TICK_AT = "attacker_turn_start"
 
@@ -286,6 +287,7 @@ def apply_statblock_riders(
     engine: Any, instance: Any, combat: dict[str, Any], attacker_id: str,
     target: dict[str, Any], riders: list[Any], rng: Any,
     events: list[dict[str, Any]], *, reach_ft: int = 0,
+    granted: bool = False,
 ) -> list[dict[str, Any]]:
     """Settle a stat-block hit's riders in declaration order.
 
@@ -299,8 +301,13 @@ def apply_statblock_riders(
     target_id = str(target["actor_id"])
     applied: list[dict[str, Any]] = []
     for raw in riders:
-        if isinstance(raw, dict) and str(raw.get("kind") or "") == "attach":
+        kind = str(raw.get("kind") or "") if isinstance(raw, dict) else ""
+        if kind == "attach":
             applied.append(attach_event(attacker_id, target_id, raw))
+        elif kind == "free_attack":
+            applied.extend(free_attack_rider_events(
+                attacker_id, target, raw, combat=combat, granted=granted,
+            ))
         elif (pair := normalize_rider(raw)) is not None:
             applied.extend(engine._apply_effect_items(
                 instance, combat, attacker_id, target, [pair], rng,

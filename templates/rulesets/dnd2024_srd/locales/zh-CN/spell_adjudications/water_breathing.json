@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "water_breathing"
+  },
+  "fields": {
+    "hint": "赋予 30 尺内自愿生物在水下呼吸的能力，持续 24 小时且保留原有呼吸方式（可仪式）。原文最多 10 个生物；受 schema 限制声明引用框最多挂 8 条——其余指定对象请在答复中列名补齐，并在答复中写明全部受益者。"
+  }
+}

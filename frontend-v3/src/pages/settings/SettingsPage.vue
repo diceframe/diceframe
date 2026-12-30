@@ -117,7 +117,7 @@ const SEARCH_INDEX: Array<{ section: SectionId; keywords: string }> = [
   { section: 'handoff', keywords: 'handoff sync transfer peer lan webdav export import backup mobile 跨端 接力 同步 局域网 网盘 导出 导入 备份 手机' },
   { section: 'security', keywords: 'password login history device pairing qr revoke 密码 登录 历史 配对 设备 吊销 安全' },
   { section: 'honors', keywords: 'honor badge plaque trophy 荣誉 徽章 铭牌 激活' },
-  { section: 'about', keywords: 'about update channel rollback restart runtime logs timeout github afdian 关于 更新 回滚 重启 日志 超时' },
+  { section: 'about', keywords: 'about update channel rollback restart runtime logs timeout github afdian cover cache thumbnail 关于 更新 回滚 重启 日志 超时 封面 缩略图 缓存' },
 ]
 
 const filteredCategories = computed(() => {
@@ -126,6 +126,7 @@ const filteredCategories = computed(() => {
   const matchedSections = new Set(
     SEARCH_INDEX.filter(entry => entry.keywords.toLowerCase().includes(q)).map(entry => entry.section),
   )
+  if (t('coverCacheTitle').toLowerCase().includes(q) || t('coverClear').toLowerCase().includes(q)) matchedSections.add('about')
   return categories.value
     .map(cat => ({
       ...cat,

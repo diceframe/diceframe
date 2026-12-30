@@ -37,6 +37,7 @@ from .clockwork_devices import clockwork_function_options
 from .heroic_windows import legacy_check_window_decision, legacy_reroll_surface
 from .chain_familiar import familiar_attack_row
 from .granted_actions import granted_action_rows
+from .triggered_attacks import granted_attack_rows, prepare_rampage_entry
 from .primitives import (
     OPPORTUNITY_ATTACK_DECISION,
     SAVE_ACTION_MAX_TARGETS,
@@ -73,7 +74,7 @@ from .enemy_spellcasting_view import enemy_spellcasting_rows
 from .enemy_spellcasting_ai import automatic_enemy_spellcasting
 from .legendary_window_view import legendary_window_rows
 from .legendary_action_ai import automatic_legendary_action
-from .teleport_projection import attach_teleport_rows
+from .teleport_projection import attach_teleport_rows, prepare_teleport_entry
 from .spell_origin import cast_origins
 from .readiness import required_encounter_player_ids
 from .hit_triggers import HIT_TRIGGER_DECISION
@@ -497,6 +498,7 @@ class CombatAvailabilityMixin:
         cleave_row = self._cleave_row(instance, actor, combat, version)
         if cleave_row:
             actions.append(cleave_row)
+        actions.extend(granted_attack_rows(self, instance, combat, actor, version))
         has_action = (
             action_pool_available(economy, "action", "attack")
             or int(economy.get("attacks_remaining", 0) or 0) > 0
@@ -561,14 +563,14 @@ class CombatAvailabilityMixin:
                 action_id = str(declaration.get("id") or "")
                 if not action_id or kind not in {
                     "multiattack", "save_action", "form_change", "grant_move",
-                    "convert_action", "swallow",
+                    "convert_action", "swallow", "teleport", "rampage",
                 }:
                     continue
                 if actor.get("can_attack") is False and kind == "multiattack":
                     continue
                 if not action_available_in_form(declaration, actor.get("form")):
                     continue
-                if kind == "save_action" and not self._action_usage(actor, action_id)["available"]:
+                if kind in {"save_action", "convert_action", "teleport", "rampage"} and not self._action_usage(actor, action_id)["available"]:
                     continue
                 # S0-MM9A：成本是声明的一部分，按动作/附赠动作各自门禁；主动作已花后
                 # 附赠动作仍必须可见，附赠动作耗尽后则隐藏。
@@ -615,6 +617,11 @@ class CombatAvailabilityMixin:
                     **({"cost": action_cost} if action_cost != "action" else {}),
                 }
                 if kind == "swallow": fill_swallow_entry(combat, actor, declaration, entry)
+                if kind == "rampage":
+                    if not prepare_rampage_entry(
+                        entry, declaration, combat, actor, self.catalog.conditions,
+                    ):
+                        continue
                 if kind == "grant_move":
                     # 位移动作不是"换个目标"：界面要知道走多远、扣多少、引不引发借机攻击。
                     granted = move_grant_distance(
@@ -645,26 +652,37 @@ class CombatAvailabilityMixin:
                         if isinstance(active_form, dict) else ""
                     )
                     entry["targets"] = []
+                if kind == "teleport":
+                    prepare_teleport_entry(
+                        entry, declaration, combat, actor,
+                        roster=[str(t["actor_id"]) for t in self._all_targets(instance, combat)],
+                        view_of=lambda tid: self._actor_view(instance, combat, tid),
+                    )
                 if kind == "save_action":
                     excluded = [
                         str(code) for code in declaration.get("exclude_conditions") or ()
                         if str(code)
                     ]
-                    if excluded:
+                    required = [
+                        str(code)
+                        for code in declaration.get("requires_target_conditions") or ()
+                        if str(code)
+                    ]
+                    if excluded or required:
                         # 投影和校验读同一份有效条件：已被同类效果命中的目标不能
-                        # 出现在候选里，否则点下去才被校验拒一次。
+                        # 出现在候选里，缺少前提条件的目标也一样。
+                        def _allows(candidate: dict[str, Any]) -> bool:
+                            conditions = self._effective_conditions(
+                                instance, combat,
+                                self._actor_view(instance, combat, str(candidate["actor_id"])),
+                            )
+                            return not any(
+                                code in conditions for code in excluded
+                            ) and all(code in conditions for code in required)
+
                         entry["targets"] = [
                             candidate for candidate in entry["targets"]
-                            if not any(
-                                code in self._effective_conditions(
-                                    instance, combat,
-                                    self._actor_view(
-                                        instance, combat,
-                                        str(candidate["actor_id"]),
-                                    ),
-                                )
-                                for code in excluded
-                            )
+                            if _allows(candidate)
                         ]
                 if kind == "save_action" and declaration.get("area") is not None:
                     # S0-MM8e：区域动作能一次点名多个目标，界面要知道这件事，

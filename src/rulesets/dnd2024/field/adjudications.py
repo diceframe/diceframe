@@ -31,6 +31,7 @@ from ..spells.adjudications import (
 )
 from ..spells.wish import GM_TEXT_ROUTE, wish_stress_condition_events
 from ..spells.casting import spell_caster, spell_cost_events
+from ..spells.casting_time_modes import casting_time_mode_declaration, has_casting_time_modes
 from ..spells.feat_spells import concentration_holder
 from .communications import comm_cast_events, validate_comm_cast
 from .expiry import minutes_for_narrative, narrative_is_permanent
@@ -465,6 +466,13 @@ def adjudication_effect_events(
     described_declarations = describe_adjudication_declarations(
         instance, actor_id, declarations,
     )
+    if has_casting_time_modes(spell_id):
+        described_declarations = [
+            row for row in described_declarations if row.get("kind") != "casting_time"
+        ]
+        mode_declaration = casting_time_mode_declaration(spell_id, intent)
+        if mode_declaration is not None:
+            described_declarations.append(mode_declaration)
     state = engine.read_state(instance)
     if scene_id is None:
         scene_id = active_scene_id(state)

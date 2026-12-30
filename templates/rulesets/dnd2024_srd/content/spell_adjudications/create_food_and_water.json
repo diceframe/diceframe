@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "create_food_and_water",
+  "source_ref": "srd-5.2.1:p120:create_food_and_water",
+  "automation_level": "guided",
+  "spell": "create_food_and_water",
+  "hint": "Creates 45 lb of nourishing but bland food (caster's chosen appearance) and 30 gallons of fresh clean water on the ground or in containers at the declared spot within 30 ft. Instantaneous, non-concentration. Uneaten food spoils after 24 hours (water does not spoil from this rule). Confirm placement in your reply.",
+  "targets": {
+    "kind": "place",
+    "required": true,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

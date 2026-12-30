@@ -7,6 +7,7 @@ Start here when developing or using DiceFrame. The source in the checked-out rev
 - Architecture: [English](ARCHITECTURE_EN.md) · [简体中文](ARCHITECTURE_CN.md)
 - [Engineering rules](ENGINEERING_RULES.md): ownership, authority, data, extensions and contract testing
 - [Accepted architecture decisions](adr/README.md): why durable boundaries were chosen
+- [Community store catalog v1](plugins/COMMUNITY_STORE_V1.md) covers static package distribution and source identity.
 - Content: [Adventure bundle](adventures/ADVENTURE_BUNDLE_EN.md), [lorebook adapter](LOREBOOK_ADAPTER_GUIDE.md), [content synchronization](content-sync/CONTRACT.md)
 - Ruleset runtime: [contract ledger (v0 draft)](rulesets/CONTRACT_LEDGER.md) · [remote event bridge](RULESET_REMOTE_EVENT_BRIDGE.md)
 - Plugin development: [Extending (EN)](plugins/EXTENDING_EN.md) · [扩展指南 (简体中文)](plugins/EXTENDING_CN.md) · [Mechanics ABI (EN)](plugins/MECHANICS_ABI_EN.md) · [机制沙箱 ABI (简体中文)](plugins/MECHANICS_ABI_CN.md) · [Views contract (EN)](plugins/VIEWS_CONTRACT_EN.md) · [声明式视图契约 (简体中文)](plugins/VIEWS_CONTRACT_CN.md)
@@ -16,6 +17,7 @@ Start here when developing or using DiceFrame. The source in the checked-out rev
 | Topic | English | 简体中文 |
 | --- | --- | --- |
 | Installation and privacy | [Install](en/install.md) | [安装](zh/install.md) |
+| Community stores | [Publish and subscribe](https://github.com/diceframe/diceframe-content/blob/main/docs/en/community-store.md) | [开店与订阅](https://github.com/diceframe/diceframe-content/blob/main/docs/zh/community-store.md) |
 | Plugins and chat adapters | [Plugins](en/plugins.md) | [插件与群聊](zh/plugins.md) |
 | AI and interface settings | [Guide](en/ai-settings.md) | [指南](zh/ai-settings.md) |
 | Content and play, including DF Agent | [Guide](en/content-and-play.md) | [指南](zh/content-and-play.md) |

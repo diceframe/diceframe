@@ -216,10 +216,10 @@ def test_items_and_tiers_after_it23(runtime, bundle) -> None:
         if str(item.get("source_ref") or "").startswith(("dmg-2024:", "phb-2024:"))
     ]
 
-    assert len(items) == 362
-    assert len(magic) == 247
-    assert len(scoped) == 247
-    assert tiers == {"deterministic": 156, "guided": 102, "reference": 104}
+    assert len(items) == 368
+    assert len(magic) == 253
+    assert len(scoped) == 253
+    assert tiers == {"deterministic": 168, "guided": 96, "reference": 104}
 
 
 def test_new_items_and_narrowed_thrower_are_bilingual(runtime) -> None:

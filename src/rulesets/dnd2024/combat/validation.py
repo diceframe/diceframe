@@ -70,6 +70,8 @@ from ..spells.adjudications import adjudication_entry, branch_spell_ids, has_bra
 from ..spells.wish import WishRefusal, has_wish_keys
 from .adjudication_spells import AdjudicationCombatRefusal
 from .item_cast import validate_wish_item_cast
+from .item_save_effects import validate_item_save_target
+from ..items.activation_save import ACTIVATION_SAVE_MODES
 from ..character.primitives import ability_modifier
 from .cover import COVER_LEVELS
 from .obscurement import (
@@ -139,6 +141,7 @@ from .validation_forms_enemy import validate_form_change
 from .validation_conversion import validate_convert_action
 from .validation_traits import validate_trait_rows
 from .validation_move_grant import move_grant_distance, validate_grant_move
+from .triggered_attacks import validate_rampage_intent, wants_granted_attack
 from .validation_multiattack import validate_multiattack_action, validate_save_action
 from .validation_swallow import (
     validate_swallow_escape_intent,
@@ -218,7 +221,7 @@ class CombatValidationMixin(
         if intent_type == "ability_check":
             # 成本可变的检定不属于"动作经济块"，所以放在通用分支之前：
             # 挂在 hide 那段里会因为外层的动作成本守卫而永远不执行。
-            self._validate_ability_check(intent, state.get("combat", {}))
+            self._validate_ability_check(instance, intent, state.get("combat", {}))
         expected = intent.get("expected_version")
         if isinstance(expected, bool) or not isinstance(expected, int):
             raise CombatIntentError("expected_version must be an integer")
@@ -678,6 +681,7 @@ class CombatValidationMixin(
             "attack", "multiattack", "save_action", "spellcasting", "form.change", "escape",
             "stand_up", "cast_spell", "activate_item", "class_capability", "familiar_attack",
             "dash", "dodge", "disengage", "hide", "stabilize", "land_aid", "swallow",
+            "teleport", "rampage",
         } or detach_by_action):
             raise CombatIntentError("an incapacitated actor cannot take actions")
         if flags["speed_zero"] and (
@@ -696,7 +700,8 @@ class CombatValidationMixin(
         )
         if intent_type in {
             "attack", "multiattack", "save_action", "spellcasting", "form.change",
-            "dash", "dodge", "disengage", "hide", "stabilize", "swallow",
+            "dash", "dodge", "disengage", "hide", "stabilize", "swallow", "teleport",
+            "rampage",
         }:
             # S0-MM9A / MM10A：按 intent_type 精确匹配声明的 kind 与 cost，
             # 不允许跨类型错配把其他动作误判为附赠动作。
@@ -712,6 +717,10 @@ class CombatValidationMixin(
                 if intent_type == "form.change"
                 else "convert_action"
                 if intent_type in {"dash", "dodge", "disengage", "hide"}
+                else "teleport"
+                if intent_type == "teleport"
+                else "rampage"
+                if intent_type == "rampage"
                 else ""
             )
             if expected_kind:
@@ -740,6 +749,10 @@ class CombatValidationMixin(
                 elif intent_type == "attack" and intent.get("cleave_from"):
                     # Cleave 的第二击与 Horde Breaker 同构：不付动作、不占
                     # `attacks_remaining`，前提与额度由各自的校验回答。
+                    pass
+                elif intent_type == "attack" and wants_granted_attack(intent):
+                    # S0-MM23：命中授予的免费攻击同样不付动作池，名额由
+                    # `granted_attacks` 台账里的那一份授予回答。
                     pass
                 elif (
                     intent_type == "attack"
@@ -874,6 +887,10 @@ class CombatValidationMixin(
             self._validate_spellcasting_intent(instance, combat, intent, actor, economy)
         if intent_type == "form.change":
             self._validate_form_change_intent(combat, intent, actor)
+        if intent_type == "teleport":
+            self._validate_teleport_intent(instance, combat, intent, actor)
+        if intent_type == "rampage":
+            validate_rampage_intent(self, combat, intent, actor)
 
         if intent_type == "escape":
             self._validate_escape(intent, actor, economy)
@@ -1394,6 +1411,12 @@ class CombatValidationMixin(
             raise CombatIntentError("item cannot target a dead actor")
         if selected is not None:
             self._validate_item_spell_target(instance, combat, actor, target_id, selected, intent)
+            return
+        if str((declaration.get("effect") or {}).get("mode") or "") in ACTIVATION_SAVE_MODES:
+            validate_item_save_target(
+                self, instance, combat, actor, declaration,
+                target_id=target_id, explicit_target=bool(raw_target),
+            )
             return
         if target["kind"] not in {"player", "companion"}:
             raise CombatIntentError("item targets a party member or the user")

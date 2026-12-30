@@ -20,4 +20,6 @@ Since 4.0.0 the Market also accepts v3 full-style themes. After installing and e
 
 DiceFrame Hub provides review information, version status, download/rating stats, and details for the Market. Installed plugins and local games continue to work if Hub is temporarily unavailable. Anonymous usage statistics are disabled by default and can be managed under **System → Settings → Security & Privacy → DiceFrame Hub & Privacy**.
 
+On builds that support **Community stores**, add a catalog under **Content → Content Packs → Community stores**. See the [publishing and subscription guide](https://github.com/diceframe/diceframe-content/blob/main/docs/en/community-store.md).
+
 To develop or publish a plugin, see the [plugin development guide](https://github.com/diceframe/diceframe-content/blob/main/docs/en/plugin-development.md) and [plugin registry and review rules](https://github.com/diceframe/diceframe-content/blob/main/docs/en/plugin-registry.md).

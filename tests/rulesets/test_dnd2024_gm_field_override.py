@@ -146,7 +146,7 @@ def test_override_exempts_preparation_and_class_route_but_not_slots(bundle, wiza
     assert "slot is not available" in str(short.get("error") or short)
 
     # Slot level below the spell level is still refused.
-    low = _cast(engine, instance, "spell:water_walk", slot_level=2, ritual=False)
+    low = _cast(engine, instance, "spell:geas", slot_level=2, ritual=False)
     assert low["ok"] is False
     assert "lower than the spell level" in str(low.get("error") or low)
 
@@ -225,11 +225,11 @@ def test_override_concentration_and_ritual_settle_like_a_normal_cast(
         field._canonical(ritual_instance)["spellcasting"]["class"]["slots_current"]["3"]
     )
     ritual = _cast(
-        ritual_engine, ritual_instance, "spell:water_walk",
+        ritual_engine, ritual_instance, "spell:phantom_steed",
         ritual=True, slot_level=0,
     )
     assert ritual["ok"] is True, ritual
-    assert ritual["time_cost_seconds"] == 6 + 10 * 60
+    assert ritual["time_cost_seconds"] == 60 + 10 * 60
     ritual_events = field._apply(ritual_engine, ritual_instance, ritual)
     assert not field._of_type(ritual_events, "dnd2024.spell.slot_spent")
     slot_after = int(

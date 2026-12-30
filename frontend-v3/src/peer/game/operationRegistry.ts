@@ -134,6 +134,7 @@ export const PLAYER_OPERATION_SPECS: readonly PlayerOperationSpec[] = [
     'agreement', 'kind', 'visibility', 'entity_id', 'title', 'summary',
     'proposal_id', 'mode', 'adventure_id', 'encounter_preset_id', 'encounter_instance_id', 'enemies',
     'table_ref', 'capability_id', 'branch', 'replicate', 'wish_text',
+    'casting_time_mode',
     'action', 'params', 'action_id', 'value',
   ]),
   op('ruleset.decision', 'POST', '/decisions/:id', 'ruleset', [

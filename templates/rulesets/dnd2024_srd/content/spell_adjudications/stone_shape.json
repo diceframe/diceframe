@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "stone_shape",
+  "source_ref": "srd-5.2.1:p165:stone_shape",
+  "automation_level": "guided",
+  "spell": "stone_shape",
+  "hint": "Shapes touched Medium-or-smaller stone object or stone section no more than 5 feet in any dimension into any form (statue, weapon, coffer, passage through stone up to 5 ft thick, or sealed door frame). Up to two hinges and a latch; no finer mechanical detail. Instantaneous — confirm resulting shape and door/passage state in your reply.",
+  "targets": {
+    "kind": "object",
+    "required": true,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

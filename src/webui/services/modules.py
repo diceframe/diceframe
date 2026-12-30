@@ -505,6 +505,10 @@ async def module_marketplace(
             "published_at": str(latest.get("published_at") or item.get("published_at") or ""),
             "description": str(item.get("description") or ""),
             "content_profile": profile,
+            **({} if item.get("source_conflict") else {
+                key: item[key] for key in ("cover_sha256", "cover_lookup", "cover_kind") if key in item
+            }),
+            "source_conflict": bool(item.get("source_conflict")),
             "content_delivery_mode": str(item.get("content_delivery_mode") or ""),
             "adventure_count": int(item.get("adventure_count") or 0),
             # 在线卡能力：远端索引只提供 profile 级事实，不猜测贡献明细。
@@ -528,7 +532,7 @@ async def module_marketplace(
             "installed": bool(item.get("installed")),
             "installed_version": installed_version,
             "update_available": bool(
-                installed_version and latest_version
+                not item.get("source_conflict") and installed_version and latest_version
                 # version_below(minimum, current)：已装版本是否**低于**市场最新版本。
                 and version_below(latest_version, installed_version)
             ),

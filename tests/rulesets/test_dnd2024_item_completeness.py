@@ -105,6 +105,7 @@ def test_every_magic_item_declares_a_mechanism_channel(bundle) -> None:
             "ac_bonus": "ac_bonus" in item,
             "permanent_effect": item.get("permanent_effect") is not None,
             "weapon_riders": bool(item.get("weapon_riders")),
+            "armor_overrides": item.get("armor_overrides") is not None,
             "reference": item.get("automation_level") == "reference",
         }
         assert any(channels.values()), item["id"]
@@ -180,7 +181,7 @@ def test_reference_magic_item_needs_no_channel(bundle) -> None:
 
 def test_guided_item_without_guided_choice_fails_at_load(bundle) -> None:
     patched = _patched(
-        bundle, "potion_of_heroism", lambda item: item.pop("guided_choice"),
+        bundle, "brooch_of_shielding", lambda item: item.pop("guided_choice"),
     )
 
     with pytest.raises(ItemActivationError, match="guided_choice"):
@@ -202,7 +203,7 @@ def test_guided_choice_must_be_a_non_empty_string(bundle, choice) -> None:
     def mutate(item: dict) -> None:
         item["guided_choice"] = choice
 
-    patched = _patched(bundle, "potion_of_heroism", mutate)
+    patched = _patched(bundle, "brooch_of_shielding", mutate)
 
     with pytest.raises(ItemActivationError, match="non-empty string"):
         validate_item_declarations(patched)
@@ -219,8 +220,8 @@ def test_every_packaged_guided_item_localizes_its_guided_choice() -> None:
         if item.get("automation_level") == "guided"
     ]
     # 4 件黄金集 + I0-B 余下 93 件 guided 物品（IT-20 转过 2 件，IT-22 转过
-    # potion_of_speed，IT-25 转过 dagger_of_venom）+ IT-21 的 2 件矮人魔法物品
-    assert len(guided_ids) == 102
+    # potion_of_speed，IT-25 转过 dagger_of_venom，IT-27a 转过 5 件）+ IT-21 的 2 件矮人魔法物品
+    assert len(guided_ids) == 96
     for item_id in guided_ids:
         en_item = en.get("item", item_id)
         zh_item = zh.get("item", item_id)
@@ -257,7 +258,7 @@ def test_every_srd_book_sourced_magic_item_declares_srd_scope(bundle) -> None:
     # + IT-20 的 2 件附伤魔法武器（vicious_weapon / sword_of_life_stealing）
     # + IT-21 的 2 件矮人魔法物品（belt_of_dwarvenkind / dwarven_thrower）
     # + IT-26 的 1 件状态附伤魔法武器（flame_tongue）
-    assert len(scoped) == 247
+    assert len(scoped) == 253
     for item in scoped:
         scope = item.get("srd_scope")
         assert isinstance(scope, str) and SRD_SCOPE_RE.fullmatch(scope), item["id"]

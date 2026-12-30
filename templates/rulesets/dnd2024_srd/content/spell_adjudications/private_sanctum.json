@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "private_sanctum",
+  "source_ref": "srd-5.2.1:p156:private_sanctum",
+  "automation_level": "guided",
+  "spell": "private_sanctum",
+  "hint": "Secure Cube (5 to 100 ft side; +100 ft side per slot above 4th) within 120 ft for 24 hours. GM: record center and chosen protections from the six options (sound blocked; dark foggy barrier blocks vision incl. Darkvision; Divination sensors blocked; creatures untargetable by Divination; teleport blocked; planar travel blocked). Daily casts on the same spot for 365 days: until dispelled.",
+  "targets": {
+    "kind": "place",
+    "required": true,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "create_food_and_water"
+  },
+  "fields": {
+    "hint": "在 30 尺内指定位置的地面或容器中生成 45 磅无味但营养充足的食物（外观由施法者选）与 30 加仑洁净淡水。瞬时、非专注。未食用食物 24 小时后腐坏（清水不受此规则腐坏）。请在答复中确认放置情况。"
+  }
+}

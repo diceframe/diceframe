@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "detect_poison_and_disease",
+  "source_ref": "srd-5.2.1:p123:detect_poison_and_disease",
+  "automation_level": "guided",
+  "spell": "detect_poison_and_disease",
+  "hint": "Concentration up to 10 minutes (ritual option available). The caster senses locations within 30 ft of poisons, poisonous or venomous creatures, and magical contagions, and senses the kind of each. Blocked by 1 ft of stone/dirt/wood, 1 inch of metal, or a thin sheet of lead. GM: answer using scene/encounter facts, naming poison types where appropriate.",
+  "targets": {
+    "kind": "self",
+    "required": false,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "gm_text"
+    }
+  ]
+}
