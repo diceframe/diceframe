@@ -21,6 +21,7 @@ from .initiative import initiative_choices, roll_initiative
 from ..surprise import surprise_actor_ids, surprise_event, surprise_sources
 from .activation_effects import activation_effect_events
 from .item_cast import selected_item_spell_events
+from .item_save_effects import ENGINE_ACTIVATION_EFFECT_HANDLERS
 from ..spells.adjudications import branch_spell_ids
 from ..forms import wild_shape_state
 from ..items.activation import (
@@ -227,11 +228,21 @@ class CombatResolutionMixin(
                 cast_fixed=declaration.get("cast_fixed"), bundle=self.bundle,
             ))
         else:
-            events.extend(activation_effect_events(
-                declaration, item_ref=item_ref, target_id=target_id,
-                source_actor_id=actor_id, target=target, rng=rng,
-                now_minute=world_minutes(instance), instance_id=instance_id,
-            ))
+            engine_handler = ENGINE_ACTIVATION_EFFECT_HANDLERS.get(
+                str(declaration["effect"].get("mode") or "")
+            )
+            if engine_handler is not None:
+                events.extend(engine_handler(
+                    self, instance, combat, declaration, item_ref=item_ref,
+                    target_id=target_id, source_actor_id=actor_id,
+                    target=target, rng=rng,
+                ))
+            else:
+                events.extend(activation_effect_events(
+                    declaration, item_ref=item_ref, target_id=target_id,
+                    source_actor_id=actor_id, target=target, rng=rng,
+                    now_minute=world_minutes(instance), instance_id=instance_id,
+                ))
         events.append({
             "type": "dnd2024.item.activated",
             "actor_id": actor_id,

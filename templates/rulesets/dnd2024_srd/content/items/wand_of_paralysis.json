@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "wand_of_paralysis",
+  "source_ref": "dmg-2024:treasure:wand-of-paralysis",
+  "srd_scope": "srd-5.2.1:p251:magic-item:247",
+  "automation_level": "deterministic",
+  "item_type": "wand",
+  "rarity": "rare",
+  "requires_attunement": true,
+  "charges": {
+    "max": 7
+  },
+  "recharge": {
+    "on": "dawn",
+    "amount": "1d6+1"
+  },
+  "destroy_on_empty": {
+    "die": "1d20",
+    "threshold": 1
+  },
+  "activation": {
+    "cost": "action",
+    "target": "creature",
+    "charge_cost": 1,
+    "effect": {
+      "mode": "save",
+      "ability": "con",
+      "dc": 15,
+      "condition": "paralyzed",
+      "duration_minutes": 1,
+      "repeat_save": "holder_turn_end",
+      "range_ft": 60
+    }
+  },
+  "attunement_requirement": {
+    "any_of": [
+      {
+        "kind": "spellcaster"
+      }
+    ]
+  }
+}

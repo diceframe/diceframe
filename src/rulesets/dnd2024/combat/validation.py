@@ -70,6 +70,8 @@ from ..spells.adjudications import adjudication_entry, branch_spell_ids, has_bra
 from ..spells.wish import WishRefusal, has_wish_keys
 from .adjudication_spells import AdjudicationCombatRefusal
 from .item_cast import validate_wish_item_cast
+from .item_save_effects import validate_item_save_target
+from ..items.activation_save import ACTIVATION_SAVE_MODES
 from ..character.primitives import ability_modifier
 from .cover import COVER_LEVELS
 from .obscurement import (
@@ -1394,6 +1396,12 @@ class CombatValidationMixin(
             raise CombatIntentError("item cannot target a dead actor")
         if selected is not None:
             self._validate_item_spell_target(instance, combat, actor, target_id, selected, intent)
+            return
+        if str((declaration.get("effect") or {}).get("mode") or "") in ACTIVATION_SAVE_MODES:
+            validate_item_save_target(
+                self, instance, combat, actor, declaration,
+                target_id=target_id, explicit_target=bool(raw_target),
+            )
             return
         if target["kind"] not in {"player", "companion"}:
             raise CombatIntentError("item targets a party member or the user")

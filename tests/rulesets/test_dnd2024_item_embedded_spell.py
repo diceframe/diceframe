@@ -417,14 +417,14 @@ def test_the_dock_offers_enemy_targets_only_because_the_item_needs_them() -> Non
 
 
 def test_a_potion_may_not_target_a_creature() -> None:
-    """单效果物品的目标轴只有 self / ally：治疗药水不许治敌人。"""
+    """单效果物品的治疗 mode 目标轴只有 self / ally（creature 仅豁免效果可用）。"""
 
     item = _potion()
     item["activation"]["target"] = "creature"
 
     with pytest.raises(ItemActivationError) as caught:
         validate_activation_declaration(item)
-    assert "must be self or ally" in str(caught.value)
+    assert "creature is only allowed on a save effect" in str(caught.value)
 
 
 def test_a_spell_item_may_not_declare_an_item_target() -> None:

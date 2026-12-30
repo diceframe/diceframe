@@ -374,6 +374,15 @@ ORDER_HIT_TRIGGER = (
     "type", "target_id", "condition", "duration", "source_actor_id", "feature_id",
 )
 
+#: IT-28：物品激活豁免失败施加的条件。``feature_id`` 记物品 ref，``save_repeat``
+#: 来自 upkeep、``expires_at_minute`` 来自 extra；``turns_remaining`` 由随后的
+#: ``stamp_turn_duration_events`` 追加到事件末尾（不在渲染器表内）。不带
+#: ``source_rider``，避免触发 weapon_rider / save_action 特判分支。
+ORDER_ITEM_SAVE = (
+    "type", "target_id", "condition", "source_actor_id", "feature_id",
+    "duration", "save_repeat", "expires_at_minute",
+)
+
 #: Smite of Protection：触发法术与"半掩蔽"三项都排在 `feature_id` 之后。
 ORDER_SMITE_OF_PROTECTION = (
     "type", "target_id", "condition", "duration", "source_actor_id",

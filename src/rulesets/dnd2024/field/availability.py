@@ -18,6 +18,7 @@ from typing import Any
 from ..combat.capability_projection import project_capability_action
 from ..combat.check_modes import condition_flags
 from ..items.activation import ItemActivationError, validate_activation_declaration
+from ..items.activation_save import ACTIVATION_SAVE_MODES
 from ..spells.adjudications import (
     adjudication_entry,
     comm_part,
@@ -57,7 +58,10 @@ def _item_field_allowed(engine: Any, item_ref: Any) -> bool:
         # 物品施法走战斗结算（目标规则、掩体、先攻内的动作经济）；脱战
         # 这条路径没有战斗引擎的目标校验，不能在这里悄悄放出一发法术。
         return False
-    return str((declaration.get("effect") or {}).get("mode") or "") != "spell"
+    mode = str((declaration.get("effect") or {}).get("mode") or "")
+    if mode in ACTIVATION_SAVE_MODES:
+        return False
+    return mode != "spell"
 
 
 def _field_targets(
