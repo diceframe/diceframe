@@ -5,6 +5,8 @@ imports so structural rejections are instant and never touch product code or dis
 """
 from __future__ import annotations
 
+import json
+from pathlib import Path, PurePosixPath, PureWindowsPath
 import re
 from typing import Any, Mapping
 
@@ -67,6 +69,37 @@ LORE_ENTRY_KEYS = frozenset({
 })
 
 
+_WINDOWS_FORBIDDEN_CHARS = frozenset('<>:"|?*')
+
+
+def is_safe_relative_directory(raw: Any) -> bool:
+    """Validate a pack-relative directory aligned with normalize_relative_content_directory.
+
+    Additionally rejects backslashes, colons/drive prefixes, and any platform anchor
+    so Windows drive-relative paths like ``C:/evil`` never slip through on any OS.
+    """
+    if not isinstance(raw, str) or raw != raw.strip() or not raw:
+        return False
+    if "\\" in raw or ":" in raw:
+        return False
+    if Path(raw).anchor or PureWindowsPath(raw).anchor or PurePosixPath(raw).is_absolute():
+        return False
+    parts = raw.split("/")
+    for part in parts:
+        if not part or part in (".", ".."):
+            return False
+        if part.endswith((".", " ")) or part.startswith(" "):
+            return False
+        if any(ord(ch) < 32 or ch in _WINDOWS_FORBIDDEN_CHARS for ch in part):
+            return False
+    return True
+
+
+def is_safe_relative_file_path(raw: Any) -> bool:
+    """Validate a pack-relative file path (e.g. ``packs/rt/item.json``)."""
+    return is_safe_relative_directory(raw)
+
+
 def _is_int(value: Any) -> bool:
     return type(value) is int
 
@@ -99,7 +132,6 @@ def _valid_contribution_id(value: Any, path: str) -> list[dict[str, str]]:
 
 def check_plan_shape(plan: Any, *, default_runtime_id: str = "core:dnd2024") -> list[dict[str, str]]:
     """Pure structural validation; returns only error-severity issue dicts."""
-    del default_runtime_id
     if not isinstance(plan, Mapping):
         return [_err("plan_root_not_object", "$", "plan root must be a JSON object")]
     errors: list[dict[str, str]] = _unknown_fields(plan, PLAN_TOP_KEYS | frozenset(FUTURE_SLICE_TOP_KEYS), "$")
@@ -140,7 +172,17 @@ def check_plan_shape(plan: Any, *, default_runtime_id: str = "core:dnd2024") -> 
     errors.extend(_check_custom_kinds(plan.get("custom_kinds", [])))
     errors.extend(_check_lorebooks(plan.get("lorebooks", [])))
     custom_cids = _custom_kind_contribution_ids(plan.get("custom_kinds"))
-    errors.extend(_check_patches(plan.get("patches", []), custom_contrib_ids=custom_cids))
+    custom_cids = _custom_kind_contribution_ids(plan.get("custom_kinds"))
+    raw_rs = plan.get("ruleset") if isinstance(plan.get("ruleset"), Mapping) else {}
+    eff_rt = str(raw_rs.get("runtime_id") or default_runtime_id) if isinstance(raw_rs.get("runtime_id") or default_runtime_id, str) else default_runtime_id
+    raw_min_rt = raw_rs.get("minimum_runtime_version", 1)
+    eff_min_rt = raw_min_rt if _is_int(raw_min_rt) and raw_min_rt >= 1 else 1
+    errors.extend(_check_patches(
+        plan.get("patches", []),
+        custom_contrib_ids=custom_cids,
+        default_runtime_id=eff_rt,
+        default_min_runtime_version=eff_min_rt,
+    ))
     errors.extend(_check_views(plan.get("views", []), plan.get("view_locales")))
     return errors
 
@@ -266,7 +308,7 @@ def _check_custom_kinds(raw: Any) -> list[dict[str, str]]:
                 errors.append(_err("custom_kind_required_keys_invalid", f"{path}.required_keys", "required_keys must be strings drawn from keys"))
             if "enums" in item and not isinstance(item["enums"], Mapping):
                 errors.append(_err("custom_kind_enums_invalid", f"{path}.enums", "enums must be an object mapping field names to string lists"))
-            if "directory" in item and (not isinstance(item["directory"], str) or not item["directory"].strip() or item["directory"].startswith(("/", "\\")) or ".." in item["directory"].replace("\\", "/").split("/")):
+            if "directory" in item and not is_safe_relative_directory(item["directory"]):
                 errors.append(_err("custom_kind_directory_invalid", f"{path}.directory", "directory must be a safe relative package directory"))
             records = item.get("records")
             if not isinstance(records, list) or not records:
@@ -346,13 +388,24 @@ def _check_lorebooks(raw: Any) -> list[dict[str, str]]:
     return errors
 
 
-def _check_patches(raw: Any, *, custom_contrib_ids: set[str] | None = None) -> list[dict[str, str]]:
+def _check_patches(
+    raw: Any,
+    *,
+    custom_contrib_ids: set[str] | None = None,
+    default_runtime_id: str = "core:dnd2024",
+    default_min_runtime_version: int = 1,
+) -> list[dict[str, str]]:
     if not isinstance(raw, list):
         return [_err("patches_not_list", "$.patches", "patches must be a list")]
     errors: list[dict[str, str]] = []
     seen_pids: set[str] = set()
-    seen_contribs: set[str] = set()
+    seen_contrib_targets: dict[str, str] = {}
     custom_ids = custom_contrib_ids or set()
+    default_target = {
+        "scope": "ruleset",
+        "runtime_id": default_runtime_id,
+        "minimum_runtime_version": default_min_runtime_version,
+    }
     for idx, item in enumerate(raw):
         path = f"$.patches[{idx}]"
         if not isinstance(item, Mapping):
@@ -366,15 +419,42 @@ def _check_patches(raw: Any, *, custom_contrib_ids: set[str] | None = None) -> l
             errors.append(_err("patch_id_duplicate", f"{path}.patch_id", f"duplicate patch_id {pid}"))
         else:
             seen_pids.add(pid)
+        raw_target = item.get("target")
+        if "target" in item and not isinstance(raw_target, Mapping):
+            errors.append(_err("patch_target_invalid", f"{path}.target", "target must be an object"))
+            eff_target: Mapping[str, Any] | None = None
+        else:
+            eff_target = raw_target if isinstance(raw_target, Mapping) else default_target
+        tkey: str | None = None
+        if eff_target is not None:
+            try:
+                tkey = json.dumps(dict(eff_target), sort_keys=True, ensure_ascii=False)
+            except (TypeError, ValueError):
+                errors.append(_err("patch_target_invalid", f"{path}.target", "target must be JSON-serializable"))
+        cid: str | None = None
+        cid_valid = False
         if "contribution_id" in item:
-            errors.extend(_valid_contribution_id(item["contribution_id"], f"{path}.contribution_id"))
-            cid = item.get("contribution_id")
-            if isinstance(cid, str) and cid in seen_contribs:
-                errors.append(_err("contribution_id_duplicate", f"{path}.contribution_id", f"duplicate contribution_id {cid} within patches"))
-            elif isinstance(cid, str) and cid in custom_ids:
+            cid_errs = _valid_contribution_id(item["contribution_id"], f"{path}.contribution_id")
+            errors.extend(cid_errs)
+            if not cid_errs:
+                cid = str(item["contribution_id"])
+                cid_valid = True
+        else:
+            cid = "patches"
+            cid_valid = True
+        if cid_valid and cid is not None:
+            if cid in custom_ids:
                 errors.append(_err("contribution_id_duplicate", f"{path}.contribution_id", f"contribution_id {cid} also used by a custom kind"))
-            elif isinstance(cid, str):
-                seen_contribs.add(cid)
+            elif tkey is not None:
+                prev_tkey = seen_contrib_targets.get(cid)
+                if prev_tkey is None:
+                    seen_contrib_targets[cid] = tkey
+                elif prev_tkey != tkey:
+                    errors.append(_err(
+                        "contribution_id_duplicate",
+                        f"{path}.contribution_id",
+                        f"contribution_id {cid} points to a different target within patches",
+                    ))
         ref = item.get("target_ref")
         if not isinstance(ref, Mapping):
             errors.append(_err("patch_target_ref_invalid", f"{path}.target_ref", "target_ref must be an object"))
