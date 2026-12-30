@@ -286,7 +286,7 @@ class PluginHost(
         - Core compatibility is evaluated before version ordering:
           - An incompatible user copy never shadows a compatible built-in copy.
           - A compatible user copy can override an incompatible built-in copy.
-        - If built-in version parses cleanly and user version does not, built-in wins.
+        - If the user version does not parse cleanly (or versions cannot be compared), built-in wins (fail closed).
         - If user version <= built-in version, built-in wins (even if the stale user
           copy is corrupted/tampered) so app upgrades never stay pinned to an older
           user override.
@@ -306,9 +306,11 @@ class PluginHost(
             return True
         builtin_ver = str(existing.manifest.get("version") or "").strip()
         user_ver = str(candidate.manifest.get("version") or "").strip()
+        if compare_plugin_versions(user_ver, user_ver) is None:
+            return False
         cmp = compare_plugin_versions(user_ver, builtin_ver)
         if cmp is None:
-            return compare_plugin_versions(builtin_ver, builtin_ver) is None
+            return False
         if cmp in (0, -1):
             return False
         if candidate.status == "failed":
@@ -351,12 +353,19 @@ class PluginHost(
             )
         self._validate_discovered_plugin_dependencies()
         self.contributions.clear_plugin(plugin_id)
+        for pid, live_runtime in self.plugins.items():
+            if live_runtime.status == "failed":
+                self.contributions.clear_plugin(pid)
         restored = self.plugins.get(plugin_id)
         if restored is not None and restored.status == "active":
             self._register_contributions(plugin_id, restored)
         self._mechanics_revision += 1
         self._notify_ruleset_runtime_changed()
-        return restored is not None and restored.source == "builtin"
+        return (
+            restored is not None
+            and restored.source == "builtin"
+            and restored.status != "failed"
+        )
 
     def discover(self) -> list[PluginPublicDetail]:
         self.plugins.clear()

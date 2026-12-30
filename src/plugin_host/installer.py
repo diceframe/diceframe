@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import inspect
 import logging
 import secrets
 import shutil
@@ -273,7 +274,7 @@ class PluginInstaller:
                 raise ValueError(t("plugin_host.host.package_root_name_mismatch"))
             target_dir = (self._plugins_dir / plugin_id).resolve()
             manifest_validation.ensure_inside(self._plugins_dir, target_dir)
-            if target_dir.exists() and not overwrite:
+            if not overwrite and (target_dir.exists() or plugin_id in self._plugins):
                 raise ValueError(t("plugin_host.host.plugin_exists", plugin_id=plugin_id))
             self._guard_builtin_override(plugin_id, runtime.manifest)
 
@@ -424,7 +425,7 @@ class PluginInstaller:
                     manifest_validation.ensure_inside(self._plugins_dir, staging)
                     manifest_validation.ensure_inside(self._plugins_dir, backup)
                     manifest_validation.ensure_inside(self._plugins_dir, target)
-                    if target.exists() and not overwrite:
+                    if not overwrite and (target.exists() or plugin_id in self._plugins):
                         raise ValueError(f"插件 {plugin_id} 已存在；如需更新请启用覆盖安装")
                     self._guard_builtin_override(plugin_id, manifest)
                     if staging.exists() or backup.exists():
@@ -546,7 +547,7 @@ class PluginInstaller:
                 return latest_ver, ""
         return str(item.get("version") or "").strip(), ""
 
-    def _builtin_runtime_info(self, plugin_id: str) -> tuple[str, str] | None:
+    def _builtin_runtime_info(self, plugin_id: str) -> tuple[str, str, str] | None:
         if self._builtin_dir is None or not self._builtin_dir.exists():
             return None
         candidate = (self._builtin_dir / plugin_id).resolve()
@@ -563,13 +564,24 @@ class PluginInstaller:
         return (
             str(runtime.manifest.get("version") or "").strip(),
             str(runtime.manifest.get("min_app_version") or "").strip(),
+            manifest_validation.plugin_type(runtime.manifest),
         )
 
     def _guard_builtin_override(self, plugin_id: str, manifest: Mapping[str, Any]) -> None:
         builtin_info = self._builtin_runtime_info(plugin_id)
         if builtin_info is None:
             return
-        builtin_ver, builtin_min_app = builtin_info
+        builtin_ver, builtin_min_app, builtin_type = builtin_info
+        target_type = manifest_validation.plugin_type(manifest)
+        if builtin_type and target_type != builtin_type:
+            raise ValueError(
+                t(
+                    "plugin_host.host.builtin_type_mismatch",
+                    plugin_id=plugin_id,
+                    builtin_type=builtin_type,
+                    target_type=target_type or "missing",
+                )
+            )
         if needs_core_update(builtin_min_app):
             return
         target_min_app = str(manifest.get("min_app_version") or "").strip()
@@ -665,6 +677,15 @@ class PluginInstaller:
                         current_version=current_ver,
                     )
                 )
+            if cmp is None and compare_plugin_versions(current_ver, current_ver) is not None:
+                raise ValueError(
+                    t(
+                        "plugin_host.host.marketplace_version_unparseable",
+                        plugin_id=plugin_id,
+                        target_version=target_version or "?",
+                        current_version=current_ver,
+                    )
+                )
             if cmp == 0 and current.source == "builtin":
                 return {
                     "source": dict(source),
@@ -711,14 +732,22 @@ class PluginInstaller:
                 return {"ok": True, "short_circuit": short_circuit}
             return None
 
+        package_for_plugin = self._marketplace.package_for_plugin
         try:
-            package = await self._marketplace.package_for_plugin(
+            params = inspect.signature(package_for_plugin).parameters
+        except (TypeError, ValueError):
+            supports_before_download = False
+        else:
+            supports_before_download = "before_download" in params or any(
+                param.kind == inspect.Parameter.VAR_KEYWORD for param in params.values()
+            )
+        if supports_before_download:
+            package = await package_for_plugin(
                 plugin_id,
                 before_download=_before_download,
             )
-        except TypeError:
-            # Backward compatibility with monkeypatched test stubs accepting only (plugin_id).
-            package = await self._marketplace.package_for_plugin(plugin_id)
+        else:
+            package = await package_for_plugin(plugin_id)
         if not package.get("ok"):
             raise ValueError(str(package.get("error") or "插件市场安装失败"))
         if isinstance(package.get("short_circuit"), dict):
@@ -746,7 +775,10 @@ class PluginInstaller:
         effective_overwrite = overwrite or bool(
             current is not None
             and current.source == "builtin"
-            and (self._plugins_dir / plugin_id).exists()
+            and (
+                current.user_override_superseded
+                or (self._plugins_dir / plugin_id).exists()
+            )
         )
         install_zip = self._install_from_zip_fn or self.install_from_zip
         detail = await install_zip(
@@ -755,28 +787,31 @@ class PluginInstaller:
             allow_any_root=True,
             expected_plugin_type=expected_plugin_type,
         )
-        self._storage.save_marketplace_metadata(plugin_id, {
-            "repository_url": market_item.get("repository_url", ""),
-            "release_tag": market_item.get("release_tag", ""),
-            "commit_sha": commit_sha,
-            "risk_level": market_item.get("risk_level", ""),
-            "update_policy": market_item.get("update_policy", "notify"),
-            "approved_permissions": market_item.get("approved_permissions", []),
-            "approved_release_tag": market_item.get("approved_release_tag", ""),
-            "approved_commit": market_item.get("approved_commit", ""),
-            "approved_artifact_sha256": market_item.get("approved_artifact_sha256", ""),
-            "artifact_hash": package.get("artifact_hash", ""),
-            "installed_version": package_version,
-        })
-        hub_client = self._get_hub_client()
-        if hub_client is not None:
-            hub_client.queue_download_event(
-                plugin_id,
-                event_id=str(package.get("hub_event_id") or secrets.token_urlsafe(18)),
-                kind="install_succeeded",
-                plugin_version=package_version,
-                artifact_hash=str(package.get("artifact_hash") or ""),
-            )
+        async with self._publish_lock:
+            installed_runtime = self._plugins.get(plugin_id)
+            if installed_runtime is not None and installed_runtime.source == "user":
+                self._storage.save_marketplace_metadata(plugin_id, {
+                    "repository_url": market_item.get("repository_url", ""),
+                    "release_tag": market_item.get("release_tag", ""),
+                    "commit_sha": commit_sha,
+                    "risk_level": market_item.get("risk_level", ""),
+                    "update_policy": market_item.get("update_policy", "notify"),
+                    "approved_permissions": market_item.get("approved_permissions", []),
+                    "approved_release_tag": market_item.get("approved_release_tag", ""),
+                    "approved_commit": market_item.get("approved_commit", ""),
+                    "approved_artifact_sha256": market_item.get("approved_artifact_sha256", ""),
+                    "artifact_hash": package.get("artifact_hash", ""),
+                    "installed_version": package_version,
+                })
+                hub_client = self._get_hub_client()
+                if hub_client is not None:
+                    hub_client.queue_download_event(
+                        plugin_id,
+                        event_id=str(package.get("hub_event_id") or secrets.token_urlsafe(18)),
+                        kind="install_succeeded",
+                        plugin_version=package_version,
+                        artifact_hash=str(package.get("artifact_hash") or ""),
+                    )
         return {"source": package.get("source", {}), "marketplace": package.get("plugin", {}), **detail}
 
     async def update_from_marketplace(self, plugin_id: str) -> dict[str, Any]:
@@ -809,10 +844,11 @@ class PluginInstaller:
         return results
 
     async def uninstall(self, plugin_id: str, *, delete_data: bool = False) -> dict[str, Any]:
-        # 卸载也是 package publisher：与安装/恢复共用发布锁，避免无锁恢复
-        # 把在途安装事务的 live journal 当场回滚。
-        async with self._publish_lock:
-            return await self.uninstall_locked(plugin_id, delete_data=delete_data)
+        # 锁序与 install_from_marketplace 一致：先 _install_lock(plugin_id)，再 _publish_lock，
+        # 避免并发卸载与安装交错导致的卸后重生或脏 marketplace.json。
+        async with self._install_lock(plugin_id):
+            async with self._publish_lock:
+                return await self.uninstall_locked(plugin_id, delete_data=delete_data)
 
     async def uninstall_locked(self, plugin_id: str, *, delete_data: bool = False) -> dict[str, Any]:
         runtime = self._require(plugin_id)
@@ -827,7 +863,11 @@ class PluginInstaller:
         # FIX-01 §3.5：删除 package bytes 前必须过 bound-save guard（与覆盖安装
         # 同一条 choke point，任何入口都绕不过）。
         self._guard_package_mutation(plugin_id, "uninstall")
-        await self._stop(plugin_id)
+        has_builtin_fallback = self._builtin_runtime_info(plugin_id) is not None
+        was_enabled = bool(runtime.config.get("enabled"))
+        was_running = bool(runtime.process is not None and runtime.process.returncode is None)
+        preserve_enabled = has_builtin_fallback and not delete_data and was_enabled
+        await self._stop(plugin_id, keep_enabled=preserve_enabled)
         plugin_dir = runtime.directory.resolve()
         manifest_validation.ensure_inside(self._plugins_dir, plugin_dir)
         if plugin_dir.exists():
@@ -848,7 +888,7 @@ class PluginInstaller:
                     meta_path.unlink(missing_ok=True)
         self._auth.revoke(plugin_id)
         reverted_to_builtin = False
-        if self._builtin_runtime_info(plugin_id) is not None:
+        if has_builtin_fallback:
             if self._restore_builtin_plugin is not None:
                 reverted_to_builtin = bool(self._restore_builtin_plugin(plugin_id))
             else:
@@ -856,9 +896,19 @@ class PluginInstaller:
                 reverted_to_builtin = (
                     plugin_id in self._plugins
                     and self._plugins[plugin_id].source == "builtin"
+                    and self._plugins[plugin_id].status != "failed"
                 )
         else:
             self._plugins.pop(plugin_id, None)
+        if reverted_to_builtin:
+            restored = self._plugins.get(plugin_id)
+            if preserve_enabled and was_running and restored is not None and restored.status == "stopped":
+                try:
+                    await self._start(plugin_id)
+                except Exception:
+                    self._logger.warning(
+                        "Failed to restart reverted built-in plugin: %s", plugin_id, exc_info=True,
+                    )
         await self._anotify_ruleset_runtime_changed()
         result: dict[str, Any] = {
             "id": plugin_id,

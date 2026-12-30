@@ -31,8 +31,10 @@ function parseSemver(raw?: string): { core: number[]; pre: string[] } | null {
   const corePart = dashIdx >= 0 ? cleaned.slice(0, dashIdx) : cleaned
   const prePart = dashIdx >= 0 ? cleaned.slice(dashIdx + 1) : ''
   if (!corePart || (dashIdx >= 0 && !prePart)) return null
-  const core = corePart.split('.').map(part => (/^\d+$/.test(part) ? Number(part) : Number.NaN))
-  if (!core.length || core.some(n => !Number.isFinite(n))) return null
+  const rawCore = corePart.split('.')
+  if (rawCore.length < 1 || rawCore.length > 4) return null
+  const core = rawCore.map(part => (/^\d+$/.test(part) ? Number(part) : Number.NaN))
+  if (core.some(n => !Number.isFinite(n))) return null
   const pre = prePart ? prePart.split('.') : []
   if (pre.some(seg => !seg)) return null
   return { core, pre: pre.map(seg => seg.toLowerCase()) }

@@ -45,11 +45,25 @@ describe('pluginCatalog', () => {
 })
 
 describe('pluginCatalog update detection', () => {
-  it('compares semantic versions including prereleases and leading v', () => {
+  it('compares semantic versions including prereleases, leading v, and 1..4 segment bounds', () => {
     expect(comparePluginVersions('1.5.0', '1.4.2')).toBeGreaterThan(0)
     expect(comparePluginVersions('v1.5.0', '1.5.0')).toBe(0)
     expect(comparePluginVersions('1.5.0', '1.5.0-beta.1')).toBeGreaterThan(0)
     expect(comparePluginVersions('1.4.9', '1.5.0')).toBeLessThan(0)
+    expect(comparePluginVersions('1.2.3.4', '1.2.3.3')).toBeGreaterThan(0)
+    expect(comparePluginVersions('1.2.3.4.5', '1.2.3.4')).toBe(0)
+    expect(comparePluginVersions('1.2.3.4.5', '1.0.0')).toBe(0)
+    expect(resolvePluginUpdate(
+      {
+        id: 'five-seg',
+        version: '1.2.3.4.5',
+        approved_commit: 'sha123',
+        approved_release_tag: 'v1.2.3.4.5',
+        installed: true,
+        installed_version: '1.0.0',
+      },
+      { id: 'five-seg', name: 'Five', version: '1.0.0' },
+    ).latestVersion).toBe('')
   })
 
   it('detects version upgrades from nested latest object and commit sha changes', () => {

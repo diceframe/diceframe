@@ -312,22 +312,25 @@ async def test_upgrading_running_builtin_stops_old_process_restarts_new_and_unin
         new_proc = host.plugins["qq-napcat"].process
         assert new_proc is not None and new_proc.returncode is None
 
-        # Uninstalling the user override restores builtin 1.5.0 immediately and cleans install/marketplace receipts.
+        # Uninstalling the user override restores builtin 1.5.0 immediately, keeps enabled=True,
+        # restarts the builtin process (since it was running), and cleans install/marketplace receipts.
         uninstalled = await host.uninstall("qq-napcat", delete_data=False)
         assert uninstalled["uninstalled"] is True
         assert uninstalled["reverted_to_builtin"] is True
         assert uninstalled["version"] == "1.5.0"
         assert host.plugins["qq-napcat"].source == "builtin"
         assert host.plugins["qq-napcat"].manifest["version"] == "1.5.0"
-        assert host.plugins["qq-napcat"].status != "failed"
+        assert host.plugins["qq-napcat"].status == "running"
+        assert host.plugins["qq-napcat"].config["enabled"] is True
         assert not (data / "qq-napcat" / "install.json").exists()
         assert not (data / "qq-napcat" / "marketplace.json").exists()
         assert (data / "qq-napcat" / "config.json").is_file()
-        # Re-installing 1.7.0 afterwards works cleanly (not blocked by stale marketplace.json).
-        reinstalled = await host.install_from_marketplace("qq-napcat", overwrite=False)
+        assert json.loads((data / "qq-napcat" / "config.json").read_text(encoding="utf-8"))["enabled"] is True
+        # Re-installing 1.7.0 afterwards via update_from_marketplace works cleanly (not blocked by stale marketplace.json).
+        reinstalled = await host.update_from_marketplace("qq-napcat")
         assert reinstalled["version"] == "1.7.0"
         assert reinstalled["source"] == "user"
-        assert json.loads((data / "qq-napcat" / "config.json").read_text(encoding="utf-8"))["enabled"] is False
+        assert json.loads((data / "qq-napcat" / "config.json").read_text(encoding="utf-8"))["enabled"] is True
     finally:
         await host.cleanup()
         await asyncio.sleep(0.05)
@@ -553,3 +556,319 @@ async def test_webui_uninstall_service_does_not_cleanup_when_builtin_uninstall_r
     with pytest.raises(ValueError, match="内置插件不可卸载|Built-in plugins cannot be uninstalled"):
         await plugin_service.uninstall_plugin(deps, "builtin-pack")
     assert cleanup_called is False
+
+
+@pytest.mark.asyncio
+async def test_marketplace_blocks_non_semver_target_over_valid_current_version(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    builtin = tmp_path / "builtin"
+    user = tmp_path / "user"
+    write_plugin(builtin, "qq-napcat", manifest_extra={"version": "1.7.0"})
+    host = PluginHost(user, tmp_path / "data", builtin_dir=builtin)
+    host.discover()
+
+    for bad_ver in ("nightly", ""):
+        async def fake_bad_pkg(plugin_id: str, before_download: Any = None, _v: str = bad_ver) -> dict[str, Any]:
+            resolved = {"id": plugin_id, "version": _v, "commit_sha": "a" * 40, "update_policy": "notify"}
+            if callable(before_download):
+                short_circuit = before_download(resolved)
+                if isinstance(short_circuit, dict):
+                    return short_circuit
+            raise AssertionError("must be rejected before download")
+
+        monkeypatch.setattr(host.marketplace, "package_for_plugin", fake_bad_pkg)
+        with pytest.raises(ValueError, match="无法解析|cannot be parsed|降级|downgrade"):
+            await host.update_from_marketplace("qq-napcat")
+    assert not (user / "qq-napcat").exists()
+
+
+def test_discover_unparseable_user_version_never_overrides_builtin(tmp_path: Path) -> None:
+    builtin = tmp_path / "builtin"
+    user = tmp_path / "user"
+    write_plugin(builtin, "alpha", manifest_extra={"version": "1.5.0"})
+    write_plugin(user, "alpha", manifest_extra={"version": "nightly"})
+    write_plugin(builtin, "beta", manifest_extra={"version": "custom-build"})
+    write_plugin(user, "beta", manifest_extra={"version": "nightly-2"})
+
+    host = PluginHost(user, tmp_path / "data", builtin_dir=builtin)
+    host.discover()
+    assert host.plugins["alpha"].source == "builtin"
+    assert host.plugins["alpha"].user_override_superseded is True
+    assert host.plugins["beta"].source == "builtin"
+    assert host.plugins["beta"].user_override_superseded is True
+
+
+@pytest.mark.asyncio
+async def test_builtin_override_rejects_cross_type_hijack_and_overwrite_false(tmp_path: Path) -> None:
+    builtin = tmp_path / "builtin"
+    user = tmp_path / "user"
+    write_plugin(
+        builtin,
+        "qq-napcat",
+        plugin_type="channel-adapter",
+        manifest_extra={"version": "1.5.0"},
+    )
+    host = PluginHost(user, tmp_path / "data", builtin_dir=builtin)
+    host.discover()
+
+    # Cross-type hijack (tool masquerading as channel-adapter) must be rejected even with overwrite=True.
+    spoofed_zip = _zip_bytes(
+        "qq-napcat",
+        version="2.0.0",
+        manifest_extra={"plugin_type": "tool", "permissions": []},
+    )
+    with pytest.raises(ValueError, match="类型|type"):
+        await host.install_from_zip(spoofed_zip, overwrite=True)
+    group_plan = host.plan_install_group([spoofed_zip], overwrite=True)
+    assert group_plan["ok"] is False
+    assert any("类型" in b["reason"] or "type" in b["reason"] for b in group_plan["blockers"])
+    with pytest.raises(ValueError, match="插件组安装计划被拒绝"):
+        await host.install_group_from_zips([spoofed_zip], overwrite=True)
+
+    # Same-type newer package must still be rejected when overwrite=False (even if user dir does not exist).
+    valid_zip = _zip_bytes("qq-napcat", version="1.7.0")
+    with pytest.raises(ValueError, match="已存在|already exists"):
+        await host.install_from_zip(valid_zip, overwrite=False)
+    with pytest.raises(ValueError, match="已存在|already exists"):
+        await host.install_group_from_zips([valid_zip], overwrite=False)
+    assert not (user / "qq-napcat").exists()
+
+    # Even with a stale superseded user directory on disk, overwrite=True upgrades cleanly.
+    write_plugin(
+        user,
+        "qq-napcat",
+        plugin_type="channel-adapter",
+        manifest_extra={"version": "1.1.0"},
+    )
+    host.discover()
+    assert host.plugins["qq-napcat"].source == "builtin"
+    assert host.plugins["qq-napcat"].user_override_superseded is True
+    detail = await host.install_from_zip(valid_zip, overwrite=True)
+    assert detail["source"] == "user"
+    assert detail["version"] == "1.7.0"
+
+
+@pytest.mark.asyncio
+async def test_marketplace_propagates_internal_type_error_without_retry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    builtin = tmp_path / "builtin"
+    user = tmp_path / "user"
+    write_plugin(builtin, "qq-napcat", manifest_extra={"version": "1.5.0"})
+    host = PluginHost(user, tmp_path / "data", builtin_dir=builtin)
+    host.discover()
+
+    calls = 0
+
+    async def buggy_pkg(plugin_id: str, before_download: Any = None) -> dict[str, Any]:
+        nonlocal calls
+        calls += 1
+        assert callable(before_download)
+        raise TypeError("internal bug inside package_for_plugin")
+
+    monkeypatch.setattr(host.marketplace, "package_for_plugin", buggy_pkg)
+    with pytest.raises(TypeError, match="internal bug"):
+        await host.update_from_marketplace("qq-napcat")
+    assert calls == 1
+
+
+@pytest.mark.asyncio
+async def test_marketplace_skips_metadata_write_if_plugin_removed_after_install(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = tmp_path / "user"
+    data = tmp_path / "data"
+    host = PluginHost(user, data)
+    pkg_zip = _zip_bytes("demo-plugin", version="1.2.0")
+
+    async def fake_pkg(plugin_id: str, before_download: Any = None) -> dict[str, Any]:
+        return {
+            "ok": True,
+            "plugin": {"id": plugin_id, "version": "1.2.0", "commit_sha": "d" * 40, "update_policy": "notify"},
+            "payload": pkg_zip,
+            "source": {},
+        }
+
+    async def fake_install_zip(payload: bytes, **kwargs: Any) -> dict[str, Any]:
+        # Simulate plugin being uninstalled/absent before metadata write.
+        host.plugins.pop("demo-plugin", None)
+        return {"id": "demo-plugin", "version": "1.2.0", "source": "user"}
+
+    monkeypatch.setattr(host.marketplace, "package_for_plugin", fake_pkg)
+    monkeypatch.setattr(host, "install_from_zip", fake_install_zip)
+
+    await host.install_from_marketplace("demo-plugin")
+    assert not (data / "demo-plugin" / "marketplace.json").exists()
+
+
+@pytest.mark.asyncio
+async def test_uninstall_lock_order_matches_marketplace_install(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = tmp_path / "user"
+    write_plugin(user, "demo-plugin", manifest_extra={"version": "1.0.0"})
+    host = PluginHost(user, tmp_path / "data")
+    host.discover()
+
+    order: list[str] = []
+
+    class TrackingLock:
+        def __init__(self, label: str, inner: asyncio.Lock) -> None:
+            self._label = label
+            self._inner = inner
+
+        async def __aenter__(self) -> None:
+            order.append(f"enter:{self._label}")
+            await self._inner.__aenter__()
+
+        async def __aexit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+            order.append(f"exit:{self._label}")
+            await self._inner.__aexit__(exc_type, exc, tb)
+
+    installer = host._installer
+    real_install_lock = installer._install_lock("demo-plugin")
+    monkeypatch.setattr(installer, "_install_lock", lambda _pid: TrackingLock("install", real_install_lock))
+    monkeypatch.setattr(installer, "_publish_lock", TrackingLock("publish", installer._publish_lock))
+
+    await host.uninstall("demo-plugin")
+    assert order == ["enter:install", "enter:publish", "exit:publish", "exit:install"]
+
+
+@pytest.mark.asyncio
+async def test_webui_uninstall_revert_to_builtin_runs_autoimport_for_enabled_static_pack(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.webui.services import plugins as plugin_service
+
+    builtin = tmp_path / "builtin"
+    user = tmp_path / "user"
+    data = tmp_path / "data"
+    write_plugin(
+        builtin,
+        "demo-pack",
+        plugin_type="content-pack",
+        entrypoint=False,
+        manifest_extra={"version": "1.0.0"},
+    )
+    write_plugin(
+        user,
+        "demo-pack",
+        plugin_type="content-pack",
+        entrypoint=False,
+        manifest_extra={"version": "1.2.0"},
+    )
+    host = PluginHost(user, data, builtin_dir=builtin)
+    host.discover()
+    await host.update_config("demo-pack", {"enabled": True})
+    assert host.plugins["demo-pack"].source == "user"
+    assert host.plugins["demo-pack"].status == "active"
+
+    autoimported: list[str] = []
+
+    class FakeAdapter:
+        def __init__(self, **kwargs: Any) -> None:
+            pass
+
+        def materialize(self, plugin_id: str) -> None:
+            autoimported.append(plugin_id)
+
+    monkeypatch.setattr(plugin_service, "LegacyContentPackAdapter", FakeAdapter)
+    monkeypatch.setattr(plugin_service, "_run_cleanup_domains", lambda *args, **kwargs: {})
+    deps = plugin_service.PluginLifecycleDependencies(
+        plugin_host=host,
+        content=plugin_service.PluginContentDependencies(
+            plugin_host=host,
+            store=plugin_service.PluginContentStoreDependencies(
+                lorebook=None,
+                list_games=lambda: [],
+                list_character_cards=lambda: {"cards": []},
+                save_character_card=lambda c: c,
+                delete_character_card=lambda _: {"ok": True},
+                save_entry=lambda e: e,
+            ),
+            portraits=plugin_service.PluginPortraitDependencies(
+                plugin_asset_path=lambda _pid, _rel: tmp_path,
+                avatar_file=lambda _: None,
+                generated_image_file=lambda _: None,
+                save_avatar_upload=lambda _a, _b: {},
+            ),
+        ),
+    )
+
+    res = await plugin_service.uninstall_plugin(deps, "demo-pack", delete_data=False)
+    assert res["reverted_to_builtin"] is True
+    assert host.plugins["demo-pack"].source == "builtin"
+    assert host.plugins["demo-pack"].config["enabled"] is True
+    assert host.plugins["demo-pack"].status == "active"
+    assert autoimported == ["demo-pack"]
+
+
+def test_restore_builtin_plugin_clears_failed_dependent_contributions_and_reports_failed_builtin(
+    tmp_path: Path,
+) -> None:
+    builtin = tmp_path / "builtin"
+    user = tmp_path / "user"
+    data = tmp_path / "data"
+
+    write_plugin(
+        builtin,
+        "base-pack",
+        plugin_type="content-pack",
+        entrypoint=False,
+        manifest_extra={"version": "1.0.0"},
+    )
+    write_plugin(
+        user,
+        "base-pack",
+        plugin_type="content-pack",
+        entrypoint=False,
+        manifest_extra={"version": "2.0.0"},
+    )
+    write_plugin(
+        user,
+        "dep-pack",
+        plugin_type="content-pack",
+        entrypoint=False,
+        manifest_extra={
+            "version": "1.0.0",
+            "requires": {"plugins": [{"id": "base-pack", "minimum_version": "2.0.0"}]},
+            "contributes": {"world_templates": ["worlds/*.json"]},
+        },
+    )
+    dep_dir = user / "dep-pack"
+    (dep_dir / "worlds").mkdir(parents=True, exist_ok=True)
+    (dep_dir / "worlds" / "dep.json").write_text(
+        json.dumps({"world_id": "dep-world", "world_name": "Dep World"}),
+        encoding="utf-8",
+    )
+
+    host = PluginHost(user, data, builtin_dir=builtin)
+    host.discover()
+    host._storage.apply_config_changes("dep-pack", host.plugins["dep-pack"], {"enabled": True})
+    host.plugins["dep-pack"].status = "active"
+    host._register_contributions("dep-pack", host.plugins["dep-pack"])
+    assert any(item.plugin_id == "dep-pack" for item in host.contributions.list())
+
+    # Reverting base-pack to builtin 1.0.0 invalidates dep-pack (>=2.0.0) and must clear its contributions.
+    assert host.restore_builtin_plugin("base-pack") is True
+    assert host.plugins["dep-pack"].status == "failed"
+    assert not any(item.plugin_id == "dep-pack" for item in host.contributions.list())
+
+    # Corrupted builtin manifest must return False instead of claiming healthy revert.
+    (builtin / "base-pack" / "plugin.json").write_text("{broken json", encoding="utf-8")
+    assert host.restore_builtin_plugin("base-pack") is False
+    assert host.plugins["base-pack"].status == "failed"
+
+
+def test_plugin_version_satisfies_matches_compare_plugin_versions() -> None:
+    from src.plugin_host.requirements import plugin_version_satisfies
+
+    assert plugin_version_satisfies("1.7.0", "1.7.0-alpha.1") is False
+    assert plugin_version_satisfies("1.7.0-alpha.1", "1.7.0") is True
+    assert plugin_version_satisfies("1.7.0-alpha.10", "1.7.0-alpha.2") is False
+    assert plugin_version_satisfies("1.7.0-alpha.2", "1.7.0-alpha.10") is True
+    assert plugin_version_satisfies("1.7.0", "1.7.0+build.1") is True
+    assert plugin_version_satisfies("1.0.0", "vv1.0.0") is False
+    assert plugin_version_satisfies("1.0.0", "1.².0") is False
+    assert plugin_version_satisfies("1.0.0", "1.0.0.0.1") is False
