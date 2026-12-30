@@ -455,3 +455,73 @@ def test_doctor_and_safe_fix_survive_malformed_plans_and_views_no_dup_errors(tmp
     v_empty_tpl["views"][0]["views"] = [{"surface": "action_bar"}]
     errs2 = [e["code"] for e in check_plan_shape(v_empty_tpl) if e["path"].startswith("$.views[0]")]
     assert "views_templates_required" in errs2 and "views_templates_invalid" not in errs2
+
+
+def test_package_overwrite_preserves_existing_archive_on_validation_failure_and_guards_malformed_plan(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    import scripts.validate_content_module as vcm
+
+    plan = _views_plan("clockwork-atomic")
+    ws = tmp_path / "ws"
+    doc = run_doctor(plan, ws)
+    assert doc["ok"] is True
+    good = run_package(plan, ws)
+    assert good["ok"] is True
+    archive_path = Path(good["archive"]["path"])
+    original_bytes = archive_path.read_bytes()
+
+    # Overwrite=True + archive validation failure must NOT delete or corrupt the old archive.
+    monkeypatch.setattr(vcm, "validate_package_archive", lambda _p: {"ok": False, "errors": ["simulated_bad_archive"]})
+    failed = run_package(plan, ws, overwrite=True)
+    assert failed["ok"] is False and failed["errors"][0]["code"] == "archive_validation_failed"
+    assert archive_path.read_bytes() == original_bytes
+    assert list(archive_path.parent.glob("*.tmp.dfplugin")) == []
+
+    # Malformed plans must return structured errors instead of raising.
+    for bad_plan in [None, "not-a-dict", {}, {"plugin": "bad"}, {"plugin": {"id": "../escape"}}]:
+        res = run_package(bad_plan, ws)  # type: ignore[arg-type]
+        assert res["ok"] is False and res["errors"]
+
+    # doctor.json with missing or empty package_dir is rejected cleanly.
+    doc_path = ws / "doctor.json"
+    saved = json.loads(doc_path.read_text(encoding="utf-8"))
+    for bad_dir in ["", str(tmp_path / "nonexistent-dir")]:
+        tampered = {**saved, "package_dir": bad_dir}
+        doc_path.write_text(json.dumps(tampered), encoding="utf-8")
+        res = run_package(plan, ws, overwrite=True)
+        assert res["ok"] is False and res["errors"][0]["code"] in {"doctor_report_invalid", "doctor_stale_build"}
+    assert archive_path.read_bytes() == original_bytes
+
+
+def test_safe_fix_multi_patch_targets_and_fix_written_flag(tmp_path: Path) -> None:
+    from tools.df_content.doctor import apply_safe_fixes
+    from tools.df_content.plan_schema import check_plan_shape
+
+    plan = _base_plan("clockwork-mp-fix")
+    base_ref = {"source_kind": "core", "source_id": "srd", "kind": "monster", "id": "goblin-warrior"}
+    alt_target = {"scope": "module", "module_id": "other-pack"}
+    plan["patches"] = [
+        {"patch_id": "p1", "target_ref": base_ref, "operations": [{"op": "set", "field": "hp", "value": 10}]},
+        {"patch_id": "p2", "target_ref": base_ref, "operations": [{"op": "set", "field": "armor_class", "value": 14}]},
+        {"patch_id": "p3", "target": alt_target, "target_ref": base_ref, "operations": [{"op": "set", "field": "hp", "value": 20}]},
+        {"patch_id": "p4", "target": alt_target, "target_ref": base_ref, "operations": [{"op": "set", "field": "armor_class", "value": 16}]},
+    ]
+    fixed, applied = apply_safe_fixes(plan)
+    assert applied and check_plan_shape(fixed) == []
+    cids = [p["contribution_id"] for p in fixed["patches"]]
+    assert cids[0] == cids[1] == "patches"
+    assert cids[2] == cids[3] == "patches_2"
+
+    # Calling run_doctor(fix=True) when no fixes are needed must NOT rewrite the plan file.
+    ws = tmp_path / "ws"
+    ws.mkdir(parents=True)
+    pfile = ws / "content.plan.json"
+    clean_plan = _views_plan("clockwork-noop-fix")
+    clean_plan["custom_kinds"][0]["schema_version"] = 1
+    pfile.write_text(json.dumps(clean_plan, indent=2), encoding="utf-8")
+    before = pfile.read_bytes()
+    r = run_doctor(clean_plan, ws, plan_path=pfile, fix=True)
+    assert r["ok"] is True, r["errors"]
+    assert r["applied_fixes"] == [] and r["fix_written"] is False
+    assert pfile.read_bytes() == before
