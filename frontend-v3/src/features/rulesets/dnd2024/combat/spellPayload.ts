@@ -117,21 +117,41 @@ function addTeleportFields(payload: JsonRecord, input: CastPayloadInput): boolea
   return true
 }
 
-/** Whether one actor is a remains-summon candidate: `reassert` or `''`. */
-export function remainsTargetKind(
-  actor: { kind?: string; side?: string; hp?: number } | null | undefined,
-): 'reassert' | '' {
-  if (!actor) return ''
-  if (actor.kind === 'summon' && (actor.side ?? 'party') === 'party') return 'reassert'
-  return ''
+/** Whether one summon actor can be reasserted by this spell's caster (`reassert` or `''`). */
+export function isReassertSummon(
+  actor: { kind?: string; source_spell_ref?: string; owner_actor_id?: string } | null | undefined,
+  spell: CastPayloadSpell | null | undefined,
+  casterId: string,
+): boolean {
+  if (!actor || actor.kind !== 'summon' || !spell) return false
+  const source = String(actor.source_spell_ref || '').replace(/^spell:/, '')
+  if (!source || source !== spell.spell_ref.replace(/^spell:/, '')) return false
+  return Boolean(casterId) && String(actor.owner_actor_id || '') === casterId
 }
 
-/** Whether one scene object is an animate candidate (`animate`) or not (`''`). */
+/** Whether one scene object can be animated (`'animate'`), i.e. corpse or bones. */
 export function remainsObjectKind(
   object: { kind?: string } | null | undefined,
 ): 'animate' | '' {
-  if (!object || typeof object.kind !== 'string') return ''
-  return object.kind.startsWith('remains.') ? 'animate' : ''
+  if (!object) return ''
+  return object.kind === 'remains.corpse' || object.kind === 'remains.bones' ? 'animate' : ''
+}
+
+/** Whether one remains scene object can be animated by this spell's declared forms. */
+export function isAnimatableRemains(
+  object: { kind?: string; size?: string; attrs?: Record<string, unknown> | null } | null | undefined,
+  spell: CastPayloadSpell | null | undefined,
+): boolean {
+  if (!spell || !object || remainsObjectKind(object) !== 'animate') return false
+  const kind = object.kind === 'remains.corpse' ? 'corpse' : 'bones'
+  const declared = (spell.summon_forms || [])
+    .map(form => String(form.remains_kind || ''))
+    .filter(Boolean)
+  if (declared.length && !declared.includes(kind)) return false
+  const size = String(object.size || '').toLowerCase()
+  if (size && size !== 'small' && size !== 'medium') return false
+  const creature = String(object.attrs?.creature_type || '').toLowerCase()
+  return !creature || creature === 'humanoid'
 }
 
 /** Head count one remains slot animates or reasserts, from the server's counts. */

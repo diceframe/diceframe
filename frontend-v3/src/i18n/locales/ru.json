@@ -7652,5 +7652,8 @@
   "ruleAiValHpFormulaInvalid": "Формула hp_formula некорректна или содержит неподдерживаемые операции",
   "ruleAiValAttrKeyEmpty": "Ключ характеристики #{index} не может быть пустым",
   "ruleAiValAttrKeyDuplicate": "Повторяющийся ключ характеристики: {key}",
-  "ruleAiValAttrRangeInvalid": "Для характеристики {key} минимум не может превышать максимум"
+  "ruleAiValAttrRangeInvalid": "Для характеристики {key} минимум не может превышать максимум",
+  "remainsModeLabel": "Режим работы с останками",
+  "remainsModeAnimate": "Оживить останки",
+  "remainsModeReassert": "Продлить контроль"
 }

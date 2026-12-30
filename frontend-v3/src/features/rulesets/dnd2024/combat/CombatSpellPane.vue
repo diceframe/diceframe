@@ -17,11 +17,12 @@ import TeleportControls from './TeleportControls.vue'
 import { tokenAnchor, type BattleToken } from './battleView'
 import { formatCombatError, formatSpellBlockedReason } from './combatSupport'
 import { aimDegrees } from './spellAim'
-import { buildCastPayload, fallbackAnchorName, remainsCountLimit, remainsTargetKind } from './spellPayload'
+import { buildCastPayload, fallbackAnchorName, remainsCountLimit } from './spellPayload'
 import type { GridCombat } from './useGridCombat'
 import { useSpellPreview } from './useSpellPreview'
 import { useTeleportCast, type TeleportCast } from './useTeleportCast'
 import { useRemainsTargets } from './useRemainsTargets'
+import RemainsModeSelect from './RemainsModeSelect.vue'
 import WishBranchControls from '../wish/WishBranchControls.vue'
 import {
   buildCombatWishPayload,
@@ -91,10 +92,11 @@ const ownTeleport = useTeleportCast({
 })
 const tp = computed<TeleportCast>(() => props.teleport ?? ownTeleport)
 
-const { isRemainsSpell, remainsObjectTargets, remainsKind } = useRemainsTargets({
+const { isRemainsSpell, remainsMode, remainsObjectTargets, animateTargets, reassertTargets } = useRemainsTargets({
   spell: () => effectiveSpell.value,
   sceneObjects: () => props.sceneObjects,
   targets: () => props.spellAction?.targets || [],
+  casterId: () => String(props.spellAction?.actor_id || ''),
   selectedTargets,
   t,
 })
@@ -103,7 +105,7 @@ const effectiveSlotLevel = computed(() => (isWishDuplicateBranch.value ? Number(
 const spellTargetLimit = computed(() => {
   const spell = effectiveSpell.value
   if (isRemainsSpell.value && spell) {
-    const limit = remainsCountLimit(spell, remainsKind.value || 'animate', effectiveSlotLevel.value)
+    const limit = remainsCountLimit(spell, remainsMode.value, effectiveSlotLevel.value)
     return Math.max(1, limit)
   }
   const base = Math.max(1, Number(spell?.target_count ?? 1))
@@ -118,6 +120,7 @@ const legalTargets = computed<RulesetCombatActor[]>(() => {
   const spell = effectiveSpell.value
   if (!spell) return all
   if (spell.mode === 'preserve') return remainsObjectTargets.value
+  if (isRemainsSpell.value) return remainsMode.value === 'reassert' ? reassertTargets.value : animateTargets.value
   if (!props.currentActor) return all
   if (spell.mode === 'construct') {
     // S0-SUMMON S3: the strike is optional and reaches from the construct's
@@ -128,12 +131,6 @@ const legalTargets = computed<RulesetCombatActor[]>(() => {
       && actor.is_dead !== true
       && Number(actor.hp ?? 0) > 0
     ))
-  }
-  if (isRemainsSpell.value) {
-    return [
-      ...remainsObjectTargets.value,
-      ...all.filter(actor => remainsTargetKind(actor) === 'reassert'),
-    ]
   }
   if (spell.target_scope === 'self') {
     return all.filter(actor => actor.actor_id === props.currentActor?.actor_id)
@@ -221,7 +218,7 @@ const spellTargetsValid = computed(() => {
     const types = spell.summon_creature_types || []
     if (!form?.creature_type && types.length > 1 && !types.includes(selectedSummonCreatureType.value)) return false
   }
-  if (isRemainsSpell.value && !remainsKind.value) return false
+  if (isRemainsSpell.value && !ids.length) return false
   return true
 })
 
@@ -251,8 +248,8 @@ const castPayload = computed<JsonRecord | null>(() => {
     summonCell: tp.value.usableCell,
     constructDistance: tp.value.distance,
     constructCell: tp.value.usableCell,
-    summonRemains: isRemainsSpell.value && remainsKind.value === 'animate' ? picked : [],
-    summonReassert: isRemainsSpell.value && remainsKind.value === 'reassert' ? picked : [],
+    summonRemains: isRemainsSpell.value && remainsMode.value === 'animate' ? picked : [],
+    summonReassert: isRemainsSpell.value && remainsMode.value === 'reassert' ? picked : [],
     spendLuck: isWish.value ? false : declareLuck.value,
     overchannel: isWish.value ? false : declareMaximize.value,
     originActorId: isWish.value ? '' : castOriginId.value,
@@ -408,7 +405,7 @@ function stageSpell(): void {
         :origins="spellAction.origins"
       />
 
-      <!-- AoE Placement & Multi-Target / Multi-Beam -->
+      <RemainsModeSelect v-if="isRemainsSpell" v-model="remainsMode" />
       <SpellPlacementPanel
         v-if="!selectedSpell?.adjudication || isWishDuplicateBranch"
         v-model:targets="selectedTargets"
