@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "detect_evil_and_good"
+  },
+  "fields": {
+    "hint": "专注至多 10 分钟（已自动登记）。施法者感知 30 尺内异怪、天界生物、元素生物、妖精、邪魔或不死生物的位置，以及圣居术是否生效及其位置。被 1 尺石/泥土/木、1 寸金属或薄铅片阻断。GM：只向该施法者私下回复场景内的匹配目标。"
+  }
+}

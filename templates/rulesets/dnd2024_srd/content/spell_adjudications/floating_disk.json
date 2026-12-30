@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "floating_disk",
+  "source_ref": "srd-5.2.1:p133:floating_disk",
+  "automation_level": "guided",
+  "spell": "floating_disk",
+  "hint": "Creates a 3-ft-diameter, 1-inch-thick horizontal force disk 3 ft above ground at the declared point for 1 hour (ritual option). Holds up to 500 lb; excess weight ends the spell and drops contents. Immobile while caster is within 20 ft; otherwise follows to stay within 20 ft. Record where it appears; track loads and movement in GM replies.",
+  "targets": {
+    "kind": "place",
+    "required": true,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

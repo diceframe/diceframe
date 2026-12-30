@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "heroes_feast",
+  "source_ref": "srd-5.2.1:p140:heroes_feast",
+  "automation_level": "guided",
+  "spell": "heroes_feast",
+  "hint": "Feast appears on an unoccupied 10-ft Cube surface next to caster. Eating takes 1 hour (up to 12 creatures); vanishes after that hour. Benefits start only when eating finishes and last 24 hours: Resistance to Poison, Immunity to Frightened and Poisoned, max HP and current HP +2d10 each (GM rolls). Record partakers and apply at the hour mark.",
+  "targets": {
+    "kind": "self",
+    "required": false,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

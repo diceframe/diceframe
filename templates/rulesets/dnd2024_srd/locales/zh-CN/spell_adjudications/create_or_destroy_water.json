@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "create_or_destroy_water"
+  },
+  "fields": {
+    "hint": "确认施法者选择造水还是毁水及指定位置。造水：敞口容器内最多 10 加仑清水，或 30 尺立方降雨熄灭暴露明火。毁水：敞口容器内抽走最多 10 加仑水，或清空 30 尺立方的雾。升环：高于 1 环每级加 10 加仑或立方边长加 5 尺；由 GM 叙述灭火/消雾结果。"
+  }
+}

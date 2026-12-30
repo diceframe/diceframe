@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "message",
+  "source_ref": "srd-5.2.1:p148:message",
+  "automation_level": "guided",
+  "spell": "message",
+  "hint": "Cantrip (no slot). Only the declared target hears the caster's whispered message and may reply in a whisper only the caster hears (GM: relay replies privately, not to other players). Works through solid objects if the caster knows and is familiar with the target beyond the barrier. Blocked by magical silence, 1 foot of stone/metal/wood, or a thin sheet of lead.",
+  "targets": {
+    "kind": "creature",
+    "required": true,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

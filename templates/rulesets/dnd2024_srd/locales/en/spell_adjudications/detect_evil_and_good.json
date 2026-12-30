@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "detect_evil_and_good"
+  },
+  "fields": {
+    "hint": "Concentration up to 10 minutes (already stamped). The caster senses locations within 30 ft of any Aberration, Celestial, Elemental, Fey, Fiend, or Undead, and whether Hallow is active (and where). Blocked by 1 ft of stone/dirt/wood, 1 inch of metal, or a thin sheet of lead. GM: privately report matching creatures and Hallow presence from the scene to the caster only."
+  }
+}
