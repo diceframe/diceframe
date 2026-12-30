@@ -397,7 +397,7 @@ def test_cargo_lock_pin_offline_flags_and_multi_file_staging(monkeypatch: pytest
     from tools.df_content.guest_template import render_cargo_toml
 
     assert 'version = "=1.0.157"' in render_cargo_toml()
-    lock_bytes = (Path(gb.__file__).with_name("cargo_lock_template.txt")).read_bytes()
+    lock_bytes = (Path(gb.__file__).with_name("cargo_lock_template.txt")).read_bytes().replace(b"\r\n", b"\n")
     assert b'name = "serde_json"\nversion = "1.0.157"' in lock_bytes and b'checksum = "' in lock_bytes
 
     fake_cargo = tmp_path / "cargo-fake"

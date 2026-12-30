@@ -161,7 +161,7 @@ def compile_mechanics(
             (crate_dir / "src" / "lib.rs").write_text(lib_text, encoding="utf-8", newline="\n")
         scan_warnings = scan_guest_source(lib_text)
         (crate_dir / "Cargo.toml").write_text(render_cargo_toml(), encoding="utf-8", newline="\n")
-        (crate_dir / "Cargo.lock").write_bytes(Path(__file__).with_name("cargo_lock_template.txt").read_bytes())
+        (crate_dir / "Cargo.lock").write_bytes(Path(__file__).with_name("cargo_lock_template.txt").read_bytes().replace(b"\r\n", b"\n"))
         (crate_dir / "src" / "abi.rs").write_text(render_abi_rs(mech), encoding="utf-8", newline="\n")
         cmd = [cargo_bin, "build", "--release", "--locked", "--target", "wasm32-unknown-unknown", "--target-dir", str(target_dir.resolve())] + (["--offline"] if use_offline else [])
         started = time.monotonic()
