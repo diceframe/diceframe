@@ -121,6 +121,7 @@ from src.llm.world_prompt import (
     format_world_events_block,
     format_world_legality_block,
     format_world_state_block,
+    world_projection_scope,
 )
 from src.llm.context_builder import lore_char_budget
 from src.llm.parser import sanitize_narration
@@ -793,19 +794,6 @@ class RoundProcessor:
             for action in instance.action_queue
             if str(action.get("user_id") or "") in instance.players
         })
-        # 整体 lore 预算由既有 context 预算派生（唯一的 context-window authority），
-        # 在检索阶段就收口，避免把远超预算的条目一路带到 composer 再裁。
-        provider_name = self.llm_client.default if self.llm_client else ""
-        lorebook_matches = await self.lore_retriever.retrieve(
-            instance, actions_text, action_actor_uids=action_actor_uids,
-            overall_budget=lore_char_budget(provider_name),
-        )
-        active_sealed_terms = tuple(
-            getattr(self.lore_retriever, "last_active_sealed_terms", None)
-            or getattr(instance, "_active_spoiler_sealed_terms", ())
-            or ()
-        )
-
         rule_ctx = self._prompt.load_rule_context(instance, self._load_world_template)
         rule_appendix = rule_ctx.rule_appendix
         combat_model = rule_ctx.combat_model
@@ -813,6 +801,20 @@ class RoundProcessor:
         world_data = rule_ctx.world_data
         rule = rule_ctx.rule
         currency_labels = currency_labels_for_rule(rule)
+
+        # 整体 lore 预算由既有 context 预算派生，并对齐世界级配置上限，
+        # 在检索阶段就收口，避免条目消耗冷却后被 composer 二次裁掉。
+        provider_name = self.llm_client.default if self.llm_client else ""
+        world_lore_budget = int((world_data or {}).get("lorebook_token_budget", 0) or 0)
+        lorebook_matches = await self.lore_retriever.retrieve(
+            instance, actions_text, action_actor_uids=action_actor_uids,
+            overall_budget=lore_char_budget(provider_name, lorebook_budget=world_lore_budget),
+        )
+        active_sealed_terms = tuple(
+            getattr(self.lore_retriever, "last_active_sealed_terms", None)
+            or getattr(instance, "_active_spoiler_sealed_terms", ())
+            or ()
+        )
 
         initialize_puzzles_from_lorebook(
             instance,
@@ -863,7 +865,11 @@ class RoundProcessor:
         )
         # 权威世界真相与行动合法性：都是服务端组装的可信块，玩家文本无法注入。
         # GM 视角包含 gm 私有事实（并标注玩家不可见）。
-        world_state_text = format_world_state_block(instance, viewer_is_gm=True)
+        world_location, world_participants = world_projection_scope(instance, action_actor_uids)
+        world_state_text = format_world_state_block(
+            instance, viewer_is_gm=True,
+            location=world_location, participants=world_participants,
+        )
         world_legality_text = format_world_legality_block(instance)
         state_mutations_text = format_state_mutations_block(instance)
         if state_mutations_text:
@@ -1152,6 +1158,14 @@ class RoundProcessor:
             deferred_effects["allowed_player_uids"] = (
                 sorted(allowed_uids) if allowed_uids is not None else None
             )
+            if deferred_effects.get("discoveries"):
+                deferred_effects["discovery_context"] = {
+                    "narration": str(response.narration or ""),
+                    "actions": deepcopy(instance.action_queue),
+                    "public_state_before": deepcopy(public_state_before),
+                    "replay_checks": deepcopy(list(checks.last_checks(instance))),
+                    "round_number": int(progression_state.round_value(instance)),
+                }
             group = queue_effect_group(instance, queued_proposals, deferred_effects)
             if group is None:
                 logger.warning(
@@ -1210,7 +1224,7 @@ class RoundProcessor:
         if automation_batches:
             automation_note = summarize_automation_batches(
                 automation_batches,
-                chinese=not str(getattr(instance, "language", "") or "").lower().startswith("en"),
+                language=str(getattr(instance, "language", "") or ""),
             )
             state_msgs.append(automation_note)
 
@@ -1346,6 +1360,22 @@ class RoundProcessor:
             plot_update=dict(payload.get("plot_update") or {}),
         )
         apply_confirmed_items(instance, payload)
+        if payload.get("discoveries"):
+            from src.commands.investigation_round import settle_discoveries
+
+            disc_ctx = payload.get("discovery_context")
+            disc_ctx = disc_ctx if isinstance(disc_ctx, dict) else {}
+            settle_discoveries(
+                instance,
+                payload,
+                str(disc_ctx.get("narration") or ""),
+                list(disc_ctx.get("actions") or []),
+                dict(disc_ctx.get("public_state_before") or {}),
+                allowed_uids,
+                deferred=False,
+                replay_checks=list(disc_ctx.get("replay_checks") or []),
+                round_number=disc_ctx.get("round_number"),
+            )
         if any(
             payload.get(key)
             for key in ("xp_rewards", "growth_skills", "milestone_grants")

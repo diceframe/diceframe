@@ -13,6 +13,7 @@ from src.engine.game_state_contracts import (
     PlayerContextView,
 )
 from src.engine.language import normalize_language
+from src.localization.messages import t
 from src.engine.persona_profile import persona_profile_excerpt
 from src.engine import module_hooks
 
@@ -93,9 +94,9 @@ class GameContextProjector:
             "quick_actions": module_hooks.read(instance, module_hooks.QUICK_ACTIONS),
         }
         if away_names:
-            state["attendance_note"] = (
-                "暂离角色默认跟随队伍，不主动做重大决定，不承担关键风险；"
-                "除非玩家回来或 GM 明确点名。"
+            state["attendance_note"] = t(
+                "engine.game_context_projector.attendance_note",
+                instance.language,
             )
         if module_hooks.combat_view(instance)["combat_state"] == "active":
             state["combat_active"] = True

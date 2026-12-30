@@ -210,14 +210,24 @@ def _player_roll_entries(instance: GameInstance, planned: list, *, runtime: bool
 
 
 def _stage_player_roll(
-    instance: GameInstance, planned: list, entries: list[dict], *, runtime: bool, deferred_indexes: set[int],
+    instance: GameInstance,
+    planned: list,
+    entries: list[dict],
+    *,
+    runtime: bool,
+    deferred_indexes: set[int],
+    pending_effects: dict[str, Any] | None = None,
 ) -> None:
     for action in instance.action_queue:
         action.pop("check_request", None)
     for action, request in planned:
         action["check_request"] = request
     checks.stage_player_roll(
-        instance, entries, runtime=runtime, deferred_indexes=sorted(deferred_indexes),
+        instance,
+        entries,
+        runtime=runtime,
+        deferred_indexes=sorted(deferred_indexes),
+        pending_effects=pending_effects,
     )
 
 
@@ -254,6 +264,83 @@ async def _resolve_requests(instance, planned, resolver):
         action["check_request"] = request
 
 
+def _apply_planned_world_effects(
+    ctx: CheckPreparationContext,
+    instance: GameInstance,
+    rule: Any,
+    *,
+    raw_state_mutations: list[Any],
+    economy_offers: list[Any],
+    unpriced_intents: list[Any],
+    time_advance: Any,
+) -> None:
+    """Apply planner state mutations and logical world time advance after checks settle."""
+    recovery_policy = resource_recovery.policy(rule)
+    managed_recovery = (
+        resource_recovery.managed_resources(rule)
+        if recovery_policy is not None
+        else frozenset()
+    )
+    pre_mutation_public_state = (
+        snapshot_public_player_state(instance) if raw_state_mutations else None
+    )
+    runtime_getter = getattr(ctx._prompt, "runtime", None)
+    try:
+        bound_runtime = runtime_getter(instance) if callable(runtime_getter) else None
+    except Exception:
+        logger.warning("bound ruleset runtime resolution failed for state mutations", exc_info=True)
+        bound_runtime = None
+    mutation_receipts = apply_planned_state_mutations(
+        instance,
+        raw_state_mutations,
+        economy_offers=economy_offers,
+        unpriced_intents=unpriced_intents,
+        allowed_player_uids=allowed_narrative_player_uids(instance),
+        recovery_policy_active=recovery_policy is not None,
+        managed_recovery_resources=managed_recovery,
+        runtime=bound_runtime,
+    )
+    module_hooks.record(instance, module_hooks.STATE_MUTATIONS, mutation_receipts)
+    module_hooks.record(
+        instance,
+        module_hooks.PRE_MUTATION_PUBLIC_STATE,
+        pre_mutation_public_state if applied_player_mutation_uids(instance) else None,
+    )
+    # 逻辑世界时间：模型只报告本轮经过的时间，server 推进时钟并确定性
+    # 结算到期事件（无后台 tick、无独立 scheduler）。
+    if isinstance(time_advance, dict) and time_advance.get("minutes"):
+        before_world = deepcopy(getattr(instance, "world_state", None))
+        before_progress = deepcopy(adventure_runtime_state.progress(instance))
+        # 时间推进也可能落在角色上（ruleset 的到期语义：谁该在途中醒来）。
+        # 世界、Adventure 进度与角色 sheet 是同一笔内存事务，只回一半会留下
+        # 一个「世界跑过六天、队友还停在倒下那一分钟」的状态。
+        before_players = deepcopy(instance.players)
+        steps: list[dict[str, Any]] = []
+        try:
+            advance_game_time(
+                instance, int(time_advance["minutes"]),
+                advance_adventure_world=ctx._advance_adventure_world,
+                outcomes=steps,
+            )
+        except Exception as exc:
+            # 一次推进就是一笔权威事务：失败时整段回滚，重试才会把同一笔
+            # 结算恰好做一次，而不是只推进了半截。
+            instance.world_state = before_world
+            adventure_runtime_state.replace_progress(instance, before_progress)
+            instance.replace_players(before_players)
+            logger.warning("世界时间推进被拒绝: %s", exc)
+        else:
+            # 分片推进后 receipt 仍是平铺的一张表：调用方看到的顺序就是
+            # 时钟走过的顺序。
+            module_hooks.record(instance, module_hooks.WORLD_EVENTS, [
+                {**item, "status": "applied"}
+                for step in steps for item in step.get("applied") or []
+            ] + [
+                {**item, "status": "failed"}
+                for step in steps for item in step.get("failed") or []
+            ])
+
+
 async def _settle_player_roll(ctx: CheckPreparationContext, instance: GameInstance) -> list[dict]:
     pending = checks.player_roll(instance)
     rule_ctx = ctx._prompt.load_rule_context(instance, ctx._load_world_template)
@@ -274,6 +361,17 @@ async def _settle_player_roll(ctx: CheckPreparationContext, instance: GameInstan
     )
     for check in checks.last_checks(instance):
         check["player_roll_batch"] = True
+    pending_effects = pending.get("pending_effects")
+    if isinstance(pending_effects, dict):
+        _apply_planned_world_effects(
+            ctx,
+            instance,
+            rule_ctx.rule,
+            raw_state_mutations=list(pending_effects.get("state_mutations") or []),
+            economy_offers=list(pending_effects.get("economy_offers") or []),
+            unpriced_intents=list(pending_effects.get("unpriced_purchase_intents") or []),
+            time_advance=pending_effects.get("world_time_advance"),
+        )
     return _complete_preparation(instance, rule_ctx.rule)
 
 
@@ -296,12 +394,7 @@ async def _prepare_round_checks_ai(
     rule_ctx = ctx._prompt.load_rule_context(instance, ctx._load_world_template)
     # Fail closed on malformed resource_recovery declarations before any check
     # reset, planner call, or state mutation can occur.
-    recovery_policy = resource_recovery.policy(rule_ctx.rule)
-    managed_recovery = (
-        resource_recovery.managed_resources(rule_ctx.rule)
-        if recovery_policy is not None
-        else frozenset()
-    )
+    resource_recovery.policy(rule_ctx.rule)
     narrative_resolver = ctx._narrative_check_resolver(instance, rule_ctx.rule)
     instance.reset_round_checks()
     deferred_indexes = ctx._deferred_check_indexes(instance)
@@ -465,71 +558,37 @@ async def _prepare_round_checks_ai(
             instance, module_hooks.WORLD_LEGALITY, list(world_result.get("notes") or []),
         )
         raw_state_mutations = metadata.get("state_mutations") or []
-        pre_mutation_public_state = (
-            snapshot_public_player_state(instance) if raw_state_mutations else None
-        )
-        runtime_getter = getattr(ctx._prompt, "runtime", None)
-        try:
-            bound_runtime = runtime_getter(instance) if callable(runtime_getter) else None
-        except Exception:
-            logger.warning("bound ruleset runtime resolution failed for state mutations", exc_info=True)
-            bound_runtime = None
-        mutation_receipts = apply_planned_state_mutations(
-            instance,
-            raw_state_mutations,
-            economy_offers=metadata.get("economy_offers") or [],
-            unpriced_intents=metadata.get("unpriced_purchase_intents") or [],
-            allowed_player_uids=allowed_narrative_player_uids(instance),
-            recovery_policy_active=recovery_policy is not None,
-            managed_recovery_resources=managed_recovery,
-            runtime=bound_runtime,
-        )
-        module_hooks.record(instance, module_hooks.STATE_MUTATIONS, mutation_receipts)
-        module_hooks.record(
-            instance,
-            module_hooks.PRE_MUTATION_PUBLIC_STATE,
-            pre_mutation_public_state if applied_player_mutation_uids(instance) else None,
-        )
-        # 逻辑世界时间：模型只报告本轮经过的时间，server 推进时钟并确定性
-        # 结算到期事件（无后台 tick、无独立 scheduler）。
         time_advance = metadata.get("world_time_advance")
-        if isinstance(time_advance, dict) and time_advance.get("minutes"):
-            before_world = deepcopy(getattr(instance, "world_state", None))
-            before_progress = deepcopy(adventure_runtime_state.progress(instance))
-            # 时间推进也可能落在角色上（ruleset 的到期语义：谁该在途中醒来）。
-            # 世界、Adventure 进度与角色 sheet 是同一笔内存事务，只回一半会留下
-            # 一个「世界跑过六天、队友还停在倒下那一分钟」的状态。
-            before_players = deepcopy(instance.players)
-            steps: list[dict[str, Any]] = []
-            try:
-                advance_game_time(
-                    instance, int(time_advance["minutes"]),
-                    advance_adventure_world=ctx._advance_adventure_world,
-                    outcomes=steps,
-                )
-            except Exception as exc:
-                # 一次推进就是一笔权威事务：失败时整段回滚，重试才会把同一笔
-                # 结算恰好做一次，而不是只推进了半截。
-                instance.world_state = before_world
-                adventure_runtime_state.replace_progress(instance, before_progress)
-                instance.replace_players(before_players)
-                logger.warning("世界时间推进被拒绝: %s", exc)
-            else:
-                # 分片推进后 receipt 仍是平铺的一张表：调用方看到的顺序就是
-                # 时钟走过的顺序。
-                module_hooks.record(instance, module_hooks.WORLD_EVENTS, [
-                    {**item, "status": "applied"}
-                    for step in steps for item in step.get("applied") or []
-                ] + [
-                    {**item, "status": "failed"}
-                    for step in steps for item in step.get("failed") or []
-                ])
         if entries:
+            # Solo player-roll mode: defer state_mutations and world_time_advance
+            # until the player settles dice in ``_settle_player_roll`` so damage
+            # basis checks see real verdicts and items/clock do not mutate early.
+            pending_effects = {
+                "state_mutations": deepcopy(raw_state_mutations),
+                "economy_offers": deepcopy(metadata.get("economy_offers") or []),
+                "unpriced_purchase_intents": deepcopy(
+                    metadata.get("unpriced_purchase_intents") or [],
+                ),
+                "world_time_advance": deepcopy(time_advance) if isinstance(time_advance, dict) else None,
+            }
             _stage_player_roll(
-                instance, planned, entries,
-                runtime=narrative_resolver is not None, deferred_indexes=deferred_indexes,
+                instance,
+                planned,
+                entries,
+                runtime=narrative_resolver is not None,
+                deferred_indexes=deferred_indexes,
+                pending_effects=pending_effects,
             )
             return []
+        _apply_planned_world_effects(
+            ctx,
+            instance,
+            rule_ctx.rule,
+            raw_state_mutations=list(raw_state_mutations),
+            economy_offers=list(metadata.get("economy_offers") or []),
+            unpriced_intents=list(metadata.get("unpriced_purchase_intents") or []),
+            time_advance=time_advance,
+        )
     except CheckPreparationError:
         raise
     except LLMToolCallError as exc:

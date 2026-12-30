@@ -27,12 +27,22 @@ from src.engine.state_mutation_legality import allowed_narrative_player_uids
 from src.engine import combat_narrative, module_hooks, progression
 from src.commands.narrative_quality import _public_output_text, quality_repair_instruction
 from src.commands.protocol_repair import repair_malformed_protocol_response
-from src.commands.round_actions import format_check_results_constraint
+from src.commands.round_actions import collect_gm_directives_text, format_check_results_constraint
 from src.commands.round_effects import (
     apply_confirmed_items,
     apply_growth_rewards,
+    apply_memory_delta,
     apply_puzzle_updates,
     filter_unbacked_confirmed_items,
+    store_private_messages,
+    update_quick_actions,
+)
+from src.engine.state_mutation_legality import format_state_mutations_block
+from src.llm.world_prompt import (
+    format_world_events_block,
+    format_world_legality_block,
+    format_world_state_block,
+    world_projection_scope,
 )
 from src.commands.state_recap import build_state_change_messages, replay_state_baseline
 from src.commands.state_update_applier import StateUpdateApplier, discard_unresolved_player_damage
@@ -70,6 +80,7 @@ class SwipeGenerator:
         save_instance: Callable[[GameInstance], Any] | None = None,
         lore_retriever: Any | None = None,
         progression_resolver: Any | None = None,
+        memory_store: Any | None = None,
     ):
         self.llm_client = llm_client
         self.matcher = matcher
@@ -82,6 +93,7 @@ class SwipeGenerator:
         self.get_instance = get_instance
         self.save_instance = save_instance
         self._progression = progression_resolver
+        self.memory_store = memory_store
         # 生图调度回调（GameHandler 注入）：swipe 叙事带新 SCENE_IMAGE 时重新生成该回合图片
         self._scene_image_hook = None
 
@@ -119,8 +131,10 @@ class SwipeGenerator:
                 staged.round_unpriced_purchase_intents = deepcopy(
                     getattr(instance, "round_unpriced_purchase_intents", []) or [],
                 )
+                pending_memory_delta: dict[str, Any] = {}
                 narration, scene_payload = await self._generate_locked(
                     staged, round_num, guidance=guidance, temp_offset=temp_offset,
+                    memory_delta_out=pending_memory_delta,
                 )
                 if narration is None:
                     return None
@@ -135,6 +149,14 @@ class SwipeGenerator:
                 except Exception:
                     instance.replace_persisted_state_from(before)
                     raise
+                if self.memory_store and any(pending_memory_delta.get(k) for k in ("add", "update", "forget")):
+                    from types import SimpleNamespace
+
+                    await apply_memory_delta(
+                        instance,
+                        SimpleNamespace(memory_delta=pending_memory_delta),
+                        self.memory_store,
+                    )
                 if scene_payload and self._scene_image_hook:
                     try:
                         self._scene_image_hook(
@@ -156,6 +178,7 @@ class SwipeGenerator:
         *,
         guidance: str = "",
         temp_offset: float = 0.0,
+        memory_delta_out: dict[str, Any] | None = None,
     ) -> tuple[str | None, dict[str, Any] | None]:
         """为指定轮生成一个新 swipe（最多 5 个）。"""
         target_entry = None
@@ -238,11 +261,16 @@ class SwipeGenerator:
             for action in target_entry.get("actions", [])
             if str(action.get("user_id") or "") in instance.players
         })
+        rule_ctx = self.prompt.load_swipe_rule_context(instance, self.load_world_template)
+        combat_model_s = rule_ctx.combat_model
+        world_data = rule_ctx.world_data
+        currency_labels = currency_labels_for_rule(rule_ctx.rule)
+
+        provider_name = self.llm_client.default if getattr(self, "llm_client", None) else ""
+        world_lore_budget = int((world_data or {}).get("lorebook_token_budget", 0) or 0)
         lorebook_matches = await self.lore_retriever.retrieve(
             instance, actions_text, action_actor_uids=action_actor_uids,
-            overall_budget=lore_char_budget(
-                self.llm_client.default if getattr(self, "llm_client", None) else ""
-            ),
+            overall_budget=lore_char_budget(provider_name, lorebook_budget=world_lore_budget),
         )
         active_sealed_terms = tuple(
             getattr(self.lore_retriever, "last_active_sealed_terms", None)
@@ -250,19 +278,28 @@ class SwipeGenerator:
             or ()
         )
 
-        rule_ctx = self.prompt.load_swipe_rule_context(instance, self.load_world_template)
-        combat_model_s = rule_ctx.combat_model
-        world_data = rule_ctx.world_data
-        currency_labels = currency_labels_for_rule(rule_ctx.rule)
-
         gm_prompt = self.prompt.compose_gm_prompt(
             instance, rule_ctx.rule_appendix, world_data=rule_ctx.world_data,
         )
         pending_combat_event_ids = combat_narrative.pending_event_ids(instance)
         pending_combat_events_text = combat_narrative.format_pending_events(instance)
+        gm_directives_text, _ = collect_gm_directives_text(instance)
+        world_location, world_participants = world_projection_scope(instance, action_actor_uids)
+        world_state_text = format_world_state_block(
+            instance, viewer_is_gm=True,
+            location=world_location, participants=world_participants,
+        )
+        world_legality_text = format_world_legality_block(instance)
+        state_mutations_text = format_state_mutations_block(instance)
+        if state_mutations_text:
+            world_legality_text = (
+                f"{world_legality_text}\n\n{state_mutations_text}"
+                if world_legality_text
+                else state_mutations_text
+            )
+        world_events_text = format_world_events_block(instance)
 
         # 构建上下文（仅使用目标轮之前的日志），不临时改写共享 instance.log。
-        provider_name = self.llm_client.default if self.llm_client else ""
         context = await self.prompt.build_user_context(
             instance,
             gm_prompt,
@@ -272,6 +309,10 @@ class SwipeGenerator:
             world_data=world_data,
             history_override=instance.log[:target_idx],
             perception_actions=target_entry.get("actions", []),
+            directives_text=gm_directives_text,
+            world_state_text=world_state_text,
+            world_legality_text=world_legality_text,
+            world_events_text=world_events_text,
             authoritative_events_text=pending_combat_events_text,
         )
 
@@ -441,6 +482,14 @@ class SwipeGenerator:
             deferred_effects["allowed_player_uids"] = (
                 sorted(allowed_uids) if allowed_uids is not None else None
             )
+            if deferred_effects.get("discoveries"):
+                deferred_effects["discovery_context"] = {
+                    "narration": str(narration or ""),
+                    "actions": deepcopy(target_entry.get("actions") or []),
+                    "public_state_before": deepcopy(public_state_before),
+                    "replay_checks": deepcopy(list(target_entry.get("check_results") or [])),
+                    "round_number": int(round_num),
+                }
             queue_effect_group(instance, queued_proposals, deferred_effects)
         # 旧版本的叙事效果已随上面的回退撤销；新版本的 CONFIRMED / PUZZLE 与正常回合
         # 一样在这里落地（此前 swipe 从不应用它们，只是一直继承旧版本的）。
@@ -508,6 +557,17 @@ class SwipeGenerator:
                     plot_update, progression_state.round_value(instance))
             except Exception:
                 logger.exception("Swipe 剧情更新异常，已跳过 (round=%d)", round_num)
+        response.info_asymmetry = dict(data.get("info_asymmetry") or {})
+        response.memory_delta = dict(data.get("memory_delta") or {})
+        if data.get("quick_actions"):
+            update_quick_actions(instance, data)
+        if response.info_asymmetry:
+            store_private_messages(instance, response)
+        if memory_delta_out is not None and any(
+            response.memory_delta.get(k) for k in ("add", "update", "forget")
+        ):
+            memory_delta_out.clear()
+            memory_delta_out.update(deepcopy(response.memory_delta))
 
         # Keep planner ownership, replace only the discarded narration's writes.
         # Do not claim unrelated NPCs already present when the rewrite began.
@@ -670,8 +730,12 @@ class SwipeGenerator:
         """Synthesize a concise shared party backstory draft from existing characters (not persisted)."""
         lines: list[str] = []
         for player in (instance.players or {}).values():
-            name = str(getattr(player, "character_name", "") or "").strip()
-            sheet = getattr(player, "character_sheet", None) or {}
+            if isinstance(player, dict):
+                name = str(player.get("character_name") or "").strip()
+                sheet = player.get("character_sheet") or {}
+            else:
+                name = str(getattr(player, "character_name", "") or "").strip()
+                sheet = getattr(player, "character_sheet", None) or {}
             if not isinstance(sheet, dict):
                 sheet = {}
             bg = str(sheet.get("background") or sheet.get("backstory") or sheet.get("bio") or "").strip()

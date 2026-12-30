@@ -1,0 +1,3 @@
+# src/engine/game_context_projector.py
+"ja":
+  attendance_note: "離席中のキャラクターは既定でパーティに同行し、重大な決定や致命的なリスクは避けます（プレイヤーの復帰または GM の指名を除く）。"

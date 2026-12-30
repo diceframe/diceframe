@@ -1,0 +1,3 @@
+# src/llm/item_view.py
+"zh-CN":
+  item_handles_note: "共 %{total} 件，列出 %{shown} 件，另有 %{omitted} 件未列出"

@@ -12,6 +12,7 @@ from typing import Callable
 
 from src.compat.callbacks import load_world_template as load_world_template_compat
 from src.engine.game_instance import GameInstance
+from src.rules.loader import RuleBundleLoader
 from src.rules.rule_system import RuleSystem
 
 logger = logging.getLogger("trpg")
@@ -54,22 +55,44 @@ class ItemCategoryResolver:
 
     def load_categories(self, instance: GameInstance) -> dict[str, list[str]]:
         rule_cats: dict[str, list[str]] = {}
-        try:
-            if instance.world_id and self.worlds_dir:
-                language = str(getattr(instance, "language", "") or "")
-                world_data = load_world_template_compat(
-                    self._load_world_template,
-                    instance.world_id,
-                    language,
+        language = str(getattr(instance, "language", "") or "")
+        rule_id = str(getattr(instance, "rule_id", "") or "").strip()
+        loaded_active_rule = False
+        if rule_id and self.rules_dir:
+            try:
+                rule = None
+                if (self.rules_dir / f"{rule_id}.json").exists():
+                    rule = RuleSystem(RuleBundleLoader().load_rule(self.rules_dir, rule_id, language))
+                else:
+                    rule_path = RuleSystem.path_for(self.rules_dir, rule_id, language)
+                    if rule_path.exists():
+                        rule = RuleSystem.load(rule_path)
+                if rule is not None:
+                    rule_cats = rule.item_categories
+                    loaded_active_rule = True
+            except ValueError:
+                raise
+            except Exception:
+                logger.warning(
+                    "按 instance.rule_id 加载物品分类表失败，回退世界规则: rule_id=%s world_id=%s",
+                    rule_id, instance.world_id, exc_info=True,
                 )
-                if world_data:
-                    rule = RuleSystem.load_for_world(world_data, self.rules_dir, language)
-                    if rule:
-                        rule_cats = rule.item_categories
-        except ValueError:
-            raise
-        except Exception:
-            logger.warning("物品分类表加载失败，回退内置表: world_id=%s", instance.world_id, exc_info=True)
+        if not loaded_active_rule:
+            try:
+                if instance.world_id and self.worlds_dir:
+                    world_data = load_world_template_compat(
+                        self._load_world_template,
+                        instance.world_id,
+                        language,
+                    )
+                    if world_data:
+                        rule = RuleSystem.load_for_world(world_data, self.rules_dir, language)
+                        if rule:
+                            rule_cats = rule.item_categories
+            except ValueError:
+                raise
+            except Exception:
+                logger.warning("物品分类表加载失败，回退内置表: world_id=%s", instance.world_id, exc_info=True)
 
         if not rule_cats:
             rule_cats = _DEFAULT_ITEM_CATEGORIES

@@ -1,0 +1,3 @@
+# src/llm/item_view.py
+"ja":
+  item_handles_note: "全 %{total} 点中 %{shown} 点を表示（ほか %{omitted} 点省略）"

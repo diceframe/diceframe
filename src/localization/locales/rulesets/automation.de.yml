@@ -1,0 +1,6 @@
+# src/rulesets/automation.py
+"de":
+  combat_started: "Automatische Regeln haben eine Begegnung gestartet."
+  tutorial_choice_applied: "Die AI-Spielleitung hat den Abenteuerknoten entsprechend der Aktion fortgesetzt."
+  party_decision_resolved: "Die AI-Spielleitung hat die Verzweigung anhand der Gruppenaktionen aufgelöst."
+  event_resolved: "Ein automatisches Regelereignis wurde aufgelöst."

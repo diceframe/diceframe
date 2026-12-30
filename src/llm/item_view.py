@@ -15,6 +15,7 @@ from copy import deepcopy
 from typing import Any
 
 from src.engine import module_hooks
+from src.localization.messages import t
 
 logger = logging.getLogger("trpg")
 
@@ -78,11 +79,14 @@ def _related_item_details(
 
     Related means named in the player message, referenced by a receipt, or
     currently broken: a broken item's description carries its repair path for
-    the GM, so it stays visible in details until repaired.
+    the GM, so it stays visible in details until repaired.  Items named in
+    this turn or touched by a receipt always outrank standing broken items so
+    carrying multiple broken items cannot crowd out active turn items.
     """
 
-    picked: list[dict[str, Any]] = []
+    candidates: list[tuple[tuple[int, int, int], dict[str, Any]]] = []
     seen: set[str] = set()
+    seq = 0
     for bucket in ("equipment", "inventory"):
         rows = sheet.get(bucket)
         if not isinstance(rows, list):
@@ -96,14 +100,18 @@ def _related_item_details(
                 continue
             name = str(row.get("name") or "").strip()
             named = bool(needle and name and name.casefold() in needle)
+            in_receipt = bool(instance_id and instance_id in receipt_ids)
             broken = row.get("broken") is True
-            if not (named or broken or (instance_id and instance_id in receipt_ids)):
+            if not (named or in_receipt or broken):
                 continue
             seen.add(key)
-            picked.append(dict(row))
-            if len(picked) >= _ITEM_DETAIL_LIMIT:
-                return picked
-    return picked
+            # Priority: named in message (0) > touched by receipt (1) > broken (2)
+            tier = 0 if named else (1 if in_receipt else 2)
+            bucket_rank = 0 if bucket == "equipment" else 1
+            candidates.append(((tier, bucket_rank, seq), dict(row)))
+            seq += 1
+    candidates.sort(key=lambda item: item[0])
+    return [row for _, row in candidates[:_ITEM_DETAIL_LIMIT]]
 
 
 def prepare_item_views(instance: Any, state: dict, player_message: str) -> None:
@@ -152,8 +160,14 @@ def prepare_item_views(instance: Any, state: dict, player_message: str) -> None:
         shown = handles[:ITEM_HANDLE_LIMIT]
         pdata["item_handles"] = shown
         if total > len(shown):
-            pdata["item_handles_note"] = (
-                f"共 {total} 件，列出 {len(shown)} 件，另有 {total - len(shown)} 件未列出"
+            language = getattr(instance, "language", None) or state.get("language") or "zh-CN"
+            omitted = total - len(shown)
+            pdata["item_handles_note"] = t(
+                "llm.item_view.item_handles_note",
+                language,
+                total=total,
+                shown=len(shown),
+                omitted=omitted,
             )
         if authoritative:
             details = _related_item_details(sheet, needle, receipt_ids)

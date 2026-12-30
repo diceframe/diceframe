@@ -1,0 +1,3 @@
+# src/llm/item_view.py
+"ru":
+  item_handles_note: "Всего %{total}, показано %{shown}, ещё %{omitted} опущено"
