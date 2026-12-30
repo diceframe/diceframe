@@ -54,18 +54,26 @@ describe('InfraAboutSection official downloads link', () => {
     await flushPromises()
 
     const link = wrapper.get('[data-testid="about-official-downloads"]')
+    const websiteLink = wrapper.get('[data-testid="about-official-website"]')
+    const docsLink = wrapper.get('[data-testid="about-official-docs"]')
     expect(link.attributes('href')).toBe('https://diceframe.com/#download')
     expect(link.text()).toContain('diceframe.com/#download')
+    expect(websiteLink.attributes('href')).toBe('https://diceframe.com')
+    expect(docsLink.attributes('href')).toBe('https://diceframe.com/docs/guide')
 
     i18n.global.locale.value = 'en'
     await nextTick()
     expect(link.attributes('href')).toBe('https://diceframe.com/en#download')
     expect(link.text()).toContain('diceframe.com/en#download')
+    expect(websiteLink.attributes('href')).toBe('https://diceframe.com/en')
+    expect(docsLink.attributes('href')).toBe('https://diceframe.com/en/docs/guide')
 
     i18n.global.locale.value = 'ja'
     await nextTick()
     expect(link.attributes('href')).toBe('https://diceframe.com/en#download')
     expect(link.text()).toContain('diceframe.com/en#download')
+    expect(websiteLink.attributes('href')).toBe('https://diceframe.com/en')
+    expect(docsLink.attributes('href')).toBe('https://diceframe.com/en/docs/guide')
 
     wrapper.unmount()
   })

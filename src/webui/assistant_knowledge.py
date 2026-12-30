@@ -37,41 +37,59 @@ INDEX_FILE = Path(__file__).parent / "assistant_knowledge_index.json"
 _DOCUMENTS = {
     "zh": (
         "README_zh-CN.md",
-        "docs/zh/updates.md",
+        "docs/zh/install.md",
+        "docs/zh/ai-settings.md",
         "docs/zh/content-and-play.md",
+        "docs/zh/character-dialogue.md",
+        "docs/zh/rules-and-dice.md",
+        "docs/zh/run-story-and-finale.md",
+        "docs/zh/resource-recovery.md",
+        "docs/zh/plugins.md",
+        "docs/zh/direct-connect.md",
+        "docs/zh/updates.md",
         "docs/zh/translations.md",
     ),
     "en": (
         "README.md",
-        "docs/en/updates.md",
+        "docs/en/install.md",
+        "docs/en/ai-settings.md",
         "docs/en/content-and-play.md",
+        "docs/en/character-dialogue.md",
+        "docs/en/rules-and-dice.md",
+        "docs/en/run-story-and-finale.md",
+        "docs/en/resource-recovery.md",
+        "docs/en/plugins.md",
+        "docs/en/direct-connect.md",
+        "docs/en/updates.md",
         "docs/en/translations.md",
     ),
 }
 
-# diceframe-content 仓库 docs/ 下的文档清单（相对 docs/{lang}/），运行时拉取。
+# diceframe-content 仓库 docs/ 下的文档清单（相对 docs/{lang}/），与 diceframe-content/docs/manifest.json 保持一致。
 _CONTENT_DOC_PATHS = {
     "zh": (
         "guide.md",
+        "voice.md",
         "deploy.md",
         "standalone-webui.md",
         "plugin-development.md",
+        "content-pack-format-v2.md",
         "plugin-registry.md",
         "community-store.md",
-        "scene-images.md",
-        "voice-pack-publishing.md",
-        "website.md",
         "bot-bridge-core.md",
+        "voice-pack-publishing.md",
     ),
     "en": (
         "guide.md",
+        "voice.md",
         "deploy.md",
         "standalone-webui.md",
         "plugin-development.md",
+        "content-pack-format-v2.md",
         "plugin-registry.md",
         "community-store.md",
-        "voice-pack-publishing.md",
         "bot-bridge-core.md",
+        "voice-pack-publishing.md",
     ),
 }
 GITHUB_DOCS_BASE_URL = "https://raw.githubusercontent.com/diceframe/diceframe-content/main/docs"
