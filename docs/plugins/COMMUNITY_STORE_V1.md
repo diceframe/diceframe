@@ -8,7 +8,7 @@ Optional online extension · 可选在线扩展 [Store interactions v1](STORE_IN
 
 ## Example · 示例
 
-The zero digest is a placeholder. Use the archive's SHA-256 before publishing. 示例摘要仅用于演示，发布前必须使用实际归档摘要。
+The zero digests are placeholders. Use the SHA-256 of each published file. 示例摘要仅用于演示，请分别计算实际包文件和缩略图的摘要。
 
 ```json
 {
@@ -21,6 +21,8 @@ The zero digest is a placeholder. Use the archive's SHA-256 before publishing. �
       "name": "A Letter from the Harbor",
       "description": "A coastal mystery.",
       "status": "active",
+      "cover_kind": "adventure",
+      "cover_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
       "artifact": {
         "path": "packs/pine-harbor-1.0.1.dfplugin",
         "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -40,6 +42,24 @@ The zero digest is a placeholder. Use the archive's SHA-256 before publishing. �
 - `status` must be `active`, `paused` or `withdrawn`. Only active entries can install or update. Withdrawal never removes installed files. 仅上架状态允许安装和更新。撤回不会删除本地文件。
 - Optional `stats` accepts nonnegative safe integers for `downloads_total`, `likes`, and `rating_count`. An average requires a positive count and a number from 1 through 5. Omit unknown values. Counts are operator reports, not comparable across stores. 未知指标留空。平均分须有正数评价人数。统计由店主提供，不能据此跨店排名。
 
+## Optional thumbnails · 可选封面
+
+- `cover_sha256` is a lowercase hexadecimal SHA-256 digest of exactly 64 characters. For an active entry the client resolves `covers/<sha256>.jpg` relative to the catalog directory on the same HTTPS origin. The file is a single JPEG of at most 640 × 360 pixels and 256 KiB. Serve it directly with HTTP 200 and identity encoding. Clients ignore invalid digests and fall back to default artwork if the file is missing, unsafe or does not match the digest.
+- Thumbnail generation reads the optional top-level `cover` in a pack's `plugin.json`. The path stays inside `assets/` and uses a single-frame WebP, PNG or JPEG with a matching extension. The original is limited to 8 MiB, 8,192 pixels on either edge and 24 million pixels overall. The builder saves a metadata-free JPEG using the source aspect ratio within the output bounds. It leaves the original image in the pack and omits the thumbnail field for absent or invalid sources.
+- `cover_kind` is an optional artwork category. Its values are `adventure`, `rules`, `world`, `characters`, `lorebook`, `map` and `materials`. The builder derives it from the declared content profile and capabilities. The category affects default artwork only. Unknown values are ignored.
+
+- `cover_sha256` 为 64 位小写十六进制摘要。客户端仅为上架条目从目录旁的同源 HTTPS 路径 `covers/<sha256>.jpg` 取图。文件为单帧 JPEG，尺寸最多 640 × 360 像素，体积最多 256 KiB。直接返回 HTTP 200，正文使用 identity 内容编码。摘要无效、图像不可用或校验不通过时使用默认封面。
+- 生成器读取包内 `plugin.json` 顶层的可选 `cover`，只接受 `assets/` 下扩展名和格式相符的单帧 WebP、PNG 或 JPEG。原图最多 8 MiB、最长边 8192 像素、总像素 2400 万。生成器等比缩放并去除缩略图元数据，原图仍随包发布。缺失或无效原图时省略摘要字段。
+- 可选 `cover_kind` 取上述七个值，生成器按包声明的内容类型和能力填写。只影响默认封面。未知值忽略。
+
+The DiceFrame backend requests thumbnails on demand for a currently subscribed store, using a recent catalog fetched by an explicit browse. It verifies the digest and image before returning a safe JPEG to the browser. It accepts no thumbnail URL from the browser or catalog. No redirect or browser CORS configuration is needed. A missing or invalid thumbnail has no effect on installation.
+
+用户主动浏览商店后，DiceFrame 后端才会按需从同源读取已订阅店的封面。后端核对近期目录、摘要和图像，再将安全的 JPEG 返回给浏览器。目录和前端都不能指定图片网址。无需配置 CORS，封面文件也不能依赖重定向。封面缺失或无效时仍可安装。
+
+The host shares a local thumbnail cache between the built-in and community stores. It is bounded by 64 MiB and 512 files. Administrators can view usage and clear cached thumbnails without changing original images, installations, subscriptions, preferences, credentials or logs. Files are fetched again on demand.
+
+内置商店与第三方商店共用本机缩略图缓存，上限为 64 MiB、512 个文件。实例管理者可查看用量和清理缩略图。清理保留包内原图、安装内容、订阅、收藏、凭据和日志。再次浏览时按需取图。
+
 ## Installation · 安装与更新
 
 Catalog fields cannot grant permissions. The installed manifest must match the selected ID and version and declare `plugin_type=content-pack` and `content_delivery_mode=catalog`. Static contributions only. The client checks file types, configuration, permissions, dependencies, save bindings and exact artifact bytes. Package compatibility follows the installed host. The catalog is fetched again before publication to catch withdrawals.
@@ -54,5 +74,7 @@ Implementation and tests · 实现与测试
 
 - [Catalog and package policy](../../src/plugin_host/store_catalog.py)
 - [Store generator](../../scripts/build_content_store.py)
+- [Thumbnail policy](../../src/plugin_host/store_covers.py)
 - [Service](../../src/webui/services/content_stores.py)
 - [Integration tests](../../tests/test_content_stores.py)
+- [Thumbnail tests](../../tests/test_store_covers.py)

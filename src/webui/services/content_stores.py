@@ -9,6 +9,8 @@ from urllib.parse import urljoin
 
 from src.net.mirrors import MirrorManager
 from src.net.store_downloads import request_store_json
+from src.plugin_host.content_store_covers import ContentStoreCovers
+from src.plugin_host.cover_cache import CoverCache
 from src.plugin_host.package_limits import MAX_PLUGIN_PACKAGE_BYTES
 from src.plugin_host.store_catalog import (
     MAX_STORE_BYTES, StoreSelection, invalid, parse_store, validate_store_url,
@@ -25,6 +27,7 @@ class ContentStores:
         self.fetch = fetch
         self.lock = asyncio.Lock()
         self.download_slot = asyncio.Semaphore(1)
+        self.covers = ContentStoreCovers(CoverCache(data_dir))
         self.interactions = StoreInteractions(
             data_dir, self._lookup, self._catalog, self.lock, request=interaction_request,
         )
@@ -82,9 +85,12 @@ class ContentStores:
             self._lookup(store_id)
             self.interactions.prepare_remove(store_id, forget=forget)
             self._save([s for s in self.subscriptions() if s["id"] != store_id])
+            self.covers.discard(store_id)
 
-    async def browse(self, store_id):
+    async def browse(self, store_id, *, remember_covers=True):
         url = self._lookup(store_id)
+        if remember_covers:
+            self.covers.discard(store_id)
         data = await self._catalog(url)
         self._lookup(store_id)
         if declaration := data.get("interactions"):
@@ -93,11 +99,16 @@ class ContentStores:
         for row in data["entries"]:
             selected = StoreSelection(store_id, row["id"], row["version"], row["artifact"]["sha256"])
             row["state"] = self.host.store_state(selected) if row["status"] == "active" else "blocked"
+        if remember_covers:
+            self.covers.remember(store_id, url, data["entries"])
         return data
+
+    async def cover(self, store_id, package_id, digest):
+        return await self.covers.read(self._lookup, self.fetch, store_id, package_id, digest)
 
     async def install(self, store_id, candidate):
         url = self._lookup(store_id)
-        data = await self.browse(store_id)
+        data = await self.browse(store_id, remember_covers=False)
         row = next((x for x in data["entries"] if x["id"] == candidate.get("id")), None)
         if (not row or row["state"] not in ("install", "update")
                 or row["version"] != candidate.get("version") or row["artifact"] != candidate.get("artifact")):
@@ -114,7 +125,7 @@ class ContentStores:
         payload = await self.fetch(urljoin(url, row["artifact"]["path"]),
                                    max_bytes=MAX_PLUGIN_PACKAGE_BYTES, archive=True)
         # The listing may have been withdrawn while the archive was in flight.
-        live = await self.browse(store_id)
+        live = await self.browse(store_id, remember_covers=False)
         if not any(all(other[key] == row[key] for key in ("id", "artifact", "version", "state"))
                    for other in live["entries"]):
             raise invalid("changed")
@@ -124,3 +135,6 @@ class ContentStores:
             await self.host.install_store_pack(selection, payload)
             self.refresh()
             return {"id": row["id"], "version": row["version"]}
+
+    async def official_cover(self, package_id, digest):
+        return await self.host.marketplace.covers.read(self.covers.cache, package_id, digest)

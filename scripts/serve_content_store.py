@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import time
@@ -13,6 +14,7 @@ from src.localization.messages import t
 from src.plugin_host.manifest_validation import valid_plugin_id
 from src.plugin_host.store_activity import ActivityError, StoreActivity
 from src.plugin_host.store_catalog import MAX_STORE_BYTES, STORE_FEATURES, parse_store
+from src.plugin_host.store_covers import MAX_THUMBNAIL_BYTES, cover_digest, cover_path
 from src.webui.request_language import request_language_middleware
 
 _PREFIX = "/api/v1"
@@ -72,6 +74,27 @@ class PublishedStore:
             raise web.HTTPNotFound()
         return web.FileResponse(artifact, headers={
             "Content-Type": "application/octet-stream", "X-Content-Type-Options": "nosniff",
+        })
+
+    async def cover(self, request):
+        digest = request.match_info["digest"]
+        if not cover_digest(digest):
+            raise web.HTTPNotFound()
+        _, packages = self.catalog()
+        if not any(entry.get("cover_sha256") == digest for entry in packages.values()):
+            raise web.HTTPNotFound()
+        try:
+            target = (self.directory / cover_path(digest)).resolve(strict=True)
+            if not target.is_relative_to(self.directory / "covers") or not target.is_file():
+                raise web.HTTPNotFound()
+            with target.open("rb") as source:
+                payload = source.read(MAX_THUMBNAIL_BYTES + 1)
+        except (OSError, RuntimeError) as exc:
+            raise web.HTTPNotFound() from exc
+        if len(payload) > MAX_THUMBNAIL_BYTES or hashlib.sha256(payload).hexdigest() != digest:
+            raise web.HTTPNotFound()
+        return web.Response(body=payload, content_type="image/jpeg", headers={
+            "Cache-Control": "public, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff",
         })
 
     def rate_limit(self, request):
@@ -178,6 +201,7 @@ def create_store_app(directory: Path, database: Path, *, features=STORE_FEATURES
     app = web.Application(client_max_size=4096, middlewares=[request_language_middleware])
     app.router.add_get("/store.json", store.index)
     app.router.add_get("/privacy", store.privacy)
+    app.router.add_get("/covers/{digest}.jpg", store.cover)
     app.router.add_get(_PREFIX + "/status", store.endpoint(store.status))
     app.router.add_post(_PREFIX + "/session", store.endpoint(store.session))
     app.router.add_delete(_PREFIX + "/session", store.endpoint(store.session))

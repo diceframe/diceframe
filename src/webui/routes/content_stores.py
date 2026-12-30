@@ -9,7 +9,7 @@ from aiohttp import web
 
 from src.webui.errors import error_payload
 from src.webui.access_control import SEAT_TOKEN_HEADER
-from src.plugin_host.store_catalog import StoreError
+from src.plugin_host.store_catalog import StoreError, invalid
 from src.webui.services.modules import ModuleInUse
 from src.webui.services.module_validation import ModulePackageError
 from src.plugin_host.store_interactions import StoreInteractionError
@@ -20,10 +20,12 @@ async def content_stores(request: web.Request) -> web.Response:
     if (denial := _require_confirmed_request(request)) is not None:
         return denial
     action = request.match_info["action"]
-    if (not is_owner_or_local_host(request) or (action.startswith("interaction-") and (
+    owner_only = action.startswith(("interaction-", "cover")) or action == "official-cover"
+    if (not is_owner_or_local_host(request) or (owner_only and (
         request.get("bot_authenticated") or request.headers.get("X-Bot-Token")
         or request.get("seat_token_uid") or request.headers.get(SEAT_TOKEN_HEADER)
-        or request.query.get("user") or request.query.get("share", "") in {"1", "true", "yes"}
+        or request.headers.get("X-Player-Passport")
+        or request.query.get("user") or request.query.get("share", "").lower() in {"1", "true", "yes"}
     ))):
         return web.json_response({"ok": False, "error_code": "OWNER_REQUIRED"}, status=403)
     service = _get_api(request).content_stores
@@ -47,6 +49,16 @@ async def content_stores(request: web.Request) -> web.Response:
             result = await service.browse(store_id)
         elif action == "install":
             result = await service.install(store_id, body)
+        elif action == "cover":
+            result = await service.cover(store_id, body.get("id"), body.get("cover_sha256"))
+        elif action == "official-cover":
+            result = await service.official_cover(body.get("id"), body.get("cover_sha256"))
+        elif action == "cover-cache-info":
+            result = await service.covers.info()
+        elif action == "cover-cache-clear":
+            if body.get("confirmed") is not True:
+                raise invalid()
+            result = await service.covers.clear()
         elif action.startswith("interaction-"):
             result = await service.interactions.run(action, store_id, body)
         else:
@@ -79,6 +91,7 @@ async def content_stores(request: web.Request) -> web.Response:
 
 
 def register(app: web.Application) -> None:
-    actions = ("list|preview|add|remove|browse|install|interaction-(?:status|connect|disconnect|delete|"
+    actions = ("list|preview|add|remove|browse|install|cover|official-cover|cover-cache-info|cover-cache-clear|"
+               "interaction-(?:status|connect|disconnect|delete|"
                "pair|like|rating|favorites|favorite)")
     app.router.add_post(f"/api/modules/stores/{{action:{actions}}}", content_stores)

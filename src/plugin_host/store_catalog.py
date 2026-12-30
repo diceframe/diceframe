@@ -15,6 +15,7 @@ from .contributions import declared_trust_tier, explicit_contribution_permission
 from .manifest_validation import sensitive, valid_plugin_id
 from .policy import effective_plugin_permissions
 from .requirements import plugin_version_satisfies
+from .store_covers import COVER_KINDS, cover_digest
 
 MAX_STORE_BYTES = 2 * 1024 * 1024
 STORE_PREFIX = "content-store:"
@@ -119,6 +120,12 @@ def parse_store(payload: bytes) -> dict:
             "status": status, "artifact": {"path": path, "sha256": digest},
             "stats": _stats(entry.get("stats")),
         }
+        cover = entry.get("cover_sha256")
+        if status == "active" and cover_digest(cover):
+            rows[package_id]["cover_sha256"] = cover
+        kind = entry.get("cover_kind")
+        if isinstance(kind, str) and kind in COVER_KINDS:
+            rows[package_id]["cover_kind"] = kind
     result = {"name": _label(data.get("name")), "entries": list(rows.values()),
               "digest": hashlib.sha256(payload).hexdigest()}
     if interactions := _interactions(data.get("interactions")):

@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { Bookmark, ChevronDown, ExternalLink, Plus, RefreshCw, Store as StoreIcon, Trash2 } from 'lucide-vue-next'
+import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
+import { Bookmark, ChevronDown, ExternalLink, Plus, RefreshCw, Trash2 } from 'lucide-vue-next'
 import DfAlert from '@/components/ui/DfAlert.vue'
 import DfBadge from '@/components/ui/DfBadge.vue'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfEmptyState from '@/components/ui/DfEmptyState.vue'
 import DfInput from '@/components/ui/DfInput.vue'
-import DfModal from '@/components/ui/DfModal.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
 import { errorMessage } from '@/api/client'
@@ -18,20 +17,25 @@ import CommunityStoreItem from './CommunityStoreItem.vue'
 import { communityStores as client, type Listing, type Store } from './communityStores'
 import { useStoreInteractions } from './useStoreInteractions'
 
-const emit = defineEmits<{ installed: [] }>()
+const emit = defineEmits<{ installed: [id: string]; installedView: [] }>()
 const toast = useToastStore()
 const { t, locale } = useAppLocale()
-const open = ref(false)
+let mounted = true
+onBeforeUnmount(() => { mounted = false })
 const busy = ref(false)
 const adding = ref(false)
 const error = ref('')
 const url = ref('')
 const stores = ref<Store[]>([])
 const selected = ref('')
+const installingId = ref('')
 const active = computed(() => stores.value.find(s => s.id === selected.value))
+function safeHost(raw: string): string {
+  try { return new URL(raw).host } catch { return raw }
+}
 const options = computed(() => [
   { label: t('storeChoose'), value: '' },
-  ...stores.value.map(s => ({ label: s.id === selected.value ? s.name : s.name + ' · ' + new URL(s.url).host, value: s.id })),
+  ...stores.value.map(s => ({ label: s.id === selected.value ? s.name : s.name + ' · ' + safeHost(s.url), value: s.id })),
 ])
 const entries = ref<Listing[]>([])
 const query = ref('')
@@ -60,16 +64,7 @@ async function run(task: () => Promise<void>) {
   } finally { busy.value = false }
 }
 
-async function show() {
-  if (busy.value) return
-  open.value = true
-  selected.value = ''
-  entries.value = []
-  stores.value = []
-  adding.value = false
-  reset()
-  await run(async () => { stores.value = (await client.list()).stores })
-}
+onMounted(() => run(async () => { stores.value = (await client.list()).stores }))
 
 async function browse(id: string) {
   if (id !== selected.value) {
@@ -82,6 +77,7 @@ async function browse(id: string) {
   reset(active.value)
   if (!id) return
   const catalog = await client.browse(id)
+  if (!mounted) return
   restore(catalog)
   entries.value = catalog.entries
   await load(catalog.interactions)
@@ -102,7 +98,7 @@ async function subscribe() {
   const store = await client.add(info)
   stores.value.push(store)
   url.value = ''
-  await browse(store.id)
+  if (mounted) await browse(store.id)
 }
 
 async function remove() {
@@ -121,19 +117,35 @@ async function install(row: Listing) {
     title: row.state === 'update' ? t('update') : t('install'),
     content: t('storeInstall', { id: row.id, version: row.version, url: store.url }),
   })) return
-  await client.install(store.id, row)
-  emit('installed')
-  toast.success(t('installed'))
-  if (open.value) await browse(store.id)
+  installingId.value = row.id
+  try {
+    await client.install(store.id, row)
+    emit('installed', row.id)
+    toast.success(t('installed'))
+    if (mounted) await browse(store.id)
+  } finally {
+    installingId.value = ''
+  }
 }
+
+async function refreshActive() {
+  await run(async () => {
+    stores.value = (await client.list()).stores
+    if (selected.value && stores.value.some(s => s.id === selected.value)) await browse(selected.value)
+  })
+}
+
+defineExpose({ refreshActive })
 </script>
 
 <template>
-  <DfButton size="sm" :disabled="busy" variant="outline" aria-haspopup="dialog" @click="show">
-    <StoreIcon class="h-4 w-4" />{{ t('storeCommunity') }}
-  </DfButton>
-  <DfModal :open="open" size="xl" :title="t('storeCommunity')" :subtitle="t('storeNotice')" @close="open = false">
-    <div class="space-y-3">
+  <div data-testid="community-market" class="min-w-0 space-y-4">
+    <div class="df-glass-panel rounded-2xl space-y-3 p-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="df-display text-lg font-bold">{{ t('storeCommunity') }}</h2>
+        <DfButton size="sm" variant="outline" :disabled="busy" @click="emit('installedView')">{{ t('modInstalledTab') }}</DfButton>
+      </div>
+      <p class="text-sm text-[var(--text-secondary)]">{{ t('storeNotice') }}</p>
       <div class="flex flex-wrap items-center justify-between gap-2">
         <a :href="communityStoreGuideUrl(locale)" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--accent-strong)] hover:underline">
           {{ t('storeGuide') }}<ExternalLink class="h-4 w-4" aria-hidden="true" />
@@ -210,13 +222,17 @@ async function install(row: Listing) {
             <Bookmark class="h-4 w-4" />{{ t('storeSaved') }}
           </DfButton>
         </div>
-        <DfEmptyState v-if="!filtered.length && !busy && !error" :title="t('noResults')" />
+      </template>
+    </div>
+    <template v-if="active">
+      <DfEmptyState v-if="!filtered.length && !busy && !error" :title="t('noResults')" />
+      <div v-else class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-4">
         <CommunityStoreItem
-          v-for="row in filtered" :key="row.id" :row="row" :stats="stats(row)" :status="status" :busy="busy"
+          v-for="row in filtered" :key="row.id" :store-id="selected" :row="row" :stats="stats(row)" :status="status" :busy="busy" :installing="installingId === row.id"
           :saved="favorites.includes(row.id)" @bookmark="run(() => bookmark(row.id))"
           @vote="stars => run(() => vote(row.id, stars))" @install="run(() => install(row))"
         />
-      </template>
-    </div>
-  </DfModal>
+      </div>
+    </template>
+  </div>
 </template>

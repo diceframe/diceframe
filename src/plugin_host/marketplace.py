@@ -12,6 +12,8 @@ from typing import Any
 from urllib.parse import quote
 
 from .kind_schema_versions import marketplace_kind_schema_versions
+from .official_covers import OfficialCovers
+from .store_covers import cover_digest, cover_kind
 from .package_limits import MAX_PLUGIN_PACKAGE_BYTES
 from .policy import effective_plugin_permissions, plugin_risk_level, plugin_update_policy
 from .requirements import marketplace_ruleset_requirements
@@ -56,12 +58,13 @@ class PluginMarketplace:
         self.source = source or MarketplaceSource()
         self.hub_client = hub_client
         self.cache_path = Path(cache_path) if cache_path is not None else None
+        self.covers = OfficialCovers(mirrors, self.source, self.cache_path)
 
     async def list_plugins(self) -> dict[str, Any]:
         if self.hub_client is not None:
             hub_listing = await self.hub_client.catalog()
             if hub_listing.get("ok"):
-                plugins = _normalize_market_items(hub_listing.get("items", []))
+                plugins = self.covers.remember(_normalize_market_items(hub_listing.get("items", [])), hub=True)
                 self._write_cache(hub_listing.get("items", []), hub_listing.get("source", {}))
                 return {
                     "ok": True,
@@ -79,7 +82,7 @@ class PluginMarketplace:
             cached = self._read_cache()
             if cached is not None:
                 raw_items, source = cached
-                plugins = _normalize_market_items(raw_items)
+                plugins = self.covers.remember(_normalize_market_items(raw_items), hub=bool(source.get("hub")))
                 source.update({"stale": True, "error": fetched.error or t("plugin_host.marketplace.index_read_failed")})
                 return {"ok": True, "plugins": plugins, "total": len(plugins), "source": source}
             return {"ok": False, "error": fetched.error or t("plugin_host.marketplace.index_read_failed"), "plugins": [], "source": fetched.to_dict()}
@@ -92,7 +95,7 @@ class PluginMarketplace:
         source = fetched.to_dict()
         source.pop("data", None)
         self._write_cache(raw_items, source)
-        plugins = _normalize_market_items(raw_items)
+        plugins = self.covers.remember(_normalize_market_items(raw_items), hub=False)
         return {"ok": True, "plugins": plugins, "total": len(plugins), "source": source}
 
     def _read_cache(self) -> tuple[list[Any], dict[str, Any]] | None:
@@ -496,6 +499,8 @@ def _normalize_market_item(item: Any) -> dict[str, Any] | None:
         "name": name,
         "version": version,
         "description": description,
+        **({"cover_sha256": item["cover_sha256"]} if plugin_type == "content-pack" and installable
+           and cover_digest(item.get("cover_sha256")) else {}),
         "plugin_type": plugin_type,
         "support": support,
         "repository_url": repository_url,
@@ -516,6 +521,9 @@ def _normalize_market_item(item: Any) -> dict[str, Any] | None:
         "trust_level": trust_level,
         # 模组元数据（LIFE-03，母方案 §126）：仅 content-pack 携带；
         # 规则目标 / 冒险数 / 自动化等级 / 语言供模块库过滤与卡片展示。
+        "cover_kind": cover_kind(
+            info.get("content_profile"), _string_list(manifest.get("capabilities") or item.get("capabilities")),
+        ),
         "content_profile": str(info.get("content_profile") or "content-pack"),
         "content_delivery_mode": str(info.get("content_delivery_mode") or "legacy_autoimport"),
         "ruleset_targets": ruleset_targets,

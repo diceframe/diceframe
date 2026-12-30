@@ -34,7 +34,7 @@ async function open(initial: object | Error, connected = false) {
   const wrapper = mount(CommunityStores, {
     global: { plugins: [pinia, i18n], stubs: { DfModal: { template: '<div><slot /></div>' } } },
   })
-  await wrapper.get('button').trigger('click')
+  expect(wrapper.find('[data-testid="community-market"]').exists()).toBe(true)
   await flushPromises()
   await wrapper.get('select').setValue(store.id)
   await flushPromises()

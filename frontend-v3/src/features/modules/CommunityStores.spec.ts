@@ -13,7 +13,7 @@ it('only fetches a selected store, keeps favorites local and never contacts Hub'
   const wrapper = mount(CommunityStores, {
     global: { plugins: [createPinia(), i18n], stubs: { DfModal: { template: '<div><slot /></div>' } } },
   })
-  await wrapper.get('button').trigger('click')
+  expect(wrapper.find('[data-testid="community-market"]').exists()).toBe(true)
   await flushPromises()
   expect(api).toHaveBeenCalledTimes(1)
   const original = i18n.global.locale.value
