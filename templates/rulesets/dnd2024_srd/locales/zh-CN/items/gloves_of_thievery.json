@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "gloves_of_thievery"
+  },
+  "fields": {
+    "name": "盗贼手套",
+    "description": "盗贼手套：佩戴这副手套时，你的敏捷（巧手）检定获得 +5 加值。"
+  }
+}

@@ -4,8 +4,13 @@
   "id": "periapt_of_health",
   "source_ref": "dmg-2024:treasure:periapt-of-health",
   "srd_scope": "srd-5.2.1:p234:magic-item:136",
-  "automation_level": "guided",
-  "guided_choice": "player: apply Advantage on saves to avoid or end the Poisoned condition by hand",
+  "automation_level": "deterministic",
+  "worn": [
+    {
+      "mode": "advantage",
+      "scope": "save_condition:poisoned"
+    }
+  ],
   "item_type": "wondrous",
   "activation": {
     "cost": "action",

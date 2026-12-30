@@ -76,7 +76,8 @@ _PAYLOAD_KEYS = [
     "condition_immunity", "set_ability", "ability_bonus", "spell_bonus",
     "advantage", "weapon_attack_bonus", "weapon_damage_bonus",
     "weapon_proficiency", "speed_grants", "difficult_terrain_immune",
-    "speed_reduction_immune", "weapon_riders", "ability_check_bonus", "ignore_cover", "disadvantage",
+    "speed_reduction_immune", "weapon_riders", "ability_check_bonus", "ignore_cover",
+    "disadvantage", "skill_bonus", "darkvision",
 ]
 
 
@@ -204,14 +205,14 @@ def test_dwarven_pair_lands_as_two_guided_magic_items(runtime, bundle) -> None:
         tier = item["automation_level"]
         tiers[tier] = tiers.get(tier, 0) + 1
 
-    assert len(items) == 368
-    assert len(magic) == 253
-    assert tiers == {"deterministic": 168, "guided": 96, "reference": 104}
+    assert len(items) == 370
+    assert len(magic) == 255
+    assert tiers == {"deterministic": 171, "guided": 95, "reference": 104}
     scoped = [
         item for item in items
         if str(item.get("source_ref") or "").startswith(("dmg-2024:", "phb-2024:"))
     ]
-    assert len(scoped) == 253
+    assert len(scoped) == 255
     covered = {
         int(item["srd_scope"].rsplit(":", 1)[1])
         for item in items

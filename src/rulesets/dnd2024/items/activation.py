@@ -231,10 +231,11 @@ def validate_worn_declaration(
         DAMAGE_TYPE_MODES, MAX_WORN_BONUS, MIN_WORN_BONUS, SPELL_BONUS_AXES,
         VALUE_MODES, WEAPON_ONLY_MODES, WORN_DAMAGE_TYPES,
         WORN_IGNORE_COVER_APPLIES_TO, WORN_IGNORE_COVER_LEVELS,
-        WORN_MODE_KEYS, WORN_MODES, advantage_skill_id, is_advantage_scope,
-        is_weapon_bonus_scope, normalise_ability_bonus,
+        WORN_MODE_KEYS, WORN_MODES, is_weapon_bonus_scope, normalise_ability_bonus,
         normalise_set_ability, normalise_worn_speed_grant,
-        validate_armor_proficiency_row, validate_disadvantage_row, weapon_scope_target,
+        validate_advantage_row, validate_armor_proficiency_row,
+        validate_darkvision_row, validate_disadvantage_row,
+        validate_skill_bonus_row, weapon_scope_target,
     )
 
     if not isinstance(item, Mapping):
@@ -370,21 +371,9 @@ def validate_worn_declaration(
             # 两轴必须写在同一行里，所以一件物品只能有一条：判别键不带轴。
             key = (str(mode), "")
         elif mode == "advantage":
-            scope = row.get("scope")
-            if not isinstance(scope, str) or not is_advantage_scope(scope):
-                raise ItemActivationError(
-                    "worn.scope must be initiative, spell_save, skill:<skill_id> "
-                    "or skill:<skill_id>:<qualifier>"
-                )
-            skill_id = advantage_skill_id(scope)
-            if (
-                skill_id
-                and known_skills is not None
-                and skill_id not in known_skills
-            ):
-                raise ItemActivationError(f"unknown skill: {skill_id!r}")
-            # 同一作用域只写一次；不同作用域（技能 + 先攻）可同时声明。
-            key = (str(mode), scope)
+            key = (str(mode), validate_advantage_row(
+                row, skill_ids=known_skills, condition_ids=known_conditions,
+            ))
         elif mode == "weapon_proficiency":
             # 一件物品一条即可带全部武器；重复声明是数据错误。
             key = (str(mode), "")
@@ -416,6 +405,11 @@ def validate_worn_declaration(
             key = (str(mode), "")
         elif mode == "disadvantage":
             key = (str(mode), validate_disadvantage_row(row))
+        elif mode == "skill_bonus":
+            key = (str(mode), validate_skill_bonus_row(row, skill_ids=known_skills))
+        elif mode == "darkvision":
+            validate_darkvision_row(row)
+            key = (str(mode), "")
         elif mode == "unarmored_ac_bonus":
             amount = row.get("value")
             if (

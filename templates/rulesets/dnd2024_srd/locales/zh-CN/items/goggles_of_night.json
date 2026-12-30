@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "goggles_of_night"
+  },
+  "fields": {
+    "name": "夜视镜",
+    "description": "夜视镜：佩戴这副镜片时，你获得 60 尺黑暗视觉；若你已有黑暗视觉，其射程增加 60 尺。"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "goggles_of_night"
+  },
+  "fields": {
+    "name": "Goggles of Night",
+    "description": "Goggles of Night: while wearing these lenses, you have Darkvision out to 60 feet; if you already have Darkvision, its range increases by 60 feet."
+  }
+}
