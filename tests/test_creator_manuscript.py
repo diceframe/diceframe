@@ -158,7 +158,11 @@ def test_compiled_output_loads_through_the_adventure_bundle_loader(tmp_path: Pat
     adventure = loaded.adventure
     assert adventure['id'] == '01-harbor'
     assert adventure['name'] == '夜雾之城'
-    assert len(adventure['nodes']) == 3  # two scenes plus the GM note
+    assert len(adventure['nodes']) == 2
+    note = next(node for node in adventure['nodes'] if node.get('gm_notes'))
+    assert note['type'] == 'scene'
+    assert note['gm_notes'] == '这里给一个察觉检定。'
+    assert note['gm_notes'] not in note['description']
 
 
 def test_store_builds_a_manuscript_project_and_keeps_sources_prose_only(tmp_path):
