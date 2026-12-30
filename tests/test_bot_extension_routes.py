@@ -76,7 +76,7 @@ async def test_bridge_extension_route_adds_trusted_caller_identity():
             "stage": "before_message",
             "payload": {"platform": "qq", "kind": "command", "text": "/demo"},
         },
-        plugin_identity={"plugin_id": "qq-napcat"},
+        plugin_identity={"plugin_id": "qq-napcat", "plugin_type": "channel-adapter"},
     )
 
     response = await bot.api_apply_bridge_extensions(request)
@@ -85,7 +85,29 @@ async def test_bridge_extension_route_adds_trusted_caller_identity():
     assert response.status == 200
     assert body["handled"] is True
     assert api.calls[0][0] == "before_message"
-    assert api.calls[0][1]["_caller"] == {"plugin_id": "qq-napcat", "managed": True}
+    assert api.calls[0][1]["_caller"] == {
+        "plugin_id": "qq-napcat",
+        "plugin_type": "channel-adapter",
+        "managed": True,
+    }
+
+
+@pytest.mark.asyncio
+async def test_bridge_extension_route_missing_plugin_type_is_unmanaged():
+    api = FakeApi()
+    request = FakeRequest(
+        api,
+        body={
+            "stage": "before_message",
+            "payload": {"platform": "qq", "kind": "command", "text": "/demo"},
+        },
+        plugin_identity={"plugin_id": "qq-napcat"},
+    )
+
+    response = await bot.api_apply_bridge_extensions(request)
+
+    assert response.status == 200
+    assert api.calls[0][1]["_caller"] == {"plugin_id": "qq-napcat", "managed": False}
 
 
 @pytest.mark.asyncio

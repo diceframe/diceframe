@@ -317,7 +317,7 @@ async def apply_runtime_bridge_extensions(
             )
             break
         requested_timeout = max(1.0, min(BRIDGE_STAGE_TOTAL_BUDGET_SEC, float(descriptor.get("timeout_sec", 5))))
-        step_timeout = min(remaining, requested_timeout)
+        step_timeout = min(budget, remaining, requested_timeout)
         try:
             result = await runtime.rpc_client.request(
                 "bridge.apply",
