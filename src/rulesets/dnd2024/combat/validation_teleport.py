@@ -16,7 +16,7 @@ from .usage_limits import validate_usage_limits
 def validate_teleport_action(action: dict[str, Any], label: str) -> None:
     allowed = {
         "id", "name", "kind", "description", "cost", "distance",
-        "usage_limits", "willing_ally_within_ft",
+        "usage_limits", "willing_ally_within_ft", "requires_sight",
     }
     for field in ("name", "description"):
         if field in action:
@@ -39,5 +39,7 @@ def validate_teleport_action(action: dict[str, Any], label: str) -> None:
         isinstance(within, bool) or not isinstance(within, int) or not 5 <= within <= 120
     ):
         raise CombatIntentError(f"{label} teleport willing ally distance is invalid")
+    if "requires_sight" in action and not isinstance(action.get("requires_sight"), bool):
+        raise CombatIntentError(f"{label} teleport requires_sight is invalid")
     if "usage_limits" in action:
         validate_usage_limits(action.get("usage_limits"), f"{label} teleport")

@@ -1,8 +1,10 @@
 """S0-MM22：stat block ``teleport`` 动作的校验与结算。
 
 复用既有传送落点规则（``teleport.teleport_plan`` / ``validate_teleport_cast``）：
-传送不是移动——不扣移动力、不触发借机攻击、无视墙体；格子上要求落点在图内、
-在距离内、未被其他生物占用，剧场模式沿用一维距离口径。
+传送不是移动——不扣移动力、不触发借机攻击、无视墙体（落点仍须在图内、在
+距离内、未被其他生物占用，剧场模式沿用一维距离口径）。声明 ``requires_sight``
+的动作还要求落点是「施术者能看见的空间」：blinded 直接拒绝，格子上再按权威
+可见格校墙体 / 关门 / 光照。
 
 Balor 的「自身或 10 尺内自愿恶魔」是一个可选目标：意图里带 ``target_id`` 时把
 那只同阵营生物当作乘客（引擎没有同意通道，沿用 teleport.py 的口径：同阵营即
@@ -15,8 +17,9 @@ from collections.abc import Mapping
 from copy import deepcopy
 from typing import Any
 
+from .board_terrain import footprint_cells
 from .primitives import CombatIntentError
-from .spatial import is_grid
+from .spatial import is_grid, position_of
 from .spatial_walls import SpatialError
 from .teleport import (
     check_passenger,
@@ -24,6 +27,7 @@ from .teleport import (
     teleport_plan,
     validate_teleport_cast,
 )
+from .vision import visible_cells
 
 #: 意图里允许出现的字段。动作本身由 ``action_id`` 指定；落点按位置模式二选一。
 TELEPORT_INTENT_KEYS = frozenset({
@@ -93,6 +97,26 @@ def teleport_action_plan(
         )
     except (SpatialError, CombatIntentError) as exc:
         raise CombatIntentError(str(exc)) from exc
+    if action.get("requires_sight") is True:
+        # 印在 stat block 上的「to an unoccupied space it can see」：观察者是
+        # 施术者本人（Balor 传送盟友时仍是 "the balor can see"，不是被传送者
+        # 的视线）；格子上用权威可见格回答墙体 / 关门 / 光照遮挡，剧场没有
+        # 墙与格，只有 blinded 这一条可判。
+        if "blinded" in engine._effective_conditions(instance, combat, actor):
+            raise CombatIntentError("teleport destination is not visible")
+        if plan["grid"]:
+            cell = plan.get("caster_cell") or {}
+            seat = position_of(combat, mover_id)
+            footprint = seat.get("footprint")
+            landing = (int(cell.get("x", 0)), int(cell.get("y", 0)))
+            visible = visible_cells(combat, actor)
+            if any(
+                square not in visible
+                for square in footprint_cells(
+                    landing, footprint if isinstance(footprint, Mapping) else None,
+                )
+            ):
+                raise CombatIntentError("teleport destination is not visible")
     return {
         "mover_id": mover_id,
         "grid": bool(plan["grid"]),

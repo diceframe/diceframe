@@ -6467,6 +6467,7 @@
             "feet": 40
           },
           "cost": "bonus_action",
+          "requires_sight": true,
           "usage_limits": {
             "recharge": {
               "from": 4,

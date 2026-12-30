@@ -3920,6 +3920,9 @@ def parse_teleport_action(action: dict) -> dict | None:
         "name": str(action.get("name") or "Teleport"),
         "kind": "teleport",
         "distance": {"kind": "fixed", "feet": int(match.group("feet"))},
+        # 两句正则都要求原文印着 "space it can see"：落点可见是规则前提，
+        # 引擎侧按这个声明校 blinded 与棋盘视线。
+        "requires_sight": True,
     }
     if str(action.get("action_type") or "ACTION").upper() == "BONUS_ACTION":
         row["cost"] = "bonus_action"
