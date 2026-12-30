@@ -105,4 +105,18 @@ describe('CreatorPackageExportDialog license gate', () => {
     expect(exportPluginPackage).toHaveBeenCalledTimes(1)
     expect(exportPluginPackage.mock.calls[0]?.[0]).toMatchObject({ flat: false, license: '' })
   })
+
+  it('omits residual license when switching from source back to package format', async () => {
+    const w = await mountDialog()
+    await fillBasics(w)
+    await chooseFormat(w, 'source')
+    await w.get('#creator-export-license').setValue('CC-BY-4.0')
+    await chooseFormat(w, 'package')
+
+    expect(w.find('#creator-export-license').exists()).toBe(false)
+    await clickExport(w)
+
+    expect(exportPluginPackage).toHaveBeenCalledTimes(1)
+    expect(exportPluginPackage.mock.calls[0]?.[0]).toMatchObject({ flat: false, license: '' })
+  })
 })

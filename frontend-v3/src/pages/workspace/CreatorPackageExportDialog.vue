@@ -160,7 +160,7 @@ async function runExport() {
       flat: isSource,
       language: exportLanguage.value,
       supported_locales: supportedLocales.value,
-      license: license.value.trim(),
+      license: isSource ? license.value.trim() : '',
     })
     const blob = await resp.blob()
     const fileName = isSource ? `${id}-${ver}-src.zip` : `${id}-${ver}.dfplugin`
