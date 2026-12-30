@@ -112,6 +112,24 @@ def validate_granted_attack(
         return
     if raw is not True:
         raise CombatIntentError("granted_attack must be a boolean")
+    # 免费攻击已经是「这一击不付动作池」；再叠 Cleave / Horde Breaker /
+    # Light 追加攻击会把两份免费的授予混成一击，两边各自校验都能过，
+    # 所以在这里互斥拒绝。Light 的读取与 declaration_value 同口径。
+    declarations = payload.get("attack_declarations")
+    if "attack_declarations" in payload:
+        light_extra = (
+            isinstance(declarations, list) and "light_extra_attack" in declarations
+        )
+    else:
+        light_extra = bool(payload.get("light_extra_attack"))
+    if (
+        payload.get("cleave_from")
+        or payload.get("second_target_of")
+        or light_extra
+    ):
+        raise CombatIntentError(
+            "granted_attack cannot be combined with another free attack"
+        )
     actor_id = str(actor.get("actor_id") or "")
     attack_id = str(weapon.get("id") or "")
     target_id = str(payload.get("target_id") or "")
@@ -164,6 +182,7 @@ def damage_bloodied_trigger_events(
 
 def free_attack_rider_events(
     attacker_id: str, target: Mapping[str, Any], rider: Mapping[str, Any],
+    *, combat: Mapping[str, Any], granted: bool = False,
 ) -> list[dict[str, Any]]:
     """Events for a stat-block ``free_attack`` rider on a landed hit."""
 
@@ -177,6 +196,14 @@ def free_attack_rider_events(
             "kind": "rider",
             "reason": "size_gate",
         }]
+    if granted:
+        # 这一击本身就是免费攻击换来的：不再继续发放，单层上限。加载期
+        # 的 DAG 校验已经挡住印刷数据里的环，这一条是运行期的兜底。
+        return []
+    if str((combat.get("economy") or {}).get("actor_id") or "") != attacker_id:
+        # 授予账本按当前行动者的 round/turn 盖戳：非本回合（借机等）的
+        # 命中写进去也取不出来，门槛与 damage_bloodied_trigger_events 一致。
+        return []
     return [{
         "type": "dnd2024.attack.granted",
         "actor_id": attacker_id,

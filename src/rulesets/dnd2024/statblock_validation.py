@@ -35,6 +35,7 @@ from .combat.primitives import (
     validate_statblock_text,
 )
 from .combat.validation_conversion import validate_convert_action
+from .combat.validation_free_attack import validate_free_attack_graph
 from .combat.validation_forms_enemy import validate_form_change
 from .combat.validation_move_grant import validate_grant_move
 from .combat.validation_swallow import validate_swallow_action
@@ -269,6 +270,7 @@ def validate_enemy_profiles(enemies: Any) -> None:
                     raise CombatIntentError(
                         "enemy attack free_attack rider references an unknown attack"
                     )
+        validate_free_attack_graph(attacks, f"enemy {enemy_id}")
         # Multiattack 的引用可以写 id、别名或名字（`resolve_attack_ref` 就是这么
         # 找的），所以校验用的键集必须与它一致，否则合法的别名会被误拒。
         known_refs = set(attack_ids)

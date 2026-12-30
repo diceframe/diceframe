@@ -20,6 +20,7 @@ from src.rulesets.dnd2024.combat.triggered_attacks import (
     TRIGGER_AFTER_DAMAGE_BLOODIED,
     free_attack_rider_events,
     trigger_armed,
+    validate_granted_attack,
 )
 from src.rulesets.dnd2024.combat.validation import validate_enemy_profiles
 from src.rulesets.dnd2024.combat.validation_rampage import validate_rampage_action
@@ -252,16 +253,58 @@ def test_statblock_validation_rejects_bad_rampage_and_free_attack() -> None:
     with pytest.raises(CombatIntentError, match="free_attack"):
         validate_enemy_profiles([enemy])
 
+    def rider_attack(attack_id: str, target_id: str) -> dict:
+        return {
+            "id": attack_id, "name": attack_id.title(), "attack_bonus": 5,
+            "damage": "1d6+2", "range": 5, "long_range": 5,
+            "riders": [{"kind": "free_attack", "attack_id": target_id}],
+        }
+
+    with pytest.raises(CombatIntentError, match="free_attack"):
+        validate_enemy_profiles([{
+            **enemy, "attacks": [rider_attack("bite-0", "bite-0")],
+        }])
+    with pytest.raises(CombatIntentError, match="free_attack"):
+        validate_enemy_profiles([{
+            **enemy, "attacks": [
+                rider_attack("bite-0", "claw-0"),
+                rider_attack("claw-0", "bite-0"),
+            ],
+        }])
+    # 无环链合法（A -> B）：只拒环，不拒正常的授予关系。
+    validate_enemy_profiles([{
+        **enemy, "attacks": [
+            rider_attack("bite-0", "claw-0"),
+            {
+                "id": "claw-0", "name": "Claw", "attack_bonus": 5,
+                "damage": "1d6+2", "range": 5, "long_range": 5,
+            },
+        ],
+    }])
+
 
 def test_free_attack_rider_respects_the_size_gate() -> None:
+    combat = {"economy": {"actor_id": "enemy:allosaurus"}}
     events = free_attack_rider_events(
         "enemy:allosaurus", {"actor_id": "player:gm", "size": "huge"},
         {"kind": "free_attack", "attack_id": "bite-0", "max_target_size": "large"},
+        combat=combat,
     )
     assert events == [{
         "type": "dnd2024.rider.skipped", "target_id": "player:gm",
         "source_actor_id": "enemy:allosaurus", "kind": "rider", "reason": "size_gate",
     }]
+    rider = {"kind": "free_attack", "attack_id": "bite-0"}
+    target = {"actor_id": "player:gm", "size": "medium"}
+    # 非本回合行动者（借机攻击等）不写按当前回合盖戳的授予账本。
+    assert free_attack_rider_events(
+        "enemy:allosaurus", target, rider,
+        combat={"economy": {"actor_id": "player:gm"}},
+    ) == []
+    # 免费攻击本身命中不再继续发放（单层兜底）。
+    assert free_attack_rider_events(
+        "enemy:allosaurus", target, rider, combat=combat, granted=True,
+    ) == []
     assert trigger_armed(
         {"armed_triggers": {"enemy:x": {TRIGGER_AFTER_DAMAGE_BLOODIED: {
             "round": 1, "turn_index": 0,
@@ -449,3 +492,62 @@ def test_a_monster_without_rampage_never_arms_the_trigger() -> None:
     assert hit["ok"] is True, hit
     assert _of_type(_events(hit), "dnd2024.trigger.armed") == []
     assert "armed_triggers" not in _combat(instance)
+
+def test_granted_free_attack_hit_does_not_grant_another_one() -> None:
+    engine, instance = _instance(player_hp=40, player_max_hp=40)
+
+    def attacks() -> list[dict]:
+        def profile(attack_id: str, target_id: str | None) -> dict:
+            row = {
+                "id": attack_id, "name": attack_id.title(), "attack_bonus": 20,
+                "damage": "1d6+2", "range": 5, "long_range": 5,
+            }
+            if target_id is not None:
+                row["riders"] = [{"kind": "free_attack", "attack_id": target_id}]
+            return row
+
+        return [
+            profile("a-0", "b-0"), profile("b-0", "c-0"), profile("c-0", None),
+        ]
+
+    _start(engine, instance, _enemy("ranger", attacks=attacks()))
+
+    first = _attack_events(engine, instance, "ranger", "a-0", [10, 4])
+    assert first["ok"] is True, first
+    assert [event["attack_id"] for event in _of_type(
+        _events(first), "dnd2024.attack.granted",
+    )] == ["b-0"]
+
+    granted = _attack_events(
+        engine, instance, "ranger", "b-0", [10, 4], granted_attack=True,
+    )
+    assert granted["ok"] is True, granted
+    assert _of_type(_events(granted), "dnd2024.attack.granted") == []
+    assert "free" not in _combat(instance)["granted_attacks"]["enemy:ranger"]
+
+
+def test_granted_attack_rejects_other_free_attack_fields() -> None:
+    combat = {
+        "round": 1, "turn_index": 0,
+        "granted_attacks": {
+            "enemy:ranger": {
+                "round": 1, "turn_index": 0,
+                "free": [{"attack_id": "bite-0"}, {"attack_id": "bite-0"},
+                         {"attack_id": "bite-0"}, {"attack_id": "bite-0"}],
+            },
+        },
+    }
+    actor = {"actor_id": "enemy:ranger"}
+    weapon = {"id": "bite-0"}
+    validate_granted_attack(combat, actor, {"granted_attack": True}, weapon)
+    for extra in (
+        {"cleave_from": "player:gm"},
+        {"second_target_of": "player:gm"},
+        {"light_extra_attack": True},
+        {"attack_declarations": ["light_extra_attack"]},
+    ):
+        with pytest.raises(CombatIntentError, match="granted_attack"):
+            validate_granted_attack(
+                combat, actor, {"granted_attack": True, **extra}, weapon,
+            )
+
