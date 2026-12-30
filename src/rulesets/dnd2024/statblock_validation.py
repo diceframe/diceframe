@@ -433,25 +433,26 @@ def _validate_rider(rider: dict[str, Any], label: str) -> None:
         repeat_ability = rider.get("repeat_save")
         if not isinstance(repeat_ability, str) or repeat_ability not in SAVE_ABILITIES:
             raise CombatIntentError(f"{label} rider repeat_save ability is invalid")
-        if "repeat_fail" in rider:
-            repeat_fail = rider.get("repeat_fail")
-            if not isinstance(repeat_fail, list) or not 1 <= len(repeat_fail) <= 3:
-                raise CombatIntentError(f"{label} rider repeat_fail is invalid")
-            for row in repeat_fail:
-                if not isinstance(row, dict) or set(row) - {"condition", "duration"}:
-                    raise CombatIntentError(f"{label} rider repeat_fail entry is invalid")
-                if str(row.get("condition") or "") not in CONDITION_CODES:
-                    raise CombatIntentError(
-                        f"{label} rider repeat_fail condition is not canonical"
-                    )
-                upgraded_duration = row.get("duration")
-                if upgraded_duration is not None and not (
-                    upgraded_duration in RIDER_DURATIONS
-                    or _TIMED_DURATION_RE.fullmatch(str(upgraded_duration))
-                ):
-                    raise CombatIntentError(
-                        f"{label} rider repeat_fail duration is not supported"
-                    )
+        if "repeat_fail" not in rider:
+            raise CombatIntentError(f"{label} rider repeat_save requires repeat_fail")
+        repeat_fail = rider.get("repeat_fail")
+        if not isinstance(repeat_fail, list) or not 1 <= len(repeat_fail) <= 3:
+            raise CombatIntentError(f"{label} rider repeat_fail is invalid")
+        for row in repeat_fail:
+            if not isinstance(row, dict) or set(row) - {"condition", "duration"}:
+                raise CombatIntentError(f"{label} rider repeat_fail entry is invalid")
+            if str(row.get("condition") or "") not in CONDITION_CODES:
+                raise CombatIntentError(
+                    f"{label} rider repeat_fail condition is not canonical"
+                )
+            upgraded_duration = row.get("duration")
+            if upgraded_duration is not None and not (
+                upgraded_duration in RIDER_DURATIONS
+                or _TIMED_DURATION_RE.fullmatch(str(upgraded_duration))
+            ):
+                raise CombatIntentError(
+                    f"{label} rider repeat_fail duration is not supported"
+                )
     rider_meta = rider.get("meta")
     if rider_meta is not None:
         if kind != "condition" or not isinstance(rider_meta, dict):

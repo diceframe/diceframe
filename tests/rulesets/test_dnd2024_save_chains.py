@@ -445,3 +445,68 @@ def test_long_rest_restores_drained_max_hp_when_no_condition_blocks_it() -> None
     assert rested["resources"]["max_hp"] == before_max
     assert rested["resources"]["max_hp_reduction"] == 0
     assert rested["resources"]["hp"] == before_max
+
+
+def test_long_rest_affliction_save_applies_worn_bonus_and_revive_penalty() -> None:
+    engine, character = _rest_engine()
+    character["equipment"] = {"item_refs": ["item:ring_of_protection"]}
+    character["attunement"] = {"refs": ["item:ring_of_protection"]}
+    character["conditions"] = {"poisoned": {
+        "duration": "until_removed",
+        "affliction": {
+            "save": {"ability": "con", "dc": 12},
+            "hp_max_drain": "1d10",
+            "on_success": "remove_condition",
+            "blocks_max_hp_recovery": True,
+        },
+    }}
+    # modifier=+4, ring_of_protection=+1 => roll 7 gives total 12 (success).
+    result = engine.complete_long_rest(deepcopy(character), rng=SequenceRng([7]))
+    saves = [event for event in result["events"] if event["type"] == "affliction_save"]
+    assert saves == [{
+        "type": "affliction_save", "condition": "poisoned", "ability": "con",
+        "dc": 12, "roll": 7, "modifier": 4, "total": 12, "success": True,
+        "item_bonus": 1,
+    }]
+    assert "poisoned" not in result["character"]["conditions"]
+
+    # Without attunement, the ring grants no save bonus.
+    unattuned = deepcopy(character)
+    unattuned["attunement"] = {"refs": []}
+    result_unattuned = engine.complete_long_rest(unattuned, rng=SequenceRng([7, 3]))
+    saves_unattuned = [event for event in result_unattuned["events"] if event["type"] == "affliction_save"]
+    assert saves_unattuned == [{
+        "type": "affliction_save", "condition": "poisoned", "ability": "con",
+        "dc": 12, "roll": 7, "modifier": 4, "total": 11, "success": False,
+    }]
+
+    # revive_penalty applies before the long rest decays it.
+    penalized = deepcopy(character)
+    penalized["revive_penalty"] = 4
+    result_penalized = engine.complete_long_rest(penalized, rng=SequenceRng([10, 2]))
+    saves_penalized = [event for event in result_penalized["events"] if event["type"] == "affliction_save"]
+    assert saves_penalized == [{
+        "type": "affliction_save", "condition": "poisoned", "ability": "con",
+        "dc": 12, "roll": 10, "modifier": 4, "total": 11, "success": False,
+        "item_bonus": 1, "revive_penalty": 4,
+    }]
+    assert result_penalized["character"]["revive_penalty"] == 3
+
+
+def test_statblock_validation_rejects_orphan_repeat_save_rider() -> None:
+    import pytest
+    from src.rulesets.dnd2024.combat.primitives import CombatIntentError
+    from src.rulesets.dnd2024.statblock_validation import validate_enemy_profiles
+
+    enemy = _enemy(attack={
+        "id": "bite", "name": "Bite", "attack_bonus": 4,
+        "damage": [{"dice": "1d6+2", "type": "piercing"}],
+        "range": 5, "long_range": 5,
+        "riders": [{
+            "kind": "condition", "condition": "restrained",
+            "duration": "until_removed", "repeat_save": "con",
+        }],
+    })
+    with pytest.raises(CombatIntentError, match="repeat_fail"):
+        validate_enemy_profiles([enemy])
+

@@ -21,6 +21,8 @@ from typing import Any
 from src.engine.dice_rng import server_rng
 
 from ..combat.afflictions import parse_affliction_dice
+from ..combat.revive_penalty import penalized_total
+from ..items.worn import worn_projection_fields, worn_save_bonus
 
 AFFLICTION_SAVE_EVENT = "affliction_save"
 AFFLICTION_ENDED_EVENT = "affliction_ended"
@@ -56,8 +58,14 @@ def _roll_drain(dice: str, rng: Any) -> tuple[list[int], int]:
     return rolls, sum(rolls)
 
 
+def _worn_save_bonus(character: dict[str, Any], bundle: Any) -> int:
+    if bundle is not None:
+        return worn_save_bonus({"worn": worn_projection_fields(character, bundle)})
+    return worn_save_bonus(character)
+
+
 def resolve_long_rest_afflictions(
-    character: dict[str, Any], rng: Any,
+    character: dict[str, Any], rng: Any, *, bundle: Any = None,
 ) -> list[dict[str, Any]]:
     """Roll each affliction's save once and apply its failure drain."""
 
@@ -65,6 +73,7 @@ def resolve_long_rest_afflictions(
     if not conditions:
         return []
     resources = character.setdefault("resources", {})
+    item_bonus = _worn_save_bonus(character, bundle)
     events: list[dict[str, Any]] = []
     for code in sorted(list(conditions)):
         meta = conditions.get(code)
@@ -80,9 +89,10 @@ def resolve_long_rest_afflictions(
         dc = int(save.get("dc") or 0)
         modifier = _saving_throw_modifier(character, ability)
         roll = int(rng.randint(1, 20))
-        total = roll + modifier
+        total = roll + modifier + item_bonus
+        total, revive_penalty = penalized_total(character, total)
         success = total >= dc
-        events.append({
+        save_event = {
             "type": AFFLICTION_SAVE_EVENT,
             "condition": code,
             "ability": ability,
@@ -91,7 +101,12 @@ def resolve_long_rest_afflictions(
             "modifier": modifier,
             "total": total,
             "success": success,
-        })
+        }
+        if item_bonus:
+            save_event["item_bonus"] = item_bonus
+        if revive_penalty:
+            save_event["revive_penalty"] = revive_penalty
+        events.append(save_event)
         if success:
             if affliction.get("on_success") == "remove_condition":
                 conditions.pop(code, None)
@@ -161,12 +176,12 @@ def restore_max_hp_on_long_rest(character: dict[str, Any]) -> list[dict[str, Any
 
 
 def apply_long_rest_afflictions(
-    character: dict[str, Any], *, rng: Any = None,
+    character: dict[str, Any], *, rng: Any = None, bundle: Any = None,
 ) -> list[dict[str, Any]]:
     """Resolve every affliction save, then return any unblocked max-HP debt."""
 
     source = rng if rng is not None else server_rng()
-    events = resolve_long_rest_afflictions(character, source)
+    events = resolve_long_rest_afflictions(character, source, bundle=bundle)
     events.extend(restore_max_hp_on_long_rest(character))
     return events
 
