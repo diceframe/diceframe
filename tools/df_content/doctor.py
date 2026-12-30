@@ -120,30 +120,52 @@ def apply_safe_fixes(plan: Mapping[str, Any]) -> tuple[dict[str, Any], list[dict
     """
     fixed = json.loads(json.dumps(plan, ensure_ascii=False))
     applied: list[dict[str, str]] = []
-    for idx, ck in enumerate(fixed.get("custom_kinds") or []):
-        if "schema_version" not in ck:
-            ck["schema_version"] = 1
-            applied.append({"fix": "explicit_content_schema_version", "path": f"$.custom_kinds[{idx}].schema_version"})
-    for idx, dep in enumerate(fixed.get("requires_plugins") or []):
-        if "minimum_version" not in dep:
-            dep["minimum_version"] = "1.0"
-            applied.append({"fix": "explicit_plugin_minimum_version", "path": f"$.requires_plugins[{idx}].minimum_version"})
+    if not isinstance(fixed, dict):
+        return fixed, applied
 
-    pid = str((fixed.get("plugin") or {}).get("id") or "")
-    deps = {str(d["id"]) for d in (fixed.get("requires_plugins") or [])}
-    for patch in fixed.get("patches") or []:
-        ref = patch.get("target_ref") or {}
-        sid = str(ref.get("source_id") or "")
-        if ref.get("source_kind") == "module" and sid and sid != pid and sid not in deps:
-            fixed.setdefault("requires_plugins", []).append({"id": sid, "minimum_version": "1.0"})
-            deps.add(sid)
-            applied.append({"fix": "explicit_requires_plugins_entries", "path": "$.requires_plugins"})
-    for idx, patch in enumerate(fixed.get("patches") or []):
-        if "contribution_id" not in patch:
-            patch["contribution_id"] = "patches"
-            applied.append({"fix": "explicit_patch_contribution_id", "path": f"$.patches[{idx}].contribution_id"})
-    if fixed.get("requires_plugins"):
-        fixed["requires_plugins"] = sorted(fixed["requires_plugins"], key=lambda d: str(d["id"]))
+    if isinstance(fixed.get("custom_kinds"), list):
+        for idx, ck in enumerate(fixed["custom_kinds"]):
+            if isinstance(ck, dict) and "schema_version" not in ck:
+                ck["schema_version"] = 1
+                applied.append({"fix": "explicit_content_schema_version", "path": f"$.custom_kinds[{idx}].schema_version"})
+
+    raw_reqs = fixed.get("requires_plugins")
+    if isinstance(raw_reqs, list):
+        for idx, dep in enumerate(raw_reqs):
+            if isinstance(dep, dict) and "minimum_version" not in dep:
+                dep["minimum_version"] = "1.0"
+                applied.append({"fix": "explicit_plugin_minimum_version", "path": f"$.requires_plugins[{idx}].minimum_version"})
+        deps = {str(d["id"]) for d in raw_reqs if isinstance(d, dict) and isinstance(d.get("id"), str)}
+    else:
+        deps = set()
+
+    plugin_obj = fixed.get("plugin")
+    pid = str(plugin_obj.get("id")) if isinstance(plugin_obj, dict) and isinstance(plugin_obj.get("id"), str) else ""
+    raw_patches = fixed.get("patches")
+    if isinstance(raw_patches, list):
+        for patch in raw_patches:
+            if not isinstance(patch, dict):
+                continue
+            ref = patch.get("target_ref")
+            if not isinstance(ref, dict):
+                continue
+            sid = str(ref.get("source_id")) if isinstance(ref.get("source_id"), str) else ""
+            if ref.get("source_kind") == "module" and sid and sid != pid and sid not in deps:
+                req_list = fixed.get("requires_plugins")
+                if not isinstance(req_list, list):
+                    req_list = []
+                    fixed["requires_plugins"] = req_list
+                req_list.append({"id": sid, "minimum_version": "1.0"})
+                deps.add(sid)
+                applied.append({"fix": "explicit_requires_plugins_entries", "path": "$.requires_plugins"})
+        for idx, patch in enumerate(raw_patches):
+            if isinstance(patch, dict) and "contribution_id" not in patch:
+                patch["contribution_id"] = "patches"
+                applied.append({"fix": "explicit_patch_contribution_id", "path": f"$.patches[{idx}].contribution_id"})
+    if isinstance(fixed.get("requires_plugins"), list) and fixed["requires_plugins"]:
+        fixed["requires_plugins"] = sorted(
+            fixed["requires_plugins"], key=lambda d: str(d.get("id", "")) if isinstance(d, dict) else "",
+        )
     return fixed, applied
 
 
@@ -259,7 +281,7 @@ def run_doctor(
     for e in errors:
         e.setdefault("doc_section", _doc_section(str(e.get("code", "")), str(e.get("product_token", ""))))
 
-    pkg_dir = work_dir / "build" / str((active_plan.get("plugin") or {}).get("id") or "")
+    pkg_dir = Path(str(build_result["package_dir"])) if build_result.get("package_dir") else work_dir / "build" / "invalid-plan"
     smoke: dict[str, Any] = {"ok": False, "mode": "not_run"}
     pkg_sha = ""
     if build_result.get("ok") and not fix_errors:
@@ -271,15 +293,21 @@ def run_doctor(
             smoke, smoke_errors = _run_archive_smoke(active_plan, pkg_dir, work_dir)
             errors.extend(smoke_errors)
 
-    manifest, files = render_package(active_plan, extra_files=extra_files)
-    index_report = evaluate_index_compatibility(active_plan, manifest, files)
+    if build_result.get("ok"):
+        manifest, files = render_package(active_plan, extra_files=extra_files)
+        index_report = evaluate_index_compatibility(active_plan, manifest, files)
+    else:
+        index_report = {
+            "ok": False, "skipped": True, "issues": [], "snapshot": deepcopy(INDEX_POLICY_SNAPSHOT),
+            "note": "Index compatibility evaluation skipped because plan build/validation failed.",
+        }
     ok = not errors and smoke.get("ok") is True
 
     report = {
         "schema_version": 1,
         "doctor_version": 1,
         "ok": ok,
-        "plan_sha256": plan_digest(active_plan),
+        "plan_sha256": plan_digest(active_plan) if isinstance(active_plan, Mapping) else "",
         "package_dir": str(pkg_dir),
         "package_dir_sha256": pkg_sha,
         "smoke": smoke,

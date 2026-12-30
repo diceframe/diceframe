@@ -179,15 +179,21 @@ def _assemble_report(
 ) -> dict[str, Any]:
     errors = _dedupe_issues(errors)
     warnings = _dedupe_issues(warnings)
-    pid = str(((plan.get("plugin") or {}) if isinstance(plan, Mapping) else {}).get("id") or "")
+    plugin_obj = plan.get("plugin") if isinstance(plan, Mapping) else None
+    pid = str(plugin_obj.get("id")) if isinstance(plugin_obj, Mapping) and isinstance(plugin_obj.get("id"), str) else ""
+    pmap = plan if isinstance(plan, Mapping) else {}
+
+    def _n(key: str) -> int:
+        return len(pmap[key]) if isinstance(pmap.get(key), list) else 0
+
     summary: dict[str, Any] = {
         "plugin_id": pid,
         "default_runtime_id": default_rt,
-        "native_entries": len(plan.get("entries") or []) if isinstance(plan, Mapping) else 0,
-        "patches": len(plan.get("patches") or []) if isinstance(plan, Mapping) else 0,
-        "custom_kinds": len(plan.get("custom_kinds") or []) if isinstance(plan, Mapping) else 0,
-        "lorebooks": len(plan.get("lorebooks") or []) if isinstance(plan, Mapping) else 0,
-        "views": len(plan.get("views") or []) if isinstance(plan, Mapping) else 0,
+        "native_entries": _n("entries"),
+        "patches": _n("patches"),
+        "custom_kinds": _n("custom_kinds"),
+        "lorebooks": _n("lorebooks"),
+        "views": _n("views"),
     }
     if extra_summary:
         summary.update(extra_summary)
