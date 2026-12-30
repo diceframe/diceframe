@@ -561,14 +561,14 @@ class CombatAvailabilityMixin:
                 action_id = str(declaration.get("id") or "")
                 if not action_id or kind not in {
                     "multiattack", "save_action", "form_change", "grant_move",
-                    "convert_action", "swallow",
+                    "convert_action", "swallow", "teleport",
                 }:
                     continue
                 if actor.get("can_attack") is False and kind == "multiattack":
                     continue
                 if not action_available_in_form(declaration, actor.get("form")):
                     continue
-                if kind in {"save_action", "convert_action"} and not self._action_usage(actor, action_id)["available"]:
+                if kind in {"save_action", "convert_action", "teleport"} and not self._action_usage(actor, action_id)["available"]:
                     continue
                 # S0-MM9A：成本是声明的一部分，按动作/附赠动作各自门禁；主动作已花后
                 # 附赠动作仍必须可见，附赠动作耗尽后则隐藏。
@@ -645,6 +645,15 @@ class CombatAvailabilityMixin:
                         if isinstance(active_form, dict) else ""
                     )
                     entry["targets"] = []
+                if kind == "teleport":
+                    entry["targets"] = []
+                    entry["distance_ft"] = int(
+                        (declaration.get("distance") or {}).get("feet") or 0,
+                    )
+                    if declaration.get("willing_ally_within_ft") is not None:
+                        entry["willing_ally_within_ft"] = int(
+                            declaration["willing_ally_within_ft"],
+                        )
                 if kind == "save_action":
                     excluded = [
                         str(code) for code in declaration.get("exclude_conditions") or ()

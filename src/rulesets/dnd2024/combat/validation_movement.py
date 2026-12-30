@@ -18,6 +18,7 @@ from .primitives import (
     stand_up_declaration,
 )
 from .spatial import DOOR_STATES
+from .teleport_action import teleport_action_plan
 
 
 class CombatValidationMovementMixin:
@@ -75,6 +76,21 @@ class CombatValidationMovementMixin:
         if int(economy.get(cost, 0) or 0) < 1:
             raise CombatIntentError(f"the {cost.replace('_', ' ')} has already been spent")
         return action
+
+    def _validate_teleport_intent(
+        self, instance: Any, combat: dict[str, Any], payload: dict[str, Any],
+        actor: dict[str, Any],
+    ) -> None:
+        """S0-MM22：stat block 的传送动作（间隙落点规则见 `teleport_action`）。"""
+
+        action = self._declared_action(actor, payload)
+        if action is None or str(action.get("kind") or "") != "teleport":
+            raise CombatIntentError("teleport action profile is not available to the actor")
+        if not self._action_usage(actor, str(action["id"]))["available"]:
+            raise CombatIntentError("this action is not available yet")
+        teleport_action_plan(
+            self, instance, combat, str(actor["actor_id"]), action, payload,
+        )
 
     def _validate_form_change_intent(
         self, combat: dict[str, Any], intent: dict[str, Any],

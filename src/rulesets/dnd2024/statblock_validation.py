@@ -38,6 +38,7 @@ from .combat.validation_conversion import validate_convert_action
 from .combat.validation_forms_enemy import validate_form_change
 from .combat.validation_move_grant import validate_grant_move
 from .combat.validation_swallow import validate_swallow_action
+from .combat.validation_teleport import validate_teleport_action
 from .combat.validation_multiattack import (
     validate_multiattack_action,
     validate_save_action,
@@ -644,6 +645,9 @@ def _validate_enemy_actions(
             continue
         if kind == "swallow":
             validate_swallow_action(action, f"{label} {action_id}", attack_ids)
+            continue
+        if kind == "teleport":
+            validate_teleport_action(action, f"{label} {action_id}")
             continue
         raise CombatIntentError(f"{label} action kind is not supported")
 

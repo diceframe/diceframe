@@ -6457,7 +6457,25 @@
           "description": "Melee Attack Roll: +5, reach 5 ft. 5 (1d4 + 3) Piercing damage."
         }
       ],
-      "actions": [],
+      "actions": [
+        {
+          "id": "teleport-0",
+          "name": "Teleport (Recharge 4-6)",
+          "kind": "teleport",
+          "distance": {
+            "kind": "fixed",
+            "feet": 40
+          },
+          "cost": "bonus_action",
+          "usage_limits": {
+            "recharge": {
+              "from": 4,
+              "to": 6
+            }
+          },
+          "description": "The dog teleports up to 40 feet to an unoccupied space it can see."
+        }
+      ],
       "traits": []
     },
     {
@@ -25529,9 +25547,6 @@
     }
   ],
   "incomplete": {
-    "blink-dog": [
-      "Teleport (Recharge 4-6) (Bonus Action: movement)"
-    ],
     "bugbear-warrior": [
       "Abduct",
       "Light Hammer (rider)"
@@ -25654,8 +25669,7 @@
     "balor": [
       "Death Throes",
       "Fire Aura",
-      "Lightning Blade (rider)",
-      "Teleport (Bonus Action: movement)"
+      "Lightning Blade (rider)"
     ],
     "barbed-devil": [
       "Barbed Hide"
@@ -25810,8 +25824,7 @@
     ],
     "marilith": [
       "Multiattack",
-      "Reactive",
-      "Teleport (Bonus Action: movement)"
+      "Reactive"
     ],
     "mimic": [
       "Adhesive (Object Form Only)",
@@ -25828,8 +25841,7 @@
       "Whirlwind of Sand (Reaction)"
     ],
     "nalfeshnee": [
-      "Pursuit (Reaction)",
-      "Teleport"
+      "Pursuit (Reaction)"
     ],
     "night-hag": [
       "Coven Magic",

@@ -457,6 +457,9 @@ DECLARED_INTENT_TYPES: frozenset[str] = frozenset({
     # S0-MM19: swallow a Grappled creature; crawl out of a dead swallower.
     "swallow",
     "swallow_escape",
+    # S0-MM22: a stat block teleport action (blink dog / marilith / balor /
+    # nalfeshnee) spends a pool and lands by the shared teleport plan.
+    "teleport",
     "disengage",
     "dodge",
     # The GM declines a requested encounter. Registered together with the
