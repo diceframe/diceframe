@@ -67,10 +67,11 @@ ROOT_DIRS = [
     "templates",
 ]
 
-#: Runtime subset of tools/ needed by the in-product adventure importer.
+#: Runtime subset of tools/ and scripts/ needed by local importer/author toolchains.
 RUNTIME_IMPORTER_SCRIPTS = (
     "scripts/package_plugin.py",
     "scripts/validate_content_module.py",
+    "scripts/df_content.py",
 )
 
 FRONTEND_FILES = [
@@ -276,6 +277,7 @@ def prepare_package_tree(package_dir: Path, *, include_cloudflared: bool = False
     for rel in ROOT_DIRS:
         copy_tree(ROOT / rel, package_dir / rel)
     copy_tree(ROOT / "tools" / "df_import", package_dir / "tools" / "df_import")
+    copy_tree(ROOT / "tools" / "df_content", package_dir / "tools" / "df_content")
 
     frontend_dir = package_dir / "frontend-v2"
     frontend_dir.mkdir(parents=True, exist_ok=True)
@@ -309,6 +311,7 @@ def prepare_runtime_app_tree(app_dir: Path) -> None:
     for rel in RUNTIME_IMPORTER_SCRIPTS:
         copy_file(ROOT / rel, app_dir / rel)
     copy_tree(ROOT / "tools" / "df_import", app_dir / "tools" / "df_import")
+    copy_tree(ROOT / "tools" / "df_content", app_dir / "tools" / "df_content")
     frontend_dir = app_dir / "frontend-v2"
     frontend_dir.mkdir(parents=True, exist_ok=True)
     for rel in FRONTEND_FILES:
