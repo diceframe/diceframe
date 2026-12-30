@@ -101,6 +101,14 @@ async def maybe_stage_human_review_draft(
             str(v) for v in (protected_ambiguous_payers or set())
         ),
         "expected_run_id": str(expected_run_id),
+        "state_mutations": deepcopy(list(module_hooks.read(instance, module_hooks.STATE_MUTATIONS) or [])),
+        "pre_mutation_public_state": deepcopy(
+            module_hooks.read_value(instance, module_hooks.PRE_MUTATION_PUBLIC_STATE)
+        ),
+        "round_unpriced_purchase_intents": deepcopy(
+            list(getattr(instance, "round_unpriced_purchase_intents", None) or [])
+        ),
+        "replay_checks": deepcopy(list(checks.last_checks(instance) or [])),
     }
     gm_review.stage_draft(
         instance,
@@ -228,6 +236,40 @@ async def approve_gm_draft(
             if isinstance(protected_ambiguous_raw, list)
             else purchase_grant_ambiguity_snapshot(instance)
         )
+        # Restore transient anti-replay state if the process restarted or
+        # the instance was reloaded after staging the draft.
+        saved_mutations = payload_dict.get("state_mutations")
+        if (
+            isinstance(saved_mutations, list)
+            and saved_mutations
+            and not (module_hooks.read(instance, module_hooks.STATE_MUTATIONS) or [])
+        ):
+            module_hooks.record(instance, module_hooks.STATE_MUTATIONS, deepcopy(saved_mutations))
+        saved_pre_mut = payload_dict.get("pre_mutation_public_state")
+        if (
+            isinstance(saved_pre_mut, dict)
+            and module_hooks.read_value(instance, module_hooks.PRE_MUTATION_PUBLIC_STATE) is None
+        ):
+            module_hooks.record(
+                instance, module_hooks.PRE_MUTATION_PUBLIC_STATE, deepcopy(saved_pre_mut),
+            )
+        saved_unpriced = payload_dict.get("round_unpriced_purchase_intents")
+        if (
+            isinstance(saved_unpriced, list)
+            and saved_unpriced
+            and not getattr(instance, "round_unpriced_purchase_intents", None)
+        ):
+            instance.round_unpriced_purchase_intents = deepcopy(saved_unpriced)
+        saved_checks = payload_dict.get("replay_checks")
+        if (
+            isinstance(saved_checks, list)
+            and saved_checks
+            and not checks.last_checks(instance)
+        ):
+            checks.replace_last_checks(instance, deepcopy(saved_checks))
+            if not checks.last_check(instance):
+                checks.replace_last_check(instance, deepcopy(saved_checks[-1]))
+
         current_round = int(progression_state.round_value(instance))
         settled_holder: dict[str, Any] = {}
 

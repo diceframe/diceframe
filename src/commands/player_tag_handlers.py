@@ -11,10 +11,11 @@ from src.engine.currency.constants import MAX_ECONOMY_AMOUNT
 
 logger = logging.getLogger("trpg")
 PlayerTagHandler = Callable[[str, dict, dict], None]
+_FIELD_SEPARATOR = re.compile(r"[:：]")
 
 
 def _split(value: str) -> tuple[str, str] | None:
-    parts = value.split(":", 1)
+    parts = _FIELD_SEPARATOR.split(value, 1)
     return (parts[0].strip(), parts[1].strip()) if len(parts) == 2 else None
 
 
@@ -46,7 +47,10 @@ def _hp(value: str, result: dict, _limits: dict) -> None:
 def _reward(value: str, result: dict, _limits: dict, *, tag: str = "REWARD", source: str = "narrative_reward_tag") -> None:
     if split := _split(value):
         uid, change = split
-        raw_amount, separator, reason = change.partition(":")
+        parts = _FIELD_SEPARATOR.split(change, 1)
+        raw_amount = parts[0]
+        separator = len(parts) == 2
+        reason = parts[1] if separator else ""
         parsed = _parse_int(raw_amount.strip(), tag=tag, uid=uid)
         if parsed is None:
             return
@@ -111,7 +115,7 @@ def _weapon_gain(value: str, result: dict, _limits: dict) -> None:
 
 
 def _equip_item(value: str, result: dict, _limits: dict) -> None:
-    parts = [part.strip() for part in value.split(":")]
+    parts = [part.strip() for part in _FIELD_SEPARATOR.split(value)]
     if len(parts) < 2 or not parts[1]:
         return
     uid, name = parts[0], parts[1]
@@ -141,8 +145,10 @@ def _weapon(value: str, result: dict, limits: dict) -> None:
         return
     uid, rest = split
     weapon_name, custom_damage = rest, None
-    if ":" in rest:
-        name_part, damage_part = rest.rsplit(":", 1)
+    matches = list(_FIELD_SEPARATOR.finditer(rest))
+    if matches:
+        last = matches[-1]
+        name_part, damage_part = rest[:last.start()], rest[last.end():]
         parsed = _parse_int(damage_part.strip(), tag="WEAPON", uid=uid)
         if parsed is not None:
             custom_damage = parsed
@@ -231,7 +237,7 @@ _STAT_EXCLUSIVE_KEYS = {"hp", "gold", "currency", "pay", "mana", "sanity", "san"
 
 def _stat(value: str, result: dict, _limits: dict) -> None:
     """规则自定义资源标签：STAT:玩家ID:资源key:变化量。"""
-    parts = value.split(":")
+    parts = _FIELD_SEPARATOR.split(value)
     if len(parts) != 3:
         logger.warning("STAT 格式无效，已忽略: %s", value)
         return

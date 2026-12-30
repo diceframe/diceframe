@@ -181,11 +181,12 @@ def build_narrative_review_state(instance: Any) -> dict[str, Any]:
     players = {
         str(uid): {
             "character_name": str(player.get("character_name") or uid),
-            "hp": player.get("hp"),
-            "gold": player.get("gold"),
+            "hp": sheet["hp"] if "hp" in sheet else player.get("hp"),
+            "gold": sheet["gold"] if "gold" in sheet else player.get("gold"),
         }
         for uid, player in (getattr(instance, "players", {}) or {}).items()
         if isinstance(player, dict)
+        for sheet in (player.get("character_sheet") if isinstance(player.get("character_sheet"), dict) else {},)
     }
     raw_npcs = getattr(instance, "npcs", {}) or {}
     scene_lower = scene.casefold()

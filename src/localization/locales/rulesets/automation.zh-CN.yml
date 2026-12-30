@@ -1,0 +1,6 @@
+# src/rulesets/automation.py
+"zh-CN":
+  combat_started: "自动规则已进入遭遇战。"
+  tutorial_choice_applied: "AI GM 已根据行动推进当前冒险节点。"
+  party_decision_resolved: "AI GM 已根据队伍行动结算分支。"
+  event_resolved: "自动规则事件已结算。"

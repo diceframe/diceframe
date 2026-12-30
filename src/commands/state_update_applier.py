@@ -266,7 +266,7 @@ class StateUpdateApplier:
             settlement_effects=settlement_effects,
         )
         queued_proposals: list[dict[str, Any]] = []
-        rule = self._load_rule(instance)
+        rule = self._load_active_rule(instance)
         # 先解析 runtime：没有 reconciliation 能力的规则（legacy / freeform）完全
         # 不进入快照与 reconcile 分支，保持原有行为与开销。
         runtime = self._resolve_runtime(rule)

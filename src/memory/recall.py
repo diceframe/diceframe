@@ -71,17 +71,22 @@ def _extract_entities(text: str) -> list[str]:
     return result
 
 
-def format_recalled(entries: list[dict]) -> str:
+from src.localization.messages import t
+
+
+def format_recalled(entries: list[dict], *, language: str = "") -> str:
     if not entries:
         return ""
-    lines = ["【相关记忆】"]
+    heading = t("memory.recall.heading", language)
+    lines = [heading]
     for e in entries:
         lines.append(f"- {e['entity']}: {e['relation']} -> {e['value']}")
     return "\n".join(lines)
 
 
 async def recall_and_format(store: MemoryStore, game_key: str, text: str,
-                            limit: int = 10, *, viewer_is_gm: bool) -> str:
+                            limit: int = 10, *, viewer_is_gm: bool,
+                            language: str = "") -> str:
     """从 memory store 召回记忆并格式化。优先向量召回，fallback 文本匹配。
 
     FIX-05 §7.4：``viewer_is_gm`` 是必填的 viewer policy——调用方无法"忘记过滤"。
@@ -90,7 +95,7 @@ async def recall_and_format(store: MemoryStore, game_key: str, text: str,
         entries = await recall_best(
             store, game_key, text, limit=limit, viewer_is_gm=viewer_is_gm,
         )
-        return format_recalled(entries)
+        return format_recalled(entries, language=language)
     except Exception:
         logger.exception("记忆召回失败")
         return ""

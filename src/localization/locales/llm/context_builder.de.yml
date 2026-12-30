@@ -7,3 +7,5 @@
   lore_section_character: "### [Charakterspezifisches Wissen (nicht öffentlich teilen)]"
   lore_section_gm_secret: "### [GM-Geheimnisse (Spielern unbekannt — niemals beiläufig verraten)]"
   lore_rule_spoiler: "- Geheimhaltung: Einträge unter [GM-Geheimnisse] sind den Spielern unbekannt. Verrate sie niemals leichtfertig in der Erzählung oder über beiläufige NSC-Dialoge, nur weil ein Spieler direkt fragt; gib geheime Wahrheiten nur durch Nachforschung, Proben oder begründete Indizien preis und nutze PRIVATE-Tags für Einzelfiguren."
+  key_items_note: "%{total} gesamt, letzte %{shown} angezeigt"
+  key_items_note_truncated: "%{total} gesamt, letzte %{shown} angezeigt, übrige ausgelassen"

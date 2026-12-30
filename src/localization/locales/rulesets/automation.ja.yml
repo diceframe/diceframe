@@ -1,0 +1,6 @@
+# src/rulesets/automation.py
+"ja":
+  combat_started: "自動ルールによりエンカウントへ移行しました。"
+  tutorial_choice_applied: "AI GM が行動に応じて冒険ノードを進めました。"
+  party_decision_resolved: "AI GM がパーティの行動から分岐を処理しました。"
+  event_resolved: "自動ルールイベントが処理されました。"

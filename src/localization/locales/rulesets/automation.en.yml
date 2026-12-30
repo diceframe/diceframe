@@ -1,0 +1,6 @@
+# src/rulesets/automation.py
+"en":
+  combat_started: "Automatic rules entered an encounter."
+  tutorial_choice_applied: "The AI GM advanced the adventure node from the action."
+  party_decision_resolved: "The AI GM resolved the branch from the party actions."
+  event_resolved: "An automatic rules event was resolved."

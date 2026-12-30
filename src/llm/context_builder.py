@@ -125,8 +125,13 @@ def _compact_state_view(state: dict) -> None:
             shown = min(total, _KEY_ITEMS_STATE_LIMIT)
             if total > shown:
                 sheet["key_items"] = key_items[-shown:]
-            suffix = "" if total <= shown else "，其余未列出"
-            sheet["key_items_note"] = f"共 {total} 件，列出最近 {shown} 件{suffix}"
+            language = state.get("language") or "zh-CN"
+            key = (
+                "llm.context_builder.key_items_note"
+                if total <= shown
+                else "llm.context_builder.key_items_note_truncated"
+            )
+            sheet["key_items_note"] = msg_t(key, language, total=total, shown=shown)
 
 
 def _drop_narrative_profiles(state: dict) -> None:
@@ -984,7 +989,7 @@ async def build_context(
             # GM context builder：GM 视角可以召回 gm 私密记忆（§7.4）。
             memory_text = await recall_and_format(
                 memory_store, instance.memory_namespace, recall_source, limit=8,
-                viewer_is_gm=True,
+                viewer_is_gm=True, language=language,
             )
             if memory_text:
                 memory_text = _truncate(memory_text, budget_memory)

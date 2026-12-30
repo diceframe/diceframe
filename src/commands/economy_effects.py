@@ -15,7 +15,7 @@ from src.engine.currency import parse_currency_amount
 from src.engine.intent.locale_messages import locale_message
 
 _DEFERRED_DATA_KEYS = {
-    "confirmed", "growth_skills", "info_asymmetry", "memory_delta",
+    "confirmed", "discoveries", "growth_skills", "info_asymmetry", "memory_delta",
     "milestone_grants", "plot_update", "quick_actions", "scene_image_prompt",
     "xp_rewards",
 }
@@ -144,7 +144,7 @@ def defer_narrative_effects(data: dict[str, Any], response: Any, *, defer_state_
             }
         elif key == "info_asymmetry":
             data[key] = {}
-        elif key in {"confirmed", "growth_skills", "milestone_grants", "quick_actions"}:
+        elif key in {"confirmed", "discoveries", "growth_skills", "milestone_grants", "quick_actions"}:
             data[key] = []
         elif key == "xp_rewards":
             data[key] = {}

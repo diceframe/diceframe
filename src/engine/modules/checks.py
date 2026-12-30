@@ -21,6 +21,9 @@ SCHEMA_VERSION = 1
 def _is_valid_player_roll(value: Any) -> bool:
     if not isinstance(value, dict):
         return False
+    pending_effects = value.get("pending_effects")
+    if pending_effects is not None and not isinstance(pending_effects, dict):
+        return False
     return (
         isinstance(value.get("token"), str)
         and bool(value["token"])
@@ -183,10 +186,15 @@ def player_roll_waiting(instance: Any) -> bool:
 
 
 def stage_player_roll(
-    instance: Any, entries: list[dict], *, runtime: bool, deferred_indexes: list[int] | None = None,
+    instance: Any,
+    entries: list[dict],
+    *,
+    runtime: bool,
+    deferred_indexes: list[int] | None = None,
+    pending_effects: dict[str, Any] | None = None,
 ) -> None:
     require_writable(instance)
-    get_module_state(instance, MODULE_NAME)["player_roll"] = {
+    payload: dict[str, Any] = {
         "token": uuid4().hex,
         "entries": deepcopy(entries),
         "runtime": bool(runtime),
@@ -195,6 +203,9 @@ def stage_player_roll(
             list(getattr(instance, "round_unpriced_purchase_intents", None) or []),
         ),
     }
+    if isinstance(pending_effects, dict):
+        payload["pending_effects"] = deepcopy(pending_effects)
+    get_module_state(instance, MODULE_NAME)["player_roll"] = payload
 
 
 def public_player_roll(instance: Any, viewer_uid: str) -> dict | None:

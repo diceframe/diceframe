@@ -201,6 +201,37 @@ def _process_line(process_id: str, process: dict[str, Any]) -> str:
     return "- " + " · ".join(parts)
 
 
+def world_projection_scope(
+    instance: Any, actor_uids: Iterable[str] = (),
+) -> tuple[str, list[str]]:
+    """Derive canonical location and participant ids from authoritative world state.
+
+    Returns ``("", [])`` when no registered entity matches the acting players
+    or their authoritative location facts, leaving the projection unfiltered.
+    """
+    from src.engine.world.read import world_entities, world_facts
+
+    state = getattr(instance, "world_state", None)
+    entities = world_entities(state)
+    if not entities:
+        return "", []
+    facts = world_facts(state)
+    uid_list = [str(uid) for uid in actor_uids if str(uid)]
+    location = ""
+    participants: list[str] = []
+    for uid in uid_list:
+        loc_val = str((facts.get(f"actor:{uid}.location") or {}).get("value") or "").strip()
+        if not location and loc_val:
+            if loc_val in entities:
+                location = loc_val
+            elif f"location:{loc_val}" in entities:
+                location = f"location:{loc_val}"
+        for candidate in (uid, f"player:{uid}", f"actor:{uid}"):
+            if candidate in entities and candidate not in participants:
+                participants.append(candidate)
+    return location, participants
+
+
 def format_world_state_block(
     instance: Any, *, viewer_is_gm: bool, viewer_uid: str = "",
     location: str = "", participants: Iterable[str] = (),

@@ -230,9 +230,16 @@ def apply_director_automation(
     raise ValueError("Director automation exceeded the safety limit")
 
 
-def summarize_automation_batches(batches: list[dict[str, Any]], *, chinese: bool = True) -> str:
+def summarize_automation_batches(
+    batches: list[dict[str, Any]],
+    *,
+    chinese: bool = True,
+    language: str = "",
+) -> str:
     """Produce a short public-log note without importing a concrete ruleset."""
+    from src.localization.messages import t
 
+    target_lang = language or ("zh-CN" if chinese else "en")
     event_types = {
         str(event.get("type") or "")
         for batch in batches
@@ -240,9 +247,9 @@ def summarize_automation_batches(batches: list[dict[str, Any]], *, chinese: bool
         if isinstance(event, dict)
     }
     if "dnd2024.combat.started" in event_types:
-        return "自动规则已进入遭遇战。" if chinese else "Automatic rules entered an encounter."
+        return t("rulesets.automation.combat_started", target_lang)
     if "dnd2024.tutorial.choice_applied" in event_types:
-        return "AI GM 已根据行动推进当前冒险节点。" if chinese else "The AI GM advanced the adventure node from the action."
+        return t("rulesets.automation.tutorial_choice_applied", target_lang)
     if "dnd2024.party_decision.resolved" in event_types:
-        return "AI GM 已根据队伍行动结算分支。" if chinese else "The AI GM resolved the branch from the party actions."
-    return "自动规则事件已结算。" if chinese else "An automatic rules event was resolved."
+        return t("rulesets.automation.party_decision_resolved", target_lang)
+    return t("rulesets.automation.event_resolved", target_lang)

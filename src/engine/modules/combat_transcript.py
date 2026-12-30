@@ -11,6 +11,7 @@ from collections.abc import Collection
 from copy import deepcopy
 from typing import Any
 
+from src.engine import module_hooks
 from src.engine.module_state import ModuleStateSpec, get_module_state, register_module_state
 
 MODULE_NAME = "combat_transcript"
@@ -206,7 +207,24 @@ def record_beat_call(instance: Any, round_number: int) -> None:
     slot["beat_round"] = _positive_int(round_number)
 
 
+def _on_instance_reset(instance: Any) -> None:
+    clear(instance)
+
+
+def _on_round_abort(instance: Any) -> bool:
+    clear(instance)
+    return False
+
+
+def _on_round_rewind(instance: Any, entry: Any, target_round: int, source: str) -> None:
+    del entry, target_round, source
+    clear(instance)
+
+
 SPEC = ModuleStateSpec(
     name=MODULE_NAME, schema_version=SCHEMA_VERSION, fresh=fresh, ensure=ensure,
 )
 register_module_state(SPEC)
+module_hooks.register(module_hooks.INSTANCE_RESET, MODULE_NAME, _on_instance_reset)
+module_hooks.register(module_hooks.ROUND_ABORT, MODULE_NAME, _on_round_abort)
+module_hooks.register(module_hooks.ROUND_REWIND_RESTORE, MODULE_NAME, _on_round_rewind)

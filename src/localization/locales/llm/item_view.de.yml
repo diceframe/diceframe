@@ -1,0 +1,3 @@
+# src/llm/item_view.py
+"de":
+  item_handles_note: "%{total} gesamt, %{shown} angezeigt, %{omitted} weitere ausgelassen"
