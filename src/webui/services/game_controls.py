@@ -153,15 +153,9 @@ class GameControlService:
                 "error": t("webui.services.game_controls.control_mode_invalid"),
             }
         async with instance.authoritative_write() as entered:
-            if not entered:
-                if not instance.run_writable():
-                    from src.webui.run_write_admission import read_only_payload
-                    return read_only_payload(instance)
-                return {
-                    "ok": False,
-                    "error_code": "CONTROL_CHANGE_BUSY",
-                    "error": t(f"{_NS}.control_change_busy"),
-                }
+            if not entered and not instance.run_writable():
+                from src.webui.run_write_admission import read_only_payload
+                return read_only_payload(instance)
             code = await instance.apply_player_control_change(user_id, mode)
             if code:
                 if code == "UNKNOWN_PLAYER":
@@ -171,6 +165,8 @@ class GameControlService:
                 else:
                     message = t(f"{_NS}.control_change_busy")
                 return {"ok": False, "error_code": code, "error": message}
+            if not entered:
+                return {"ok": False, "error_code": "control_change_busy", "error": t(f"{_NS}.control_change_busy")}
             await self._dependencies.save_instance(instance)
         result = {
             "ok": True,

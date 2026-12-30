@@ -12,6 +12,21 @@ TESTS_ROOT = Path(__file__).resolve().parent
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def _reset_content_pack_lock_globals():
+    """Keep per-save content-pack lock hooks isolated across tests."""
+    from src.engine.modules import content_pack_lock as lock_mod
+    from src.webui.services import content_pack_lock as lock_svc
+
+    lock_mod.set_inventory_provider(None)
+    lock_mod.set_environment_drift_provider(None)
+    lock_svc.clear_digest_cache()
+    yield
+    lock_mod.set_inventory_provider(None)
+    lock_mod.set_environment_drift_provider(None)
+    lock_svc.clear_digest_cache()
+
+
 @pytest.hookimpl(trylast=True)
 def pytest_configure(config):
     """Avoid concurrent `.test_durations` writes from pytest-xdist workers.
