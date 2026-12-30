@@ -17,6 +17,7 @@ from src.bots.bridge_core.card_renderer import (
     render_list_card_png,
     strip_inline_marks,
 )
+from src.engine.language import DEFAULT_LANGUAGE
 from src.localization.messages import t
 
 logger = logging.getLogger("trpg")
@@ -74,7 +75,7 @@ async def apply(
             _materialize_cards,
             dependencies,
             outputs,
-            language=str(payload.get("language") or "zh-CN"),
+            language=str(payload.get("language") or DEFAULT_LANGUAGE),
         )
     return {"ok": True, **result}
 
@@ -91,7 +92,7 @@ def _materialize_cards(
     dependencies: BotExtensionDependencies,
     outputs: list[dict[str, Any]],
     *,
-    language: str = "zh-CN",
+    language: str = DEFAULT_LANGUAGE,
 ) -> list[dict[str, Any]]:
     """把服务端收到的 card / list_card 输出渲染成带 DiceFrame 品牌页脚的 PNG。
 
@@ -104,7 +105,7 @@ def _materialize_cards(
             materialized.append(output)
             continue
         output_type = output.get("type")
-        lang = str(output.get("language") or language or "zh-CN")
+        lang = str(output.get("language") or language or DEFAULT_LANGUAGE)
         if output_type == "card":
             title = str(output.get("title") or "").strip()
             subtitle = str(output.get("subtitle") or "").strip()
@@ -236,6 +237,6 @@ class BotExtensionService:
         self,
         outputs: list[dict[str, Any]],
         *,
-        language: str = "zh-CN",
+        language: str = DEFAULT_LANGUAGE,
     ) -> list[dict[str, Any]]:
         return _materialize_cards(self._dependencies, outputs, language=language)

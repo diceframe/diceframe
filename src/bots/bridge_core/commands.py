@@ -480,5 +480,3 @@ def suggest_commands(
 
     ranked = sorted(scored, key=lambda name: (-scored[name], name))
     return ranked[: max(1, int(limit))]
-
-

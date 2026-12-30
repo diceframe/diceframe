@@ -942,5 +942,3 @@ async def test_renderers_delivery_client_and_plugin_version(tmp_path):
     # 5) qq-napcat plugin.json version bumped to 1.7.0
     manifest = json.loads((ROOT / "plugins" / "qq-napcat" / "plugin.json").read_text(encoding="utf-8"))
     assert manifest["version"] == "1.7.0"
-
-
