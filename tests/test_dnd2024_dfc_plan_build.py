@@ -123,9 +123,9 @@ def test_kind_lore_and_slice_boundaries_are_explicit() -> None:
     r_lore = check_plan(lore_mode)
     assert "lore_mode_not_supported_use_lorebooks" in _codes(r_lore)
 
-    future_mech = _base_plan()
-    future_mech["mechanics"] = {}
-    assert "t1_feature_not_supported" in _codes(check_plan(future_mech))
+    bad_mech_shape = _base_plan()
+    bad_mech_shape["mechanics"] = {"entry": "../evil.wasm"}
+    assert "mechanics_entry_invalid" in _codes(check_plan(bad_mech_shape))
 
     reserved = _base_plan()
     reserved["entries"] = [{"kind": "item", "record": {"item_id": "a", "name": "A", "category": "key_item", "kind": "spell"}}]
