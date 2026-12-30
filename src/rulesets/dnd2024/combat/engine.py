@@ -88,6 +88,7 @@ from .reducer import CombatReducerMixin
 from .attachments import detach_events
 from .swallows import swallow_escape_events, swallow_intent_events
 from .teleport_action import teleport_action_events
+from .triggered_attacks import rampage_intent_events
 from .resolution import CombatResolutionMixin
 from .spell_resolution import CombatSpellResolutionMixin
 from .spell_resolution_helpers import CombatSpellResolutionHelpersMixin
@@ -527,6 +528,8 @@ class Dnd2024CombatEngine(
             events.extend(movement_events)
         elif intent_type == "teleport":
             events.extend(teleport_action_events(self, instance, combat, intent))
+        elif intent_type == "rampage":
+            events.extend(rampage_intent_events(self, instance, combat, intent))
         elif intent_type in {"dash", "dodge", "disengage"}:
             conversion = self._convert_declaration(instance, combat, intent, actor_id, intent_type)
             if conversion is not None:

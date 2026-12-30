@@ -2834,7 +2834,16 @@
           "description": "Melee Attack Roll: +5, reach 5 ft. 10 (2d6 + 3) Piercing damage."
         }
       ],
-      "actions": [],
+      "actions": [
+        {
+          "id": "rampage-0",
+          "name": "Rampage",
+          "kind": "rampage",
+          "cost": "bonus_action",
+          "attack_id": "bite-0",
+          "description": "Immediately after dealing damage to a creature that was already Bloodied, the hyena can move up to half its Speed, and it makes one Bite attack."
+        }
+      ],
       "traits": []
     },
     {
@@ -4932,7 +4941,16 @@
           "description": "Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Piercing damage."
         }
       ],
-      "actions": [],
+      "actions": [
+        {
+          "id": "rampage-0",
+          "name": "Rampage",
+          "kind": "rampage",
+          "cost": "bonus_action",
+          "attack_id": "rend-0",
+          "description": "Immediately after dealing damage to a creature that is already Bloodied, the gnoll moves up to half its Speed, and it makes one Rend attack."
+        }
+      ],
       "traits": []
     },
     {
@@ -13794,6 +13812,11 @@
               "kind": "prone",
               "max_target_size": "large",
               "duration": "until_stand"
+            },
+            {
+              "kind": "free_attack",
+              "max_target_size": "large",
+              "attack_id": "bite-0"
             }
           ]
         }
@@ -25566,9 +25589,6 @@
     "ghoul": [
       "Claw (rider)"
     ],
-    "giant-hyena": [
-      "Rampage (Bonus Action: movement)"
-    ],
     "giant-octopus": [
       "Ink Cloud (Reaction)"
     ],
@@ -25577,9 +25597,6 @@
     ],
     "giant-spider": [
       "Web"
-    ],
-    "gnoll-warrior": [
-      "Rampage (Bonus Action: movement)"
     ],
     "goblin-boss": [
       "Redirect Attack (Reaction)"
