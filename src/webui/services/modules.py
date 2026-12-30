@@ -496,7 +496,28 @@ async def module_marketplace(
             continue
         installed_version = str(item.get("installed_version") or "")
         latest = item.get("latest") if isinstance(item.get("latest"), dict) else {}
-        latest_version = str(latest.get("version") or item.get("version") or "")
+        approved_commit = str(item.get("approved_commit") or "").strip()
+        approved_version = str(item.get("approved_version") or "").strip()
+        if approved_commit:
+            latest_version = approved_version
+        else:
+            latest_version = str(
+                (latest.get("version") if latest.get("requires_approval") is not True else "")
+                or item.get("version")
+                or ""
+            )
+        update_available = bool(
+            not item.get("source_conflict")
+            and (
+                bool(item["update_available"])
+                if "update_available" in item
+                else bool(
+                    installed_version and latest_version
+                    # version_below(minimum, current)：已装版本是否**低于**市场最新版本。
+                    and version_below(latest_version, installed_version)
+                )
+            )
+        )
         modules.append({
             "id": str(item.get("id") or ""),
             "name": str(item.get("name") or ""),
@@ -531,11 +552,7 @@ async def module_marketplace(
             "stats": dict(item["stats"]) if isinstance(item.get("stats"), dict) else {},
             "installed": bool(item.get("installed")),
             "installed_version": installed_version,
-            "update_available": bool(
-                not item.get("source_conflict") and installed_version and latest_version
-                # version_below(minimum, current)：已装版本是否**低于**市场最新版本。
-                and version_below(latest_version, installed_version)
-            ),
+            "update_available": update_available,
             "installable": bool(item.get("installable", True)),
             "verification_error": str(item.get("verification_error") or ""),
             "needs_core_update": bool(item.get("needs_core_update")),

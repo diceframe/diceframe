@@ -249,7 +249,12 @@ class PluginMarketplace:
         })
         return resolved
 
-    async def package_for_plugin(self, plugin_id: str) -> dict[str, Any]:
+    async def package_for_plugin(
+        self,
+        plugin_id: str,
+        *,
+        before_download: Any = None,
+    ) -> dict[str, Any]:
         listing = await self.list_plugins()
         if not listing.get("ok"):
             return listing
@@ -263,6 +268,10 @@ class PluginMarketplace:
                 item = await self.resolve_release(indexed_item)
             except ValueError as exc:
                 return {"ok": False, "error": str(exc), "plugin": indexed_item}
+            if callable(before_download):
+                short_circuit = before_download(item)
+                if isinstance(short_circuit, dict):
+                    return short_circuit
             event_id = secrets.token_urlsafe(18)
             if self.hub_client is not None:
                 self.hub_client.queue_download_event(

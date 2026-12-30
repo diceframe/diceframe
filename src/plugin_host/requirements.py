@@ -10,8 +10,10 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 from src.content_modules.version_requirements import (
+    compare_plugin_versions,
     normalize_plugin_requirements,
     normalize_ruleset_requirements,
+    parse_plugin_version_parts as _parse_version_parts,
     plugin_version_satisfies,
     ruleset_version_satisfies as ruleset_version_satisfies,
     version_tuple,
@@ -68,6 +70,12 @@ def marketplace_ruleset_requirements(manifest: Mapping[str, Any]) -> list[dict[s
         seen.add(runtime_id)
         parsed.append(item)
     return parsed
+
+
+def is_newer_plugin_version(candidate: Any, current: Any) -> bool:
+    """Return True strictly when candidate parses as newer than current."""
+
+    return compare_plugin_versions(candidate, current) == 1
 
 
 def parse_plugin_requirements(manifest: Mapping[str, Any]) -> list[dict[str, str]]:

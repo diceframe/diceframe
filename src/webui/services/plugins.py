@@ -728,11 +728,13 @@ _CLEANUP_DOMAINS = {
 def _run_cleanup_domains(
     dependencies: PluginLifecycleDependencies,
     plugin_id: str,
+    *,
+    plugin_type: str = "",
 ) -> dict[str, Any]:
     """按插件类型 descriptor 声明的清理域执行，聚合各域返回的计数/保留信息。"""
     host = dependencies.plugin_host
-    plugin_type = host.plugin_type_of(plugin_id) if host else ""
-    descriptor = plugin_type_descriptor(plugin_type)
+    resolved_type = plugin_type or (host.plugin_type_of(plugin_id) if host else "")
+    descriptor = plugin_type_descriptor(resolved_type)
     result: dict[str, Any] = {}
     for domain_name in descriptor.get("cleanup", []):
         handler = _CLEANUP_DOMAINS.get(domain_name)
@@ -749,9 +751,13 @@ async def uninstall_plugin(
     host = dependencies.plugin_host
     if not host:
         return error_payload(f"{_NS}.plugin_host_disabled", code="plugin_host_disabled")
-    # 卸载前按类型 descriptor 声明的清理域清理插件灌入的数据，避免残留
-    cleanup = _run_cleanup_domains(dependencies, plugin_id)
+    # 先只读捕获 plugin_type，待 host.uninstall 校验并完成卸载后再清理物化数据，
+    # 防止内置插件/依赖阻断拒绝卸载时误删已导入内容。
+    plugin_type = host.plugin_type_of(plugin_id)
     result = await host.uninstall(plugin_id, delete_data=delete_data)
+    cleanup = _run_cleanup_domains(dependencies, plugin_id, plugin_type=plugin_type)
+    if result.get("reverted_to_builtin"):
+        _maybe_autoimport_after_install(dependencies, plugin_id)
     return {
         "ok": True,
         **result,

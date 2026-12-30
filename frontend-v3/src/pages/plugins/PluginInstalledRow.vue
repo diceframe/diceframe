@@ -49,15 +49,17 @@ const moreItems = computed<DfMoreMenuItem[]>(() => {
   if (props.plugin.id.includes('napcat')) {
     items.push({ id: 'clear-cache', label: t('pluginClearCardCache'), disabled: props.busy, onSelect: () => emit('clearCache') })
   }
-  items.push({
-    id: 'uninstall',
-    label: t('uninstallPlugin'),
-    icon: Trash2,
-    danger: true,
-    dividerBefore: true,
-    disabled: props.busy,
-    onSelect: () => emit('uninstall'),
-  })
+  if (props.plugin.source !== 'builtin') {
+    items.push({
+      id: 'uninstall',
+      label: t('uninstallPlugin'),
+      icon: Trash2,
+      danger: true,
+      dividerBefore: true,
+      disabled: props.busy,
+      onSelect: () => emit('uninstall'),
+    })
+  }
   return items
 })
 </script>
@@ -73,6 +75,7 @@ const moreItems = computed<DfMoreMenuItem[]>(() => {
         <div class="flex items-center gap-2 flex-wrap">
           <strong class="text-[14px] font-semibold text-[var(--text-primary)]">{{ plugin.name }}</strong>
           <span v-if="plugin.version" class="text-[11px] font-mono px-1.5 py-0.5 rounded bg-[var(--bg-surface-2)] text-[var(--text-muted)]">v{{ plugin.version }}</span>
+          <span v-if="plugin.source === 'builtin'" class="text-[11px] px-1.5 py-0.5 rounded bg-[var(--bg-surface-2)] text-[var(--text-secondary)]">{{ t('builtin') }}</span>
           <span
             v-if="updateInfo?.hasUpdate"
             class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[var(--warning-soft)] text-[var(--warning)]"
