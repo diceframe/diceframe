@@ -1582,7 +1582,7 @@ class CombatSpellResolutionMixin:
                     ))
         rule_ctx = self._ability_rule_context(None)
         events.extend(self._ability_rule_damage_events(
-            instance, combat, rule_damage_events, rng, ctx=rule_ctx, melee=False,
+            instance, combat, rule_damage_events, rng, ctx=rule_ctx, melee=False, spell_ref=spell_ref,
         ))
         # 使用计数与自伤都落在法术效果之后、胜利判定之前：计数是这次施法的
         # 一部分，自伤是"施法后立即"的代价，二者都不该被战斗结束顺序吞掉。

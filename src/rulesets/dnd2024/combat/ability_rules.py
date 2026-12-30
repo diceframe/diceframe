@@ -31,6 +31,7 @@ from ..abilities.resolver import (
 )
 from .action_adapter import formula_node_from_dice_formula, roll_damage_node
 from .check_modes import damage_roll_penalty
+from .disintegrate import disintegration_cast_events
 from .effect_items import (
     EffectSource,
     gate_of,
@@ -300,6 +301,7 @@ class CombatAbilityRulesMixin:
         self, instance: Any, combat: dict[str, Any],
         events: list[dict[str, Any]], rng: Any, *,
         ctx: AbilityRuleContext | None = None, melee: bool | None = False,
+        spell_ref: str = "",
     ) -> list[dict[str, Any]]:
         """Fire ``on_damaged`` for each new HP damage event in ``events``.
 
@@ -309,10 +311,12 @@ class CombatAbilityRulesMixin:
         produced events carry ``source_feature``: their accounting and cascade
         already ran in ``_ability_damage_events``, so they are never replayed
         here.  Events stay untouched; only rule events are returned, in damage
-        event order.
+        event order.  When ``spell_ref`` is ``disintegrate``, dusting markers
+        for targets left at 0 HP follow the ability-rule events.
         """
 
         rule_ctx = self._ability_rule_context(ctx)
+        hp_before: dict[str, int] = {}
         out: list[dict[str, Any]] = []
         for event in list(events):
             if not isinstance(event, dict) or event.get("type") != "resource.changed":
@@ -323,9 +327,18 @@ class CombatAbilityRulesMixin:
                 continue
             if int(event.get("delta", 0) or 0) >= 0:
                 continue
+            target_id = str(event.get("target_id") or "")
+            if target_id and target_id not in hp_before:
+                hp_before[target_id] = self._ability_rule_resources(
+                    instance, combat, rule_ctx, target_id,
+                )[0]
             out.extend(self._ability_damage_events(
                 instance, combat, event, rng=rng, ctx=rule_ctx, depth=0,
                 melee=melee,
+            ))
+        if spell_ref:
+            out.extend(disintegration_cast_events(
+                spell_ref, events, hp_before, rule_ctx.hp,
             ))
         return out
 

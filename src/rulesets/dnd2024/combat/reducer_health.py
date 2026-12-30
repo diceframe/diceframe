@@ -16,6 +16,7 @@ from .attachments import release_attachments
 from .swallows import mark_swallows_down, record_swallow_damage
 from .spatial import SpatialError, distance_between, is_grid
 from .check_modes import condition_flags
+from .disintegrate import reduce_disintegrated
 from .effect_items import CAST_OR_ALLIES
 from .primitives import (
     RELENTLESS_RAGE_DECISION,
@@ -428,6 +429,7 @@ def _reduce_character_revived(
         (enemy.get("conditions") or {}).pop("defeated", None)
         dismiss_summons_for_actor_remains(snapshot, str(event["actor_id"]))
         remove_remains_on_revive(snapshot, str(event["actor_id"]))
+        enemy.pop("revival_forbidden", None)
         return
     if kind == "summon":
         party = snapshot["ruleset_state"].get("party") or {}
@@ -436,6 +438,7 @@ def _reduce_character_revived(
             raise EventBatchError("revived actor must be an existing player")
         record["hp"] = hp
         (record.get("conditions") or {}).pop("defeated", None)
+        record.pop("revival_forbidden", None)
         return
     if kind != "player" or raw_id not in snapshot["characters"]:
         raise EventBatchError("revived actor must be an existing player")
@@ -448,6 +451,7 @@ def _reduce_character_revived(
     conditions = character.setdefault("conditions", {})
     for condition in ("dead", "unconscious", "stable", "death_saves"):
         conditions.pop(condition, None)
+    character.pop("revival_forbidden", None)
     apply_revive_penalty(character, event)
     dismiss_summons_for_actor_remains(snapshot, str(event["actor_id"]))
     remove_remains_on_revive(snapshot, str(event["actor_id"]))
@@ -497,8 +501,17 @@ def _reduce_death_save_resolved(
         )
 
 
+def _reduce_character_disintegrated(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    reduce_disintegrated(
+        snapshot, event, conditions_of=_ctx.conditions_of if _ctx else None,
+    )
+
+
 HEALTH_HANDLERS: dict[str, EventHandler] = {
     "resource.changed": _reduce_resource_changed,
     "dnd2024.character.revived": _reduce_character_revived,
+"dnd2024.character.disintegrated": _reduce_character_disintegrated,
     "dnd2024.death_save.resolved": _reduce_death_save_resolved,
 }

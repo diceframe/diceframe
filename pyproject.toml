@@ -248,6 +248,7 @@ files = [
     "src/rulesets/dnd2024/combat/spell_repeat.py",
     "src/rulesets/dnd2024/combat/spell_healing.py",
     "src/rulesets/dnd2024/combat/healing_declarations.py",
+    "src/rulesets/dnd2024/combat/disintegrate.py",
     "src/rulesets/dnd2024/combat/revive_window.py",
     "src/rulesets/dnd2024/combat/preserve_remains.py",
     "src/rulesets/dnd2024/combat/scene_objects.py",

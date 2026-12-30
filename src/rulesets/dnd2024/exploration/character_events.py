@@ -34,6 +34,7 @@ def apply_character_state(snapshot: dict[str, Any], event: dict[str, Any]) -> No
     conditions = character.setdefault("conditions", {})
     for condition in ("dead", "unconscious", "stable", "death_saves"):
         conditions.pop(condition, None)
+    character.pop("revival_forbidden", None)
     apply_revive_penalty(character, event)
 
 
