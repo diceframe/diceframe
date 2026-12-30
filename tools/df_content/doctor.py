@@ -160,7 +160,8 @@ def apply_safe_fixes(plan: Mapping[str, Any]) -> tuple[dict[str, Any], list[dict
                 req_list.append({"id": sid, "minimum_version": "1.0"})
                 deps.add(sid)
                 applied.append({"fix": "explicit_requires_plugins_entries", "path": "$.requires_plugins"})
-        raw_rs = fixed.get("ruleset") if isinstance(fixed.get("ruleset"), dict) else {}
+        raw_rs_obj = fixed.get("ruleset")
+        raw_rs: dict[str, Any] = raw_rs_obj if isinstance(raw_rs_obj, dict) else {}
         eff_rt = str(raw_rs.get("runtime_id") or "core:dnd2024")
         raw_min_rt = raw_rs.get("minimum_runtime_version", 1)
         eff_min_rt = raw_min_rt if type(raw_min_rt) is int and raw_min_rt >= 1 else 1
