@@ -272,7 +272,11 @@ def validate_owner_grant(
         return
     class_id = definition.class_id
     progression = progression_catalog.classes[class_id]
-    subclass = progression_catalog.subclasses.get(class_id)
+    is_subclass_owner = definition.owner.startswith("subclass:")
+    subclasses = [
+        row for row in progression_catalog.subclasses_for_class(f"class:{class_id}")
+        if not is_subclass_owner or f"subclass:{row['id']}" == definition.owner
+    ]
     class_levels = [
         level
         for level, feature_ids in enumerate(
@@ -280,23 +284,17 @@ def validate_owner_grant(
         )
         if definition.id in feature_ids
     ]
-    subclass_levels: list[int] = []
-    if subclass is not None:
-        subclass_levels = [
-            int(level)
-            for level, feature_ids in subclass["feature_ids_by_level"].items()
-            if definition.id in feature_ids
-        ]
-    if definition.owner.startswith("subclass:"):
-        subclass_id = definition.owner.removeprefix("subclass:")
-        if subclass is None or str(subclass.get("id") or "") != subclass_id:
-            raise ClassFeatureError(
-                f"{definition.id}.owner is not a subclass of {class_id}"
-            )
+    subclass_levels = [
+        int(level)
+        for row in subclasses
+        for level, feature_ids in row["feature_ids_by_level"].items()
+        if definition.id in feature_ids
+    ]
+    if is_subclass_owner:
+        if not subclasses:
+            raise ClassFeatureError(f"{definition.id}.owner is not a subclass of {class_id}")
         if not subclass_levels:
-            raise ClassFeatureError(
-                f"{definition.id} has no grant in {definition.owner}"
-            )
+            raise ClassFeatureError(f"{definition.id} has no grant in {definition.owner}")
         if definition.minimum_level != min(subclass_levels):
             raise ClassFeatureError(
                 f"{definition.id}.minimum_level must match its subclass grant"

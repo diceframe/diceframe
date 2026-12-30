@@ -25,7 +25,11 @@ from src.rulesets.dnd2024.features.feat_requirements import (
     feat_unavailable_reasons,
     proficiencies_from,
 )
-from src.rulesets.dnd2024.progression.catalog import ProgressionCatalogError
+from src.rulesets.dnd2024.progression.catalog import (
+    ProgressionCatalogError,
+    pending_subclass_level_for,
+    subclass_for_ref,
+)
 from src.rulesets.dnd2024.spells.selection import Dnd2024SpellSelection
 
 if TYPE_CHECKING:
@@ -111,10 +115,6 @@ class AdvancementChoicesMixin:
         _feature_resolver: Dnd2024ClassFeatureResolver
         def missing_choices(self, payload: dict[str, Any]) -> list[dict[str, Any]]: ...
         def _single_class_state(self, character: dict[str, Any]) -> tuple[str, int]: ...
-        @staticmethod
-        def _pending_subclass_level(
-            feature_state: dict[str, Any], level: int, subclass: dict[str, Any],
-        ) -> int | None: ...
         def _ledger_entries(
             self, character: dict[str, Any],
         ) -> list[dict[str, Any]] | None: ...
@@ -155,8 +155,6 @@ class AdvancementChoicesMixin:
         feature_state = character.get("features")
         feature_state = feature_state if isinstance(feature_state, dict) else {}
         features = character.setdefault("features", {})
-        subclass = self.catalog.subclass_choice(class_ref)
-        expected_subclass_ref = f"subclass:{subclass['id']}"
         pending = self.missing_choices(character)
         pending_ids = {row["id"] for row in pending}
         errors: list[str] = []
@@ -189,7 +187,7 @@ class AdvancementChoicesMixin:
         abilities = abilities if isinstance(abilities, dict) else {}
         con_before = ability_modifier(int(abilities.get("con", 0) or 0))
 
-        grant_level = self._pending_subclass_level(feature_state, level, subclass)
+        grant_level = pending_subclass_level_for(self.catalog, class_ref, feature_state, level)
         entries = self._ledger_entries(character)
         progression = character.get("progression")
         progression = progression if isinstance(progression, dict) else {}
@@ -202,8 +200,8 @@ class AdvancementChoicesMixin:
             value = str(chosen_subclass)
             if "subclass_ref" not in pending_ids:
                 errors.append("subclass_ref is not missing from this character")
-            elif value != expected_subclass_ref:
-                errors.append("subclass_ref is not an SRD subclass for this class")
+            elif subclass_for_ref(self.catalog, class_ref, value) is None:
+                errors.append("subclass_ref is not an available subclass for this class")
             else:
                 features["subclass_ref"] = value
                 repaired_anything = True

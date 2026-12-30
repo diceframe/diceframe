@@ -176,7 +176,7 @@ def test_additional_fighting_style_is_declared_for_champion() -> None:
         assert definition.choice is not None
         assert resolver.catalog.label(FEATURE_ID) == label
         # 授予等级必须与子职表一致：声明 7 级、实际别处授予即已 fail closed。
-        champion = resolver.progression.subclasses["fighter"]["feature_ids_by_level"]
+        champion = resolver.progression.subclass_by_id("champion")["feature_ids_by_level"]
         assert FEATURE_ID in champion["7"]
 
 
