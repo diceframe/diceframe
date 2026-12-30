@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""CLI entry point for the local author content-pack toolchain (df_content, T1).
+"""CLI entry point for the local author content-pack toolchain (df_content, T1–T2).
 
 Usage:
     python scripts/df_content.py describe-schema
     python scripts/df_content.py scaffold --work-dir <dir> [--overwrite]
     python scripts/df_content.py plan-check <plan.json> [--plugin-dir <dir> ...]
     python scripts/df_content.py build <plan.json> --work-dir <dir> [--plugin-dir <dir> ...]
+    python scripts/df_content.py doctor <plan.json> --work-dir <dir> [--license-file LICENSE] [--fix] [--plugin-dir <dir> ...]
+    python scripts/df_content.py package <plan.json> --work-dir <dir> [--output out.dfplugin] [--overwrite]
 """
 from __future__ import annotations
 
@@ -42,24 +44,62 @@ def _load_plan_file(path: Path) -> tuple[dict[str, Any] | None, dict[str, Any] |
     return data, None
 
 
+def _read_license_file(path: Path) -> tuple[bytes | None, str]:
+    if path.is_symlink():
+        return None, f"license file must not be a symlink: {path}"
+    if not path.is_file():
+        return None, f"license file not found: {path}"
+    try:
+        data = path.read_bytes()
+    except OSError as exc:
+        return None, f"cannot read license file: {exc}"
+    if not data or len(data) > 256 * 1024:
+        return None, "license file must be 1..262144 bytes"
+    return data, ""
+
+
+def _fail_doctor_file(work_dir: Path, code: str, message: str) -> int:
+    from tools.df_content.package import write_json_atomic
+
+    report = {"schema_version": 1, "ok": False, "errors": [{"code": code, "path": "$", "message": message}], "warnings": []}
+    if not work_dir.is_symlink():
+        work_dir.mkdir(parents=True, exist_ok=True)
+        write_json_atomic(work_dir / "doctor.json", report)
+    _print_json(report)
+    return 1
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Local content-pack Plan -> scaffold / doctor-lite / build toolchain.")
+    parser = argparse.ArgumentParser(description="Local content-pack Plan -> scaffold / check / doctor / build / package toolchain.")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    sub.add_parser("describe-schema", help="Print the T1 Plan JSON Schema as JSON.")
+    sub.add_parser("describe-schema", help="Print the Plan JSON Schema as JSON.")
 
     scaffold = sub.add_parser("scaffold", help="Create a starter workspace whose Plan passes plan-check.")
     scaffold.add_argument("--work-dir", type=Path, required=True, help="Existing or new workspace directory (must not be a symlink).")
     scaffold.add_argument("--overwrite", action="store_true", help="Explicitly overwrite an existing content.plan.json.")
 
-    for name, help_text in (("plan-check", "Validate a Plan with product validators."), ("build", "Validate and build a pure-data package directory.")):
+    for name, help_text in (
+        ("plan-check", "Validate a Plan with product validators."),
+        ("build", "Validate and build a pure-data package directory."),
+        ("doctor", "Run the unique local gate and write hash-bound doctor.json (plus index-compatibility report)."),
+    ):
         p = sub.add_parser(name, help=help_text)
         p.add_argument("plan", type=Path, help="Path to content.plan.json.")
-        p.add_argument("--work-dir", type=Path, help="Build workspace directory (required for build).")
+        p.add_argument("--work-dir", type=Path, required=name in {"build", "doctor"}, help="Build workspace directory.")
         p.add_argument(
             "--plugin-dir", type=Path, action="append", default=[],
             help="Local source pack directory supplying cross-package Patch targets (repeatable; never touches live game data).",
         )
+        if name == "doctor":
+            p.add_argument("--license-file", type=Path, default=None, help="Author-supplied LICENSE file copied verbatim (default: LICENSE next to Plan if present).")
+            p.add_argument("--fix", action="store_true", help="Apply only explicit allowlisted normalizations to Plan and re-run doctor.")
+
+    pkg = sub.add_parser("package", help="Package a doctor-verified build directory into .dfplugin (refuses stale builds).")
+    pkg.add_argument("plan", type=Path, help="Path to content.plan.json (same Plan that passed doctor).")
+    pkg.add_argument("--work-dir", type=Path, required=True, help="Workspace directory containing doctor.json and build/.")
+    pkg.add_argument("-o", "--output", type=Path, default=None, help="Output .dfplugin path (default: <work-dir>/dist/<id>-<version>.dfplugin).")
+    pkg.add_argument("--overwrite", action="store_true", help="Allow replacing an existing .dfplugin file.")
     return parser.parse_args(argv)
 
 
@@ -85,24 +125,53 @@ def main(argv: list[str] | None = None) -> int:
         _print_json(report)
         return 0 if report.get("ok") else 1
 
-    if args.command == "build" and args.work_dir is None:
-        _print_json({"ok": False, "errors": [{"code": "work_dir_required", "path": "--work-dir", "message": "build requires --work-dir"}]})
-        return 2
-
     plan, error = _load_plan_file(args.plan)
     if plan is None or error is not None:
-        _print_json(error or {"ok": False, "errors": [{"code": "plan_file_invalid", "path": str(args.plan)}]})
+        err_payload = error or {"ok": False, "errors": [{"code": "plan_file_invalid", "path": str(args.plan)}]}
+        if args.command == "doctor":
+            first = (err_payload.get("errors") or [{}])[0]
+            return _fail_doctor_file(args.work_dir, str(first.get("code") or "plan_file_invalid"), str(first.get("message") or "invalid Plan"))
+        _print_json(err_payload)
         return 2
 
-    plugin_dirs = tuple(Path(p) for p in args.plugin_dir)
+    plugin_dirs = tuple(Path(p) for p in (getattr(args, "plugin_dir", None) or []))
     if args.command == "plan-check":
         from tools.df_content.plan_check import check_plan
 
         report = check_plan(plan, extra_plugin_dirs=plugin_dirs)
-    else:
+    elif args.command == "build":
         from tools.df_content.generate import build_package
 
         report = build_package(plan, args.work_dir, extra_plugin_dirs=plugin_dirs)
+    elif args.command == "doctor":
+        from tools.df_content.doctor import run_doctor
+
+        license_bytes: bytes | None = None
+        license_label = ""
+        lic_path = args.license_file
+        if lic_path is not None:
+            license_bytes, err_msg = _read_license_file(lic_path)
+            if license_bytes is None:
+                return _fail_doctor_file(args.work_dir, "license_file_invalid", err_msg)
+            license_label = str(lic_path)
+        else:
+            default_lic = args.plan.resolve().parent / "LICENSE"
+            if default_lic.is_file() and not default_lic.is_symlink():
+                license_bytes, err_msg = _read_license_file(default_lic)
+                if license_bytes is not None:
+                    license_label = str(default_lic)
+        report = run_doctor(
+            plan, args.work_dir, extra_plugin_dirs=plugin_dirs,
+            license_bytes=license_bytes, license_file_label=license_label,
+            fix=bool(args.fix), plan_path=args.plan if args.fix else None,
+        )
+        report["license_file_used"] = license_label
+        _print_json(report)
+        return 0 if report.get("ok") else 1
+    else:
+        from tools.df_content.package import run_package
+
+        report = run_package(plan, args.work_dir, overwrite=bool(args.overwrite), output_path=args.output)
     _print_json(report)
     return 0 if report.get("ok") else 1
 

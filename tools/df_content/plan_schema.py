@@ -29,28 +29,29 @@ LORE_TYPES = frozenset({"other", "npc", "item", "spell", "class"})
 
 PLAN_TOP_KEYS = frozenset({
     "schema_version", "plugin", "ruleset", "requires_plugins",
-    "entries", "patches", "custom_kinds", "lorebooks",
+    "entries", "patches", "custom_kinds", "lorebooks", "views", "view_locales",
 })
 # Later slices add these explicitly; naming them gives a precise error code.
-FUTURE_SLICE_TOP_KEYS = {"views": "T2", "mechanics": "T3"}
+FUTURE_SLICE_TOP_KEYS = {"mechanics": "T3"}
 PLUGIN_KEYS = frozenset({
     "id", "name", "version", "license", "description", "license_url",
-    "source_note", "default_locale", "supported_locales",
+    "source_note", "default_locale", "supported_locales", "min_app_version",
 })
+MIN_APP_VERSION_RE = re.compile(r"^\d+\.\d+(?:\.\d+)?$")
+VIEW_LOCALE_TAG_RE = re.compile(r"^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$")
+VIEWS_ITEM_KEYS = frozenset({"contribution_id", "templates", "views"})
 RULESET_KEYS = frozenset({"runtime_id", "minimum_runtime_version", "maximum_version"})
 REQUIRES_PLUGIN_KEYS = frozenset({"id", "minimum_version"})
 ENTRY_KEYS = frozenset({"kind", "record"})
 
 CUSTOM_KIND_PLAN_KEYS = frozenset({
     "content_kind", "contribution_id", "record_id_field", "keys", "required_keys",
-    "enums", "ref_fields", "directory", "schema_version", "variant",
-    "composition", "target", "records",
+    "enums", "ref_fields", "directory", "schema_version", "variant", "composition", "target", "records",
 })
 # Keys copied verbatim into the manifest `content` contribution (records excluded).
 CUSTOM_KIND_CONTRIBUTION_KEYS = frozenset({
     "kind", "contribution_id", "content_kind", "schema_version", "record_id_field",
-    "keys", "required_keys", "enums", "ref_fields", "directory",
-    "target", "variant", "composition",
+    "keys", "required_keys", "enums", "ref_fields", "directory", "target", "variant", "composition",
 })
 
 PATCH_PLAN_KEYS = frozenset({
@@ -58,8 +59,7 @@ PATCH_PLAN_KEYS = frozenset({
     "optional", "operations", "contribution_id", "target",
 })
 PATCH_CONTRIBUTION_PATCH_KEYS = frozenset({
-    "patch_id", "target_ref", "expected", "suggested_priority", "after",
-    "optional", "operations",
+    "patch_id", "target_ref", "expected", "suggested_priority", "after", "optional", "operations",
 })
 PATCH_TARGET_REF_KEYS = frozenset({"source_kind", "source_id", "kind", "id"})
 
@@ -137,7 +137,7 @@ def check_plan_shape(plan: Any, *, default_runtime_id: str = "core:dnd2024") -> 
     errors: list[dict[str, str]] = _unknown_fields(plan, PLAN_TOP_KEYS | frozenset(FUTURE_SLICE_TOP_KEYS), "$")
     for key, slice_name in sorted(FUTURE_SLICE_TOP_KEYS.items()):
         if key in plan:
-            errors.append(_err("t1_feature_not_supported", f"$.{key}", f"{key} belongs to slice {slice_name}, not T1"))
+            errors.append(_err("t1_feature_not_supported", f"$.{key}", f"{key} belongs to slice {slice_name} and is not enabled yet"))
     if "schema_version" not in plan or not _is_int(plan.get("schema_version")) or plan["schema_version"] != PLAN_SCHEMA_VERSION:
         errors.append(_err("plan_schema_version_invalid", "$.schema_version", "schema_version must be integer 1"))
 
@@ -183,17 +183,12 @@ def check_plan_shape(plan: Any, *, default_runtime_id: str = "core:dnd2024") -> 
         default_runtime_id=eff_rt,
         default_min_runtime_version=eff_min_rt,
     ))
+    errors.extend(_check_views(plan.get("views", []), plan.get("view_locales")))
     return errors
 
 
 def _custom_kind_contribution_ids(raw: Any) -> set[str]:
-    if not isinstance(raw, list):
-        return set()
-    return {
-        item["contribution_id"]
-        for item in raw
-        if isinstance(item, Mapping) and isinstance(item.get("contribution_id"), str)
-    }
+    return {i["contribution_id"] for i in raw if isinstance(i, Mapping) and isinstance(i.get("contribution_id"), str)} if isinstance(raw, list) else set()
 
 
 def _check_plugin(raw: Any) -> list[dict[str, str]]:
@@ -223,6 +218,10 @@ def _check_plugin(raw: Any) -> list[dict[str, str]]:
         sl = raw["supported_locales"]
         if not isinstance(sl, list) or not sl or any(not isinstance(x, str) or not x.strip() for x in sl):
             errors.append(_err("supported_locales_invalid", f"{path}.supported_locales", "supported_locales must be a non-empty list of tags"))
+    if "min_app_version" in raw:
+        mva = raw["min_app_version"]
+        if not isinstance(mva, str) or not MIN_APP_VERSION_RE.fullmatch(mva):
+            errors.append(_err("min_app_version_invalid", f"{path}.min_app_version", "min_app_version must be a version string like 5.1.0"))
     return errors
 
 
@@ -480,82 +479,97 @@ def _check_patches(
     return errors
 
 
+def _check_views(raw_views: Any, raw_locales: Any) -> list[dict[str, str]]:
+    errors: list[dict[str, str]] = []
+    if not isinstance(raw_views, list):
+        return [_err("views_not_list", "$.views", "views must be a list of view contribution objects")]
+    for idx, item in enumerate(raw_views):
+        path = f"$.views[{idx}]"
+        if not isinstance(item, Mapping):
+            errors.append(_err("views_item_not_object", path, "view contribution must be an object"))
+            continue
+        errors.extend(_unknown_fields(item, VIEWS_ITEM_KEYS, path))
+        if "contribution_id" in item:
+            errors.extend(_valid_contribution_id(item["contribution_id"], f"{path}.contribution_id"))
+        if "templates" not in item or not isinstance(item["templates"], Mapping):
+            errors.append(_err("views_templates_invalid", f"{path}.templates", "templates must be a JSON object (may be empty only if views list is empty)"))
+        if "views" not in item or not isinstance(item["views"], list):
+            errors.append(_err("views_bindings_invalid", f"{path}.views", "views must be a list of view binding objects"))
+        elif isinstance(item.get("views"), list) and item["views"] and isinstance(item.get("templates"), Mapping) and not item["templates"]:
+            errors.append(_err("views_templates_required", path, "non-empty views bindings require non-empty templates"))
+    if raw_locales is not None:
+        if not isinstance(raw_locales, Mapping):
+            errors.append(_err("view_locales_invalid", "$.view_locales", "view_locales must map locale tags to string tables"))
+        else:
+            for tag in sorted(raw_locales, key=str):
+                table = raw_locales[tag]
+                lpath = f"$.view_locales.{tag}"
+                if not isinstance(tag, str) or not VIEW_LOCALE_TAG_RE.fullmatch(tag):
+                    errors.append(_err("view_locale_tag_invalid", lpath, "locale key must be a safe BCP-47 tag like en or zh-CN"))
+                    continue
+                if not isinstance(table, Mapping) or not table or any(
+                    not isinstance(k, str) or not k.strip() or not isinstance(v, str) or not v.strip()
+                    for k, v in table.items()
+                ):
+                    errors.append(_err("view_locale_strings_invalid", lpath, "locale string table must map non-empty keys to non-empty strings"))
+    return errors
+
+
 _PLAN_RECORD_SCHEMA = {
-    "type": "object",
-    "additionalProperties": False,
-    "required": ["kind", "record"],
+    "type": "object", "additionalProperties": False, "required": ["kind", "record"],
     "properties": {"kind": {"type": "string"}, "record": {"type": "object"}},
 }
 
 PLAN_JSON_SCHEMA: dict[str, Any] = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "title": "DiceFrame content pack author Plan (T1)",
-    "type": "object",
-    "additionalProperties": False,
-    "required": ["schema_version", "plugin"],
-    "properties": {
-        "schema_version": {"const": 1},
-        "plugin": {
-            "type": "object", "additionalProperties": False,
+    "title": "DiceFrame content pack author Plan (T1)", "type": "object",
+    "additionalProperties": False, "required": ["schema_version", "plugin"],
+    "properties": { "schema_version": {"const": 1},
+        "plugin": { "type": "object", "additionalProperties": False,
             "required": ["id", "name", "version", "license"],
-            "properties": {
-                "id": {"type": "string", "pattern": PLUGIN_ID_RE.pattern},
+            "properties": { "id": {"type": "string", "pattern": PLUGIN_ID_RE.pattern},
                 "name": {"type": "string", "minLength": 1, "maxLength": 200},
                 "version": {"type": "string", "pattern": VERSION_RE.pattern},
                 "license": {"type": "string", "minLength": 1, "description": "Required explicit SPDX id or clear license statement; never defaulted"},
-                "license_url": {"type": "string"},
-                "description": {"type": "string"},
-                "source_note": {"type": "string"},
-                "default_locale": {"type": "string"},
+                "license_url": {"type": "string"}, "description": {"type": "string"},
+                "source_note": {"type": "string"}, "default_locale": {"type": "string"},
+                "min_app_version": {"type": "string"},
                 "supported_locales": {"type": "array", "minItems": 1, "items": {"type": "string"}},
             },
         },
         "ruleset": {
-            "type": "object", "additionalProperties": False,
-            "properties": {
-                "runtime_id": {"type": "string"},
+            "type": "object", "additionalProperties": False, "properties": { "runtime_id": {"type": "string"},
                 "minimum_runtime_version": {"type": "integer", "minimum": 1},
                 "maximum_version": {"type": "integer", "minimum": 1},
             },
         },
-        "requires_plugins": {
-            "type": "array",
-            "items": {
-                "type": "object", "additionalProperties": False, "required": ["id"],
-                "properties": {
-                    "id": {"type": "string"},
-                    "minimum_version": {"type": "string", "default": "1.0"},
-                },
+        "requires_plugins": { "type": "array",
+            "items": { "type": "object", "additionalProperties": False, "required": ["id"],
+                "properties": {"id": {"type": "string"}, "minimum_version": {"type": "string", "default": "1.0"}},
             },
         },
         "entries": {"type": "array", "items": _PLAN_RECORD_SCHEMA},
-        "patches": {
-            "type": "array",
+        "patches": { "type": "array",
             "items": {
                 "type": "object", "additionalProperties": False, "required": ["patch_id", "target_ref", "operations"],
-                "properties": {
-                    "patch_id": {"type": "string"},
-                    "contribution_id": {"type": "string"},
-                    "target": {"type": "object"},
-                    "target_ref": {
-                        "type": "object", "additionalProperties": False,
+                "properties": { "patch_id": {"type": "string"},
+                    "contribution_id": {"type": "string"}, "target": {"type": "object"},
+                    "target_ref": { "type": "object", "additionalProperties": False,
                         "required": ["source_kind", "source_id", "kind", "id"],
-                        "properties": {
-                            "source_kind": {"enum": ["core", "module"]},
-                            "source_id": {"type": "string"},
-                            "kind": {"type": "string"},
+                        "properties": { "source_kind": {"enum": ["core", "module"]},
+                            "source_id": {"type": "string"}, "kind": {"type": "string"},
                             "id": {"type": "string"},
                         },
                     },
                     "expected": {"type": "object"},
                     "operations": {"type": "array", "minItems": 1, "items": {"type": "object"}},
-                    "optional": {"type": "boolean"},
-                    "after": {"type": "array", "items": {"type": "string"}},
+                    "optional": {"type": "boolean"}, "after": {"type": "array", "items": {"type": "string"}},
                     "suggested_priority": {"type": "integer"},
                 },
             },
         },
         "custom_kinds": {"type": "array", "items": {"type": "object"}},
         "lorebooks": {"type": "array", "items": {"type": "object"}},
+        "views": {"type": "array", "items": {"type": "object"}}, "view_locales": {"type": "object"},
     },
 }
