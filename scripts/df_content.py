@@ -96,7 +96,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         if name == "doctor":
             p.add_argument("--license-file", type=Path, default=None, help="Author-supplied LICENSE file copied verbatim (default: LICENSE next to Plan if present).")
             p.add_argument("--fix", action="store_true", help="Apply only explicit allowlisted normalizations to Plan and re-run doctor.")
-        if name in {"build", "plan-check"}:
+        if name in {"build", "plan-check", "doctor"}:
             p.add_argument("--source-dir", type=Path, default=None, help="Explicit Rust guest source dir containing lib.rs/src/lib.rs (default: <work-dir>/mechanics-src, or for plan-check ./mechanics-src next to Plan).")
         if name == "plan-check":
             p.add_argument("--skip-guest-compile", action="store_true", help="Run static shape + EffectMatrix prechecks without invoking cargo (skips wasm entry digest verification).")
@@ -154,19 +154,27 @@ def main(argv: list[str] | None = None) -> int:
 
     plugin_dirs = tuple(Path(p) for p in (getattr(args, "plugin_dir", None) or []))
     if args.command == "plan-check":
+        from tools.df_content.guest_template import has_mechanics
         from tools.df_content.plan_check import check_plan
         from tools.df_content.plan_schema import check_plan_shape
 
-        if not plan.get("mechanics") or check_plan_shape(plan):
+        if not has_mechanics(plan) or check_plan_shape(plan):
             report = check_plan(plan, extra_plugin_dirs=plugin_dirs)
         elif args.skip_guest_compile:
             from tools.df_content.guest_build import validate_declarative_effects
 
+            plan_without_mech = {k: v for k, v in plan.items() if k != "mechanics"}
+            base_report = check_plan(plan_without_mech, extra_plugin_dirs=plugin_dirs)
             static_errors = validate_declarative_effects(plan)
+            combined_errors = list(base_report.get("errors") or []) + list(static_errors)
             report = {
-                "ok": not static_errors, "stage": "static-only-guest-compile-skipped",
-                "errors": static_errors,
-                "warnings": [{"code": "mechanics_compile_skipped", "path": "mechanics", "message": "cargo compilation skipped by --skip-guest-compile; wasm entry sha256 not verified"}],
+                **base_report,
+                "ok": not combined_errors,
+                "stage": "static-only-guest-compile-skipped",
+                "errors": combined_errors,
+                "warnings": list(base_report.get("warnings") or []) + [
+                    {"code": "mechanics_compile_skipped", "path": "mechanics", "message": "cargo compilation skipped by --skip-guest-compile; wasm entry sha256 not verified"},
+                ],
             }
         else:
             from tools.df_content.guest_build import compile_mechanics
@@ -189,12 +197,13 @@ def main(argv: list[str] | None = None) -> int:
         from tools.df_content.doctor import run_doctor
         from tools.df_content.generate import build_package
         from tools.df_content.guest_build import run_mechanics_smoke
+        from tools.df_content.guest_template import has_mechanics
         from tools.df_content.package import write_json_atomic
 
         b = build_package(plan, args.work_dir, extra_plugin_dirs=plugin_dirs, source_dir=args.source_dir)
         if not b.get("ok"):
             report = {"ok": False, "stage": "build", "errors": b.get("errors") or []}
-        elif plan.get("mechanics"):
+        elif has_mechanics(plan):
             sm = run_mechanics_smoke(plan, Path(str(b["package_dir"])))
             report = {"ok": bool(sm.get("ok")), "package_dir": str(b["package_dir"]), "smoke": sm, "errors": sm.get("errors") or []}
         else:
@@ -222,6 +231,7 @@ def main(argv: list[str] | None = None) -> int:
             plan, args.work_dir, extra_plugin_dirs=plugin_dirs,
             license_bytes=license_bytes, license_file_label=license_label,
             fix=bool(args.fix), plan_path=args.plan if args.fix else None,
+            source_dir=args.source_dir,
         )
         report["license_file_used"] = license_label
         _print_json(report)

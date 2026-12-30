@@ -272,9 +272,11 @@ def run_doctor(
     license_file_label: str = "",
     fix: bool = False,
     plan_path: Path | None = None,
+    source_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Run the unique local gate and persist `doctor.json` for every outcome."""
     from tools.df_content.generate import build_package, render_package
+    from tools.df_content.guest_template import has_mechanics
     from tools.df_content.plan_schema import check_plan_shape
 
     work_dir = Path(work_dir)
@@ -311,7 +313,7 @@ def run_doctor(
         extra_warnings.append(_issue("license_file_missing", "LICENSE", "no LICENSE file bytes supplied; local package still declares plugin.license but never gets fabricated LICENSE text"))
 
     build_result = build_package(
-        active_plan, work_dir, extra_plugin_dirs=extra_plugin_dirs, extra_files=extra_files,
+        active_plan, work_dir, extra_plugin_dirs=extra_plugin_dirs, extra_files=extra_files, source_dir=source_dir,
     )
     errors: list[dict[str, Any]] = list(fix_errors) + list(build_result.get("errors") or [])
     warnings: list[dict[str, Any]] = extra_warnings + list(build_result.get("warnings") or [])
@@ -329,7 +331,7 @@ def run_doctor(
         if pkg_sha:
             archive_smoke, smoke_errors = _run_archive_smoke(active_plan, pkg_dir, work_dir)
             errors.extend(smoke_errors)
-            if active_plan.get("mechanics"):
+            if has_mechanics(active_plan):
                 from tools.df_content.guest_build import run_mechanics_smoke
 
                 mech_smoke = run_mechanics_smoke(active_plan, pkg_dir)

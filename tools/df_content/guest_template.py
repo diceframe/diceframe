@@ -58,10 +58,17 @@ def _valid_entry_path(raw: Any) -> bool:
     return len(parts) >= 2 and parts[0] == "mechanics" and all(parts) and norm.endswith(".wasm")
 
 
+def has_mechanics(plan: Any) -> bool:
+    """Return True when plan carries a non-null ``mechanics`` mapping (including ``{}``)."""
+    return isinstance(plan, Mapping) and plan.get("mechanics") is not None and isinstance(plan.get("mechanics"), Mapping)
+
+
 def check_mechanics_shape(raw: Any) -> list[dict[str, str]]:
     path = "$.mechanics"
     if not isinstance(raw, Mapping):
         return [_err("mechanics_plan_invalid", path, "mechanics must be an object")]
+    if not raw:
+        return [_err("mechanics_plan_empty", path, "mechanics must be a non-empty object")]
     errors: list[dict[str, str]] = []
     for key in sorted(set(raw) - MECHANICS_PLAN_KEYS):
         code = "mechanics_sha256_plan_forbidden" if key == "sha256" else "plan_unknown_field"
@@ -314,7 +321,7 @@ fn forbidden_number(v: &Value) -> bool {
         Value::Number(n) => {
             if !(n.is_i64() || n.is_u64()) { return true; }
             if let Some(i) = n.as_i64() {
-                return i.abs() > 9_007_199_254_740_991;
+                return i.unsigned_abs() > 9_007_199_254_740_991;
             }
             n.as_u64().map(|u| u > 9_007_199_254_740_991).unwrap_or(true)
         }
@@ -353,7 +360,7 @@ __HOOK_ARMS__
     if forbidden_number(&resp) {
         resp = json!({"ok": false, "error": {"code": "float_forbidden", "message_key": "errors.float_forbidden"}});
     }
-    let bytes = serde_json::to_vec(&resp).unwrap_or_else(|_| b"{\"ok\":false}".to_vec());
+    let bytes = serde_json::to_vec(&resp).unwrap_or_else(|_| b"{\"ok\":false,\"error\":{\"code\":\"serialize_failed\",\"message_key\":\"errors.serialize_failed\"}}".to_vec());
     let mut boxed = bytes.into_boxed_slice();
     let bptr = boxed.as_mut_ptr();
     let blen = boxed.len();
@@ -471,8 +478,7 @@ def write_mechanics_scaffold(work_dir: Path, plan: Mapping[str, Any]) -> list[st
 
 
 def mechanics_readme_lines(plan: Mapping[str, Any]) -> list[str]:
-    raw = plan.get("mechanics")
-    if not isinstance(raw, Mapping):
+    if not has_mechanics(plan):
         return []
     mech = normalize_mechanics(plan)
     lines = [
