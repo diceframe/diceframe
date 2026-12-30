@@ -11,22 +11,44 @@ def bridge_language(value: object, fallback: str = DEFAULT_LANGUAGE) -> str:
     return normalize_language(str(value or fallback))
 
 
+def bridge_is_chinese(value: object) -> bool:
+    return bridge_language(value).startswith("zh")
+
+
 def bridge_is_english(value: object) -> bool:
     return is_english(bridge_language(value))
 
 
+def bridge_use_english_fallback(value: object) -> bool:
+    """Whether callers with only zh/en branches should render English.
+
+    Matches DiceFrame's global fallback chain (``target -> en -> zh-CN``):
+    Chinese uses Chinese; English and any non-Chinese locale without a
+    dedicated translation fall back to English rather than Chinese.
+    """
+    return not bridge_is_chinese(value)
+
+
 def bridge_text(
-    language: object, zh: str, en: str, ja: str | None = None, de: str | None = None, **values: object
+    language: object,
+    zh: str,
+    en: str,
+    ja: str | None = None,
+    de: str | None = None,
+    ru: str | None = None,
+    **values: object,
 ) -> str:
     lang = bridge_language(language)
-    if lang == "en":
-        template = en
+    if lang.startswith("zh"):
+        template = zh
     elif lang == "ja":
-        template = ja or zh
+        template = ja or en or zh
     elif lang == "de":
         template = de or en or zh
+    elif lang == "ru":
+        template = ru or en or zh
     else:
-        template = zh
+        template = en or zh
     return template.format(**values)
 
 

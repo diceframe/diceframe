@@ -13,9 +13,14 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import re
+import secrets
 import time
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
-from typing import Iterable
+from typing import Any
+
+from src.localization.messages import t
 
 
 logger = logging.getLogger("trpg.bridge")
@@ -23,6 +28,102 @@ logger = logging.getLogger("trpg.bridge")
 BRAND_NAME = "DiceFrame"
 BRAND_SLOGAN = "把一句话，掷成冒险"
 BRAND_FOOTER = f"{BRAND_NAME} · {BRAND_SLOGAN}"
+
+
+def brand_footer_for(language: object = "zh-CN") -> str:
+    """Return the localized DiceFrame brand footer (falls back to English for non-zh locales)."""
+    return t("bots.bridge_core.card_renderer.brand_footer", language)
+
+_INLINE_UNDERLINE_RE = re.compile(r"(__[^\n]+?__)")
+_MD_BLOCK_RE = re.compile(r"^\s{0,3}(?:#{1,6}\s+|>\s?|[-+*]\s+|\d{1,9}[.)]\s+|`{3,}|~{3,})")
+_MD_RULE_RE = re.compile(r"^\s*(?:-{3,}|\*{3,}|_{3,})\s*$")
+_MD_TABLE_SEP_RE = re.compile(r"^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$")
+_MD_INLINE_RE = re.compile(
+    r"!?\[([^\]\n]+)\]\(([^\s)]+)\)|(`+)([^`\n]+)\3|"
+    r"((?<!\*)\*{1,3}|(?<![A-Za-z0-9_])_{1,3}|~~)(?![*_\s])(.+?)(?<=\S)\5(?![*_])"
+)
+_MD_SETEXT_RE = re.compile(r"^\s{0,3}(?:={2,}|-{2,})\s*$")
+
+
+def strip_inline_marks(text: str) -> str:
+    """Strip inline ``__underline__`` markers for plain-text fallbacks."""
+    return _INLINE_UNDERLINE_RE.sub(lambda m: m.group(1)[2:-2], str(text or ""))
+
+
+def markdown_to_card_lines(text: str) -> tuple[bool, list[str]]:
+    """Flatten common Markdown locally into clean card lines; never fetch remote links."""
+    rows: list[str] = []
+    detected = False
+    fence = ""
+    for raw in str(text or "").splitlines():
+        line = raw.rstrip()
+        boundary = re.match(r"^\s{0,3}(`{3,}|~{3,})(.*)$", line)
+        if boundary and (not fence or (boundary.group(1).startswith(fence) and not boundary.group(2).strip())):
+            fence = "" if fence else boundary.group(1)
+            detected = True
+            continue
+        if fence:
+            rows.append(line)
+            continue
+        if _MD_SETEXT_RE.match(line) and rows and rows[-1].strip() and not rows[-1].startswith(("【", "•", "│")):
+            rows[-1] = f"【{rows[-1]}】"
+            detected = True
+            continue
+        if _MD_TABLE_SEP_RE.match(line) or _MD_RULE_RE.match(line):
+            detected = True
+            continue
+        block = _MD_BLOCK_RE.match(line)
+        if block:
+            detected = True
+            prefix = block.group(0).strip()
+            body = line[block.end():]
+            if prefix.startswith("#"):
+                line = "【" + re.sub(r"\s+#+$", "", body) + "】"
+            elif prefix.startswith(">"):
+                line = "│ " + body
+            else:
+                line = (prefix if prefix[0].isdigit() else "•") + " " + body
+
+        def _replace_inline(match: re.Match[str]) -> str:
+            if match.group(1):
+                return f"{match.group(1)}（{match.group(2)}）"
+            return match.group(4) if match.group(3) else match.group(6)
+
+        for _ in range(3):
+            line, count = _MD_INLINE_RE.subn(_replace_inline, line)
+            detected = detected or bool(count)
+            if not count:
+                break
+        if line.startswith("|") and line.endswith("|"):
+            detected = True
+            line = " ｜ ".join(part.strip() for part in line[1:-1].split("|"))
+        rows.append(line)
+    return detected, rows
+
+
+def split_card_pages(
+    rows: Sequence[str],
+    *,
+    max_chars: int = 1700,
+    max_lines: int = 42,
+    max_pages: int = 8,
+) -> list[list[str]]:
+    """Split long cleaned text rows into bounded card pages."""
+    pages: list[list[str]] = []
+    for row in rows:
+        text = str(row or "")
+        chunks = [text[n:n + 600] for n in range(0, len(text), 600)] or [""]
+        for chunk in chunks:
+            if (
+                not pages
+                or sum(len(entry) + 1 for entry in pages[-1]) + len(chunk) > max_chars
+                or len(pages[-1]) >= max_lines
+            ):
+                pages.append([])
+            pages[-1].append(chunk)
+            if len(pages) > max_pages:
+                return pages[:max_pages]
+    return pages
 
 # 无 CJK 字体时每次渲染都会失败，warning 只记一次，避免刷日志。
 _CJK_FONT_WARNING_EMITTED = False
@@ -114,8 +215,29 @@ def _font_supports_cjk(font) -> bool:
         return False
 
 
-def _load_font(size: int):
-    """Load a CJK-capable font at ``size``.
+def _font_supports_script(font, language: object = "zh-CN") -> bool:
+    """Verify font glyphs for the requested locale (always checking CJK + extra script probes)."""
+    if not _font_supports_cjk(font):
+        return False
+    lang = str(language or "").strip().lower()
+    probe = ""
+    if lang.startswith("ru"):
+        probe = "Привет"
+    elif lang.startswith("ja"):
+        probe = "あいう"
+    if not probe:
+        return True
+    try:
+        mask = font.getmask(probe)
+        if mask.getbbox() is None:
+            return False
+        return bytes(mask) != bytes(font.getmask("\ue003" * len(probe)))
+    except Exception:
+        return False
+
+
+def _load_font(size: int, *, language: object = "zh-CN"):
+    """Load a font capable of rendering ``language`` (with CJK guarantee).
 
     Raises :class:`RuntimeError` when no usable CJK font exists on this host;
     callers already treat card rendering as a degradation path (plain text).
@@ -123,6 +245,9 @@ def _load_font(size: int):
 
     from PIL import ImageFont
 
+    lang = str(language or "").strip().lower()
+    requires_strict_script = lang.startswith(("ru", "ja"))
+    fallback_cjk = None
     for path in _cjk_font_candidates():
         if not Path(path).exists():
             continue
@@ -130,9 +255,13 @@ def _load_font(size: int):
             font = ImageFont.truetype(path, size=size)
         except Exception:
             continue
-        if _font_supports_cjk(font):
+        if _font_supports_script(font, language):
             logger.debug("Bot card font loaded: %s", path)
             return font
+        if not requires_strict_script and fallback_cjk is None and _font_supports_cjk(font):
+            fallback_cjk = font
+    if fallback_cjk is not None:
+        return fallback_cjk
 
     global _CJK_FONT_WARNING_EMITTED
     if not _CJK_FONT_WARNING_EMITTED:
@@ -153,6 +282,7 @@ def render_card_png(
     lines: Iterable[str] = (),
     footer: str = "",
     hint: list[tuple[str, str]] | None = None,
+    language: str = "zh-CN",
 ) -> Path:
     """渲染一张适合 QQ 发送的 PNG 卡片，返回文件路径。"""
     from PIL import Image, ImageDraw
@@ -183,11 +313,11 @@ def render_card_png(
 
     width = 660
     pad = 30
-    title_font = _load_font(29)
-    sub_font = _load_font(19)
-    body_font = _load_font(21)
-    small_font = _load_font(17)
-    foot_font = _load_font(16)
+    title_font = _load_font(29, language=language)
+    sub_font = _load_font(19, language=language)
+    body_font = _load_font(21, language=language)
+    small_font = _load_font(17, language=language)
+    foot_font = _load_font(16, language=language)
     line_gap = 10
     paragraph_gap = 18
 
@@ -195,28 +325,32 @@ def render_card_png(
     measure_draw = ImageDraw.Draw(measure)
     content_width = width - pad * 2
     indent_px = measure_draw.textbbox((0, 0), "　　", font=body_font)[2]
-    wrapped: list[tuple[str, bool]] = []
+    wrapped: list[tuple[str, list[bool], bool]] = []
     for text, small in raw_lines:
         if text == "":
-            wrapped.append(("", False))  # 段落分隔
+            wrapped.append(("", [], False))  # 段落分隔
         else:
             font = small_font if small else body_font
+            styled = _parse_styled_chars(text)
+            if not styled:
+                continue
             wrapped.extend(
-                (w, small)
-                for w in _wrap_by_pixel(
+                (plain, flags, small)
+                for plain, flags in _wrap_styled_by_pixel(
                     measure_draw,
-                    text,
+                    styled,
                     font,
                     content_width,
                     first_line_max_width=content_width - indent_px,
                 )
             )
 
+    drawn_wrapped = wrapped[:120]
     title_height = 40
     subtitle_height = 28 if subtitle else 0
     body_height = sum(
         paragraph_gap if ln == "" else ((19 if sm else 23) + line_gap)
-        for ln, sm in wrapped
+        for ln, _flags, sm in drawn_wrapped
     ) or (23 + line_gap)
     hint_line_height = 19 + line_gap
     hint_block_height = 0
@@ -244,7 +378,7 @@ def render_card_png(
     y += 16
 
     paragraph_start = True
-    for index, (line, is_small) in enumerate(wrapped[:120]):
+    for index, (line, flags, is_small) in enumerate(drawn_wrapped):
         if line == "":
             y += paragraph_gap  # 段落分隔：段间留空行
             paragraph_start = True
@@ -252,13 +386,26 @@ def render_card_png(
         font = small_font if is_small else body_font
         if index and line.lstrip().startswith(("1.", "2.", "3.", "4.", "5.", "6.", "7.", "- ", "· ")):
             y += 2
-        draw.text((pad + (indent_px if paragraph_start else 0), y), line, font=font, fill=accent["body"])
+        _draw_styled_line(
+            draw,
+            pad + (indent_px if paragraph_start else 0),
+            y,
+            line,
+            flags,
+            font,
+            accent["body"],
+        )
         paragraph_start = False
         y += (19 if is_small else 23) + line_gap
     # 可选行动两列（最下面，footer 前）：一行两个选项
     if hint_pairs:
         y += paragraph_gap
-        draw.text((pad, y), "不知道写什么？可参考", font=small_font, fill=accent["muted"])
+        draw.text(
+            (pad, y),
+            t("bots.bridge_core.card_renderer.hint_header", language),
+            font=small_font,
+            fill=accent["muted"],
+        )
         y += hint_line_height
         col_gap = 24
         col_w = (width - pad * 2 - col_gap) // 2
@@ -272,7 +419,121 @@ def render_card_png(
     if footer:
         draw.text((pad, height - 36), _fit_by_pixel(measure_draw, footer, foot_font, content_width), font=foot_font, fill=accent["muted"])
 
-    digest = hashlib.sha1((title + subtitle + "\n".join(t for t, _ in raw_lines) + footer + str(time.time())).encode("utf-8")).hexdigest()[:12]
+    digest = hashlib.sha1(
+        (title + subtitle + "\n".join(t for t, _ in raw_lines) + footer + secrets.token_hex(6)).encode("utf-8")
+    ).hexdigest()[:16]
+    path = out_dir / f"card_{digest}.png"
+    image.save(path, "PNG")
+    return path
+
+
+_LIST_CARD_THEMES: dict[str, dict[str, str]] = {
+    "ledger": {
+        "bg": "#10241f",
+        "outline": "#a88d52",
+        "row_fill": "#203a31",
+        "title": "#f9ebc7",
+        "subtitle": "#e3c58b",
+        "item_title": "#fcf1d4",
+        "item_sub": "#c5d6c4",
+        "value": "#ffe19b",
+        "meta": "#c5d6c4",
+        "badge_bg": "#2c4d41",
+        "badge_fg": "#f6d88b",
+        "brand": "#bfa66e",
+    },
+    "paper": {
+        "bg": "#f6f4ef",
+        "outline": "#c9bfa9",
+        "row_fill": "#fffefb",
+        "title": "#27231f",
+        "subtitle": "#7e7468",
+        "item_title": "#27231f",
+        "item_sub": "#6a6157",
+        "value": "#815014",
+        "meta": "#7e7468",
+        "badge_bg": "#eee6d5",
+        "badge_fg": "#7a4d19",
+        "brand": "#8c7f70",
+    },
+}
+
+
+def render_list_card_png(
+    out_dir: Path,
+    *,
+    title: str,
+    subtitle: str = "",
+    items: Sequence[Mapping[str, Any]] = (),
+    footer: str = "",
+    theme: str = "ledger",
+    brand_footer: str | None = None,
+    language: str = "zh-CN",
+) -> Path:
+    """渲染结构化条目/货架卡片 PNG（统一带 DiceFrame 品牌角标）。"""
+    from PIL import Image, ImageDraw
+
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    palette = _LIST_CARD_THEMES.get(str(theme or "").strip().lower(), _LIST_CARD_THEMES["ledger"])
+
+    title_text = str(title or BRAND_NAME).strip()
+    subtitle_text = str(subtitle or "").strip()
+    footer_text = str(footer or "").strip()
+    brand_text = (brand_footer_for(language) if brand_footer is None else str(brand_footer)).strip()
+    rows = [dict(item) for item in list(items)[:16] if isinstance(item, Mapping)]
+
+    width = 820
+    top = 144 if subtitle_text else 110
+    step = 106
+    footer_block = (30 if footer_text else 0) + (28 if brand_text else 0) + 28
+    height = max(240, top + step * max(1, len(rows)) + footer_block)
+
+    image = Image.new("RGB", (width, height), palette["bg"])
+    draw = ImageDraw.Draw(image)
+    draw.rounded_rectangle((14, 14, width - 14, height - 14), 20, outline=palette["outline"], width=2)
+
+    header_font = _load_font(34, language=language)
+    regular_font = _load_font(23, language=language)
+    small_font = _load_font(17, language=language)
+    brand_font = _load_font(15, language=language)
+
+    draw.text((42, 32), _fit_by_pixel(draw, title_text, header_font, 620), fill=palette["title"], font=header_font)
+    draw.text((width - 42, 42), BRAND_NAME.upper(), fill=palette["brand"], font=brand_font, anchor="ra")
+    if subtitle_text:
+        draw.text((44, 88), _fit_by_pixel(draw, subtitle_text, small_font, 720), fill=palette["subtitle"], font=small_font)
+
+    if not rows:
+        draw.rounded_rectangle((34, top, width - 34, top + 84), 12, fill=palette["row_fill"])
+        draw.text((54, top + 28), "—", fill=palette["item_sub"], font=regular_font)
+    else:
+        for index, item in enumerate(rows):
+            y = top + index * step
+            draw.rounded_rectangle((34, y, width - 34, y + 92), 12, fill=palette["row_fill"])
+            badge = str(item.get("badge") or "").strip()
+            item_title = str(item.get("title") or item.get("name") or "").strip()
+            display_title = f"[{badge}] {item_title}" if badge else item_title
+            item_sub = str(item.get("subtitle") or item.get("note") or "").strip()
+            value_text = str(item.get("value") or "").strip()
+            meta_text = str(item.get("meta") or "").strip()
+
+            draw.text((52, y + 11), _fit_by_pixel(draw, display_title, regular_font, 496), fill=palette["item_title"], font=regular_font)
+            if item_sub:
+                draw.text((52, y + 51), _fit_by_pixel(draw, item_sub, small_font, 486), fill=palette["item_sub"], font=small_font)
+            if value_text:
+                draw.text((width - 52, y + 11), _fit_by_pixel(draw, value_text, regular_font, 190), fill=palette["value"], font=regular_font, anchor="ra")
+            if meta_text:
+                draw.text((width - 52, y + 53), _fit_by_pixel(draw, meta_text, small_font, 200), fill=palette["meta"], font=small_font, anchor="ra")
+
+    footer_y = height - footer_block + 10
+    if footer_text:
+        draw.text((42, footer_y), _fit_by_pixel(draw, footer_text, small_font, 736), fill=palette["subtitle"], font=small_font)
+        footer_y += 30
+    if brand_text:
+        draw.text((42, footer_y), _fit_by_pixel(draw, brand_text, brand_font, 736), fill=palette["brand"], font=brand_font)
+
+    digest_source = repr((title_text, subtitle_text, rows, footer_text, theme, brand_text, secrets.token_hex(6)))
+    digest = hashlib.sha1(digest_source.encode("utf-8")).hexdigest()[:16]
     path = out_dir / f"card_{digest}.png"
     image.save(path, "PNG")
     return path
@@ -294,7 +555,13 @@ def cleanup_card_cache(
     if not out_dir.exists():
         return {"scanned": 0, "deleted": 0, "kept": 0, "bytes_deleted": 0}
 
-    files = [path for path in out_dir.glob("card_*.png") if path.is_file()]
+    files = [
+        path
+        for path in out_dir.iterdir()
+        if path.is_file()
+        and path.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp", ".gif"}
+        and path.name.startswith(("card_", "portrait-", "plugin-", "scene-"))
+    ]
     scanned = len(files)
     deleted = 0
     bytes_deleted = 0
@@ -328,6 +595,80 @@ def cleanup_card_cache(
         "kept": max(0, scanned - deleted),
         "bytes_deleted": bytes_deleted,
     }
+
+
+def _parse_styled_chars(text: str) -> list[tuple[str, bool]]:
+    chars: list[tuple[str, bool]] = []
+    for part in _INLINE_UNDERLINE_RE.split(str(text or "")):
+        if not part:
+            continue
+        if len(part) > 4 and part.startswith("__") and part.endswith("__"):
+            chars.extend((ch, True) for ch in part[2:-2])
+        else:
+            chars.extend((ch, False) for ch in part)
+    while chars and chars[-1][0].isspace():
+        chars.pop()
+    return chars
+
+
+def _wrap_styled_by_pixel(
+    draw,
+    chars: list[tuple[str, bool]],
+    font,
+    max_width: int,
+    first_line_max_width: int | None = None,
+) -> list[tuple[str, list[bool]]]:
+    if not chars:
+        return []
+    max_width = max(1, int(max_width))
+    first_line_max_width = max_width if first_line_max_width is None else max(1, int(first_line_max_width))
+    char_widths: dict[str, float] = {}
+    result: list[tuple[str, list[bool]]] = []
+    current_chars: list[tuple[str, bool]] = []
+    current_width = 0.0
+    for ch, flag in chars:
+        w = char_widths.get(ch)
+        if w is None:
+            w = float(draw.textlength(ch, font=font))
+            char_widths[ch] = w
+        limit = first_line_max_width if not result else max_width
+        if current_width + w <= limit or not current_chars:
+            current_chars.append((ch, flag))
+            current_width += w
+            continue
+        result.append(("".join(c for c, _ in current_chars), [f for _, f in current_chars]))
+        current_chars = [(ch, flag)]
+        current_width = w
+    if current_chars:
+        result.append(("".join(c for c, _ in current_chars), [f for _, f in current_chars]))
+    return result
+
+
+def _draw_styled_line(draw, x: int, y: int, text: str, flags: list[bool], font, fill) -> None:
+    draw.text((x, y), text, font=font, fill=fill)
+    if not flags or not any(flags):
+        return
+    try:
+        ascent = int(font.getmetrics()[0])
+    except Exception:
+        ascent = 18
+    underline_y = y + ascent + 2
+    index = 0
+    length = min(len(text), len(flags))
+    while index < length:
+        if not flags[index]:
+            index += 1
+            continue
+        start = index
+        while index < length and flags[index]:
+            index += 1
+        try:
+            x0 = x + draw.textlength(text[:start], font=font)
+            x1 = x + draw.textlength(text[:index], font=font)
+        except Exception:
+            continue
+        if x1 > x0:
+            draw.line((x0, underline_y, x1, underline_y), fill=fill, width=1)
 
 
 def _wrap_by_pixel(draw, text: str, font, max_width: int, first_line_max_width: int | None = None) -> list[str]:

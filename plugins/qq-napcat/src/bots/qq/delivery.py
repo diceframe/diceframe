@@ -6,7 +6,14 @@ import asyncio
 import random
 from typing import Any
 
-from src.bots.bridge_core.card_renderer import BRAND_FOOTER, cleanup_card_cache, render_card_png
+from src.bots.bridge_core.card_renderer import (
+    brand_footer_for,
+    cleanup_card_cache,
+    render_card_png,
+    render_list_card_png,
+    strip_inline_marks,
+)
+from src.bots.bridge_core.sheet_renderer import render_sheet_overview_png
 from src.bots.bridge_core.projection_sync import active_sync_binding_valid
 
 
@@ -42,7 +49,16 @@ class QQDeliveryMixin:
         sender = getattr(self.sender, "send_group_image", None)
         if sender:
             try:
-                image = self._render_card_png(self.card_dir, title=title, subtitle=subtitle, lines=lines or [], footer=BRAND_FOOTER, hint=hint)
+                lang = self._group_language(self.store.group(group_id)) if hasattr(self, "store") else "zh-CN"
+                image = self._render_card_png(
+                    self.card_dir,
+                    title=title,
+                    subtitle=subtitle,
+                    lines=lines or [],
+                    footer=brand_footer_for(lang),
+                    hint=hint,
+                    language=lang,
+                )
                 await self._cleanup_card_cache()
                 await self._reply_delay()
                 if not active_sync_binding_valid():
@@ -53,7 +69,113 @@ class QQDeliveryMixin:
                 return
             except Exception:
                 self.logger.warning("群聊卡片发送失败，降级为文本", exc_info=True)
-        await self._send_group_text(group_id, fallback or "\n".join([title, subtitle, *(lines or [])]).strip())
+        await self._send_group_text(
+            group_id,
+            strip_inline_marks(fallback or "\n".join([title, subtitle, *(lines or [])]).strip()),
+        )
+
+    async def _send_group_sheet(
+        self,
+        group_id: str,
+        model: dict[str, Any],
+        *,
+        portrait_path: Any = None,
+        footer: str = "",
+    ) -> bool:
+        """Render and send a paper-style character sheet PNG; return False when falling back."""
+        if not active_sync_binding_valid():
+            return False
+        sender = getattr(self.sender, "send_group_image", None)
+        if not sender:
+            return False
+        try:
+            lang = str(model.get("language") or "zh-CN")
+            image = render_sheet_overview_png(
+                self.card_dir,
+                model,
+                image_path=portrait_path,
+                footer=footer,
+                brand_footer=brand_footer_for(lang),
+            )
+            await self._cleanup_card_cache()
+            await self._reply_delay()
+            if not active_sync_binding_valid():
+                return False
+            await sender(group_id, str(image))
+            return True
+        except Exception:
+            self.logger.warning("群聊纸质角色卡渲染失败，回退标准卡片", exc_info=True)
+            return False
+
+    async def _send_private_sheet(
+        self,
+        user_id: str,
+        model: dict[str, Any],
+        *,
+        portrait_path: Any = None,
+        footer: str = "",
+    ) -> bool:
+        """Render and send a private paper-style character sheet PNG; return False when falling back."""
+        if not active_sync_binding_valid():
+            return False
+        sender = getattr(self.sender, "send_private_image", None)
+        if not sender:
+            return False
+        try:
+            lang = str(model.get("language") or "zh-CN")
+            image = render_sheet_overview_png(
+                self.card_dir,
+                model,
+                image_path=portrait_path,
+                footer=footer,
+                brand_footer=brand_footer_for(lang),
+            )
+            await self._cleanup_card_cache()
+            await self._reply_delay()
+            if not active_sync_binding_valid():
+                return False
+            await sender(user_id, str(image))
+            return True
+        except Exception:
+            self.logger.warning("私聊纸质角色卡渲染失败，回退标准卡片", exc_info=True)
+            return False
+
+    async def _send_group_list_card(
+        self,
+        group_id: str,
+        *,
+        title: str,
+        subtitle: str = "",
+        items: list[dict[str, Any]],
+        footer: str = "",
+        theme: str = "paper",
+        fallback: str = "",
+    ) -> None:
+        if not active_sync_binding_valid():
+            return
+        sender = getattr(self.sender, "send_group_image", None)
+        if sender:
+            try:
+                lang = self._group_language(self.store.group(group_id)) if hasattr(self, "store") else "zh-CN"
+                image = render_list_card_png(
+                    self.card_dir,
+                    title=title,
+                    subtitle=subtitle,
+                    items=items,
+                    footer=footer,
+                    theme=theme,
+                    brand_footer=brand_footer_for(lang),
+                    language=lang,
+                )
+                await self._cleanup_card_cache()
+                await self._reply_delay()
+                if not active_sync_binding_valid():
+                    return
+                await sender(group_id, str(image))
+                return
+            except Exception:
+                self.logger.warning("群聊列表卡片发送失败，降级为文本", exc_info=True)
+        await self._send_group_text(group_id, fallback or title)
 
     async def _send_private_card(self, user_id: str, *, title: str, subtitle: str = "",
                                  lines: list[str] | None = None, fallback: str = "",
@@ -85,7 +207,15 @@ class QQDeliveryMixin:
         sender = getattr(self.sender, "send_private_image", None)
         if sender:
             try:
-                image = self._render_card_png(self.card_dir, title=title, subtitle=subtitle, lines=lines or [], footer=BRAND_FOOTER)
+                lang = self._private_language(user_id) if hasattr(self, "_private_language") else "zh-CN"
+                image = self._render_card_png(
+                    self.card_dir,
+                    title=title,
+                    subtitle=subtitle,
+                    lines=lines or [],
+                    footer=brand_footer_for(lang),
+                    language=lang,
+                )
                 await self._cleanup_card_cache()
                 await self._reply_delay()
                 if not active_sync_binding_valid():
@@ -212,12 +342,30 @@ class QQDeliveryMixin:
                 return {}
             return await self.sender.send_group_image(group_id, str(image), str(output.get("caption") or ""))
         if output_type == "card":
+            lang = str(output.get("language") or (self._group_language(self.store.group(group_id)) if hasattr(self, "store") else "zh-CN"))
             image = self._render_card_png(
                 self.card_dir,
                 title=str(output.get("title") or ""),
                 subtitle=str(output.get("subtitle") or ""),
                 lines=output.get("lines") if isinstance(output.get("lines"), list) else [],
-                footer=BRAND_FOOTER,
+                footer=brand_footer_for(lang),
+                language=lang,
+            )
+            await self._reply_delay()
+            if not active_sync_binding_valid():
+                return {}
+            return await self.sender.send_group_image(group_id, str(image))
+        if output_type == "list_card":
+            lang = str(output.get("language") or (self._group_language(self.store.group(group_id)) if hasattr(self, "store") else "zh-CN"))
+            image = render_list_card_png(
+                self.card_dir,
+                title=str(output.get("title") or ""),
+                subtitle=str(output.get("subtitle") or ""),
+                items=output.get("items") if isinstance(output.get("items"), list) else [],
+                footer=str(output.get("footer") or ""),
+                theme=str(output.get("theme") or "ledger"),
+                brand_footer=brand_footer_for(lang),
+                language=lang,
             )
             await self._reply_delay()
             if not active_sync_binding_valid():
@@ -236,12 +384,30 @@ class QQDeliveryMixin:
                 return {}
             return await self.sender.send_private_image(user_id, str(image), str(output.get("caption") or ""))
         if output_type == "card":
+            lang = str(output.get("language") or (self._private_language(user_id) if hasattr(self, "_private_language") else "zh-CN"))
             image = self._render_card_png(
                 self.card_dir,
                 title=str(output.get("title") or ""),
                 subtitle=str(output.get("subtitle") or ""),
                 lines=output.get("lines") if isinstance(output.get("lines"), list) else [],
-                footer=BRAND_FOOTER,
+                footer=brand_footer_for(lang),
+                language=lang,
+            )
+            await self._reply_delay()
+            if not active_sync_binding_valid():
+                return {}
+            return await self.sender.send_private_image(user_id, str(image))
+        if output_type == "list_card":
+            lang = str(output.get("language") or (self._private_language(user_id) if hasattr(self, "_private_language") else "zh-CN"))
+            image = render_list_card_png(
+                self.card_dir,
+                title=str(output.get("title") or ""),
+                subtitle=str(output.get("subtitle") or ""),
+                items=output.get("items") if isinstance(output.get("items"), list) else [],
+                footer=str(output.get("footer") or ""),
+                theme=str(output.get("theme") or "ledger"),
+                brand_footer=brand_footer_for(lang),
+                language=lang,
             )
             await self._reply_delay()
             if not active_sync_binding_valid():

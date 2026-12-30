@@ -45,7 +45,7 @@ from src.engine.memory_outbox import (
 )
 from src.engine.game_instance import GameInstance
 from src.engine import module_hooks
-from src.engine.modules import progression_state, room_access, ruleset_runtime, skill_growth
+from src.engine.modules import economy_state, progression_state, room_access, ruleset_runtime, skill_growth
 from src.engine.player_control import claim_seat, is_human_controlled
 from src.content_modules.projection import ContentProjectionService, entries_for_world
 from src.commands.economy_effects import pending_decision_notice
@@ -244,6 +244,9 @@ class CharacterDependencies:
     voice_profile_exists: Callable[[str], bool] | None = None
 
 
+_PAYMENT_IDEMPOTENCY_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,96}$")
+
+
 async def create_payment_proposal(
     dependencies: CharacterDependencies,
     game_key: str,
@@ -254,12 +257,14 @@ async def create_payment_proposal(
     recipient_uid: str = "",
     items: list[str] | None = None,
     source: str = "gm_manual",
+    idempotency_key: str = "",
 ) -> dict[str, Any]:
     """Create a payment proposal without changing balances.
 
     ``source="player_self"`` 是玩家在“待报价”卡片上自助出价：只允许付款人
     给自己下单（引擎侧再校验一次），产物与 GM 开单完全同一形态——付款人
-    确认后才扣款交货。
+    确认后才扣款交货。传入合法 ``idempotency_key`` 时，同一 ``run_id`` 内
+    重复请求会幂等返回既有提案而不重复开单。
     """
 
     inst = dependencies.games.get_instance(
@@ -279,6 +284,9 @@ async def create_payment_proposal(
         return error_payload("webui.services.characters.payer_missing")
     if recipient_uid not in inst.players:
         return error_payload("webui.services.characters.payee_missing")
+    clean_idempotency = str(idempotency_key or "").strip()
+    if clean_idempotency and not _PAYMENT_IDEMPOTENCY_RE.fullmatch(clean_idempotency):
+        return error_payload("webui.services.characters.idempotency_key_invalid", code="ORDER_INVALID")
     normalized_items = [
         str(item).strip()[:120]
         for item in list(items or [])[:8]
@@ -287,12 +295,46 @@ async def create_payment_proposal(
     reason = str(reason or "").strip()[:240]
     if not reason:
         reason = f"购买 {'、'.join(normalized_items)}" if normalized_items else "GM 发起的支付"
+    normalized_source = str(source or "gm_manual")
+    expected_kind = "purchase" if normalized_items else "payment"
     async with inst.authoritative_write() as write_entered, inst._lock:
         if not write_entered:
             return error_payload("webui.services.characters.rewriting_wait_before_payment", code="REWRITE_IN_PROGRESS")
         current = dependencies.games.get_instance(inst.game_key)
         if current is None or current is not inst:
             return error_payload("webui.services.characters.game_reset_refresh_before_payment", code="STALE_RUN")
+        source_ref = (
+            f"idemp:{normalized_source}:{inst.run_id}:{payer_uid}:{clean_idempotency}"
+            if clean_idempotency
+            else f"gm_manual:{inst.run_id}:{uuid4().hex}"
+        )
+        existing_proposal = None
+        if clean_idempotency:
+            for item in economy_state.state(inst).get("proposals", []):
+                if (
+                    isinstance(item, dict)
+                    and item.get("source_ref") == source_ref
+                    and item.get("status") not in {"reversed", "superseded"}
+                ):
+                    existing_proposal = item
+                    break
+        if existing_proposal is not None:
+            existing_items = [
+                str(r.get("name") or "")
+                for r in (existing_proposal.get("rewards") or [])
+                if isinstance(r, dict) and str(r.get("name") or "")
+            ]
+            if (
+                str(existing_proposal.get("kind") or "") != expected_kind
+                or int(existing_proposal.get("amount", 0) or 0) != amount
+                or str(existing_proposal.get("recipient_uid") or "") != recipient_uid
+                or existing_items != normalized_items
+            ):
+                return error_payload(
+                    "webui.services.characters.idempotency_conflict",
+                    code="idempotency_conflict",
+                )
+            return {"ok": True, "proposal": existing_proposal, "deduplicated": True}
         if normalized_items:
             try:
                 proposal = queue_purchase_offer(
@@ -301,8 +343,8 @@ async def create_payment_proposal(
                     amount=amount,
                     items=normalized_items,
                     reason=reason,
-                    source=str(source or "gm_manual"),
-                    source_ref=f"gm_manual:{inst.run_id}:{uuid4().hex}",
+                    source=normalized_source,
+                    source_ref=source_ref,
                 )
             except ValueError as exc:
                 return {"ok": False, "code": "ORDER_INVALID", "error_code": "ORDER_INVALID", "error": str(exc)}
@@ -315,13 +357,40 @@ async def create_payment_proposal(
                 amount=amount,
                 rewards=[],
                 reason=reason,
-                source="gm_manual",
-                source_ref=f"gm_manual:{inst.run_id}:{uuid4().hex}",
+                source=normalized_source,
+                source_ref=source_ref,
                 approval_policy="payer",
                 visibility="party",
             )
         await dependencies.games.save_instance(inst)
-    return {"ok": True, "proposal": proposal}
+    return {"ok": True, "proposal": proposal, "deduplicated": False}
+
+
+_ATTR_NAME_EN = {
+    "str": "STR",
+    "con": "CON",
+    "dex": "DEX",
+    "int": "INT",
+    "edu": "EDU",
+    "app": "APP",
+    "pow": "POW",
+    "siz": "SIZ",
+    "wis": "WIS",
+    "cha": "CHA",
+}
+
+_ATTR_NAME_ZH = {
+    "str": "力量",
+    "con": "体质",
+    "dex": "敏捷",
+    "int": "智力",
+    "edu": "教育",
+    "app": "外貌",
+    "pow": "意志",
+    "siz": "体型",
+    "wis": "感知",
+    "cha": "魅力",
+}
 
 
 def _creation_bounds_enabled(rule) -> bool:
@@ -422,16 +491,16 @@ def _normalize_skills(skills: list, rule=None, *, attributes: Any = None, clamp:
 
 def _format_rule_attr(attr: dict) -> dict:
     key = attr["key"]
-    name = attr.get("name") or key
+    name = attr.get("name") or _ATTR_NAME_ZH.get(key, key)
+    name_en = attr.get("name_en") or _ATTR_NAME_EN.get(key, key.upper())
     row = {
         "key": key,
         "name": name,
-        "display_name": attr.get("display_name") or name,
+        "name_en": name_en,
+        "display_name": attr.get("display_name") or (f"{name} ({name_en})" if name_en else name),
         "min": attr.get("min", 3),
         "max": attr.get("max", 18),
     }
-    if attr.get("name_en"):
-        row["name_en"] = attr["name_en"]
     description = str(attr.get("description") or attr.get("desc") or attr.get("hint") or "").strip()
     if description:
         row["description"] = description

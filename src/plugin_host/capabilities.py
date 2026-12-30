@@ -289,7 +289,7 @@ async def apply_runtime_bridge_extensions(
                     "stage": stage,
                     "payload": current,
                 },
-                timeout=min(30.0, max(1.0, float(descriptor.get("timeout_sec", 5)))),
+                timeout=min(180.0, max(1.0, float(descriptor.get("timeout_sec", 5)))),
             )
             if not isinstance(result, dict):
                 raise PluginProtocolError(t("plugin_host.host.bridge_result_not_object"))

@@ -17,8 +17,11 @@ from src.bots.bridge_core.commands import (
     is_private_log,
     is_recap,
     is_return,
+    is_roster,
     luck_decision,
     luck_index,
+    parse_avatar_command,
     payment_decision,
     payment_index,
+    suggest_commands,
 )
