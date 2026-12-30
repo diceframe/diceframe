@@ -37,6 +37,7 @@ from ..character.attunement import (
     requires_attunement,
 )
 from ..character.primitives import ABILITY_IDS
+from .errors import ItemActivationError
 
 logger = logging.getLogger(__name__)
 
@@ -744,6 +745,26 @@ def item_grants_armor_proficiency(item: Mapping[str, Any] | None) -> bool:
         isinstance(row, Mapping) and row.get("mode") == "armor_proficiency"
         for row in rows
     )
+
+
+def validate_armor_proficiency_row(
+    item: Mapping[str, Any], item_type: str,
+) -> None:
+    """Load-time gate for ``armor_proficiency``: non-attunement armor only.
+
+    ``derive_armor_training_state`` grants self-training per equipped armor ref
+    without attunement filtering, so pairing the mode with attunement would
+    silently ignore the binding requirement.
+    """
+
+    if item_type != "armor":
+        raise ItemActivationError(
+            "worn.armor_proficiency is only allowed on armor"
+        )
+    if item.get("requires_attunement"):
+        raise ItemActivationError(
+            "worn.armor_proficiency cannot be combined with requires_attunement"
+        )
 
 
 def condition_set_ability(conditions: Any) -> dict[str, int]:

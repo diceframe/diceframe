@@ -1280,7 +1280,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         effects = projections.combat_catalog(bundle, validated=True).conditions
         return settle_ability_check(
             canonical, check, rng if rng is not None else server_rng(),
-            condition_effects=effects,
+            condition_effects=effects, bundle=bundle,
         )
 
     def ability_check_options(self, instance: Any, uid: str) -> dict[str, list[str]]:

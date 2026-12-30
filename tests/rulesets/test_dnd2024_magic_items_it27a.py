@@ -738,3 +738,217 @@ def test_worn_effects_payload_keeps_fixed_nineteen_keys(bundle) -> None:
     assert payload["ability_check_bonus"] == 0
     assert payload["ignore_cover"] == {}
     assert payload == worn_effects({"equipment_refs": []}, bundle).as_payload()
+
+
+def test_stone_noncombat_check_adds_bonus_to_active_skill_and_passive(
+    runtime, bundle,
+) -> None:
+    sheet = _reconciled(
+        runtime, bundle, "lucky_scout",
+        equipment=(_equip(STONE),), attuned=(STONE,),
+    )
+    _engine, instance = _combat(runtime, bundle, sheet)
+    abilities = sheet["ruleset_character"]["abilities"]
+    str_mod = (int(abilities["str"]) - 10) // 2
+    skill_values = sheet["ruleset_character"]["proficiencies"]["skill_values"]
+    perc_mod = int(skill_values["perception"])
+
+    active_str = runtime.resolve_ability_check(
+        instance, "gm", {"ability": "str", "dc": 14}, rng=SequenceRng([10]),
+    )
+    assert active_str == {
+        "rolls": [10], "natural": 10, "modifier": str_mod, "ability": "str",
+        "skill": "", "total": 10 + str_mod + 1, "dc": 14,
+        "success": (11 + str_mod) >= 14, "ability_check_bonus": 1,
+    }
+    assert list(active_str) == [
+        "rolls", "natural", "modifier", "ability", "skill",
+        "total", "dc", "success", "ability_check_bonus",
+    ]
+
+    active_skill = runtime.resolve_ability_check(
+        instance, "gm", {"skill": "perception", "dc": 13}, rng=SequenceRng([10]),
+    )
+    assert active_skill["modifier"] == perc_mod
+    assert active_skill["ability_check_bonus"] == 1
+    assert active_skill["total"] == 10 + perc_mod + 1
+    assert active_skill["success"] is True
+
+    # 被动检定：没有石头时 10+mod 差 1 失败，带同调幸运石 +1 后刚好达到 DC。
+    passive_dc = 11 + perc_mod
+    passive = runtime.resolve_ability_check(
+        instance, "gm", {"skill": "perception", "dc": passive_dc, "passive": True},
+        rng=SequenceRng([20]),
+    )
+    assert passive["rolls"] == [] and passive["passive"] is True
+    assert passive["total"] == passive_dc and passive["success"] is True
+    assert passive["ability_check_bonus"] == 1
+    assert list(passive) == [
+        "rolls", "passive", "modifier", "ability", "skill",
+        "total", "dc", "success", "ability_check_bonus",
+    ]
+
+    plain_sheet = _reconciled(runtime, bundle, "lucky_scout")
+    _e2, plain_inst = _combat(runtime, bundle, plain_sheet)
+    plain_passive = runtime.resolve_ability_check(
+        plain_inst, "gm", {"skill": "perception", "dc": passive_dc, "passive": True},
+        rng=SequenceRng([20]),
+    )
+    assert "ability_check_bonus" not in plain_passive
+    assert plain_passive["total"] == passive_dc - 1
+    assert plain_passive["success"] is False
+
+
+@pytest.mark.parametrize(
+    ("equipped", "attuned", "expected_bonus"),
+    [(True, True, 1), (True, False, 0), (False, False, 0)],
+)
+def test_stone_noncombat_bonus_matches_combat_worn_and_gates(
+    runtime, bundle, equipped, attuned, expected_bonus,
+) -> None:
+    sheet = _reconciled(
+        runtime, bundle, "lucky_scout",
+        equipment=(_equip(STONE),) if equipped else (),
+        attuned=(STONE,) if attuned else (),
+    )
+    engine, instance = _combat(runtime, bundle, sheet)
+    combat = ruleset_runtime.state(instance)["combat"]
+    actor = engine._actor_view(instance, combat, PLAYER)
+    combat_bonus = worn_ability_check_bonus(actor)
+    res = runtime.resolve_ability_check(
+        instance, "gm", {"ability": "dex", "dc": 12}, rng=SequenceRng([10]),
+    )
+    assert combat_bonus == expected_bonus
+    assert res.get("ability_check_bonus", 0) == expected_bonus == combat_bonus
+    if not expected_bonus:
+        assert "ability_check_bonus" not in res
+
+
+def test_stone_bonus_reaches_manual_roll_service_create_and_resolve(
+    runtime, bundle,
+) -> None:
+    import asyncio
+
+    from src.webui.services.manual_rolls import (
+        ManualRollDependencies,
+        ManualRollService,
+    )
+
+    sheet = _reconciled(
+        runtime, bundle, "lucky_scout",
+        equipment=(_equip(STONE),), attuned=(STONE,),
+    )
+    _engine, instance = _combat(runtime, bundle, sheet)
+    perc_mod = int(
+        sheet["ruleset_character"]["proficiencies"]["skill_values"]["perception"]
+    )
+    dc = 11 + perc_mod  # 裸骰 10 差 1 失败，加石头 +1 成功
+
+    async def _save(_inst):
+        return None
+
+    service = ManualRollService(ManualRollDependencies(
+        lambda key: tuple(key.split("/")), lambda _key: instance, _save, None,
+        resolve_check=lambda inst, uid, check: runtime.resolve_ability_check(
+            inst, uid, check, rng=SequenceRng([10]),
+        ),
+    ))
+    created = asyncio.run(service.create("test/game", "gm", {
+        "operation_id": "op-stone", "run_id": instance.run_id,
+        "purpose": "check", "target_uids": ["gm"],
+        "check": {"skill": "perception", "dc": dc},
+    }))
+    assert created["ok"] is True, created
+    resolved = asyncio.run(service.resolve(
+        "test/game", "gm", created["request"]["id"], {"run_id": instance.run_id},
+    ))
+    assert resolved["ok"] is True, resolved
+    assert resolved["result"]["ability_check_bonus"] == 1
+    assert resolved["result"]["total"] == dc
+    assert resolved["result"]["verdict"] == "success"
+
+
+@pytest.mark.parametrize(
+    ("attuned", "expected_success"),
+    [((STONE,), True), ((), False)],
+)
+def test_dispel_magic_ability_check_includes_stone_bonus_on_boundary(
+    attuned, expected_success,
+) -> None:
+    import test_dnd2024_dispel_magic as dm
+
+    _rt, engine, instance = dm.new_combat(level=7)
+    sheet = instance.get_character_sheet("gm")
+    equipment = list(sheet.get("equipment") or [])
+    equipment.append({"name": "Stone", "item_ref": STONE, "type": "wondrous", "qty": 1})
+    sheet["equipment"] = equipment
+    sheet["ruleset_character"]["attunement"] = {"refs": list(attuned)}
+    Dnd2024CharacterStateReconciler(
+        Dnd2024Runtime().load_bundle("en"),
+    ).reconcile(sheet, frozenset({"equipment"}))
+
+    dm.inject_high_level_source(instance, owner="")
+    modifier = dm.ability_modifier(dm.canonical(instance)["abilities"]["int"])
+    # DC = 10 + 4 = 14：13 + modifier - modifier 需要石头 +1 才能过。
+    roll = 13 - modifier
+    result = dm.cast(
+        engine, instance, "spell:dispel_magic", 3, ["enemy:goblin-1"], rolls=[roll],
+    )
+    assert result["ok"] is True, result
+    check = dm.check_of(result, "ability_check")
+    assert check["natural"] == roll
+    assert check["modifier"] == modifier
+    assert check["total"] == 13 + (1 if expected_success else 0)
+    assert check["success"] is expected_success
+    base_keys = [
+        "type", "kind", "actor_id", "target_id", "ability", "rolls", "natural",
+        "modifier", "check_bonus", "check_bonus_rolls", "total", "target",
+        "success", "condition",
+    ]
+    if expected_success:
+        assert check["ability_check_bonus"] == 1
+        assert list(check) == [*base_keys, "ability_check_bonus"]
+        assert "paralyzed" not in dm.enemy_conditions(instance)
+    else:
+        assert "ability_check_bonus" not in check
+        assert list(check) == base_keys
+        assert "paralyzed" in dm.enemy_conditions(instance)
+
+
+def test_armor_proficiency_and_attunement_are_mutually_exclusive_at_load(bundle) -> None:
+    row = [{"mode": "armor_proficiency"}]
+    base = {"item_type": "armor", "worn": row}
+    validate_worn_declaration(dict(base, requires_attunement=False))
+    validate_worn_declaration(dict(base))
+
+    with pytest.raises(
+        ItemActivationError,
+        match="armor_proficiency cannot be combined with requires_attunement",
+    ):
+        validate_worn_declaration(dict(base, requires_attunement=True))
+
+    # 非护甲原有报错文案保持不变
+    with pytest.raises(
+        ItemActivationError, match="worn.armor_proficiency is only allowed on armor",
+    ):
+        validate_worn_declaration({"item_type": "wondrous", "worn": row})
+
+    # 经完整 bundle 声明加载闸门同样拦截（改真实精灵链甲数据而非只看单元函数）
+    bad_elven = dict(_raw_item(ELVEN_ID), requires_attunement=True)
+    patched_items = [
+        bad_elven if row.get("id") == ELVEN_ID else row
+        for row in bundle.list("item")
+    ]
+
+    class _PatchedListBundle(_PatchedItems):
+        def list(self, kind: str):
+            return patched_items if kind == "item" else super().list(kind)
+
+    with pytest.raises(
+        ItemActivationError,
+        match="armor_proficiency cannot be combined with requires_attunement",
+    ):
+        validate_item_declarations(_PatchedListBundle(bundle, {ELVEN_ID: bad_elven}))
+
+    # 现有精灵链甲免同调声明照常通过
+    assert _raw_item(ELVEN_ID).get("requires_attunement") is False

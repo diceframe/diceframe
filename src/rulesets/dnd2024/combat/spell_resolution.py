@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from src.rulesets.dnd2024.character.builder import ability_modifier
-from ..items.worn import worn_ignored_cover_source
+from ..items.worn import worn_ability_check_bonus, worn_ignored_cover_source
 from src.engine.player_control import is_ai_controlled
 from src.rulesets.dnd2024.features.resources import (
     OVERCHANNEL_FEATURE_ID, OVERCHANNEL_OWNER, USAGE_SCOPE_LONG_REST, feature_usage_count,
@@ -1384,16 +1384,17 @@ class CombatSpellResolutionMixin:
                     source_level = int(meta.get("source_spell_level", 0) or 0)
                     if source_level > slot_level:
                         modifier = ability_modifier(actor["abilities"][actor["spell_ability"]])
+                        item_bonus = worn_ability_check_bonus(actor)
                         roll = int(rng.randint(1, 20))
                         penalty, penalty_fields = condition_check_penalty_fields(
                             self.catalog.conditions,
                             self._effective_conditions(instance, combat, actor),
                             "ability_check", rng,
                         )
-                        total = roll + modifier - penalty
+                        total = roll + modifier + item_bonus - penalty
                         total, revive_penalty = penalized_total(actor, total)
                         success = total >= 10 + source_level
-                        events.append({
+                        event = {
                             "type": "check.resolved", "kind": "ability_check",
                             "actor_id": actor_id, "target_id": target_id,
                             "ability": actor["spell_ability"], "rolls": [roll],
@@ -1404,7 +1405,10 @@ class CombatSpellResolutionMixin:
                             "success": success, "condition": condition_id,
                             **({"revive_penalty": revive_penalty} if revive_penalty else {}),
                             **penalty_fields,
-                        })
+                        }
+                        if item_bonus:
+                            event["ability_check_bonus"] = item_bonus
+                        events.append(event)
                         if not success:
                             continue
                     owner = str(meta.get("concentration_owner") or "")

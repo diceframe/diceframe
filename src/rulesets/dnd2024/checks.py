@@ -75,22 +75,43 @@ def _source_result(advantage: list[str], disadvantage: list[str]) -> dict[str, A
     }
 
 
+def _worn_check_bonus(canonical: Mapping[str, Any], bundle: Any) -> int:
+    """Flat ability-check bonus from canonical worn gear (0 when no bundle)."""
+
+    if bundle is None:
+        return 0
+    from .character.reconciliation import character_worn_effects
+
+    equipment = canonical.get("equipment")
+    item_refs = (
+        list(equipment.get("item_refs") or [])
+        if isinstance(equipment, Mapping) else []
+    )
+    return int(character_worn_effects(canonical, item_refs, bundle).ability_check_bonus)
+
+
 def settle_ability_check(
     canonical: Mapping[str, Any], check: Mapping[str, Any], rng: Any,
     *,
     condition_effects: Mapping[str, Mapping[str, Any]] | None = None,
+    bundle: Any = None,
 ) -> dict[str, Any]:
     """Settle one ability or skill check the table asked for.
 
     ``rng`` is already resolved by the caller (only the roll itself needs it).
     ``condition_effects`` is the combat catalog's condition table: active
     conditions that impose Disadvantage on this kind of check (Resurrection
-    Tax) join the same cancellation as the GM's labels.
+    Tax) join the same cancellation as the GM's labels. ``bundle`` supplies
+    worn-item declarations: ``canonical`` itself carries no ``worn`` projection,
+    so the flat ability-check bonus is derived here from canonical equipment
+    and attunement, applied to both rolled and passive checks without changing
+    the base ``modifier`` field.
     """
 
     skill = str(check.get("skill") or "")
     ability = str(check.get("ability") or "")
     modifier = check_modifier(canonical, check)
+    ability_check_bonus = _worn_check_bonus(canonical, bundle)
     dc = int(check["dc"])
     advantage = _labels(check.get("advantage_sources"), "advantage_sources")
     disadvantage = _labels(check.get("disadvantage_sources"), "disadvantage_sources")
@@ -108,12 +129,14 @@ def settle_ability_check(
         or bool(disadvantage)
     )
     if bool(check.get("passive")):
-        total = 10 + modifier
+        total = 10 + modifier + ability_check_bonus
         result: dict[str, Any] = {
             "rolls": [], "passive": True, "modifier": modifier,
             "ability": ability, "skill": skill, "total": total, "dc": dc,
             "success": total >= dc,
         }
+        if ability_check_bonus:
+            result["ability_check_bonus"] = ability_check_bonus
         if has_sources:
             result.update(_source_result(advantage, disadvantage))
         return result
@@ -128,13 +151,15 @@ def settle_ability_check(
     elif mode == "disadvantage":
         natural = min(rolls)
     penalty = revive_penalty_of(canonical)
-    total = natural + modifier - penalty
+    total = natural + modifier + ability_check_bonus - penalty
     result = {
         "rolls": rolls if mode else [natural],
         "natural": natural, "modifier": modifier,
         "ability": ability, "skill": skill, "total": total, "dc": dc,
         "success": total >= dc,
     }
+    if ability_check_bonus:
+        result["ability_check_bonus"] = ability_check_bonus
     if penalty:
         result["revive_penalty"] = penalty
     if has_sources:

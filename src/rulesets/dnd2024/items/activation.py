@@ -234,7 +234,7 @@ def validate_worn_declaration(
         WORN_MODE_KEYS, WORN_MODES, advantage_skill_id, is_advantage_scope,
         is_weapon_bonus_scope, normalise_ability_bonus,
         normalise_set_ability, normalise_worn_speed_grant,
-        weapon_scope_target,
+        validate_armor_proficiency_row, weapon_scope_target,
     )
 
     if not isinstance(item, Mapping):
@@ -412,10 +412,7 @@ def validate_worn_declaration(
                 )
             key = (str(mode), f"{applies_to}:{level}")
         elif mode == "armor_proficiency":
-            if item_type != "armor":
-                raise ItemActivationError(
-                    "worn.armor_proficiency is only allowed on armor"
-                )
+            validate_armor_proficiency_row(item, item_type)
             key = (str(mode), "")
         elif mode == "speed_grant":
             # 同一速度类型只能授予一次；飞行与游泳可同时写。
