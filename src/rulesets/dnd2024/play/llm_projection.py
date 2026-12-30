@@ -5,6 +5,9 @@ from collections.abc import Mapping
 from copy import deepcopy
 from typing import Any
 
+from src.engine.modules import ruleset_runtime
+from src.rulesets.dnd2024.encounters import scene_narrative_context
+
 _MAX_ADJUDICATIONS = 15
 _MAX_WORLD_EFFECTS = 15
 _MAX_COMM_MESSAGES = 10
@@ -51,3 +54,23 @@ def project_authority_extras(gameplay: Mapping[str, Any]) -> dict[str, Any]:
         extras["dead_times"] = deepcopy(dead_times[-_MAX_DEAD_TIMES:])
 
     return extras
+
+
+def project_ruleset_authority(
+    instance: Any,
+    runtime_id: str,
+    gameplay: Mapping[str, Any],
+    director: Mapping[str, Any],
+) -> dict[str, Any]:
+    event_ledger = ruleset_runtime.read_event_ledger(instance)
+    return {
+        "runtime_id": runtime_id,
+        "state_version": gameplay["state_version"],
+        "combat": gameplay["combat"],
+        "campaign": gameplay["campaign"],
+        "latest_event_batch": deepcopy(event_ledger[-1]) if event_ledger else None,
+        "director": director,
+        "policy": "Narrate resolved events only; never invent or mutate mechanics.",
+        **scene_narrative_context(gameplay.get("scene"), ruleset_runtime.read_state(instance), instance),
+        **project_authority_extras(gameplay),
+    }
