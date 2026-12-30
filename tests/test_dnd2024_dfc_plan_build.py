@@ -443,11 +443,70 @@ def test_malformed_plans_never_crash_build_and_cross_contrib_ids_checked(tmp_pat
     cross = _relic_source_plan()
     cross["custom_kinds"][0]["contribution_id"] = "shared-cid"
     base_ref = {"source_kind": "core", "source_id": "srd", "kind": "monster", "id": "goblin-warrior"}
+    alt_target = {"scope": "module", "module_id": "other-pack"}
     cross["patches"] = [
         {"patch_id": "p1", "contribution_id": "shared-cid", "target_ref": base_ref, "operations": [{"op": "set", "field": "hp", "value": 12}]},
         {"patch_id": "p2", "contribution_id": "within-cid", "target_ref": base_ref, "operations": [{"op": "set", "field": "hp", "value": 12}]},
         {"patch_id": "p3", "contribution_id": "within-cid", "target_ref": base_ref, "operations": [{"op": "set", "field": "hp", "value": 13}]},
+        {"patch_id": "p4", "contribution_id": "conflict-cid", "target_ref": base_ref, "operations": [{"op": "set", "field": "hp", "value": 14}]},
+        {"patch_id": "p5", "contribution_id": "conflict-cid", "target": alt_target, "target_ref": base_ref, "operations": [{"op": "set", "field": "hp", "value": 15}]},
     ]
     dup_errs = [e for e in check_plan_shape(cross) if e["code"] == "contribution_id_duplicate"]
     assert any("also used by a custom kind" in e["message"] for e in dup_errs)
-    assert any("within patches" in e["message"] for e in dup_errs)
+    assert any("different target within patches" in e["message"] for e in dup_errs)
+    assert not any("within-cid" in e["message"] for e in dup_errs)
+
+    # Same contribution_id + same target merges cleanly into one definition_patch contribution.
+    same_target = _base_plan("multi-patch-merge")
+    same_target["patches"] = [
+        {"patch_id": "p_hp", "contribution_id": "shared-patches", "target_ref": base_ref, "operations": [{"op": "set", "field": "hp", "value": 12}]},
+        {"patch_id": "p_ac", "contribution_id": "shared-patches", "target_ref": base_ref, "operations": [{"op": "set", "field": "armor_class", "value": 15}]},
+    ]
+    assert check_plan_shape(same_target) == []
+    merged_manifest, _ = render_package(same_target)
+    patch_contribs = [c for c in merged_manifest["declared_contributions"] if c["kind"] == "definition_patch"]
+    assert len(patch_contribs) == 1
+    assert patch_contribs[0]["contribution_id"] == "shared-patches"
+    assert [p["patch_id"] for p in patch_contribs[0]["patches"]] == ["p_hp", "p_ac"]
+
+
+@pytest.mark.parametrize(
+    "bad_dir",
+    [
+        "C:/evil/a",
+        "C:evil",
+        "D:\\escape",
+        "content/bad:name",
+        "content/bad*name",
+        "content/trailing.",
+        "content/trailing ",
+        "content/ leading",
+        "content\\backslash",
+        "content/../escape",
+        "/abs/path",
+        "content//double",
+        "content/./dot",
+    ],
+)
+def test_windows_drive_and_unsafe_paths_rejected(tmp_path: Path, bad_dir: str) -> None:
+    plan = _relic_source_plan()
+    plan["custom_kinds"][0]["directory"] = bad_dir
+    assert "custom_kind_directory_invalid" in _codes(check_plan(plan))
+    with pytest.raises(ValueError):
+        render_package(plan)
+    with pytest.raises(ValueError):
+        gen_mod.write_package_files(tmp_path / "out", {"id": "x"}, {f"{bad_dir}/a.json": b"{}"})
+
+
+def test_write_package_files_rejects_symlink_parent(tmp_path: Path) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    root = tmp_path / "pkg"
+    root.mkdir()
+    try:
+        os.symlink(outside, root / "content", target_is_directory=True)
+    except OSError:
+        pytest.skip("directory symlink creation not permitted on this host")
+    with pytest.raises(ValueError, match="symlink"):
+        gen_mod.write_package_files(root, {"id": "x"}, {"content/escape.json": b"{}"})
+    assert not (outside / "escape.json").exists()
