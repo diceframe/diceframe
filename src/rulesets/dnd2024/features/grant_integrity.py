@@ -64,7 +64,8 @@ def validate_subclass_grants_resolve(
         owners_by_id.setdefault(declaration.id, set()).add(declaration.owner)
 
     checked = 0
-    for class_id, subclass in progression_catalog.subclasses.items():
+    for subclass in progression_catalog.subclasses.values():
+        class_id = str(subclass["class_ref"]).removeprefix("class:")
         subclass_id = str(subclass["id"])
         subclass_owner = f"subclass:{subclass_id}"
         accepted = {f"class:{class_id}", subclass_owner}

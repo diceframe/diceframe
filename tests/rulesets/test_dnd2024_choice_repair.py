@@ -265,7 +265,7 @@ def test_repair_refuses_a_subclass_from_another_class() -> None:
     with pytest.raises(ProgressionCatalogError) as caught:
         engine.repair_choices(five, {"subclass_ref": "subclass:lore"})
 
-    assert "not an SRD subclass for this class" in str(caught.value)
+    assert "not an available subclass for this class" in str(caught.value)
 
 
 def test_repair_refuses_a_subclass_that_is_not_missing() -> None:

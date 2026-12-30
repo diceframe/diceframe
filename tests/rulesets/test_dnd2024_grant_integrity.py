@@ -48,8 +48,9 @@ def _progression(rows: Any) -> Any:
 def test_a_grant_with_no_declaration_fails_closed() -> None:
     declarations = [SimpleNamespace(id="fast_hands", owner="subclass:thief")]
     progression = _progression({
-        "rogue": {
+        "thief": {
             "id": "thief",
+            "class_ref": "class:rogue",
             "feature_ids_by_level": {"3": ["fast_hands"], "9": ["supreme_sneak"]},
         },
     })
@@ -68,8 +69,9 @@ def test_a_grant_with_no_declaration_fails_closed() -> None:
 def test_a_declaration_under_a_foreign_owner_names_that_owner() -> None:
     declarations = [SimpleNamespace(id="fast_hands", owner="subclass:assassin")]
     progression = _progression({
-        "rogue": {
+        "thief": {
             "id": "thief",
+            "class_ref": "class:rogue",
             "feature_ids_by_level": {"3": ["fast_hands"]},
         },
     })
@@ -85,8 +87,9 @@ def test_a_declaration_under_the_class_owner_still_resolves() -> None:
     # 子职在第 11 级授予。只认 subclass: owner 会把它误判成悬空引用。
     declarations = [SimpleNamespace(id="fleet_step", owner="class:monk")]
     progression = _progression({
-        "monk": {
+        "warrior_of_the_open_hand": {
             "id": "warrior_of_the_open_hand",
+            "class_ref": "class:monk",
             "feature_ids_by_level": {"11": ["fleet_step"]},
         },
     })
