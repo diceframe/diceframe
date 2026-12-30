@@ -36,7 +36,7 @@ from ..character.attunement import (
     canonical_target_ref,
     requires_attunement,
 )
-from ..character.primitives import ABILITY_IDS
+from ..character.primitives import ABILITY_IDS, save_purpose_conditions
 from .errors import ItemActivationError
 
 logger = logging.getLogger(__name__)
@@ -47,7 +47,7 @@ WORN_MODES = frozenset({
     "advantage", "weapon_proficiency", "speed_grant",
     "difficult_terrain_immune", "speed_reduction_immune",
     "ability_check_bonus", "ignore_cover", "armor_proficiency",
-    "unarmored_ac_bonus", "disadvantage",
+    "unarmored_ac_bonus", "disadvantage", "skill_bonus", "darkvision",
 })
 # IT-30：守方劣势轴——掷骰者不是佩戴者本人，而是把骰子投向佩戴者的人。
 # 本片只开两个有真实消费者的闭集作用域：法术攻击对佩戴者劣势（法术守卫之盾）、
@@ -88,6 +88,11 @@ WORN_MODE_KEYS: dict[str, frozenset[str]] = {
     # 也不进 ``WornEffects`` payload：唯一消费者是 AC 唯一公式
     # ``derive_armor_class``，它直接读解析后物品的 ``worn`` 行。
     "unarmored_ac_bonus": frozenset({"mode", "value"}),
+    # IT-31：按技能限定的检定加值（盗贼手套 +5 巧手）。键闭集与值域都不同于
+    # ``ability_check_bonus``，且刻意不进 ``VALUE_MODES``（防落 ``save_bonus``）。
+    "skill_bonus": frozenset({"mode", "skill", "value"}),
+    # IT-31：穿戴授予黑暗视觉（夜视镜）。范围由 ``view['senses']`` 唯一投影消费。
+    "darkvision": frozenset({"mode", "range_ft"}),
 }
 #: ``advantage`` 的两条固定轴：先攻，以及对法术的豁免。技能轴写成
 #: ``skill:<skill_id>``，id 属于内容包的技能目录（加载期查，运行期只判形状）。
@@ -98,6 +103,15 @@ WORN_MODE_KEYS: dict[str, frozenset[str]] = {
 #: 本片只表达"持有者自己掷骰有优势"；"他人对你……有劣势"是守方轴，尚未开。
 ADVANTAGE_FIXED_SCOPES = frozenset({"initiative", "spell_save"})
 ADVANTAGE_SKILL_PREFIX = "skill:"
+#: IT-31：按「本次豁免要避免或结束的条件码」匹配的优势轴（健康护身符对中毒）。
+#: 与物种 ``save_advantage.against_condition`` 读同一个 ``purpose`` 口径。
+ADVANTAGE_SAVE_CONDITION_PREFIX = "save_condition:"
+MIN_SKILL_BONUS = 1
+MAX_SKILL_BONUS = 10
+MIN_WORN_DARKVISION_FT = 1
+MAX_WORN_DARKVISION_FT = 600
+#: 记录上一次穿戴黑暗视觉合并发出的 ``source`` ref 列表，供重复投影幂等剥离。
+WORN_DARKVISION_BASE_KEY = "worn_darkvision_base"
 #: 技能检定轴可声明的限定词：与检定调用方（``_skill_check_events``）的
 #: ``rely_on_sight`` 参数一一对应，加载期只接受这张表里的词。
 ADVANTAGE_SKILL_QUALIFIERS = frozenset({"sight"})
@@ -386,6 +400,12 @@ class WornEffects:
     ability_check_bonus: int = 0
     #: IT-27a：``"applies_to:value"``（如 ``spell_attack:half``）-> 来源物品 ref。
     ignore_cover: dict[str, str] = field(default_factory=dict)
+    #: IT-31：``skill -> bonus``（按技能求和的检定加值，盗贼手套）。仅在
+    #: 该技能被掷骰时由 ``worn_ability_check_bonus(actor, skill=...)`` 读出。
+    skill_bonus: dict[str, int] = field(default_factory=dict)
+    #: IT-31：``[{"range_ft": 60, "source": ref}]``，保留来源以便投影到
+    #: ``view["senses"]`` 时写出可溯源的 ``source`` 字段。
+    darkvision: list[dict[str, Any]] = field(default_factory=list)
 
     def as_payload(self) -> dict[str, Any]:
         """Every key, always -- consumers read ``.get()`` without probing."""
@@ -418,6 +438,8 @@ class WornEffects:
             "ability_check_bonus": int(self.ability_check_bonus),
             "ignore_cover": dict(self.ignore_cover),
             "disadvantage": dict(self.disadvantage),
+            "skill_bonus": dict(self.skill_bonus),
+            "darkvision": [dict(row) for row in self.darkvision],
         }
 
 
@@ -446,6 +468,15 @@ def parse_advantage_skill_scope(scope: str) -> tuple[str, str]:
     return skill_id, qualifier
 
 
+def advantage_save_condition_id(scope: Any) -> str:
+    """Condition code behind ``save_condition:<id>`` (``""`` when malformed)."""
+
+    if not isinstance(scope, str) or not scope.startswith(ADVANTAGE_SAVE_CONDITION_PREFIX):
+        return ""
+    code = scope[len(ADVANTAGE_SAVE_CONDITION_PREFIX):]
+    return code if _SKILL_ID_RE.fullmatch(code) is not None else ""
+
+
 def is_advantage_scope(scope: Any) -> bool:
     """Whether ``scope`` is one of the scopes the worn Advantage axis answers."""
 
@@ -453,10 +484,79 @@ def is_advantage_scope(scope: Any) -> bool:
         return False
     if scope in ADVANTAGE_FIXED_SCOPES:
         return True
+    if scope.startswith(ADVANTAGE_SAVE_CONDITION_PREFIX):
+        return bool(advantage_save_condition_id(scope))
     if not scope.startswith(ADVANTAGE_SKILL_PREFIX):
         return False
     skill_id, _qualifier = parse_advantage_skill_scope(scope)
     return bool(skill_id)
+
+
+def validate_advantage_row(
+    row: Mapping[str, Any], *,
+    skill_ids: Any = None, condition_ids: Any = None,
+) -> str:
+    """Load-boundary check for one ``worn.advantage`` row; returns its scope."""
+
+    scope = row.get("scope")
+    if isinstance(scope, str) and scope.startswith(ADVANTAGE_SAVE_CONDITION_PREFIX):
+        code = advantage_save_condition_id(scope)
+        if not code:
+            raise ItemActivationError(
+                "worn advantage save_condition scope must name a condition id"
+            )
+        if condition_ids is not None and code not in frozenset(condition_ids):
+            raise ItemActivationError(f"unknown condition: {code!r}")
+    elif not is_advantage_scope(scope):
+        raise ItemActivationError(
+            "worn.scope must be initiative, spell_save, skill:<skill_id> "
+            "or skill:<skill_id>:<qualifier>"
+        )
+    skill_id = advantage_skill_id(str(scope))
+    if (
+        skill_id
+        and skill_ids is not None
+        and skill_id not in skill_ids
+    ):
+        raise ItemActivationError(f"unknown skill: {skill_id!r}")
+    return str(scope)
+
+
+def validate_skill_bonus_row(
+    row: Mapping[str, Any], *, skill_ids: Any = None,
+) -> str:
+    """Load-boundary check for ``worn.skill_bonus``; returns ``skill``."""
+
+    skill = row.get("skill")
+    if not isinstance(skill, str) or _SKILL_ID_RE.fullmatch(skill) is None:
+        raise ItemActivationError(
+            "worn.skill_bonus skill must be a lowercase skill id"
+        )
+    if skill_ids is not None and skill not in skill_ids:
+        raise ItemActivationError(f"unknown skill: {skill!r}")
+    value = row.get("value")
+    if (
+        isinstance(value, bool) or not isinstance(value, int)
+        or not MIN_SKILL_BONUS <= value <= MAX_SKILL_BONUS
+    ):
+        raise ItemActivationError(
+            "worn.skill_bonus value must be an integer between 1 and 10"
+        )
+    return skill
+
+
+def validate_darkvision_row(row: Mapping[str, Any]) -> int:
+    """Load-boundary check for ``worn.darkvision``; returns ``range_ft``."""
+
+    feet = row.get("range_ft")
+    if (
+        isinstance(feet, bool) or not isinstance(feet, int)
+        or not MIN_WORN_DARKVISION_FT <= feet <= MAX_WORN_DARKVISION_FT
+    ):
+        raise ItemActivationError(
+            "worn.darkvision range_ft must be an integer between 1 and 600"
+        )
+    return feet
 
 
 def advantage_skill_id(scope: str) -> str:
@@ -538,6 +638,8 @@ def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
     save_bonus = 0
     ability_check_bonus = 0
     ignore_cover: dict[str, str] = {}
+    skill_bonus: dict[str, int] = {}
+    darkvision: list[dict[str, Any]] = []
     for ref in equipment:
         item = bundle.get("item", ref.removeprefix("item:"))
         if not isinstance(item, Mapping):
@@ -656,6 +758,18 @@ def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
                 scope = row.get("scope")
                 if is_disadvantage_scope(scope):
                     disadvantage.setdefault(str(scope), ref)
+            elif mode == "skill_bonus":
+                try:
+                    skill_key = validate_skill_bonus_row(row)
+                except ItemActivationError:
+                    continue
+                skill_bonus[skill_key] = skill_bonus.get(skill_key, 0) + int(value)
+            elif mode == "darkvision":
+                try:
+                    feet = validate_darkvision_row(row)
+                except ItemActivationError:
+                    continue
+                darkvision.append({"range_ft": feet, "source": ref})
             elif mode == "weapon_proficiency":
                 declared = row.get("weapons")
                 if not isinstance(declared, list):
@@ -717,6 +831,8 @@ def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
         ability_check_bonus=ability_check_bonus,
         ignore_cover=ignore_cover,
         disadvantage=disadvantage,
+        skill_bonus=skill_bonus,
+        darkvision=darkvision,
     )
 
 
@@ -771,12 +887,37 @@ def worn_save_bonus(actor: Mapping[str, Any] | None) -> int:
     return int(bonus) if isinstance(bonus, int) and not isinstance(bonus, bool) else 0
 
 
-def worn_ability_check_bonus(actor: Mapping[str, Any] | None) -> int:
-    """The flat bonus worn items add to ability and skill checks (0 if none)."""
+def worn_ability_check_bonus(
+    actor: Mapping[str, Any] | None, *, skill: str = "",
+) -> int:
+    """The bonus worn items add to a check: flat, plus ``skill`` rows if scoped.
+
+    Omitting ``skill`` preserves the IT-27a answer byte-for-byte (ability checks,
+    Dispel checks and Stone of Good Luck callers only see ``ability_check_bonus``).
+    """
 
     worn = actor.get("worn") if isinstance(actor, Mapping) else None
     bonus = worn.get("ability_check_bonus") if isinstance(worn, Mapping) else None
-    return int(bonus) if isinstance(bonus, int) and not isinstance(bonus, bool) else 0
+    total = int(bonus) if isinstance(bonus, int) and not isinstance(bonus, bool) else 0
+    if isinstance(skill, str) and skill and isinstance(worn, Mapping):
+        scoped = worn.get("skill_bonus")
+        if isinstance(scoped, Mapping):
+            extra = scoped.get(skill)
+            if isinstance(extra, int) and not isinstance(extra, bool):
+                total += extra
+    return total
+
+
+def worn_save_advantage_sources(
+    worn: Mapping[str, Any] | None, purpose: Any,
+) -> list[dict[str, str]]:
+    """Worn advantage rows matching the condition(s) this save avoids or ends."""
+
+    scopes = [
+        f"{ADVANTAGE_SAVE_CONDITION_PREFIX}{code}"
+        for code in sorted(save_purpose_conditions(purpose))
+    ]
+    return worn_advantage_sources(worn, *scopes) if scopes else []
 
 
 def worn_ignored_cover_source(worn: Mapping[str, Any] | None, scope: str) -> str:
@@ -1072,7 +1213,67 @@ def apply_worn_projection(
         ability_caps=bundle_condition_caps(bundle, view.get("conditions")),
     )
     view.update(spell_numbers(character, view["worn"]))
-    return apply_worn_speed_grants(view)
+    apply_worn_speed_grants(view)
+    return apply_worn_darkvision_senses(view)
+
+
+def apply_worn_darkvision_senses(view: dict[str, Any]) -> dict[str, Any]:
+    """Fold the strongest worn ``darkvision`` grant into ``view["senses"]``.
+
+    Baseline darkvision rows (species / feature / stat block) stay untouched for
+    provenance; ``sense_map`` takes ``max``, so appending ``base + grant`` yields
+    the summed range.  Rows emitted by an earlier pass are stripped first via
+    ``WORN_DARKVISION_BASE_KEY``, keeping re-application and shape refreshes
+    idempotent and dropping the grant cleanly when the item leaves equipment.
+    """
+
+    worn = view.get("worn")
+    raw_rows = worn.get("darkvision") if isinstance(worn, Mapping) else None
+    best: tuple[int, str] | None = None
+    if isinstance(raw_rows, list):
+        for row in raw_rows:
+            if not isinstance(row, Mapping):
+                continue
+            feet = row.get("range_ft")
+            source = row.get("source")
+            if (
+                isinstance(feet, int) and not isinstance(feet, bool)
+                and MIN_WORN_DARKVISION_FT <= feet <= MAX_WORN_DARKVISION_FT
+                and isinstance(source, str) and source
+                and (best is None or feet > best[0])
+            ):
+                best = (feet, source)
+    previous = view.get(WORN_DARKVISION_BASE_KEY)
+    if best is None and previous is None:
+        return view
+    prev_sources = (
+        {s for s in previous if isinstance(s, str)}
+        if isinstance(previous, list) else set()
+    )
+    base_rows = [
+        dict(row) for row in (view.get("senses") or [])
+        if isinstance(row, Mapping)
+        and not (
+            row.get("code") == "darkvision"
+            and row.get("source") in prev_sources
+        )
+    ]
+    if best is None:
+        view["senses"] = base_rows
+        view.pop(WORN_DARKVISION_BASE_KEY, None)
+        return view
+    base_ft = 0
+    for row in base_rows:
+        if row.get("code") == "darkvision":
+            val = row.get("range_ft")
+            if isinstance(val, (int, float)) and not isinstance(val, bool):
+                base_ft = max(base_ft, int(val))
+    base_rows.append({
+        "code": "darkvision", "range_ft": base_ft + best[0], "source": best[1],
+    })
+    view["senses"] = base_rows
+    view[WORN_DARKVISION_BASE_KEY] = [best[1]]
+    return view
 
 
 def worn_projection_fields(
@@ -1103,7 +1304,8 @@ def refresh_worn_after_shape(
     """
     view["worn"] = worn_effects(view, bundle).as_payload()
     view.update(spell_numbers(character, view["worn"]))
-    return apply_worn_speed_grants(view)
+    apply_worn_speed_grants(view)
+    return apply_worn_darkvision_senses(view)
 
 
 def spell_numbers_of(character: Mapping[str, Any], bundle: Any) -> dict[str, int]:

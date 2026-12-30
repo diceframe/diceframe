@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "gloves_of_thievery"
+  },
+  "fields": {
+    "name": "Gloves of Thievery",
+    "description": "Gloves of Thievery: while wearing these gloves, you gain a +5 bonus to Dexterity (Sleight of Hand) checks."
+  }
+}

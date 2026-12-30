@@ -124,6 +124,7 @@ def _empty() -> dict[str, Any]:
         "weapon_attack_bonus": {}, "weapon_damage_bonus": {},
         "weapon_proficiency": {},
         "ability_check_bonus": 0, "ignore_cover": {}, "disadvantage": {},
+        "skill_bonus": {}, "darkvision": [],
         "speed_grants": [], "difficult_terrain_immune": False,
         "speed_reduction_immune": False, "weapon_riders": {},
     }
@@ -796,6 +797,7 @@ def test_all_three_carriers_work_side_by_side(runtime) -> None:
         "weapon_attack_bonus": {}, "weapon_damage_bonus": {},
         "weapon_proficiency": {},
         "ability_check_bonus": 0, "ignore_cover": {}, "disadvantage": {},
+        "skill_bonus": {}, "darkvision": [],
         "speed_grants": [], "difficult_terrain_immune": False,
         "speed_reduction_immune": False, "weapon_riders": {},
     }

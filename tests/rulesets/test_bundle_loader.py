@@ -271,7 +271,8 @@ def test_builtin_dnd2024_inventory_and_locale_presentation_are_complete() -> Non
         # + IT-16 的 1 件武器作用域加值/熟练物品（射手护腕）
         # + IT-19 的 54 件 D 类 reference 魔法物品
         # + IT-26 的 1 件状态附伤魔法武器（flame_tongue）
-        "item": 368,
+        # IT-31 adds gloves_of_thievery and goggles_of_night.
+        "item": 370,
         "tool": 32,
         "quick_character_preset": 6,
     }

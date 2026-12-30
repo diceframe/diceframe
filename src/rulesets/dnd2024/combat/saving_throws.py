@@ -13,7 +13,7 @@ from src.rulesets.dnd2024.character.species_rules import SpeciesTraitResolver
 from ..features.resources import long_effect_active
 from ..items.worn import (
     worn_ability_check_bonus, worn_advantage_sources, worn_disadvantage_sources,
-    worn_save_bonus,
+    worn_save_advantage_sources, worn_save_bonus,
 )
 from .effect_items import (
     ORDER_APPLICATION,
@@ -192,6 +192,8 @@ class CombatSavingThrowsMixin:
             # IT-12：穿戴物品的"对法术豁免有优势"（法术抗性披风）。读投影，
             # 同调与形态过滤已由它完成；来源带物品 ref，事件里可溯源。
             sources.extend(worn_advantage_sources(actor.get("worn"), "spell_save"))
+        # IT-31：按本次豁免要避免/结束的条件码匹配穿戴优势（健康护身符对中毒）。
+        sources.extend(worn_save_advantage_sources(actor.get("worn"), purpose))
         # S2：物种静态豁免优势（侏儒狡黠按属性；妖精血统/勇气/矮人体魄按
         # 豁免目的）。追加在既有来源之后，无物种行时事件形状一字不变。
         if actor.get("kind") in {"player", "companion"}:
@@ -696,7 +698,7 @@ class CombatSavingThrowsMixin:
             "ability_check", rng,
         )
         penalty = sum(row["roll"] for row in penalty_rolls)
-        item_bonus = worn_ability_check_bonus(actor)
+        item_bonus = worn_ability_check_bonus(actor, skill=skill)
         total = effective + bonus + item_bonus - penalty
         total, revive_penalty = penalized_total(actor, total)
         success = total >= dc

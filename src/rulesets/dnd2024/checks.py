@@ -75,8 +75,10 @@ def _source_result(advantage: list[str], disadvantage: list[str]) -> dict[str, A
     }
 
 
-def _worn_check_bonus(canonical: Mapping[str, Any], bundle: Any) -> int:
-    """Flat ability-check bonus from canonical worn gear (0 when no bundle)."""
+def _worn_check_bonus(
+    canonical: Mapping[str, Any], bundle: Any, *, skill: str = "",
+) -> int:
+    """Worn check bonus from canonical gear: flat, plus ``skill`` rows (0 if none)."""
 
     if bundle is None:
         return 0
@@ -98,7 +100,9 @@ def _worn_check_bonus(canonical: Mapping[str, Any], bundle: Any) -> int:
             return 0
         inactive = set(inactive_refs_for(state, item_refs))
         item_refs = [ref for ref in item_refs if str(ref) not in inactive]
-    return int(character_worn_effects(canonical, item_refs, bundle).ability_check_bonus)
+    effects = character_worn_effects(canonical, item_refs, bundle)
+    extra = effects.skill_bonus.get(skill, 0) if skill else 0
+    return int(effects.ability_check_bonus) + int(extra)
 
 
 def settle_ability_check(
@@ -122,7 +126,7 @@ def settle_ability_check(
     skill = str(check.get("skill") or "")
     ability = str(check.get("ability") or "")
     modifier = check_modifier(canonical, check)
-    ability_check_bonus = _worn_check_bonus(canonical, bundle)
+    ability_check_bonus = _worn_check_bonus(canonical, bundle, skill=skill)
     dc = int(check["dc"])
     advantage = _labels(check.get("advantage_sources"), "advantage_sources")
     disadvantage = _labels(check.get("disadvantage_sources"), "disadvantage_sources")

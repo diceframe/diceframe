@@ -44,7 +44,7 @@ I0B_IDS = (
     "helm_of_comprehending_languages", "helm_of_teleportation", "holy_avenger",
     "luck_blade", "mace_of_smiting", "medallion_of_thoughts",
     "nine_lives_stealer", "oil_of_etherealness", "oil_of_slipperiness",
-    "periapt_of_health", "plate_armor_of_etherealness",
+    "plate_armor_of_etherealness",
     "potion_of_animal_friendship", "potion_of_clairvoyance",
     "potion_of_diminution", "potion_of_gaseous_form", "potion_of_growth",
     "potion_of_mind_reading", "quarterstaff_of_the_acrobat",
@@ -162,7 +162,6 @@ _CITATIONS = {
     "nine_lives_stealer": ("dmg-2024:treasure:nine-lives-stealer", "srd-5.2.1:p233:magic-item:130"),
     "oil_of_etherealness": ("dmg-2024:treasure:oil-of-etherealness", "srd-5.2.1:p233:magic-item:132"),
     "oil_of_slipperiness": ("dmg-2024:treasure:oil-of-slipperiness", "srd-5.2.1:p233:magic-item:134"),
-    "periapt_of_health": ("dmg-2024:treasure:periapt-of-health", "srd-5.2.1:p234:magic-item:136"),
     "plate_armor_of_etherealness": ("dmg-2024:treasure:plate-armor-of-etherealness", "srd-5.2.1:p234:magic-item:142"),
     "potion_of_animal_friendship": ("dmg-2024:treasure:potion-of-animal-friendship", "srd-5.2.1:p235:magic-item:144"),
     "potion_of_clairvoyance": ("dmg-2024:treasure:potion-of-clairvoyance", "srd-5.2.1:p235:magic-item:145"),
@@ -255,8 +254,8 @@ def test_every_i0b_item_is_packaged_guided_and_localized(runtime) -> None:
     # IT-20 起 dragon_slayer / giant_slayer 已转 deterministic，IT-22 起
     # potion_of_speed 已转 deterministic，IT-25 起 dagger_of_venom 已转
     # deterministic，IT-27a 起 plus_2/plus_3、stone_of_good_luck、elven_chain
-    # 已转 deterministic，余 89 件仍 guided。
-    assert len(I0B_IDS) == 89
+    # 已转 deterministic，IT-31 起 periapt_of_health 转 det，余 88 件仍 guided。
+    assert len(I0B_IDS) == 88
     en = runtime.load_bundle("en")
     zh = runtime.load_bundle("zh-CN")
     validate_item_declarations(en)
@@ -267,8 +266,8 @@ def test_every_i0b_item_is_packaged_guided_and_localized(runtime) -> None:
     ]
     # 4 golden items + the 93 remaining landed here + ring_of_free_action (IT-17)
     # + IT-21 的 belt_of_dwarvenkind / dwarven_thrower（2 件 guided）
-    # + 其余 IT 线 guided 件（IT-27a 又转 5 件），合计 97。
-    assert len(guided) == 96
+    # + 其余 IT 线 guided 件（IT-27a 转 5 件、IT-30/31 又转 2 件），合计 95。
+    assert len(guided) == 95
     assert set(I0B_IDS) <= set(guided)
     for item_id in I0B_IDS:
         item = en.get("item", item_id)

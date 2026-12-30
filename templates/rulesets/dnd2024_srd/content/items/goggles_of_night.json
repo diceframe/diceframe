@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "goggles_of_night",
+  "source_ref": "dmg-2024:treasure:goggles-of-night",
+  "srd_scope": "srd-5.2.1:p224:magic-item:91",
+  "automation_level": "deterministic",
+  "item_type": "wondrous",
+  "rarity": "uncommon",
+  "requires_attunement": false,
+  "worn": [
+    {
+      "mode": "darkvision",
+      "range_ft": 60
+    }
+  ]
+}

@@ -554,11 +554,11 @@ def test_bundles_validate_and_counts_after_it25(runtime, bundle) -> None:
         if str(item.get("source_ref") or "").startswith(("dmg-2024:", "phb-2024:"))
     ]
 
-    assert len(items) == 368
-    assert len(magic) == 253
-    assert len(scoped) == 253
-    assert tiers == {"deterministic": 168, "guided": 96, "reference": 104}
-    assert len(I0B_IDS) == 89
+    assert len(items) == 370
+    assert len(magic) == 255
+    assert len(scoped) == 255
+    assert tiers == {"deterministic": 171, "guided": 95, "reference": 104}
+    assert len(I0B_IDS) == 88
     assert DAGGER_ID not in I0B_IDS
 
 
