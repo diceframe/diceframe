@@ -327,6 +327,8 @@ def _assert_no_symlink_components(root: Path, parts: tuple[str, ...]) -> None:
 
 
 def write_package_files(root: Path, manifest: Mapping[str, Any], files: Mapping[str, bytes]) -> None:
+    if root.is_symlink():
+        raise ValueError(f"refusing symlink package root: {root}")
     if root.exists() and any(root.iterdir()):
         raise FileExistsError(f"staging directory is not empty: {root}")
     root.mkdir(parents=True, exist_ok=True)
