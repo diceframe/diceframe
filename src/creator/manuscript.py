@@ -98,7 +98,8 @@ def compile_project(files: Mapping[str, str], *, locale: str = 'zh-CN') -> Compi
 
     locale = _normalize_locale(locale)
     plugin = _plugin_metadata(files)
-    source_ref = f"plugin:{plugin['id']}" if plugin.get('id') else 'creator:manuscript'
+    plugin_id = str(plugin.get('id') or '').strip()
+    source_ref = f"plugin:{plugin_id}" if plugin_id else 'creator:manuscript'
     version = str(plugin.get('version') or '1.0.0')
 
     compiled: dict[str, str] = {}
@@ -126,7 +127,9 @@ def compile_project(files: Mapping[str, str], *, locale: str = 'zh-CN') -> Compi
         except ValueError as exc:
             errors.append(f'{path}: {exc}')
             continue
-        compiled_files = _retarget(parsed['files'], directory, source_ref, version, locale)
+        compiled_files = _retarget(
+            parsed['files'], directory, source_ref, version, locale, plugin_id=plugin_id,
+        )
         for relative, payload in compiled_files.items():
             compiled[f'{ADVENTURE_ROOT}{directory}/{relative}'] = payload
         directories[path] = directory
@@ -289,13 +292,16 @@ def adventure_structure(result: CompileResult) -> list[dict]:
 
 
 def _retarget(files: Mapping[str, dict], directory: str, source_ref: str,
-              version: str, locale: str) -> dict[str, str]:
+              version: str, locale: str, *, plugin_id: str = '') -> dict[str, str]:
     """Point one parsed adventure at this package's identity and locale."""
     graph = dict(files['adventure.json'])
     graph['id'] = directory
     graph['source_ref'] = source_ref
     manifest = dict(files['manifest.json'])
-    manifest['adventure_id'] = f'plugin:{directory}'
+    plugin_slug = _SLUG_STRIP_RE.sub('-', str(plugin_id or '').strip().lower()).strip('.-_')
+    manifest['adventure_id'] = (
+        f'plugin:{plugin_slug}:{directory}' if plugin_slug else f'plugin:{directory}'
+    )
     manifest['version'] = version
     manifest['default_locale'] = locale
     manifest['supported_locales'] = [locale]

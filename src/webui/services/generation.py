@@ -15,6 +15,7 @@ from src.generation import creator, rule_drafter
 from src.llm.openai_responses import OpenAIResponsesTransport, responses_url
 from src.llm.openai_transport import OpenAIChatTransport
 from src.rules.capabilities import is_valid_rule_id
+from src.rules.capabilities import validate_rule_draft
 from src.rules.rule_system import RuleSystem
 from src.webui.config_update import connection_test_timeout
 from src.localization.messages import t
@@ -364,12 +365,24 @@ async def generate_rule(
         data["rule_id"] = rule_id
         data["custom"] = True
         data["source_rule_id"] = source_rule_id
+        valid, validation_errors, _warnings = validate_rule_draft(data)
+        if not valid:
+            return {
+                "ok": False,
+                "error": "; ".join(validation_errors),
+                "error_code": "rule_draft_validation_failed",
+                "validation_errors": validation_errors,
+            }
         dependencies.rules_dir.mkdir(parents=True, exist_ok=True)
         target = RuleSystem.path_for(dependencies.rules_dir, rule_id)
         tmp = target.with_suffix(".json.tmp")
         tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-        # 读取一次确保 JSON 与规则系统兼容；不兼容则不落正式文件。
-        RuleSystem.load(tmp)
+        try:
+            # 读取一次确保 JSON 与规则系统兼容；不兼容则不落正式文件。
+            RuleSystem.load(tmp)
+        except Exception:
+            tmp.unlink(missing_ok=True)
+            raise
         tmp.replace(target)
         return {
             "ok": True,

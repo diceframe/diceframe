@@ -95,7 +95,10 @@ def _normalize_candidate_rule(
     preserve_rule_id: str = "",
 ) -> dict[str, Any]:
     data = copy.deepcopy(candidate)
-    _materialize_generated_fields(data, language)
+    # In multi-turn drafting, the turn's base fields are the authoritative text
+    # for the active target language; overwrite stale *_<locale> shadow copies
+    # inherited from the previous turn so localized_field reads the latest edit.
+    _materialize_generated_fields(data, language, overwrite=True)
 
     # Align legacy system_prompt -> gm_prompt_appendix without dropping content.
     sys_prompt = str(data.pop("system_prompt", "") or "").strip()
