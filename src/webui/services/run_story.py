@@ -11,11 +11,12 @@ from typing import Any, Awaitable, Callable
 
 from src.engine.game_state import GameState
 from src.engine import module_hooks
-from src.engine.modules import run_story, run_finale, skill_growth, session_stats
+from src.engine.modules import content_pack_lock, run_story, run_finale, skill_growth, session_stats
 from src.engine.participant_view import Viewer
 from src.engine.staged_transaction import StagedGameTransaction, fork_domain_state
 from src.localization.messages import t
 from src.webui.errors import error_payload
+from src.webui.run_write_admission import read_only_payload
 
 logger = logging.getLogger('trpg')
 
@@ -87,12 +88,14 @@ class RunStoryService:
         administrative = action in {'prepare', 'cancel', 'materials', 'commit'}
         async with instance.authoritative_write(administrative=administrative) as entered, instance._lock:
             if not entered or self.deps.get_instance(key) is not instance:
-                return {'ok': False, 'error_code': 'RUN_READ_ONLY'}
+                return read_only_payload(instance) if self.deps.get_instance(key) is instance else {'ok': False, 'error_code': 'RUN_READ_ONLY'}
             if instance.state == GameState.ENDED:
                 archive = run_finale.view(instance)['archive']
                 if action == 'commit' and archive and archive['id'] == body.get('job_id'):
                     return self.get(key, viewer)
                 return {'ok': False, 'error_code': 'RUN_ENDED'}
+            if action in {'prepare', 'materials', 'commit'} and content_pack_lock.evaluate(instance)['locked']:
+                return read_only_payload(instance)
             if instance.round_processing_in_flight() or instance._process_lock.locked():
                 return {'ok': False, 'error_code': 'ROUND_PROCESSING'}
             try:
@@ -268,7 +271,7 @@ class RunStoryService:
 
         await emit({'stage': 'snapshot', 'completed': 0, 'total': 1})
         if kind == 'plan':
-            if instance.adventure_binding or not run_finale.writable(snapshot):
+            if instance.adventure_binding or not snapshot.run_writable():
                 raise ValueError('only a writable free game can create a plan')
             instructions = body.get('instructions', '')
             if not isinstance(instructions, str) or len(instructions) > 2000:
@@ -290,6 +293,8 @@ class RunStoryService:
             result = {'plan': draft, 'source': 'ai_original', 'run_id': snapshot.run_id,
                       'revision': run_story.snapshot(snapshot)['revision']}
         else:
+            if content_pack_lock.evaluate(snapshot)['locked']:
+                raise ValueError('the run is read-only because content packs changed')
             _, job = run_finale.require_job(snapshot, body.get('job_id'))
             chunks: list[str] = []; current = ''
             for entry in job['source']:
@@ -333,6 +338,8 @@ class RunStoryService:
             if not entered or self.deps.get_instance(key) is not instance or run_finale.fingerprint(instance) != expected:
                 raise ValueError('the source run changed during generation; generated draft was not applied')
             if kind == 'finale':
+                if content_pack_lock.evaluate(instance)['locked']:
+                    raise ValueError('the run is read-only because content packs changed')
                 run_finale.require_job(instance, body.get('job_id'))
             elif not instance.run_writable():
                 raise ValueError('the run became read-only during generation; draft was not applied')

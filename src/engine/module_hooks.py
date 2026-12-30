@@ -12,7 +12,8 @@ This registry must not import GameInstance or any concrete module.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 import hashlib
 import json
 from typing import Any
@@ -61,6 +62,9 @@ NPC_ADMISSION = "npc.admission"
 # False freezes ordinary run writers; finalization service uses its explicit
 # administrative gate for preparing/cancelling/committing the freeze itself.
 AUTHORITATIVE_WRITE_ALLOWED = "authority.write.allowed"
+# Before persistence serializes an authoritative non-administrative save:
+# handler(instance) -> None. Raise to fail closed before writing state.json.
+SAVE_BEFORE_PERSIST = "persistence.save.before"
 # Rule-declared development records from server-settled checks, not LLM tags.
 SETTLED_SKILL_USE = "checks.skill_use.settled"
 # Before a write that may mark or forget a seat: handler(instance) -> None.
@@ -159,6 +163,7 @@ HOOK_POINTS = frozenset({
     GM_WORKSPACE_REVISIONS,
     NPC_ADMISSION,
     AUTHORITATIVE_WRITE_ALLOWED,
+    SAVE_BEFORE_PERSIST,
     SETTLED_SKILL_USE,
     ROUND_RESET, ROUND_PROCESSING_BEGIN, INSTANCE_RESET_PREFLIGHT, INSTANCE_RESET_BEGIN, INSTANCE_RESET,
     INSTANCE_NEW_RUN_PREFLIGHT, INSTANCE_NEW_RUN,
@@ -289,6 +294,33 @@ def neutral_combat_view() -> dict[str, Any]:
         "initiative_order": [],
         "initiative_current": 0,
     }
+
+
+_AUTHORITY_WRITE_DEPTHS: dict[int, list[int]] = {}
+
+
+def non_admin_write_depth(instance: Any) -> int:
+    counts = _AUTHORITY_WRITE_DEPTHS.get(id(instance))
+    return counts[0] if counts else 0
+
+
+def admin_write_depth(instance: Any) -> int:
+    counts = _AUTHORITY_WRITE_DEPTHS.get(id(instance))
+    return counts[1] if counts else 0
+
+
+@contextmanager
+def write_scope(instance: Any, *, administrative: bool = False) -> Iterator[None]:
+    key = id(instance)
+    counts = _AUTHORITY_WRITE_DEPTHS.setdefault(key, [0, 0])
+    idx = 1 if administrative else 0
+    counts[idx] += 1
+    try:
+        yield
+    finally:
+        counts[idx] = max(0, counts[idx] - 1)
+        if counts[0] == 0 and counts[1] == 0:
+            _AUTHORITY_WRITE_DEPTHS.pop(key, None)
 
 
 def combat_view(instance: Any) -> dict[str, Any]:

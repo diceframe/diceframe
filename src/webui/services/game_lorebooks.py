@@ -8,6 +8,7 @@ from __future__ import annotations
 from src.engine.modules import progression_state
 
 import asyncio
+from contextlib import AsyncExitStack
 import hashlib
 import inspect
 import json
@@ -22,6 +23,7 @@ from src.engine.modules import content_binding
 from src.lorebook.resolver import BookRef, resolve_active_books
 from src.localization.messages import t
 from src.webui.errors import error_payload
+from src.webui.run_write_admission import read_only_payload
 from src.webui.services._common import is_game_gm
 
 _NS = "webui.services.game_lorebooks"
@@ -447,8 +449,13 @@ class GameLorebookService:
         owner_authenticated: bool = False,
         expected_guard: str | None = None,
     ) -> dict[str, Any]:
-        async with self._lock_for(str(game_key)):
+        async with self._lock_for(str(game_key)), AsyncExitStack() as stack:
             instance = self._game(game_key, owner, owner_authenticated=owner_authenticated)
+            gate = getattr(instance, "authoritative_write", None)
+            if callable(gate):
+                entered = await stack.enter_async_context(gate())
+                if not entered:
+                    return {**read_only_payload(instance), "game_key": game_key}
             self._ensure_editable_phase(instance)
             if expected_guard is not None:
                 current_guard = self.guard(

@@ -35,7 +35,9 @@ async def api_manual_roll_create(request):
     out = await api.create_manual_roll_request(game_key, viewer.uid, await request.json(), is_gm=viewer.is_gm)
     if out.get("ok"):
         await _broadcast_change(request, game_key)
-    return web.json_response(out, status=200 if out.get("ok") else 400)
+        return web.json_response(out, status=200)
+    status = 409 if out.get("error_code") in {"RUN_READ_ONLY", "RUN_ENDED"} else 400
+    return web.json_response(out, status=status)
 
 
 async def api_manual_roll_resolve(request):
@@ -51,7 +53,9 @@ async def api_manual_roll_resolve(request):
     out = await api.resolve_manual_roll_request(game_key, uid, request.match_info["request_id"], body, is_gm=is_gm)
     if out.get("ok"):
         await _broadcast_change(request, game_key)
-    return web.json_response(out, status=200 if out.get("ok") else 403)
+        return web.json_response(out, status=200)
+    status = 409 if out.get("error_code") in {"RUN_READ_ONLY", "RUN_ENDED"} else 403
+    return web.json_response(out, status=status)
 
 
 async def api_manual_roll_cancel(request):
@@ -64,7 +68,9 @@ async def api_manual_roll_cancel(request):
     out = await api.cancel_manual_roll_request(game_key, viewer.uid, request.match_info["request_id"], await request.json(), is_gm=viewer.is_gm)
     if out.get("ok"):
         await _broadcast_change(request, game_key)
-    return web.json_response(out, status=200 if out.get("ok") else 400)
+        return web.json_response(out, status=200)
+    status = 409 if out.get("error_code") in {"RUN_READ_ONLY", "RUN_ENDED"} else 400
+    return web.json_response(out, status=status)
 
 
 async def api_manual_roll_quick(request):
@@ -84,5 +90,8 @@ async def api_manual_roll_quick(request):
     if out.get("ok"):
         await _broadcast_change(request, game_key)
         return web.json_response(out, status=200)
-    status = 403 if out.get("error_code") == "manual_rolls_not_allowed_to_roll" else 400
+    if out.get("error_code") in {"RUN_READ_ONLY", "RUN_ENDED"}:
+        status = 409
+    else:
+        status = 403 if out.get("error_code") == "manual_rolls_not_allowed_to_roll" else 400
     return web.json_response(out, status=status)
