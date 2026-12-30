@@ -365,6 +365,13 @@ class MirrorManager:
             attempts=len(mirrors) * per_mirror_attempts,
         )
 
+    @staticmethod
+    async def fetch_store_bytes(url: str, *, max_bytes: int, archive: bool = False) -> bytes:
+        """Private subscriptions must never be sent to the public mirror pool."""
+        from .store_downloads import fetch_store_bytes
+
+        return await fetch_store_bytes(url, max_bytes=max_bytes, archive=archive)
+
     async def download_bytes(
         self,
         url: str,

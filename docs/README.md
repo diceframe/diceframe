@@ -7,6 +7,7 @@ Start here when developing or using DiceFrame. The source in the checked-out rev
 - Architecture: [English](ARCHITECTURE_EN.md) · [简体中文](ARCHITECTURE_CN.md)
 - [Engineering rules](ENGINEERING_RULES.md): ownership, authority, data, extensions and contract testing
 - [Accepted architecture decisions](adr/README.md): why durable boundaries were chosen
+- [Community store catalog v1](plugins/COMMUNITY_STORE_V1.md) covers static package distribution and source identity.
 - Content: [Adventure bundle](adventures/ADVENTURE_BUNDLE_EN.md), [lorebook adapter](LOREBOOK_ADAPTER_GUIDE.md), [content synchronization](content-sync/CONTRACT.md)
 - Ruleset runtime: [contract ledger (v0 draft)](rulesets/CONTRACT_LEDGER.md) · [remote event bridge](RULESET_REMOTE_EVENT_BRIDGE.md)
 - Plugin development: [Extending (EN)](plugins/EXTENDING_EN.md) · [扩展指南 (简体中文)](plugins/EXTENDING_CN.md) · [Mechanics ABI (EN)](plugins/MECHANICS_ABI_EN.md) · [机制沙箱 ABI (简体中文)](plugins/MECHANICS_ABI_CN.md) · [Views contract (EN)](plugins/VIEWS_CONTRACT_EN.md) · [声明式视图契约 (简体中文)](plugins/VIEWS_CONTRACT_CN.md)
@@ -16,6 +17,7 @@ Start here when developing or using DiceFrame. The source in the checked-out rev
 | Topic | English | 简体中文 |
 | --- | --- | --- |
 | Installation and privacy | [Install](en/install.md) | [安装](zh/install.md) |
+| Community stores | [Publish and subscribe](https://github.com/diceframe/diceframe-content/blob/main/docs/en/community-store.md) | [开店与订阅](https://github.com/diceframe/diceframe-content/blob/main/docs/zh/community-store.md) |
 | Plugins and chat adapters | [Plugins](en/plugins.md) | [插件与群聊](zh/plugins.md) |
 | AI and interface settings | [Guide](en/ai-settings.md) | [指南](zh/ai-settings.md) |
 | Content and play, including DF Agent | [Guide](en/content-and-play.md) | [指南](zh/content-and-play.md) |
@@ -94,10 +96,6 @@ When changing navigation, labels, defaults or an operation's prerequisites:
 3. Check relative links and any affected screenshots. Capture screenshots only with demonstration data, without credentials, private saves or personal information.
 4. Base current instructions on merged implementation. Mark planned behavior as a proposal; coordinate related documentation PRs without presenting an unmerged feature as available. Before merging a docs-only follow-up, recheck the target branch's UI for changes.
 
-## Internal notes and history
+## Maintainer notes
 
-[Internal maintainer notes](internal/README.md) are quarantined from the distributed repository: only the boundary README is tracked, while construction plans, master plans and dated design drafts remain in maintainer checkouts and private channels. They describe local, possibly unreleased work: branch names, PR sequencing and unfinished boundaries there are internal coordination details, not product commitments. Do not link internal documents from user-facing guides, the website or the public documentation repository, and do not present an unmerged feature they describe as available.
-
-[Archived plans and handoffs](archive/README.md) preserve historical decisions and unfinished inventories. Their branch names, PR ordering and test counts are historical. Temporary review reports, local paths, approval drafts and execution logs belong outside the published documentation; report their outcomes in the working conversation.
-
-When a change lands, update its user guide and affected contract. Keep a durable decision in an ADR, keep a proposal explicitly marked as a proposal, and archive superseded execution plans. Do not maintain a second manual catalog of test names or copy session transcripts into `docs/`.
+Keep work plans, handoffs, review drafts and local verification logs in the ignored maintainer workspace or a private channel. Use public ADRs for durable decisions. Historical notes are not product contracts. Keep the handbook, website and assistant index focused on supported workflows.

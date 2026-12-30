@@ -1,0 +1,204 @@
+"""Serve one content store behind a same-origin HTTPS reverse proxy."""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import time
+from pathlib import Path
+
+from aiohttp import web
+
+from src.localization.messages import t
+from src.plugin_host.manifest_validation import valid_plugin_id
+from src.plugin_host.store_activity import ActivityError, StoreActivity
+from src.plugin_host.store_catalog import MAX_STORE_BYTES, STORE_FEATURES, parse_store
+from src.webui.request_language import request_language_middleware
+
+_PREFIX = "/api/v1"
+_TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
+_PAIR_CODE = re.compile(r"[A-Za-z0-9_-]{24}")
+_PRIVATE = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+
+
+class PublishedStore:
+    def __init__(self, directory, database, features, privacy_file):
+        self.directory = directory.resolve(strict=True)
+        if database.resolve().is_relative_to(self.directory):
+            raise ValueError("Keep the store database outside the publication directory")
+        self.features = tuple(feature for feature in STORE_FEATURES if feature in features)
+        if not self.features or set(features) - set(STORE_FEATURES):
+            raise ValueError("Select at least one supported interaction feature")
+        self.privacy_file = privacy_file
+        self.catalog()
+        self.activity = StoreActivity(database)
+        self.minute = -1
+        self.requests: dict[tuple[str, bool], int] = {}
+
+    def catalog(self):
+        with (self.directory / "store.json").open("rb") as source:
+            payload = source.read(MAX_STORE_BYTES + 1)
+        parsed = parse_store(payload)
+        raw = json.loads(payload)
+        raw["interactions"] = {"protocol": 1, "base_path": "api/v1/", "features": self.features,
+                               "privacy_path": "privacy"}
+        published = json.dumps(raw, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        if len(published) > MAX_STORE_BYTES:
+            raise ValueError("Interactive catalog exceeds the size limit")
+        return published, {entry["id"]: entry for entry in parsed["entries"] if entry["status"] == "active"}
+
+    async def index(self, request):
+        published, _ = self.catalog()
+        return web.Response(body=published, content_type="application/json",
+                            headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"})
+
+    async def privacy(self, request):
+        if self.privacy_file is None:
+            text = t("plugin_host.store_activity.privacy")
+        else:
+            with self.privacy_file.open("rb") as source:
+                text = source.read(64 * 1024 + 1).decode("utf-8")
+            if len(text.encode("utf-8")) > 64 * 1024:
+                raise web.HTTPServiceUnavailable()
+        return web.Response(text=text, content_type="text/plain", headers=_PRIVATE)
+
+    async def download(self, request):
+        _, packages = self.catalog()
+        relative = request.match_info["artifact"]
+        if not any(entry["artifact"]["path"] == relative for entry in packages.values()):
+            raise web.HTTPNotFound()
+        artifact = (self.directory / relative).resolve()
+        if not artifact.is_relative_to(self.directory) or not artifact.is_file():
+            raise web.HTTPNotFound()
+        return web.FileResponse(artifact, headers={
+            "Content-Type": "application/octet-stream", "X-Content-Type-Options": "nosniff",
+        })
+
+    def rate_limit(self, request):
+        # Bound memory and admission per process. Only use the observed peer, never forwarded headers.
+        minute = int(time.monotonic()) // 60
+        if self.minute != minute:
+            self.minute = minute
+            self.requests.clear()
+        registering = request.method == "POST" and request.path == _PREFIX + "/session"
+        key = (request.remote or "", registering)
+        count = self.requests.get(key, 0)
+        if count >= (30 if registering else 1200) or (key not in self.requests and len(self.requests) >= 2048):
+            raise ActivityError(429, "rate_limited")
+        self.requests[key] = count + 1
+
+    @staticmethod
+    def token(request, *, optional=False):
+        raw = request.headers.get("Authorization")
+        if raw is None and optional:
+            return None
+        scheme, _, token = (raw or "").partition(" ")
+        if scheme.lower() != "bearer" or not _TOKEN.fullmatch(token):
+            raise ActivityError(401, "unauthorized")
+        return token
+
+    @staticmethod
+    async def body(request):
+        if request.content_type != "application/json":
+            raise ActivityError(400, "bad_interaction")
+        try:
+            body = await request.json()
+        except (ValueError, RecursionError):
+            raise ActivityError(400, "bad_interaction") from None
+        if not isinstance(body, dict):
+            raise ActivityError(400, "bad_interaction")
+        return body
+
+    async def session(self, request):
+        if request.method == "DELETE":
+            return self.activity.disconnect(self.token(request))
+        body = await self.body(request)
+        pair_code = body.get("pair_code")
+        if pair_code is not None and (not isinstance(pair_code, str) or not _PAIR_CODE.fullmatch(pair_code)):
+            raise ActivityError(400, "bad_interaction")
+        return self.activity.connect(pair_code)
+
+    async def identity(self, request):
+        return self.activity.delete(self.token(request))
+
+    async def pair(self, request):
+        return self.activity.pair(self.token(request))
+
+    async def status(self, request):
+        _, packages = self.catalog()
+        return self.activity.status(self.token(request, optional=True), packages, self.features)
+
+    async def reaction(self, request):
+        package = request.match_info["package"]
+        reaction = request.match_info["reaction"]
+        feature = "likes" if reaction == "like" else "ratings"
+        token = self.token(request)
+        if feature not in self.features:
+            raise ActivityError(404, "interaction_unavailable")
+        _, packages = self.catalog()
+        if package not in packages:
+            raise ActivityError(404, "package_missing")
+        body = await self.body(request)
+        value = body.get("liked") if reaction == "like" else body.get("stars")
+        if (reaction == "like" and type(value) is not bool
+                or reaction == "rating" and ("stars" not in body or
+                                              (value is not None and (type(value) is not int or not 1 <= value <= 5)))):
+            raise ActivityError(400, "bad_interaction")
+        return self.activity.react(token, package, reaction, value, self.features)
+
+    async def favorites(self, request):
+        if "favorites" not in self.features:
+            raise ActivityError(404, "interaction_unavailable")
+        token = self.token(request)
+        if request.method == "GET":
+            return self.activity.favorites(token)
+        package = request.match_info["package"]
+        body = await self.body(request)
+        favorite, revision = body.get("favorite"), body.get("revision")
+        if (not valid_plugin_id(package) or len(package) > 128
+                or type(favorite) is not bool or type(revision) is not int or not 0 <= revision < 2**53):
+            raise ActivityError(400, "bad_interaction")
+        _, packages = self.catalog()
+        return self.activity.favorite(token, package, favorite, revision, packages)
+
+    def endpoint(self, handler):
+        async def handle(request):
+            try:
+                self.rate_limit(request)
+                result = await handler(request)
+            except ActivityError as exc:
+                headers = {**_PRIVATE, "Retry-After": "60"} if exc.status == 429 else _PRIVATE
+                return web.json_response({"error": exc.reason, **exc.details}, status=exc.status, headers=headers)
+            return web.json_response(result, headers=_PRIVATE)
+        return handle
+
+
+def create_store_app(directory: Path, database: Path, *, features=STORE_FEATURES, privacy_file=None):
+    store = PublishedStore(Path(directory), Path(database), features, privacy_file)
+    app = web.Application(client_max_size=4096, middlewares=[request_language_middleware])
+    app.router.add_get("/store.json", store.index)
+    app.router.add_get("/privacy", store.privacy)
+    app.router.add_get(_PREFIX + "/status", store.endpoint(store.status))
+    app.router.add_post(_PREFIX + "/session", store.endpoint(store.session))
+    app.router.add_delete(_PREFIX + "/session", store.endpoint(store.session))
+    app.router.add_delete(_PREFIX + "/identity", store.endpoint(store.identity))
+    app.router.add_post(_PREFIX + "/pair", store.endpoint(store.pair))
+    app.router.add_get(_PREFIX + "/favorites", store.endpoint(store.favorites))
+    app.router.add_put(_PREFIX + "/favorites/{package}", store.endpoint(store.favorites))
+    app.router.add_put(_PREFIX + "/packages/{package}/{reaction:like|rating}", store.endpoint(store.reaction))
+    app.router.add_get("/{artifact:.+\\.dfplugin}", store.download)
+    return app
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--directory", required=True, type=Path)
+    parser.add_argument("--database", required=True, type=Path)
+    parser.add_argument("--privacy-file", type=Path, help="Operator privacy notice in UTF-8 plain text")
+    parser.add_argument("--feature", action="append", choices=STORE_FEATURES)
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", default=8765, type=int)
+    args = parser.parse_args()
+    app = create_store_app(args.directory, args.database, features=args.feature or STORE_FEATURES,
+                           privacy_file=args.privacy_file)
+    web.run_app(app, host=args.host, port=args.port, access_log=None)

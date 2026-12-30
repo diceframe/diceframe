@@ -140,12 +140,12 @@
 
 ### 5.5 国际化与文案
 
-- 面向用户文案必须走 `vue-i18n` 五语词条 `src/i18n/locales/{zh-CN,en,ja,de,ru}.json`（功能 PR 提供 `zh-CN` 或 `en` 之一即可，运行时双向回退，发版前 `locales:check:strict` 强卡中英齐平）；禁止界面文案使用 `locale.startsWith('zh') ? ... : ...` 或内联中英三元。
+- 面向用户文案必须通过 `vue-i18n` 读取独立词典 `src/i18n/locales/`（功能 PR 提供 `zh-CN` 或 `en` 之一即可，运行时双向回退，发版前 `locales:check:strict` 强卡中英齐平）；禁止界面文案使用 `locale.startsWith('zh') ? ... : ...` 或内联中英三元。
 - **区分界面文案与内容语言解析**：
   - 界面文案：必须走 `t()`。
   - 内容字段解析：已新增共享函数 `resolveLocalizedField(field, locale)`（`src/lib/localizedField.ts`）：`zh*` locale 优先取 `zh` 再回退 `en`，其它 locale 优先取 `en` 再回退 `zh`，空字符串（含纯空白）视为缺失。`HonorsCampaignCarousel.vue` 的 `title_zh` / `title_en` 分支已迁移到该函数；其余仅提供中英的内容字段（如 `builderHelper`、`creatorTemplates`、`moduleAdders`、`ruleDisplay` 等）逐步迁移，不按界面文案门禁误伤。
 - 内容语言与界面语言分离；`usePlayChronicleMotion` 等过滤逻辑改用服务端事件类型/结构化字段，不依赖中文/英文字符串比较。
-- 英文错误兜底改 `t()`；五语 QA 逐步补齐 `ja` / `de` / `ru` 与英文相同的非专有名词条目。
+- 错误提示使用 `t()`。功能 PR 验证缺译时的回退。日德俄译文由社区维护，不作为功能合并或发版的前置条件。
 
 ---
 

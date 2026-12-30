@@ -528,7 +528,7 @@ async def module_marketplace(
             "installed": bool(item.get("installed")),
             "installed_version": installed_version,
             "update_available": bool(
-                installed_version and latest_version
+                not item.get("source_conflict") and installed_version and latest_version
                 # version_below(minimum, current)：已装版本是否**低于**市场最新版本。
                 and version_below(latest_version, installed_version)
             ),

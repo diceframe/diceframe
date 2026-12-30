@@ -20,6 +20,7 @@ from .contracts import PluginManifest, PluginPublicDetail
 from .marketplace import PluginMarketplace
 from .models import PluginRuntime
 from .package_limits import MAX_PLUGIN_PACKAGE_BYTES
+from .policy import effective_plugin_permissions
 from .registry import ContributionRegistry
 from .requirements import (
     dependents_requiring,
@@ -31,6 +32,7 @@ from .requirements import (
     validate_plugin_replacement,
 )
 from .storage import PluginStorage
+from .store_catalog import STORE_PREFIX, StoreSelection, invalid, validate_static_pack
 
 
 class PluginInstaller:
@@ -218,6 +220,28 @@ class PluginInstaller:
         finally:
             temp.cleanup()
 
+    def store_state(self, selection: StoreSelection) -> str:
+        runtime = self._plugins.get(selection.package_id)
+        receipt = self._storage.load_install_receipt(selection.package_id) if runtime is not None else {}
+        return selection.state(runtime, receipt)
+
+    def _external(self, plugin_id: str) -> bool:
+        if plugin_id not in self._plugins:
+            return False
+        return str(self._storage.load_install_receipt(plugin_id).get("source", "")).startswith(STORE_PREFIX)
+
+    async def install_store_pack(self, selection: StoreSelection, payload: bytes) -> PluginPublicDetail:
+        async with self._install_lock(selection.package_id), self._publish_lock:
+            self._recover_install_state()
+            state = self.store_state(selection)
+            if (state not in ("install", "update") or state != selection.expected_state
+                    or hashlib.sha256(payload).hexdigest() != selection.sha256):
+                raise invalid("changed")
+            return await self.install_from_zip_locked(
+                payload, overwrite=state == "update", allow_any_root=False,
+                expected_plugin_type="content-pack", selection=selection,
+            )
+
     async def install_from_zip(
         self,
         payload: bytes,
@@ -243,6 +267,7 @@ class PluginInstaller:
         overwrite: bool,
         allow_any_root: bool,
         expected_plugin_type: str,
+        selection: StoreSelection | None = None,
     ) -> PluginPublicDetail:
         if not payload:
             raise ValueError(t("plugin_host.host.package_empty"))
@@ -258,6 +283,19 @@ class PluginInstaller:
             self._extract_zip(payload, temp_dir)
             source_dir = self._find_install_root(temp_dir)
             plugin_id, runtime = self._storage.load_runtime(source_dir, require_directory_match=False)
+            if selection is not None:
+                if (selection.package_id != plugin_id or selection.version != runtime.manifest.get("version")
+                        or runtime.prebuilt_ui):
+                    raise invalid("changed")
+                validate_static_pack(dict(runtime.manifest), runtime.schema, source_dir)
+                if not overwrite and self._storage.load_config(plugin_id, runtime.schema)[0].get("enabled"):
+                    raise invalid("changed")
+                if overwrite:
+                    previous = self._plugins[plugin_id]
+                    if set(effective_plugin_permissions(runtime.manifest, runtime.schema)) - set(
+                        effective_plugin_permissions(previous.manifest, previous.schema)
+                    ):
+                        raise invalid("changed")
             if not allow_any_root and source_dir != temp_dir and source_dir.name != plugin_id:
                 raise ValueError(t("plugin_host.host.package_root_name_mismatch"))
             target_dir = (self._plugins_dir / plugin_id).resolve()
@@ -295,7 +333,7 @@ class PluginInstaller:
                 # receipt 重建数据：commit 后中断时恢复逻辑据此补写 install.json。
                 "manifest": dict(runtime.manifest),
                 "artifact_hash": hashlib.sha256(payload).hexdigest(),
-                "source": "zip",
+                "source": selection.source if selection else "zip",
             }
             self._write_install_journal(journal, append=True)
             shutil.copytree(source_dir, staging_dir)
@@ -336,7 +374,7 @@ class PluginInstaller:
             plugin_id,
             self._plugins[plugin_id].manifest,
             artifact_hash=hashlib.sha256(payload).hexdigest(),
-            source="zip",
+            source=journal["source"],
         )
         # receipt 已持久化，事务 journal 才能安全移除；恢复路径
         # (_recover_install_journal) 会在 commit 后中断时补写缺失 receipt。
@@ -502,6 +540,8 @@ class PluginInstaller:
                     item["installed_commit_sha"] = metadata.get("commit_sha", "")
                     item["installed_update_policy"] = metadata.get("update_policy", "")
                     receipt = self._storage.load_install_receipt(item["id"])
+                    if str(receipt.get("source", "")).startswith(STORE_PREFIX):
+                        item.update(installable=False, source_conflict=True, verification_error=str(invalid("changed")))
                     item["installed_manifest_digest"] = str(receipt.get("manifest_digest") or "")
         return listing
 
@@ -526,6 +566,8 @@ class PluginInstaller:
         overwrite: bool = False,
         expected_plugin_type: str = "",
     ) -> dict[str, Any]:
+        if self._external(plugin_id):
+            raise invalid("changed")
         package = await self._marketplace.package_for_plugin(plugin_id)
         if not package.get("ok"):
             raise ValueError(str(package.get("error") or "插件市场安装失败"))
@@ -588,7 +630,7 @@ class PluginInstaller:
         install_market = self._install_from_marketplace_fn or self.install_from_marketplace
         for plugin_id in list(self._plugins):
             metadata = self._storage.load_marketplace_metadata(plugin_id)
-            if metadata.get("update_policy") != "automatic":
+            if self._external(plugin_id) or metadata.get("update_policy") != "automatic":
                 continue
             try:
                 detail = await install_market(plugin_id, overwrite=True)

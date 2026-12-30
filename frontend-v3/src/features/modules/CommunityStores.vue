@@ -1,0 +1,222 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { Bookmark, ChevronDown, ExternalLink, Plus, RefreshCw, Store as StoreIcon, Trash2 } from 'lucide-vue-next'
+import DfAlert from '@/components/ui/DfAlert.vue'
+import DfBadge from '@/components/ui/DfBadge.vue'
+import DfButton from '@/components/ui/DfButton.vue'
+import DfEmptyState from '@/components/ui/DfEmptyState.vue'
+import DfInput from '@/components/ui/DfInput.vue'
+import DfModal from '@/components/ui/DfModal.vue'
+import DfSelect from '@/components/ui/DfSelect.vue'
+import DfSwitch from '@/components/ui/DfSwitch.vue'
+import { errorMessage } from '@/api/client'
+import { copyToClipboard } from '@/lib/browser'
+import { communityStoreGuideUrl } from '@/lib/contentPackSubmission'
+import { useAppLocale } from '@/lib/i18n'
+import { useToastStore } from '@/stores/useToastStore'
+import CommunityStoreItem from './CommunityStoreItem.vue'
+import { communityStores as client, type Listing, type Store } from './communityStores'
+import { useStoreInteractions } from './useStoreInteractions'
+
+const emit = defineEmits<{ installed: [] }>()
+const toast = useToastStore()
+const { t, locale } = useAppLocale()
+const open = ref(false)
+const busy = ref(false)
+const adding = ref(false)
+const error = ref('')
+const url = ref('')
+const stores = ref<Store[]>([])
+const selected = ref('')
+const active = computed(() => stores.value.find(s => s.id === selected.value))
+const options = computed(() => [
+  { label: t('storeChoose'), value: '' },
+  ...stores.value.map(s => ({ label: s.id === selected.value ? s.name : s.name + ' · ' + new URL(s.url).host, value: s.id })),
+])
+const entries = ref<Listing[]>([])
+const query = ref('')
+const savedOnly = ref(false)
+const {
+  linked, syncEnabled, restore, offer, status, expanded, code, pair, offline, synced, favorites, stats,
+  reset, load, connect, leave, toggleSync, bookmark, vote, generatePair,
+} = useStoreInteractions(selected)
+const filtered = computed(() => entries.value.filter(row =>
+  (!savedOnly.value || favorites.value.includes(row.id))
+  && [row.name, row.id, row.description].join(' ').toLowerCase().includes(query.value.trim().toLowerCase()),
+))
+
+async function run(task: () => Promise<void>) {
+  if (busy.value) return
+  busy.value = true
+  error.value = ''
+  try { await task() } catch (err) {
+    if ((err as { code?: string })?.code === 'store_unauthorized') {
+      const info = offer.value
+      reset()
+      await load(info)
+    }
+    error.value = errorMessage(err)
+    toast.error(error.value)
+  } finally { busy.value = false }
+}
+
+async function show() {
+  if (busy.value) return
+  open.value = true
+  selected.value = ''
+  entries.value = []
+  stores.value = []
+  adding.value = false
+  reset()
+  await run(async () => { stores.value = (await client.list()).stores })
+}
+
+async function browse(id: string) {
+  if (id !== selected.value) {
+    query.value = ''
+    savedOnly.value = false
+  }
+  selected.value = id
+  entries.value = []
+  adding.value = false
+  reset(active.value)
+  if (!id) return
+  const catalog = await client.browse(id)
+  restore(catalog)
+  entries.value = catalog.entries
+  await load(catalog.interactions)
+}
+
+async function copyCode() {
+  if (!pair.value) return
+  if (await copyToClipboard(pair.value.pair_code)) toast.success(t('copied'))
+  else toast.error(t('copyFailed'))
+}
+
+async function subscribe() {
+  const info = await client.preview(url.value.trim())
+  if (!await toast.confirm({
+    title: t('storeSubscribe'),
+    content: t('storeConfirm', { name: info.name, url: info.url, count: info.count }),
+  })) return
+  const store = await client.add(info)
+  stores.value.push(store)
+  url.value = ''
+  await browse(store.id)
+}
+
+async function remove() {
+  const store = active.value
+  if (!store || !await toast.confirm({
+    title: t('remove'), content: t('storeRemove', { url: store.url }), danger: true,
+  })) return
+  await client.remove(store.id)
+  stores.value = stores.value.filter(s => s.id !== store.id)
+  await browse('')
+}
+
+async function install(row: Listing) {
+  const store = active.value
+  if (!store || !await toast.confirm({
+    title: row.state === 'update' ? t('update') : t('install'),
+    content: t('storeInstall', { id: row.id, version: row.version, url: store.url }),
+  })) return
+  await client.install(store.id, row)
+  emit('installed')
+  toast.success(t('installed'))
+  if (open.value) await browse(store.id)
+}
+</script>
+
+<template>
+  <DfButton size="sm" :disabled="busy" variant="outline" aria-haspopup="dialog" @click="show">
+    <StoreIcon class="h-4 w-4" />{{ t('storeCommunity') }}
+  </DfButton>
+  <DfModal :open="open" size="xl" :title="t('storeCommunity')" :subtitle="t('storeNotice')" @close="open = false">
+    <div class="space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <a :href="communityStoreGuideUrl(locale)" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--accent-strong)] hover:underline">
+          {{ t('storeGuide') }}<ExternalLink class="h-4 w-4" aria-hidden="true" />
+        </a>
+        <DfButton v-if="active" size="xs" variant="outline" :aria-expanded="adding" :disabled="busy" @click="adding = !adding">
+          <Plus class="h-4 w-4" />{{ t('storeSubscribe') }}
+        </DfButton>
+      </div>
+      <form v-if="!active || adding" class="flex flex-wrap gap-2" @submit.prevent="run(subscribe)">
+        <DfInput v-model="url" type="url" class="min-w-0 flex-1 basis-48" :placeholder="t('storeAddress')" :aria-label="t('storeAddress')" :disabled="busy" />
+        <DfButton type="submit" variant="accent-soft" :disabled="busy || !url.trim()">{{ t('storePreview') }}</DfButton>
+      </form>
+      <div v-if="stores.length" class="flex items-center gap-2">
+        <DfSelect
+          size="md" class="min-w-0 flex-1" :aria-label="t('storeChoose')" :options="options" :disabled="busy"
+          :model-value="selected" @update:model-value="value => run(() => browse(String(value)))"
+        />
+        <DfButton size="icon" :title="t('refresh')" :aria-label="t('refresh')" :disabled="busy || !active" @click="run(() => browse(selected))">
+          <RefreshCw class="h-4 w-4" :class="{ 'animate-spin': busy }" />
+        </DfButton>
+        <DfButton size="icon" variant="ghost" :title="t('remove')" :aria-label="t('remove')" :disabled="busy || !active" @click="run(remove)">
+          <Trash2 class="h-4 w-4" />
+        </DfButton>
+      </div>
+      <DfAlert v-if="error" variant="danger">{{ error }}</DfAlert>
+      <p v-if="busy" role="status" :class="{ 'sr-only': active }">{{ t('loading') }}</p>
+      <template v-if="active">
+        <div class="flex flex-wrap items-center gap-2">
+          <p class="min-w-0 flex-1 basis-44 break-all text-xs text-[var(--text-muted)]">{{ active.url }}</p>
+          <DfBadge :variant="synced ? 'success' : 'neutral'" dot>{{ synced ? t('storeSynced') : t('storeLocal') }}</DfBadge>
+          <DfButton v-if="linked || status?.features.length" size="xs" variant="accent-soft" data-testid="online-settings" :aria-expanded="expanded" :disabled="busy" @click="expanded = !expanded">
+            {{ linked ? t('storeSettings') : t('storeOnline') }}<ChevronDown class="h-4 w-4" :class="{ 'rotate-180': expanded }" />
+          </DfButton>
+        </div>
+        <DfAlert v-if="status?.personal_unavailable" variant="warning">
+          {{ t('storePersonalUnavailable') }}
+          <DfButton size="xs" :disabled="busy" data-testid="retry-status" @click="run(() => load(offer))">{{ t('refresh') }}</DfButton>
+        </DfAlert>
+        <DfAlert v-if="offline" variant="warning">{{ t('storeOffline') }}</DfAlert>
+        <section v-if="expanded && (linked || offer)" class="space-y-3 rounded-xl bg-[var(--bg-surface-2)] p-3 text-sm">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <strong>{{ linked ? t('storeConnected') : t('storeOnline') }}</strong>
+            <a v-if="offer" :href="offer.privacy_url" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-[var(--accent-strong)] hover:underline">
+              {{ t('storePrivacy') }}<ExternalLink class="h-3.5 w-3.5" />
+            </a>
+          </div>
+          <template v-if="!linked">
+            <p class="text-[var(--text-secondary)]">{{ t('storeOnlineHint') }}</p>
+            <form class="flex flex-wrap gap-2" @submit.prevent="run(connect)">
+              <DfInput v-model="code" class="min-w-0 flex-1 basis-48" :placeholder="t('storePairHint')" :aria-label="t('storePairHint')" :disabled="busy" autocomplete="off" />
+              <DfButton data-testid="connect" type="submit" variant="primary" :disabled="busy">{{ code.trim() ? t('storeJoin') : t('storeConnect') }}</DfButton>
+            </form>
+          </template>
+          <template v-else>
+            <div v-if="syncEnabled || status?.features.includes('favorites')" class="flex items-center gap-2">
+              <DfSwitch data-testid="sync" :model-value="syncEnabled" :label="t('storeSync')" :disabled="busy" @update:model-value="run(toggleSync)" />
+              {{ t('storeSync') }}
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <DfButton v-if="status?.connected" data-testid="pair" size="xs" :disabled="busy" @click="run(generatePair)">{{ t('storePair') }}</DfButton>
+              <DfButton size="xs" variant="outline" :disabled="busy" @click="run(() => leave(false))">{{ t('storeDisconnect') }}</DfButton>
+              <DfButton v-if="offline || error" data-testid="forget-device" size="xs" variant="outline" :disabled="busy" @click="run(() => leave(false, true))">{{ t('storeForget') }}</DfButton>
+              <DfButton size="xs" variant="danger" :disabled="busy" @click="run(() => leave(true))">{{ t('storeErase') }}</DfButton>
+            </div>
+            <div v-if="pair" class="flex flex-wrap items-center gap-2" role="status">
+              <p class="min-w-0 flex-1 basis-56 break-all select-text">{{ t('storePairNotice', { code: pair.pair_code, seconds: pair.expires_in }) }}</p>
+              <DfButton data-testid="copy-code" size="xs" variant="outline" @click="copyCode">{{ t('copy') }}</DfButton>
+            </div>
+          </template>
+        </section>
+        <div class="flex items-center gap-2">
+          <DfInput v-model="query" :placeholder="t('search')" :aria-label="t('search')" class="min-w-0 flex-1" />
+          <DfButton :aria-pressed="savedOnly" :variant="savedOnly ? 'accent-soft' : 'outline'" @click="savedOnly = !savedOnly">
+            <Bookmark class="h-4 w-4" />{{ t('storeSaved') }}
+          </DfButton>
+        </div>
+        <DfEmptyState v-if="!filtered.length && !busy && !error" :title="t('noResults')" />
+        <CommunityStoreItem
+          v-for="row in filtered" :key="row.id" :row="row" :stats="stats(row)" :status="status" :busy="busy"
+          :saved="favorites.includes(row.id)" @bookmark="run(() => bookmark(row.id))"
+          @vote="stars => run(() => vote(row.id, stars))" @install="run(() => install(row))"
+        />
+      </template>
+    </div>
+  </DfModal>
+</template>

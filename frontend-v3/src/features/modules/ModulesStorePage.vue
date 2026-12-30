@@ -18,13 +18,14 @@ import CompendiumImportDialog from '@/components/modules/CompendiumImportDialog.
 import ModuleInstalledGrid from './ModuleInstalledGrid.vue'
 import ModuleMarketDetailModal from './ModuleMarketDetailModal.vue'
 import ModuleMarketHotShelves from './ModuleMarketHotShelves.vue'
+import CommunityStores from './CommunityStores.vue'
 import ModuleSubmissionGuide from './ModuleSubmissionGuide.vue'
 import ModuleStoreCardGrid from './ModuleStoreCardGrid.vue'
 import { modulesFeatureApi, type ModuleMarketItem, type ModuleSummary } from './api'
 import { useModuleLocalImport } from './useModuleLocalImport'
 import { pickSpotlightPool, sortModuleMarketItems, type ModuleSortMode } from './moduleSort'
 import { resolveAuthBlobUrl } from '@/api/sceneImages'
-import { errorMessage, peekApiCache } from '@/api/client'
+import { errorMessage, invalidateApiCache, peekApiCache } from '@/api/client'
 import { usePageRefresh } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
 import { useInstallTaskStore } from '@/stores/useInstallTaskStore'
@@ -209,6 +210,14 @@ async function loadAll() {
   } finally { loading.value = false }
 }
 
+async function refreshInstalled() {
+  invalidateApiCache()
+  try {
+    installed.value = (await modulesFeatureApi.list()).modules || []
+    loadInstalledCovers(installed.value)
+  } catch (err) { toast.error(errorMessage(err)) }
+}
+
 function moduleTaskKey(id: string, updating: boolean): string {
   return `${updating ? 'module-update' : 'module-install'}:${id}`
 }
@@ -271,6 +280,7 @@ usePageRefresh(loadAll)
         <Upload class="h-4 w-4" />
         <span>{{ t('import') }}</span>
       </DfButton>
+      <CommunityStores @installed="refreshInstalled" />
       <ModuleSubmissionGuide />
       <DfMoreMenu :items="headerMoreItems" size="sm" width="w-48" :busy="loading" />
     </template>
