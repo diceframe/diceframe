@@ -170,23 +170,28 @@ def _dedupe_issues(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
-def _assemble_report(errors: list[dict[str, Any]], warnings: list[dict[str, Any]], plan: Mapping[str, Any], default_rt: str) -> dict[str, Any]:
+def _assemble_report(
+    errors: list[dict[str, Any]],
+    warnings: list[dict[str, Any]],
+    plan: Mapping[str, Any],
+    default_rt: str,
+    extra_summary: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
     errors = _dedupe_issues(errors)
     warnings = _dedupe_issues(warnings)
     pid = str(((plan.get("plugin") or {}) if isinstance(plan, Mapping) else {}).get("id") or "")
-    return {
-        "ok": not errors,
-        "errors": errors,
-        "warnings": warnings,
-        "summary": {
-            "plugin_id": pid,
-            "default_runtime_id": default_rt,
-            "native_entries": len(plan.get("entries") or []) if isinstance(plan, Mapping) else 0,
-            "patches": len(plan.get("patches") or []) if isinstance(plan, Mapping) else 0,
-            "custom_kinds": len(plan.get("custom_kinds") or []) if isinstance(plan, Mapping) else 0,
-            "lorebooks": len(plan.get("lorebooks") or []) if isinstance(plan, Mapping) else 0,
-        },
+    summary: dict[str, Any] = {
+        "plugin_id": pid,
+        "default_runtime_id": default_rt,
+        "native_entries": len(plan.get("entries") or []) if isinstance(plan, Mapping) else 0,
+        "patches": len(plan.get("patches") or []) if isinstance(plan, Mapping) else 0,
+        "custom_kinds": len(plan.get("custom_kinds") or []) if isinstance(plan, Mapping) else 0,
+        "lorebooks": len(plan.get("lorebooks") or []) if isinstance(plan, Mapping) else 0,
+        "views": len(plan.get("views") or []) if isinstance(plan, Mapping) else 0,
     }
+    if extra_summary:
+        summary.update(extra_summary)
+    return {"ok": not errors, "errors": errors, "warnings": warnings, "summary": summary}
 
 
 def check_plan(
@@ -194,6 +199,7 @@ def check_plan(
     *,
     extra_plugin_dirs: tuple[Path, ...] = (),
     default_rt: str = "",
+    extra_files: Mapping[str, bytes] | None = None,
 ) -> dict[str, Any]:
     """Validate a Plan and return `{ok, errors, warnings, summary}`."""
     rt_id = default_rt or "core:dnd2024"
@@ -210,8 +216,14 @@ def check_plan(
     if pre_errors:
         return _assemble_report(pre_errors, [], plan, save_rt)
 
-    manifest, files = render_package(plan, default_rt=resolved_rt)
+    manifest, files = render_package(plan, default_rt=resolved_rt, extra_files=extra_files)
     warnings: list[dict[str, Any]] = []
+    contribs = list(manifest.get("declared_contributions") or [])
+    cids = [str(c.get("contribution_id")) for c in contribs]
+    if len(set(cids)) != len(cids):
+        dup = sorted({c for c in cids if cids.count(c) > 1})
+        dup_issue = _issue("contribution_id_duplicate", "$.declared_contributions", f"contribution_id must be unique across all contribution kinds: {', '.join(dup)}")
+        return _assemble_report([dup_issue], [], plan, save_rt)
 
     explicit_deps = {str(d["id"]) for d in plan.get("requires_plugins") or []}
     auto_deps = sorted(
@@ -226,6 +238,7 @@ def check_plan(
         warnings.append(_issue("source_note_missing", "$.plugin.source_note", "no source_note recorded; consider noting provenance and rights locally"))
 
     from src.content_modules.custom_kinds import parse_content_contributions
+    from src.plugin_host.views import parse_views_contributions
     from src.rulesets.builtin import build_default_ruleset_registry, default_module_runtime_requirement
     from src.rulesets.module_catalogs import load_declared_module_catalog
     from src.webui.services.module_validation import ModuleValidationDependencies, validate_module_package
@@ -250,6 +263,7 @@ def check_plan(
         product_warnings = tuple(validation.warnings)
         ck_validation = parse_content_contributions(manifest, directory=staging)
         tokens.extend(ck_validation.blockers)
+        views_validation = parse_views_contributions(manifest, directory=staging)
 
         entries = list(plan.get("entries") or [])
         if entries and not tokens:
@@ -273,4 +287,17 @@ def check_plan(
         errors.append(item)
     for w in product_warnings:
         warnings.append(_issue("product_warning", "$", str(w), product_token=str(w)))
-    return _assemble_report(errors, warnings, plan, save_rt)
+    try:
+        from src.webui.services.view_projection import IN_GAME_MOUNTED_VIEW_SURFACES as mounted_set
+    except Exception:
+        mounted_set = frozenset({"character_sheet_block", "action_bar", "ledger_card", "choice_dialog"})
+    unmounted = sorted({
+        str(b.surface)
+        for c in views_validation.contributions
+        for b in c.bindings
+        if str(b.surface or "") not in mounted_set
+    })
+    if unmounted:
+        warnings.append(_issue("view_surface_not_mounted_in_game", "$.views", f"surfaces not mounted in live games (detail preview only): {', '.join(unmounted)}"))
+    extra_summary = {"views_bindings": sum(len(c.bindings) for c in views_validation.contributions), "unmounted_view_surfaces": unmounted}
+    return _assemble_report(errors, warnings, plan, save_rt, extra_summary)

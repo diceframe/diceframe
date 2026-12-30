@@ -114,7 +114,12 @@ def _patch_groups(plan: Mapping[str, Any], default_rt: str, min_rt: int) -> list
     ]
 
 
-def render_package(plan: Mapping[str, Any], *, default_rt: str = "core:dnd2024") -> tuple[dict[str, Any], dict[str, bytes]]:
+def render_package(
+    plan: Mapping[str, Any],
+    *,
+    default_rt: str = "core:dnd2024",
+    extra_files: Mapping[str, bytes] | None = None,
+) -> tuple[dict[str, Any], dict[str, bytes]]:
     """Render manifest dict and non-manifest package file bytes deterministically."""
     plugin = plan["plugin"]
     pid = str(plugin["id"])
@@ -158,6 +163,8 @@ def render_package(plan: Mapping[str, Any], *, default_rt: str = "core:dnd2024")
     }
     if plugin.get("description"):
         manifest["description"] = str(plugin["description"])
+    if plugin.get("min_app_version"):
+        manifest["min_app_version"] = str(plugin["min_app_version"])
 
     files: dict[str, bytes] = {
         "config.schema.json": json_bytes({
@@ -205,6 +212,17 @@ def render_package(plan: Mapping[str, Any], *, default_rt: str = "core:dnd2024")
 
     patch_contribs = _patch_groups(plan, rt_id, min_rt)
     contributions.extend(patch_contribs)
+    for idx, v_item in enumerate(plan.get("views") or []):
+        contributions.append({
+            "kind": "views",
+            "contribution_id": str(v_item.get("contribution_id") or f"views_pack_{idx + 1}"),
+            "templates": dict(v_item["templates"]),
+            "views": [dict(binding) for binding in v_item["views"]],
+        })
+    for tag in sorted((plan.get("view_locales") or {})):
+        files[f"locales/views/{tag}.json"] = json_bytes({
+            "locale_schema_version": 1, "locale": tag, "strings": dict(plan["view_locales"][tag]),
+        })
     if contributions:
         manifest["declared_contributions"] = sorted(
             contributions, key=lambda c: (str(c["kind"]), str(c["contribution_id"])),
@@ -233,6 +251,11 @@ def render_package(plan: Mapping[str, Any], *, default_rt: str = "core:dnd2024")
             files[f"content/lorebooks/{bid}.json"] = json_bytes(book_obj)
 
     files["README.md"] = _render_readme(plan, manifest, custom_records_written).encode("utf-8")
+    for rel, data in sorted((extra_files or {}).items()):
+        pure = PurePosixPath(rel)
+        if pure.is_absolute() or ".." in pure.parts or "\\" in rel or rel == "plugin.json":
+            raise ValueError(f"unsafe extra package file path: {rel!r}")
+        files[rel] = bytes(data)
     return manifest, files
 
 
@@ -257,6 +280,7 @@ def _render_readme(plan: Mapping[str, Any], manifest: Mapping[str, Any], custom_
         f"- Custom `content` kind declarations: {len(plan.get('custom_kinds') or [])} ({custom_records} records)",
         f"- `definition_patch` contributions: {sum(1 for c in manifest.get('declared_contributions', []) if c['kind'] == 'definition_patch')}",
         f"- Reference lorebooks (`contributes.lorebooks`): {len(plan.get('lorebooks') or [])}",
+        f"- `views` contributions: {sum(1 for c in manifest.get('declared_contributions', []) if c['kind'] == 'views')}",
         "",
         "## Honesty and scope notes",
         "",
@@ -334,7 +358,7 @@ def scaffold_workspace(work_dir: Path, *, overwrite: bool = False) -> dict[str, 
         "   - Build report: `<work-dir>/build_report.json`\n"
         "   - Cross-package Patch targets from other local source packs can be supplied with repeated `--plugin-dir <pack-dir>`.\n\n"
         "Notes: native `entries` go into ruleset catalogs (`item`/`spell`/`monster` etc.); reference text goes to\n"
-        "`lorebooks` (or `custom_kinds` for structured display data). `mechanics` and `views` are later slices.\n"
+        "`lorebooks` (or `custom_kinds` for structured display data). `views` uses `views`/`view_locales` (T2); `mechanics` is T3.\n"
         "Only package content you have the right to use; packaging never uploads anything.\n"
     )
     (work_dir / "README_WORKSPACE.md").write_text(readme, encoding="utf-8", newline="\n")
@@ -347,13 +371,14 @@ def build_package(
     *,
     extra_plugin_dirs: tuple[Path, ...] = (),
     default_rt: str = "core:dnd2024",
+    extra_files: Mapping[str, bytes] | None = None,
 ) -> dict[str, Any]:
     """Validate Plan, build staging directory, verify on disk, and publish atomically."""
     from tools.df_content.plan_check import check_plan
 
     if work_dir.is_symlink():
         raise ValueError(f"work_dir must not be a symlink: {work_dir}")
-    manifest, files = render_package(plan, default_rt=default_rt)
+    manifest, files = render_package(plan, default_rt=default_rt, extra_files=extra_files)
     pid = str(manifest["id"])
     work_dir.mkdir(parents=True, exist_ok=True)
     build_root = work_dir / "build"
@@ -362,7 +387,7 @@ def build_package(
     build_root.mkdir(parents=True, exist_ok=True)
     staging = build_root / f".staging-{pid}-{uuid.uuid4().hex}"
 
-    report = check_plan(plan, extra_plugin_dirs=extra_plugin_dirs, default_rt=default_rt)
+    report = check_plan(plan, extra_plugin_dirs=extra_plugin_dirs, default_rt=default_rt, extra_files=extra_files)
     if not report["ok"]:
         if staging.exists():
             shutil.rmtree(staging)
