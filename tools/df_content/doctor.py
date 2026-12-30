@@ -33,6 +33,9 @@ _DOC_SECTION_BY_CODE = {
     "views": "EXTENDING_CN.md › 给包增加新能力",
     "kind_schema": "EXTENDING_CN.md › 怎么写版本要求",
     "ruleset": "EXTENDING_CN.md › 怎么写版本要求",
+    "mechanics": "MECHANICS_ABI_CN.md › 清单声明与请求信封",
+    "guest_": "MECHANICS_ABI_CN.md › Guest 二进制与内存约定",
+    "extract_": "df_content Skill references › 草稿审核与未映射报告",
 }
 
 
@@ -271,9 +274,11 @@ def run_doctor(
     license_file_label: str = "",
     fix: bool = False,
     plan_path: Path | None = None,
+    source_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Run the unique local gate and persist `doctor.json` for every outcome."""
     from tools.df_content.generate import build_package, render_package
+    from tools.df_content.guest_template import has_mechanics
     from tools.df_content.plan_schema import check_plan_shape
 
     work_dir = Path(work_dir)
@@ -286,6 +291,33 @@ def run_doctor(
     applied_fixes: list[dict[str, str]] = []
     fix_written = False
     fix_errors: list[dict[str, Any]] = []
+
+    prov = plan.get("provenance") if isinstance(plan, Mapping) else None
+    if isinstance(prov, Mapping) and prov.get("kind") == "foundry-extract" and prov.get("reviewed") is not True:
+        review_err = _issue("extract_plan_not_reviewed", "$.provenance.reviewed", "extract draft Plan must be manually reviewed against extract_report.json and set provenance.reviewed=true; --fix never approves drafts")
+        review_err.setdefault("doc_section", _doc_section(str(review_err.get("code", "")), ""))
+        report = {
+            "schema_version": 1,
+            "doctor_version": 1,
+            "ok": False,
+            "plan_sha256": plan_digest(plan) if isinstance(plan, Mapping) else "",
+            "package_dir": "",
+            "package_dir_sha256": "",
+            "smoke": {"ok": False, "mode": "not_run"},
+            "index_compatibility": {
+                "ok": False, "skipped": True, "issues": [], "snapshot": deepcopy(INDEX_POLICY_SNAPSHOT),
+                "note": "Index compatibility evaluation skipped because extract draft Plan is not reviewed.",
+            },
+            "errors": [review_err],
+            "warnings": [],
+            "applied_fixes": [],
+            "fix_written": False,
+            "plan_bytes_sha256_note": "plan_sha256 hashes canonical generated JSON of the evaluated Plan (fixed copy when --fix applied)",
+            "summary": {},
+        }
+        write_json_atomic(doctor_path, report)
+        return report
+
     if fix:
         fixed_copy, applied_fixes = apply_safe_fixes(plan)
         shape_after = check_plan_shape(fixed_copy)
@@ -310,14 +342,12 @@ def run_doctor(
         extra_warnings.append(_issue("license_file_missing", "LICENSE", "no LICENSE file bytes supplied; local package still declares plugin.license but never gets fabricated LICENSE text"))
 
     build_result = build_package(
-        active_plan, work_dir, extra_plugin_dirs=extra_plugin_dirs, extra_files=extra_files,
+        active_plan, work_dir, extra_plugin_dirs=extra_plugin_dirs, extra_files=extra_files, source_dir=source_dir,
     )
     errors: list[dict[str, Any]] = list(fix_errors) + list(build_result.get("errors") or [])
     warnings: list[dict[str, Any]] = extra_warnings + list(build_result.get("warnings") or [])
     for w in warnings:
         w.setdefault("doc_section", _doc_section(str(w.get("code", "")), str(w.get("product_token", ""))))
-    for e in errors:
-        e.setdefault("doc_section", _doc_section(str(e.get("code", "")), str(e.get("product_token", ""))))
 
     pkg_dir = Path(str(build_result["package_dir"])) if build_result.get("package_dir") else work_dir / "build" / "invalid-plan"
     smoke: dict[str, Any] = {"ok": False, "mode": "not_run"}
@@ -328,8 +358,24 @@ def run_doctor(
         except ValueError as exc:
             errors.append(_issue("package_tree_unsafe", str(pkg_dir), str(exc)))
         if pkg_sha:
-            smoke, smoke_errors = _run_archive_smoke(active_plan, pkg_dir, work_dir)
+            archive_smoke, smoke_errors = _run_archive_smoke(active_plan, pkg_dir, work_dir)
             errors.extend(smoke_errors)
+            if has_mechanics(active_plan):
+                from tools.df_content.guest_build import run_mechanics_smoke
+
+                mech_smoke = run_mechanics_smoke(active_plan, pkg_dir)
+                errors.extend(mech_smoke.get("errors") or [])
+                smoke = {
+                    "ok": bool(archive_smoke.get("ok")) and bool(mech_smoke.get("ok")),
+                    "mode": "mechanics_sandbox_and_archive",
+                    "archive": archive_smoke, "mechanics": mech_smoke,
+                    "archive_sha256": archive_smoke.get("archive_sha256"),
+                    "note": "Runs real host sandbox hooks, WebAPI sandbox confirmation, DND action_bar and intent replay plus archive boundary checks.",
+                }
+            else:
+                smoke = archive_smoke
+    for e in errors:
+        e.setdefault("doc_section", _doc_section(str(e.get("code", "")), str(e.get("product_token", ""))))
 
     if build_result.get("ok"):
         manifest, files = render_package(active_plan, extra_files=extra_files)

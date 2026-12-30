@@ -14,9 +14,17 @@ import shutil
 from typing import Any, Mapping
 import uuid
 
+from tools.df_content.guest_template import (
+    has_mechanics,
+    mechanics_manifest_item,
+    mechanics_readme_lines,
+    normalize_mechanics,
+    write_mechanics_scaffold,
+)
 from tools.df_content.plan_schema import (
     CUSTOM_KIND_CONTRIBUTION_KEYS,
     PATCH_CONTRIBUTION_PATCH_KEYS,
+    check_plan_shape,
     is_safe_relative_directory,
     is_safe_relative_file_path,
 )
@@ -236,6 +244,12 @@ def render_package(
         files[f"locales/views/{tag}.json"] = json_bytes({
             "locale_schema_version": 1, "locale": tag, "strings": dict(plan["view_locales"][tag]),
         })
+    if has_mechanics(plan):
+        mech_norm = normalize_mechanics(plan)
+        wasm_raw = (extra_files or {}).get(mech_norm["entry"])
+        wasm_bytes = bytes(wasm_raw) if isinstance(wasm_raw, (bytes, bytearray)) else None
+        contributions.append(mechanics_manifest_item(mech_norm, wasm_bytes))
+        manifest["permissions"] = ["mechanics.execute"]
     if contributions:
         manifest["declared_contributions"] = sorted(
             contributions, key=lambda c: (str(c["kind"]), str(c["contribution_id"])),
@@ -265,8 +279,8 @@ def render_package(
 
     files["README.md"] = _render_readme(plan, manifest, custom_records_written).encode("utf-8")
     for rel, data in sorted((extra_files or {}).items()):
-        pure = PurePosixPath(rel)
-        if pure.is_absolute() or ".." in pure.parts or "\\" in rel or rel == "plugin.json":
+        _assert_safe_rel_path(rel)
+        if rel == "plugin.json":
             raise ValueError(f"unsafe extra package file path: {rel!r}")
         files[rel] = bytes(data)
     return manifest, files
@@ -302,7 +316,7 @@ def _render_readme(plan: Mapping[str, Any], manifest: Mapping[str, Any], custom_
         "- Generated locally by `df_content`. Only share this package if you hold distribution rights to its content.",
         "",
     ]
-    return "\n".join(lines)
+    return "\n".join(lines + mechanics_readme_lines(plan))
 
 
 def _assert_safe_rel_path(rel: str) -> PurePosixPath:
@@ -375,8 +389,8 @@ def _publish_directory(staging: Path, target: Path) -> None:
     shutil.rmtree(backup)
 
 
-def scaffold_workspace(work_dir: Path, *, overwrite: bool = False) -> dict[str, Any]:
-    """Write a self-contained starter workspace whose Plan passes plan-check."""
+def scaffold_workspace(work_dir: Path, *, overwrite: bool = False, plan: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """Write a self-contained starter workspace (optional explicit Plan + Rust scaffold)."""
     from tools.df_content.plan_check import check_plan
 
     if work_dir.is_symlink():
@@ -385,11 +399,19 @@ def scaffold_workspace(work_dir: Path, *, overwrite: bool = False) -> dict[str, 
     plan_path = work_dir / "content.plan.json"
     if plan_path.exists() and not overwrite:
         raise FileExistsError(f"{plan_path} already exists (pass --overwrite to replace)")
-    plan = json.loads(json_bytes(STARTER_PLAN).decode("utf-8"))
-    check = check_plan(plan)
-    if not check["ok"]:
-        return {"ok": False, "stage": "starter_check", "errors": check["errors"]}
-    plan_path.write_bytes(json_bytes(plan))
+    plan_obj = json.loads(json_bytes(dict(plan) if plan is not None else STARTER_PLAN).decode("utf-8"))
+    if has_mechanics(plan_obj):
+        shape_errors = check_plan_shape(plan_obj)
+        if shape_errors:
+            return {"ok": False, "stage": "plan-shape", "errors": shape_errors}
+        check_ok = True
+    else:
+        check = check_plan(plan_obj)
+        if not check["ok"]:
+            return {"ok": False, "stage": "starter_check", "errors": check["errors"]}
+        check_ok = True
+    plan_path.write_bytes(json_bytes(plan_obj))
+    mech_files = write_mechanics_scaffold(work_dir, plan_obj) if has_mechanics(plan_obj) else []
     readme = (
         "# df_content workspace\n\n"
         "Plan is the single source of truth (`content.plan.json`).\n\n"
@@ -400,11 +422,18 @@ def scaffold_workspace(work_dir: Path, *, overwrite: bool = False) -> dict[str, 
         "   - Build report: `<work-dir>/build_report.json`\n"
         "   - Cross-package Patch targets from other local source packs can be supplied with repeated `--plugin-dir <pack-dir>`.\n\n"
         "Notes: native `entries` go into ruleset catalogs (`item`/`spell`/`monster` etc.); reference text goes to\n"
-        "`lorebooks` (or `custom_kinds` for structured display data). `views` uses `views`/`view_locales` (T2); `mechanics` is T3.\n"
+        "`lorebooks` (or `custom_kinds` for structured display data). `views` uses `views`/`view_locales` (T2).\n"
+        "With `mechanics` (T3), edit Rust handlers in `mechanics-src/src/lib.rs`; `build` regenerates `abi.rs` and compiles wasm.\n"
         "Only package content you have the right to use; packaging never uploads anything.\n"
     )
     (work_dir / "README_WORKSPACE.md").write_text(readme, encoding="utf-8", newline="\n")
-    return {"ok": True, "work_dir": str(work_dir), "plan": str(plan_path), "starter_check_ok": True}
+    return {"ok": True, "work_dir": str(work_dir), "plan": str(plan_path), "starter_check_ok": check_ok, "mechanics_scaffold_files": mech_files}
+
+
+def _safe_pid_label(plan: Any) -> str:
+    plugin = plan.get("plugin") if isinstance(plan, Mapping) else None
+    raw = plugin.get("id") if isinstance(plugin, Mapping) else None
+    return raw if isinstance(raw, str) and re.fullmatch(r"[a-z0-9-]{1,64}", raw) else "invalid-plan"
 
 
 def build_package(
@@ -414,31 +443,52 @@ def build_package(
     extra_plugin_dirs: tuple[Path, ...] = (),
     default_rt: str = "core:dnd2024",
     extra_files: Mapping[str, bytes] | None = None,
+    source_dir: Path | None = None,
 ) -> dict[str, Any]:
-    """Validate Plan, build staging directory, verify on disk, and publish atomically."""
+    """Validate Plan, compile any mechanics guest, build staging, and publish atomically."""
     from tools.df_content.plan_check import check_plan
 
     if work_dir.is_symlink():
         raise ValueError(f"work_dir must not be a symlink: {work_dir}")
     work_dir.mkdir(parents=True, exist_ok=True)
+    eff_extra: dict[str, bytes] = dict(extra_files or {})
+    mech_info: dict[str, Any] = {}
+    mech_warnings: list[dict[str, Any]] = []
     build_root = work_dir / "build"
     if build_root.is_symlink():
         raise ValueError(f"refusing symlink build root: {build_root}")
+    pre_pid = _safe_pid_label(plan)
+    pre_dir = build_root / pre_pid
+    if "mechanics" in plan:
+        shape_errors = check_plan_shape(plan)
+        from tools.df_content.guest_build import compile_mechanics, validate_declarative_effects
 
-    # Validate before rendering: malformed plans must produce a structured
-    # build_report.json rather than raising KeyError/TypeError inside render_package.
-    report = check_plan(plan, extra_plugin_dirs=extra_plugin_dirs, default_rt=default_rt, extra_files=extra_files)
+        fx_errors = [] if shape_errors else validate_declarative_effects(plan)
+        if shape_errors or fx_errors:
+            stage = "plan-shape" if shape_errors else "mechanics-effect-precheck"
+            rep = {"ok": False, "stage": stage, "errors": shape_errors + fx_errors, "warnings": [], "published": False, "package_dir": str(pre_dir), "build_report_version": 1}
+            _write_json_atomic(work_dir / "build_report.json", rep)
+            return rep
+        comp = compile_mechanics(plan, work_dir, source_dir=source_dir)
+        mech_warnings = list(comp.get("warnings") or [])
+        mech_info = {k: v for k, v in comp.items() if k not in ("wasm_bytes", "warnings", "errors")}
+        if not comp.get("ok"):
+            rep = {"ok": False, "stage": "guest-compile", "errors": comp.get("errors") or [], "warnings": mech_warnings, "mechanics_build": mech_info, "published": False, "package_dir": str(pre_dir), "build_report_version": 1}
+            _write_json_atomic(work_dir / "build_report.json", rep)
+            return rep
+        eff_extra[str(comp["entry"])] = comp["wasm_bytes"]
+
+    # Validate before rendering: malformed non-mechanics plans must return a structured report.
+    report = check_plan(plan, extra_plugin_dirs=extra_plugin_dirs, default_rt=default_rt, extra_files=eff_extra)
     if not report["ok"]:
-        raw_pid = plan.get("plugin", {}).get("id") if isinstance(plan, Mapping) and isinstance(plan.get("plugin"), Mapping) else None
-        pid_label = raw_pid if isinstance(raw_pid, str) and re.fullmatch(r"[a-z0-9-]{1,64}", raw_pid) else "invalid-plan"
         full = {
             **report, "stage": "plan-check", "build_report_version": 1,
-            "published": False, "package_dir": str(build_root / pid_label),
+            "published": False, "package_dir": str(pre_dir),
         }
         _write_json_atomic(work_dir / "build_report.json", full)
         return full
 
-    manifest, files = render_package(plan, default_rt=default_rt, extra_files=extra_files)
+    manifest, files = render_package(plan, default_rt=default_rt, extra_files=eff_extra)
     pid = str(manifest["id"])
     build_root.mkdir(parents=True, exist_ok=True)
     staging = build_root / f".staging-{pid}-{uuid.uuid4().hex}"
@@ -462,6 +512,9 @@ def build_package(
         "published": True,
         "package_dir": str(build_root / pid),
         "file_count": 1 + len(files),
+        "warnings": list(report.get("warnings") or []) + mech_warnings,
     }
+    if mech_info:
+        full["mechanics_build"] = mech_info
     _write_json_atomic(work_dir / "build_report.json", full)
     return full

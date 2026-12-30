@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "plugin": {
+    "id": "clockwork-synthetic-pack",
+    "name": "Clockwork Synthetic Pack",
+    "version": "0.1.0",
+    "license": "CC-BY-4.0",
+    "source_note": "Original fictional examples written for df_content Skill docs; no third-party rulebook content.",
+    "default_locale": "en",
+    "supported_locales": ["en"]
+  },
+  "ruleset": {"runtime_id": "core:dnd2024", "minimum_runtime_version": 1},
+  "entries": [
+    {
+      "kind": "item",
+      "record": {
+        "item_id": "shard_focus",
+        "name": "Shard Focus",
+        "category": "key_item",
+        "description": "An original fictional glass prism used as a clockmaker's lens."
+      }
+    },
+    {
+      "kind": "monster",
+      "record": {
+        "profile_id": "clockwork_owl",
+        "name": "Clockwork Owl",
+        "abilities": {"str": 8, "dex": 16, "con": 12, "int": 6, "wis": 12, "cha": 8},
+        "hp": 18,
+        "armor_class": 14,
+        "attacks": [],
+        "cr": "1/4",
+        "creature_type": "construct",
+        "size": "small",
+        "description": "An original fictional brass owl that ticks softly on shelves."
+      }
+    },
+    {
+      "kind": "spell",
+      "record": {
+        "id": "ember_moth",
+        "name": "Ember Moth",
+        "level": 1,
+        "school": "evocation",
+        "casting_time": "1 action",
+        "range": "60 feet",
+        "duration": "Instantaneous",
+        "ritual": false,
+        "concentration": false,
+        "components": ["V", "S"],
+        "class_refs": ["class:wizard"],
+        "material_consumed": false,
+        "material_cost_specified": false,
+        "description": "An original fictional moth made of harmless lantern sparks.",
+        "effect": {
+          "mode": "saving_throw", "save": "dex", "damage": "1d8",
+          "damage_type": "fire", "range_kind": "feet", "range": 60
+        }
+      }
+    }
+  ],
+  "lorebooks": [
+    {
+      "id": "clockwork_field_notes",
+      "name": "Clockwork Field Notes",
+      "entries": [
+        {
+          "id": "about_shard_focus",
+          "name": "About the Shard Focus",
+          "content": "An original fictional note about glass focusing beads used by clockmakers.",
+          "keywords": ["Shard Focus"]
+        }
+      ]
+    }
+  ]
+}
