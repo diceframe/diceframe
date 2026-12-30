@@ -568,7 +568,8 @@ def test_empty_mechanics_rejected_and_skip_compile_keeps_non_mechanics_checks(tm
     src_dir = tmp_path / "missing-src"
     proc_d = subprocess.run(
         [sys.executable, str(CLI), "doctor", str(plan_path), "--work-dir", str(doc_ws), "--source-dir", str(src_dir)],
-        cwd=str(ROOT), env=env, capture_output=True, text=True, encoding="utf-8", timeout=120,
+        cwd=str(ROOT), env={**env, "PYTHONIOENCODING": "gbk"},
+        capture_output=True, text=True, encoding="utf-8", timeout=120,
     )
     assert proc_d.returncode == 1
     d_data = json.loads(proc_d.stdout)

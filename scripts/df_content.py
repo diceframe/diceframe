@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from io import TextIOWrapper
 from pathlib import Path
 import sys
 from typing import Any
@@ -287,4 +288,6 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    if isinstance(sys.stdout, TextIOWrapper):
+        sys.stdout.reconfigure(encoding="utf-8")
     raise SystemExit(main())
