@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "darkvision"
+  },
+  "fields": {
+    "hint": "触摸一个自愿生物（声明目标）。它在 8 小时内获得 150 尺黑暗视觉，非专注。也可由施法者对自己施放。本裁定不写入机械条件行：请在答复中明确受益对象与 8 小时期限，供后续黑暗/视野裁定按 150 尺黑暗视觉处理。"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "heroes_feast"
+  },
+  "fields": {
+    "hint": "盛宴出现在施法者身旁无人占据的 10 尺立方表面。食用需 1 小时（最多 12 个生物共享），1 小时后消失；吃完才开始生效并持续 24 小时：毒素伤害抗性、免疫恐慌与中毒状态、HP 上限与当前 HP 各增加 2d10（由 GM 掷骰结算）。GM：记录共享者名单并在 1 小时到时给予增益。"
+  }
+}

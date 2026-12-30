@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "instant_summons",
+  "source_ref": "srd-5.2.1:p143:instant_summons",
+  "automation_level": "guided",
+  "spell": "instant_summons",
+  "hint": "Invisibly marks touched object (<=10 lb, longest side <=6 ft) and names it on a sapphire (1000+ GP, different one each cast). Later a Magic action naming and crushing the sapphire brings it to caster's hand across any distance/plane and ends the spell. If another creature holds/carries it, it does not move — caster learns who holds it and where.",
+  "targets": {
+    "kind": "object",
+    "required": true,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

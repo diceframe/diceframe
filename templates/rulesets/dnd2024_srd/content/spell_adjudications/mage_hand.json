@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kind": "spell_adjudication",
+  "id": "mage_hand",
+  "source_ref": "srd-5.2.1:p145:mage_hand",
+  "automation_level": "guided",
+  "spell": "mage_hand",
+  "hint": "Cantrip (no slot). A spectral floating hand appears at the declared point (within 30 ft) for 1 minute. GM: note its spot and immediate action — manipulate an object, open an unlocked door/container, stow/retrieve from an open container, or pour a vial. Later control costs a Magic action and moves it up to 30 ft. It cannot attack; vanishes if over 30 ft from the caster or on recast.",
+  "targets": {
+    "kind": "place",
+    "required": true,
+    "max": 1
+  },
+  "parts": [
+    {
+      "kind": "gm_text"
+    }
+  ]
+}

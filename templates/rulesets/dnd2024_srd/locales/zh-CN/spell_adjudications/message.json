@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "message"
+  },
+  "fields": {
+    "hint": "戏法（不占法术位）。只有指定目标听见施法者的耳语，并可用只有施法者听得见的耳语回复（GM：私密转达回复，勿公开给其他玩家）。施法者熟悉目标且知道其在障碍另一侧时可穿过固体传播；被魔法沉默、1 尺厚的石/金属/木或薄铅片阻断。"
+  }
+}

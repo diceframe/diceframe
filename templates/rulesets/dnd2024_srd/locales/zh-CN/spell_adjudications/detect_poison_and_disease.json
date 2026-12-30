@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "spell_adjudication",
+    "id": "detect_poison_and_disease"
+  },
+  "fields": {
+    "hint": "专注至多 10 分钟（可仪式）。施法者感知 30 尺内毒素、带毒生物与魔法疫病/瘟疫的位置及各自种类。被 1 尺石/泥土/木、1 寸金属或薄铅片阻断。GM：依据场景与遭遇事实回答，并指出相应毒物或病疫种类。"
+  }
+}
