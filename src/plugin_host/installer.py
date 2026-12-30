@@ -17,6 +17,7 @@ from src.localization.messages import t
 from . import manifest_validation
 from .auth import PluginApiAuth
 from .contracts import PluginManifest, PluginPublicDetail
+from .contributions import explicit_contribution_permissions
 from .marketplace import PluginMarketplace
 from .models import PluginRuntime
 from .package_limits import MAX_PLUGIN_PACKAGE_BYTES
@@ -226,7 +227,8 @@ class PluginInstaller:
         return selection.state(runtime, receipt)
 
     def _external(self, plugin_id: str) -> bool:
-        if plugin_id not in self._plugins:
+        runtime = self._plugins.get(plugin_id)
+        if runtime is None or runtime.source != "user":
             return False
         return str(self._storage.load_install_receipt(plugin_id).get("source", "")).startswith(STORE_PREFIX)
 
@@ -278,6 +280,7 @@ class PluginInstaller:
         self._plugins_dir.mkdir(parents=True, exist_ok=True)
         self._data_dir.mkdir(parents=True, exist_ok=True)
         was_running = False
+        reset_disabled_config = False
         with tempfile.TemporaryDirectory(prefix="plugin-install-", dir=str(self._data_dir)) as temp_name:
             temp_dir = Path(temp_name)
             self._extract_zip(payload, temp_dir)
@@ -288,13 +291,23 @@ class PluginInstaller:
                         or runtime.prebuilt_ui):
                     raise invalid("changed")
                 validate_static_pack(dict(runtime.manifest), runtime.schema, source_dir)
-                if not overwrite and self._storage.load_config(plugin_id, runtime.schema)[0].get("enabled"):
-                    raise invalid("changed")
+                if not overwrite:
+                    prev_config, prev_secrets = self._storage.load_config(plugin_id, runtime.schema)
+                    if prev_config.get("enabled"):
+                        runtime.config = {**prev_config, "enabled": False}
+                        runtime.secrets = dict(prev_secrets)
+                        reset_disabled_config = True
                 if overwrite:
                     previous = self._plugins[plugin_id]
-                    if set(effective_plugin_permissions(runtime.manifest, runtime.schema)) - set(
-                        effective_plugin_permissions(previous.manifest, previous.schema)
-                    ):
+                    new_perms = (
+                        set(effective_plugin_permissions(runtime.manifest, runtime.schema))
+                        | set(explicit_contribution_permissions(runtime.manifest))
+                    )
+                    old_perms = (
+                        set(effective_plugin_permissions(previous.manifest, previous.schema))
+                        | set(explicit_contribution_permissions(previous.manifest))
+                    )
+                    if new_perms - old_perms:
                         raise invalid("changed")
             if not allow_any_root and source_dir != temp_dir and source_dir.name != plugin_id:
                 raise ValueError(t("plugin_host.host.package_root_name_mismatch"))
@@ -351,6 +364,8 @@ class PluginInstaller:
                 await self._rename_dir(staging_dir, target_dir)
                 journal["phase"] = "published"
                 self._write_install_journal(journal)
+                if reset_disabled_config:
+                    self._storage.save_config(plugin_id, runtime)
                 if backup_dir.exists():
                     shutil.rmtree(backup_dir)
                 # journal 在 receipt 持久化之后才删除（见下方 with 块外），
@@ -540,7 +555,7 @@ class PluginInstaller:
                     item["installed_commit_sha"] = metadata.get("commit_sha", "")
                     item["installed_update_policy"] = metadata.get("update_policy", "")
                     receipt = self._storage.load_install_receipt(item["id"])
-                    if str(receipt.get("source", "")).startswith(STORE_PREFIX):
+                    if self._external(item["id"]):
                         item.update(installable=False, source_conflict=True, verification_error=str(invalid("changed")))
                     item["installed_manifest_digest"] = str(receipt.get("manifest_digest") or "")
         return listing

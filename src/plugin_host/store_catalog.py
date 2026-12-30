@@ -40,13 +40,18 @@ def validate_store_url(url: str) -> str:
     if not isinstance(url, str) or len(url) > 2048 or not url.isascii():
         raise invalid()
     parts = urlsplit(validate_public_http_url(url, resolve=False))
+    hostname = (parts.hostname or "").lower()
+    path = parts.path
     if (parts.scheme != "https" or parts.port not in (443, None)
-            or not re.fullmatch(r"[a-zA-Z0-9.-]+", parts.hostname or "")
-            or "@" in parts.netloc or not re.search(r"[a-zA-Z]", parts.hostname or "")
-            or any(c in url for c in "?#\\") or any(ord(c) <= 32 for c in url)
-            or not parts.path.endswith(".json")):
+            or not re.fullmatch(r"[a-z0-9.-]+\.[a-z][a-z0-9-]*", hostname)
+            or ".." in hostname or hostname.startswith(".") or hostname.endswith(".")
+            or "@" in parts.netloc
+            or any(c in url for c in "?#\\%")
+            or any(ord(c) <= 32 or ord(c) >= 127 for c in url)
+            or not path.startswith("/") or "//" in path or not path.endswith(".json")
+            or any(seg in (".", "..") for seg in path.split("/"))):
         raise invalid()
-    return f"https://{parts.hostname}{parts.path}"
+    return f"https://{hostname}{path}"
 
 
 def _label(value, limit=128):

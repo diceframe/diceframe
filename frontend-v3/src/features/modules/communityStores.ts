@@ -20,7 +20,7 @@ export interface Listing {
 export type Feature = 'likes' | 'ratings' | 'favorites'
 export interface Interactions { protocol: 1; features: Feature[]; privacy_url: string }
 export interface Personal { liked: boolean; rating: number | null }
-interface Stats { likes: number; rating_count: number; rating_average: number | null }
+interface Stats { likes?: number; rating_count?: number; rating_average?: number | null }
 interface Favorites { ids: string[]; revision: number }
 interface Sync { favorites_enabled: boolean; favorites: Favorites | null }
 export interface StoreStatus extends Sync {

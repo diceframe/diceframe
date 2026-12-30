@@ -11,6 +11,7 @@ from pathlib import Path
 PAIR_SECONDS = 600
 MAX_DEVICES = 16
 MAX_FAVORITES = 2000
+MAX_IDENTITIES = 100_000
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS identities (
@@ -55,16 +56,24 @@ def _secret(size: int) -> str:
 
 
 class StoreActivity:
-    def __init__(self, database: Path):
+    def __init__(self, database: Path, *, max_identities: int = MAX_IDENTITIES):
         self.database = database
+        self.max_identities = max_identities
         self.database.parent.mkdir(parents=True, exist_ok=True)
+        init_db = sqlite3.connect(self.database, timeout=5.0, isolation_level=None)
+        try:
+            init_db.execute("PRAGMA busy_timeout = 5000")
+            init_db.execute("PRAGMA journal_mode = WAL")
+        finally:
+            init_db.close()
         with self.transaction() as db:
             db.executescript(_SCHEMA)
 
     @contextmanager
     def transaction(self, *, write=False):
-        db = sqlite3.connect(self.database)
+        db = sqlite3.connect(self.database, timeout=5.0)
         try:
+            db.execute("PRAGMA busy_timeout = 5000")
             db.execute("PRAGMA foreign_keys = ON")
             db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
             with db:
@@ -98,6 +107,9 @@ class StoreActivity:
                     raise ActivityError(409, "devices_full")
                 db.execute("DELETE FROM pairing WHERE digest = ?", (code_digest,))
             else:
+                (total,) = db.execute("SELECT count(*) FROM identities").fetchone()
+                if total >= self.max_identities:
+                    raise ActivityError(429, "rate_limited")
                 identity = db.execute("INSERT INTO identities DEFAULT VALUES").lastrowid
             db.execute("INSERT INTO devices VALUES (?, ?)", (_digest(token), identity))
         return {"token": token}
@@ -117,7 +129,9 @@ class StoreActivity:
 
     def disconnect(self, token):
         with self.transaction(write=True) as db:
-            db.execute("DELETE FROM devices WHERE digest = ?", (_digest(token),))
+            cursor = db.execute("DELETE FROM devices WHERE digest = ?", (_digest(token),))
+            if cursor.rowcount == 0:
+                raise ActivityError(401, "unauthorized")
         return {}
 
     def delete(self, token):

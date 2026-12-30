@@ -14,8 +14,9 @@ const PEEK_ONLY_PATTERNS: RegExp[] = [
 
 // Non-GET endpoints that are read-only calls (SSE ticket issuing, previews and
 // reviews) and must not invalidate cached GET responses.
+// Community store management/interaction writes never alter installed /modules; only install does.
 const READ_ONLY_MUTATION_PATTERNS: RegExp[] = [
-  /^\/modules\/stores\/(?:list|preview|browse|cover|official-cover|cover-cache-info|interaction-status)(?:\?|$)/,
+  /^\/modules\/stores\/(?!install(?:\?|$))[^/?#]+(?:\?|$)/,
   /^\/games\/[^/?#]+\/sse-ticket(?:\?|$)/,
   /^\/rules\/ai-draft(?:\?|$)/,
   /^\/content-review\/(?:preview|review)(?:\?|$)/,

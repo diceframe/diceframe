@@ -16,6 +16,7 @@ defineProps<{
   stats: Listing['stats']
   status?: StoreStatus
   busy: boolean
+  synced?: boolean
   installing?: boolean
   saved: boolean
 }>()
@@ -24,12 +25,13 @@ defineEmits<{ bookmark: []; vote: [stars?: number]; install: [] }>()
 
 <template>
   <article class="group flex min-w-0 flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--glass-bg)]">
-    <div
-      class="block w-full cursor-pointer" role="button" tabindex="0" data-testid="community-cover-trigger"
-      :aria-label="t('details') + ' · ' + row.name" @click="details = true" @keydown.enter.prevent="details = true" @keydown.space.prevent="details = true"
+    <DfButton
+      variant="ghost" size="xs"
+      class="block h-auto w-full rounded-none border-0 p-0 text-left outline-none hover:bg-transparent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent-strong)]"
+      data-testid="community-cover-trigger" :aria-label="t('details') + ' · ' + row.name" @click="details = true"
     >
       <StoreCover :store-id="storeId" :row="row" />
-    </div>
+    </DfButton>
     <div class="flex min-w-0 flex-1 flex-col gap-3 p-4">
       <div class="flex flex-wrap items-start gap-2">
         <div class="min-w-0 flex-1 basis-36 break-words">
@@ -42,7 +44,8 @@ defineEmits<{ bookmark: []; vote: [stars?: number]; install: [] }>()
         </div>
         <div class="flex items-center gap-2">
           <DfButton
-            size="icon" data-testid="bookmark" :variant="saved ? 'accent-soft' : 'ghost'" :disabled="busy"
+            size="icon" data-testid="bookmark" :variant="saved ? 'accent-soft' : 'ghost'"
+            :disabled="busy || (row.state === 'blocked' && !!synced && !saved)"
             :aria-label="t('storeBookmark')" :title="t('storeBookmark')" :aria-pressed="saved" @click="$emit('bookmark')"
           >
             <Bookmark class="h-4 w-4" :fill="saved ? 'currentColor' : 'none'" />
@@ -89,8 +92,8 @@ defineEmits<{ bookmark: []; vote: [stars?: number]; install: [] }>()
         </div>
       </div>
     </div>
-    <DfModal v-if="details" :open="details" :title="row.name" size="lg" @close="details = false">
-      <StoreCover class="rounded-xl" :store-id="storeId" :row="row" />
+    <DfModal :open="details" :title="row.name" size="lg" @close="details = false">
+      <StoreCover v-if="details" class="rounded-xl" :store-id="storeId" :row="row" />
       <p class="mt-4 break-all text-xs text-[var(--text-muted)]">{{ row.id }} · {{ row.version }}</p>
       <p class="mt-2 whitespace-pre-wrap break-words text-sm">{{ row.description || t('noDescription') }}</p>
       <template #footer>

@@ -24,7 +24,7 @@ _PRIVATE = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
 
 
 class PublishedStore:
-    def __init__(self, directory, database, features, privacy_file):
+    def __init__(self, directory, database, features, privacy_file, *, trusted_proxies=()):
         self.directory = directory.resolve(strict=True)
         if database.resolve().is_relative_to(self.directory):
             raise ValueError("Keep the store database outside the publication directory")
@@ -32,13 +32,21 @@ class PublishedStore:
         if not self.features or set(features) - set(STORE_FEATURES):
             raise ValueError("Select at least one supported interaction feature")
         self.privacy_file = privacy_file
+        self.trusted_proxies = frozenset(str(proxy).strip() for proxy in trusted_proxies if str(proxy).strip())
+        self._catalog_key: tuple[int, int] | None = None
+        self._catalog_cache: tuple[bytes, dict] | None = None
         self.catalog()
         self.activity = StoreActivity(database)
         self.minute = -1
         self.requests: dict[tuple[str, bool], int] = {}
 
     def catalog(self):
-        with (self.directory / "store.json").open("rb") as source:
+        path = self.directory / "store.json"
+        stat = path.stat()
+        key = (stat.st_mtime_ns, stat.st_size)
+        if self._catalog_cache is not None and self._catalog_key == key:
+            return self._catalog_cache
+        with path.open("rb") as source:
             payload = source.read(MAX_STORE_BYTES + 1)
         parsed = parse_store(payload)
         raw = json.loads(payload)
@@ -47,9 +55,19 @@ class PublishedStore:
         published = json.dumps(raw, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         if len(published) > MAX_STORE_BYTES:
             raise ValueError("Interactive catalog exceeds the size limit")
-        return published, {entry["id"]: entry for entry in parsed["entries"] if entry["status"] == "active"}
+        cached = (published, {entry["id"]: entry for entry in parsed["entries"] if entry["status"] == "active"})
+        self._catalog_key = key
+        self._catalog_cache = cached
+        return cached
+
+    def _rate_limited_response(self):
+        return web.json_response({"error": "rate_limited"}, status=429, headers={**_PRIVATE, "Retry-After": "60"})
 
     async def index(self, request):
+        try:
+            self.rate_limit(request)
+        except ActivityError:
+            return self._rate_limited_response()
         published, _ = self.catalog()
         return web.Response(body=published, content_type="application/json",
                             headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"})
@@ -58,13 +76,21 @@ class PublishedStore:
         if self.privacy_file is None:
             text = t("plugin_host.store_activity.privacy")
         else:
-            with self.privacy_file.open("rb") as source:
-                text = source.read(64 * 1024 + 1).decode("utf-8")
-            if len(text.encode("utf-8")) > 64 * 1024:
-                raise web.HTTPServiceUnavailable()
+            try:
+                with self.privacy_file.open("rb") as source:
+                    raw = source.read(64 * 1024 + 1)
+                if len(raw) > 64 * 1024:
+                    raise web.HTTPServiceUnavailable()
+                text = raw.decode("utf-8")
+            except (OSError, UnicodeDecodeError) as exc:
+                raise web.HTTPServiceUnavailable() from exc
         return web.Response(text=text, content_type="text/plain", headers=_PRIVATE)
 
     async def download(self, request):
+        try:
+            self.rate_limit(request)
+        except ActivityError:
+            return self._rate_limited_response()
         _, packages = self.catalog()
         relative = request.match_info["artifact"]
         if not any(entry["artifact"]["path"] == relative for entry in packages.values()):
@@ -77,6 +103,10 @@ class PublishedStore:
         })
 
     async def cover(self, request):
+        try:
+            self.rate_limit(request)
+        except ActivityError:
+            return self._rate_limited_response()
         digest = request.match_info["digest"]
         if not cover_digest(digest):
             raise web.HTTPNotFound()
@@ -97,14 +127,23 @@ class PublishedStore:
             "Cache-Control": "public, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff",
         })
 
+    def _client_key(self, request) -> str:
+        peer = request.remote or ""
+        if peer in self.trusted_proxies:
+            forwarded = request.headers.get("X-Forwarded-For", "")
+            first_hop = forwarded.split(",", 1)[0].strip()
+            if first_hop:
+                return first_hop
+        return peer
+
     def rate_limit(self, request):
-        # Bound memory and admission per process. Only use the observed peer, never forwarded headers.
+        # Bound memory and admission per process. Honor X-Forwarded-For only from configured trusted proxies.
         minute = int(time.monotonic()) // 60
         if self.minute != minute:
             self.minute = minute
             self.requests.clear()
         registering = request.method == "POST" and request.path == _PREFIX + "/session"
-        key = (request.remote or "", registering)
+        key = (self._client_key(request), registering)
         count = self.requests.get(key, 0)
         if count >= (30 if registering else 1200) or (key not in self.requests and len(self.requests) >= 2048):
             raise ActivityError(429, "rate_limited")
@@ -196,8 +235,10 @@ class PublishedStore:
         return handle
 
 
-def create_store_app(directory: Path, database: Path, *, features=STORE_FEATURES, privacy_file=None):
-    store = PublishedStore(Path(directory), Path(database), features, privacy_file)
+def create_store_app(directory: Path, database: Path, *, features=STORE_FEATURES, privacy_file=None,
+                     trusted_proxies=()):
+    store = PublishedStore(Path(directory), Path(database), features, privacy_file,
+                           trusted_proxies=trusted_proxies)
     app = web.Application(client_max_size=4096, middlewares=[request_language_middleware])
     app.router.add_get("/store.json", store.index)
     app.router.add_get("/privacy", store.privacy)
@@ -220,9 +261,11 @@ if __name__ == "__main__":
     parser.add_argument("--database", required=True, type=Path)
     parser.add_argument("--privacy-file", type=Path, help="Operator privacy notice in UTF-8 plain text")
     parser.add_argument("--feature", action="append", choices=STORE_FEATURES)
+    parser.add_argument("--trusted-proxy", action="append", default=[],
+                        help="IP address of a trusted reverse proxy allowed to supply X-Forwarded-For")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", default=8765, type=int)
     args = parser.parse_args()
     app = create_store_app(args.directory, args.database, features=args.feature or STORE_FEATURES,
-                           privacy_file=args.privacy_file)
+                           privacy_file=args.privacy_file, trusted_proxies=args.trusted_proxy)
     web.run_app(app, host=args.host, port=args.port, access_log=None)

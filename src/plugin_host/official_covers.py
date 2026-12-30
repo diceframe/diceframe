@@ -9,11 +9,11 @@ import tempfile
 import time
 from pathlib import Path
 
+from src.net.downloads import cover_fetch_timeout
 from .store_catalog import invalid
 from .store_covers import MAX_THUMBNAIL_BYTES, cover_digest, cover_path
 
 _INDEX_LIMIT = 2 * 1024 * 1024
-_FETCH_TIMEOUT = 15.0
 _COMMIT = re.compile("[0-9a-f]{40}")
 
 
@@ -100,11 +100,11 @@ class OfficialCovers:
             needs_refresh = now >= self._retry_at and now >= self._fail_retry_at
             if needs_refresh:
                 try:
-                    result = await asyncio.wait_for(
-                        self._mirrors.download_bytes(
-                            self._root + "covers/index.json", max_bytes=_INDEX_LIMIT, resolve=False,
-                        ),
-                        timeout=_FETCH_TIMEOUT,
+                    result = await self._mirrors.download_bytes(
+                        self._root + "covers/index.json",
+                        max_bytes=_INDEX_LIMIT,
+                        resolve=False,
+                        timeout=cover_fetch_timeout(),
                     )
                     fresh = self._parse(result.data) if result.ok else None
                     if fresh is not None:
@@ -142,12 +142,11 @@ class OfficialCovers:
         async def download():
             if self._listed.get(package_id) != binding:
                 raise invalid("changed")
-            response = await asyncio.wait_for(
-                self._mirrors.download_bytes(
-                    self._root + cover_path(resolved),
-                    max_bytes=MAX_THUMBNAIL_BYTES, resolve=False,
-                ),
-                timeout=_FETCH_TIMEOUT,
+            response = await self._mirrors.download_bytes(
+                self._root + cover_path(resolved),
+                max_bytes=MAX_THUMBNAIL_BYTES,
+                resolve=False,
+                timeout=cover_fetch_timeout(),
             )
             if not response.ok or not isinstance(response.data, bytes):
                 raise invalid("fetch")

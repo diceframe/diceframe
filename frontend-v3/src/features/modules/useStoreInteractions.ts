@@ -1,9 +1,28 @@
 import { computed, ref, type Ref } from 'vue'
+import { errorMessage } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 import { communityStores as client, type Connection, type Interactions, type Listing, type Pair, type StoreStatus } from './communityStores'
 
-export function useStoreInteractions(selected: Ref<string>) {
+export function safeHttpsUrl(raw: string | undefined): string {
+  if (!raw) return ''
+  try {
+    const parsed = new URL(raw)
+    return parsed.protocol === 'https:' ? parsed.href : ''
+  } catch {
+    return ''
+  }
+}
+
+export function clearLocalFavorites(storeId: string) {
+  if (!storeId) return
+  try { localStorage.removeItem('df.store.favorites.' + storeId) } catch { /* ignore storage errors */ }
+}
+
+export function useStoreInteractions(
+  selected: Ref<string>,
+  onFlags?: (storeId: string, flags: Connection) => void,
+) {
   const { t } = useAppLocale()
   const toast = useToastStore()
   const offer = ref<Interactions>()
@@ -18,6 +37,7 @@ export function useStoreInteractions(selected: Ref<string>) {
   const code = ref('')
   const pair = ref<Pair>()
   const offline = ref(false)
+  const statusError = ref('')
   const local = ref<string[]>([])
   const key = computed(() => 'df.store.favorites.' + selected.value)
   const synced = computed(() => Boolean(status.value?.favorites_enabled && status.value.favorites))
@@ -28,17 +48,23 @@ export function useStoreInteractions(selected: Ref<string>) {
     offer.value = undefined
     expanded.value = false
     offline.value = false
+    statusError.value = ''
     code.value = ''
     pair.value = undefined
+    if (!selected.value) {
+      local.value = []
+      return
+    }
     try {
       const parsed = JSON.parse(localStorage.getItem(key.value) ?? '[]')
-      local.value = Array.isArray(parsed) ? parsed : []
+      local.value = Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : []
     } catch { local.value = [] }
   }
   async function load(info?: Interactions) {
     offer.value = info
     if (!info) {
       offline.value = linked.value
+      statusError.value = ''
       return
     }
     try {
@@ -46,41 +72,39 @@ export function useStoreInteractions(selected: Ref<string>) {
       linked.value = status.value.connected
       syncEnabled.value = status.value.favorites_enabled || Boolean(linked.value && syncEnabled.value && !status.value.features.includes('favorites'))
       offline.value = false
-    } catch {
+      statusError.value = ''
+      onFlags?.(selected.value, { interaction_connected: linked.value, interaction_sync_enabled: syncEnabled.value })
+    } catch (err) {
       status.value = undefined
-      offline.value = true
+      const errCode = (err as { code?: string })?.code
+      const isOffline = !errCode || errCode === 'store_fetch'
+      offline.value = isOffline
+      statusError.value = isOffline ? '' : errorMessage(err)
     }
   }
   async function connect() {
-    if (!offer.value || !await toast.confirm({
-      title: t('storeConnect'), content: t('storeConsent', { host: new URL(offer.value.privacy_url).host }),
-    })) return
+    if (!offer.value) return
     status.value = await client.connect(selected.value, code.value.trim() || undefined)
     linked.value = status.value.connected
     syncEnabled.value = status.value.favorites_enabled
     code.value = ''
     expanded.value = false
+    onFlags?.(selected.value, { interaction_connected: linked.value, interaction_sync_enabled: syncEnabled.value })
   }
   async function leave(erase: boolean, forget = false) {
-    if (!await toast.confirm({
-      title: erase ? t('storeErase') : forget ? t('storeForget') : t('storeDisconnect'),
-      content: erase ? t('storeEraseNotice') : forget ? t('storeForgetNotice') : t('storeDisconnectNotice'),
-      danger: true,
-    })) return
     if (erase) await client.deleteIdentity(selected.value)
     else await client.disconnect(selected.value, forget)
     const info = offer.value
     reset()
+    onFlags?.(selected.value, { interaction_connected: false, interaction_sync_enabled: false })
     await load(info)
   }
   async function toggleSync() {
     const state = status.value
     if (!state && !syncEnabled.value) return
-    if (!syncEnabled.value && !await toast.confirm({
-      title: t('storeSync'), content: t('storeSyncNotice', { count: local.value.length }),
-    })) return
     const result = await client.sync(selected.value, !syncEnabled.value)
     syncEnabled.value = result.favorites_enabled
+    onFlags?.(selected.value, { interaction_connected: linked.value, interaction_sync_enabled: syncEnabled.value })
     if (!state) return
     state.favorites_enabled = result.favorites_enabled
     state.favorites = result.favorites
@@ -94,12 +118,13 @@ export function useStoreInteractions(selected: Ref<string>) {
       } catch (err) {
         if ((err as { code?: string })?.code !== 'store_sync_conflict') throw err
         await load(offer.value)
-        if (offline.value) throw err
+        if (offline.value || statusError.value) throw new Error(statusError.value || t('storeOffline'), { cause: err })
         toast.warning(t('storeSyncConflict'))
       }
       return
     }
-    const next = favorite ? [...local.value, id] : local.value.filter(key => key !== id)
+    if (!selected.value) return
+    const next = favorite ? [...local.value, id] : local.value.filter(item => item !== id)
     try {
       localStorage.setItem(key.value, JSON.stringify(next))
       local.value = next
@@ -118,19 +143,19 @@ export function useStoreInteractions(selected: Ref<string>) {
   function stats(row: Listing) {
     const state = status.value
     const live = state?.stats[row.id]
-    const stats = { ...row.stats }
-    if (live && state?.features.includes('likes')) stats.likes = live.likes
+    const result = { ...row.stats }
+    if (live && state?.features.includes('likes')) result.likes = live.likes
     if (live && state?.features.includes('ratings')) {
-      stats.rating_average = live.rating_average ?? undefined
-      stats.rating_count = live.rating_count
+      result.rating_average = live.rating_average ?? undefined
+      result.rating_count = live.rating_count
     }
-    return stats
+    return result
   }
   async function generatePair() {
     pair.value = await client.pair(selected.value)
   }
   return {
-    linked, syncEnabled, restore, offer, status, expanded, code, pair, offline, synced, favorites, stats,
+    linked, syncEnabled, restore, offer, status, expanded, code, pair, offline, statusError, synced, favorites, stats,
     reset, load, connect, leave, toggleSync, bookmark, vote, generatePair,
   }
 }

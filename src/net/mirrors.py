@@ -379,6 +379,7 @@ class MirrorManager:
         max_bytes: int | None = None,
         on_progress: Callable[[int, int], Any] | None = None,
         resolve: bool = True,
+        timeout: aiohttp.ClientTimeout | None = None,
     ) -> FetchResult:
         """流式下载二进制内容到内存（经多镜像降级），使用流式超时策略。
 
@@ -396,6 +397,7 @@ class MirrorManager:
                 1,
                 max_bytes=max_bytes,
                 on_progress=on_progress,
+                timeout=timeout,
             )
         per_mirror_attempts = self._attempts_for_mirrors(mirrors, self.max_attempts)
         last = FetchResult(ok=False, error=t("net.mirrors.not_attempted"))
@@ -409,6 +411,7 @@ class MirrorManager:
                 max_bytes=max_bytes,
                 on_progress=on_progress,
                 attempts=per_mirror_attempts,
+                timeout=timeout,
             )
             if last.ok:
                 return last
@@ -646,18 +649,19 @@ class MirrorManager:
         max_bytes: int | None = None,
         on_progress: Callable[[int, int], Any] | None = None,
         attempts: int | None = None,
+        timeout: aiohttp.ClientTimeout | None = None,
     ) -> FetchResult:
-        """底层流式下载到内存：使用流式超时，受 max_bytes 限制。"""
+        """底层流式下载到内存：使用流式超时（或调用方传入的每镜像超时），受 max_bytes 限制。"""
         started = time.perf_counter()
         attempts = max(1, int(attempts)) if attempts is not None else self.max_attempts
         last_error = ""
         last_status = 0
-        timeout = streaming_timeout()
+        request_timeout = timeout if timeout is not None else streaming_timeout()
         proxy_kwargs = self._proxy_kwargs()
         headers = {"User-Agent": "DiceFrame downloader"}
         for attempt in range(1, attempts + 1):
             try:
-                async with aiohttp.ClientSession(timeout=timeout, headers=headers) as session:
+                async with aiohttp.ClientSession(timeout=request_timeout, headers=headers) as session:
                     async with session.get(url, **proxy_kwargs) as response:
                         last_status = response.status
                         if response.status >= 400:

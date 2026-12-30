@@ -14,13 +14,14 @@ import { communityStoreGuideUrl } from '@/lib/contentPackSubmission'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 import CommunityStoreItem from './CommunityStoreItem.vue'
-import { communityStores as client, type Listing, type Store } from './communityStores'
-import { useStoreInteractions } from './useStoreInteractions'
+import { communityStores as client, type Connection, type Listing, type Store } from './communityStores'
+import { clearLocalFavorites, safeHttpsUrl, useStoreInteractions } from './useStoreInteractions'
 
 const emit = defineEmits<{ installed: [id: string]; installedView: [] }>()
 const toast = useToastStore()
 const { t, locale } = useAppLocale()
 let mounted = true
+let pendingRefresh = false
 onBeforeUnmount(() => { mounted = false })
 const busy = ref(false)
 const adding = ref(false)
@@ -33,6 +34,9 @@ const active = computed(() => stores.value.find(s => s.id === selected.value))
 function safeHost(raw: string): string {
   try { return new URL(raw).host } catch { return raw }
 }
+function syncStoreFlags(storeId: string, flags: Connection) {
+  stores.value = stores.value.map(s => s.id === storeId ? { ...s, ...flags } : s)
+}
 const options = computed(() => [
   { label: t('storeChoose'), value: '' },
   ...stores.value.map(s => ({ label: s.id === selected.value ? s.name : s.name + ' · ' + safeHost(s.url), value: s.id })),
@@ -41,9 +45,10 @@ const entries = ref<Listing[]>([])
 const query = ref('')
 const savedOnly = ref(false)
 const {
-  linked, syncEnabled, restore, offer, status, expanded, code, pair, offline, synced, favorites, stats,
+  linked, syncEnabled, restore, offer, status, expanded, code, pair, offline, statusError, synced, favorites, stats,
   reset, load, connect, leave, toggleSync, bookmark, vote, generatePair,
-} = useStoreInteractions(selected)
+} = useStoreInteractions(selected, syncStoreFlags)
+const privacyUrl = computed(() => safeHttpsUrl(offer.value?.privacy_url))
 const filtered = computed(() => entries.value.filter(row =>
   (!savedOnly.value || favorites.value.includes(row.id))
   && [row.name, row.id, row.description].join(' ').toLowerCase().includes(query.value.trim().toLowerCase()),
@@ -54,31 +59,47 @@ async function run(task: () => Promise<void>) {
   busy.value = true
   error.value = ''
   try { await task() } catch (err) {
-    if ((err as { code?: string })?.code === 'store_unauthorized') {
+    if ((err as { code?: string })?.code === 'store_unauthorized' && linked.value) {
       const info = offer.value
       reset()
+      syncStoreFlags(selected.value, { interaction_connected: false, interaction_sync_enabled: false })
       await load(info)
     }
     error.value = errorMessage(err)
     toast.error(error.value)
-  } finally { busy.value = false }
+  } finally {
+    busy.value = false
+    if (pendingRefresh && mounted) {
+      pendingRefresh = false
+      void refreshActive()
+    }
+  }
 }
 
 onMounted(() => run(async () => { stores.value = (await client.list()).stores }))
 
 async function browse(id: string) {
-  if (id !== selected.value) {
+  const switching = id !== selected.value
+  if (!id) {
     query.value = ''
     savedOnly.value = false
+    selected.value = ''
+    entries.value = []
+    adding.value = false
+    reset()
+    return
   }
-  selected.value = id
-  entries.value = []
-  adding.value = false
-  reset(active.value)
-  if (!id) return
   const catalog = await client.browse(id)
   if (!mounted) return
+  if (switching) {
+    query.value = ''
+    savedOnly.value = false
+    selected.value = id
+    adding.value = false
+    reset(active.value)
+  }
   restore(catalog)
+  syncStoreFlags(id, catalog)
   entries.value = catalog.entries
   await load(catalog.interactions)
 }
@@ -90,45 +111,89 @@ async function copyCode() {
 }
 
 async function subscribe() {
-  const info = await client.preview(url.value.trim())
+  if (busy.value) return
+  const target = url.value.trim()
+  if (!target) return
+  let info: Awaited<ReturnType<typeof client.preview>> | undefined
+  await run(async () => { info = await client.preview(target) })
+  if (!info || !mounted) return
   if (!await toast.confirm({
     title: t('storeSubscribe'),
     content: t('storeConfirm', { name: info.name, url: info.url, count: info.count }),
   })) return
-  const store = await client.add(info)
-  stores.value.push(store)
-  url.value = ''
-  if (mounted) await browse(store.id)
+  const confirmed = info
+  await run(async () => {
+    const store = await client.add(confirmed)
+    stores.value.push(store)
+    url.value = ''
+    if (mounted) await browse(store.id)
+  })
 }
 
 async function remove() {
   const store = active.value
-  if (!store || !await toast.confirm({
+  if (!store || busy.value) return
+  if (!await toast.confirm({
     title: t('remove'), content: t('storeRemove', { url: store.url }), danger: true,
   })) return
-  await client.remove(store.id)
-  stores.value = stores.value.filter(s => s.id !== store.id)
-  await browse('')
+  await run(async () => {
+    await client.remove(store.id)
+    clearLocalFavorites(store.id)
+    stores.value = stores.value.filter(s => s.id !== store.id)
+    await browse('')
+  })
 }
 
 async function install(row: Listing) {
   const store = active.value
-  if (!store || !await toast.confirm({
+  if (!store || busy.value) return
+  if (!await toast.confirm({
     title: row.state === 'update' ? t('update') : t('install'),
     content: t('storeInstall', { id: row.id, version: row.version, url: store.url }),
   })) return
-  installingId.value = row.id
-  try {
-    await client.install(store.id, row)
-    emit('installed', row.id)
-    toast.success(t('installed'))
-    if (mounted) await browse(store.id)
-  } finally {
-    installingId.value = ''
-  }
+  await run(async () => {
+    installingId.value = row.id
+    try {
+      await client.install(store.id, row)
+      emit('installed', row.id)
+      toast.success(t('installed'))
+      if (mounted) await browse(store.id)
+    } finally {
+      installingId.value = ''
+    }
+  })
+}
+
+async function onConnect() {
+  if (!offer.value || busy.value) return
+  const host = safeHost(privacyUrl.value || offer.value.privacy_url)
+  if (!await toast.confirm({ title: t('storeConnect'), content: t('storeConsent', { host }) })) return
+  await run(connect)
+}
+
+async function onLeave(erase: boolean, forget = false) {
+  if (busy.value) return
+  if (!await toast.confirm({
+    title: erase ? t('storeErase') : forget ? t('storeForget') : t('storeDisconnect'),
+    content: erase ? t('storeEraseNotice') : forget ? t('storeForgetNotice') : t('storeDisconnectNotice'),
+    danger: true,
+  })) return
+  await run(() => leave(erase, forget))
+}
+
+async function onToggleSync() {
+  if (busy.value || (!status.value && !syncEnabled.value)) return
+  if (!syncEnabled.value && !await toast.confirm({
+    title: t('storeSync'), content: t('storeSyncNotice', { count: favorites.value.length }),
+  })) return
+  await run(toggleSync)
 }
 
 async function refreshActive() {
+  if (busy.value) {
+    pendingRefresh = true
+    return
+  }
   await run(async () => {
     stores.value = (await client.list()).stores
     if (selected.value && stores.value.some(s => s.id === selected.value)) await browse(selected.value)
@@ -154,7 +219,7 @@ defineExpose({ refreshActive })
           <Plus class="h-4 w-4" />{{ t('storeSubscribe') }}
         </DfButton>
       </div>
-      <form v-if="!active || adding" class="flex flex-wrap gap-2" @submit.prevent="run(subscribe)">
+      <form v-if="!active || adding" class="flex flex-wrap gap-2" @submit.prevent="subscribe">
         <DfInput v-model="url" type="url" class="min-w-0 flex-1 basis-48" :placeholder="t('storeAddress')" :aria-label="t('storeAddress')" :disabled="busy" />
         <DfButton type="submit" variant="accent-soft" :disabled="busy || !url.trim()">{{ t('storePreview') }}</DfButton>
       </form>
@@ -166,7 +231,7 @@ defineExpose({ refreshActive })
         <DfButton size="icon" :title="t('refresh')" :aria-label="t('refresh')" :disabled="busy || !active" @click="run(() => browse(selected))">
           <RefreshCw class="h-4 w-4" :class="{ 'animate-spin': busy }" />
         </DfButton>
-        <DfButton size="icon" variant="ghost" :title="t('remove')" :aria-label="t('remove')" :disabled="busy || !active" @click="run(remove)">
+        <DfButton size="icon" variant="ghost" :title="t('remove')" :aria-label="t('remove')" :disabled="busy || !active" @click="remove">
           <Trash2 class="h-4 w-4" />
         </DfButton>
       </div>
@@ -176,39 +241,47 @@ defineExpose({ refreshActive })
         <div class="flex flex-wrap items-center gap-2">
           <p class="min-w-0 flex-1 basis-44 break-all text-xs text-[var(--text-muted)]">{{ active.url }}</p>
           <DfBadge :variant="synced ? 'success' : 'neutral'" dot>{{ synced ? t('storeSynced') : t('storeLocal') }}</DfBadge>
-          <DfButton v-if="linked || status?.features.length" size="xs" variant="accent-soft" data-testid="online-settings" :aria-expanded="expanded" :disabled="busy" @click="expanded = !expanded">
+          <DfButton v-if="linked || status?.features.length || statusError" size="xs" variant="accent-soft" data-testid="online-settings" :aria-expanded="expanded" :disabled="busy" @click="expanded = !expanded">
             {{ linked ? t('storeSettings') : t('storeOnline') }}<ChevronDown class="h-4 w-4" :class="{ 'rotate-180': expanded }" />
           </DfButton>
         </div>
         <DfAlert v-if="status?.personal_unavailable" variant="warning">
           {{ t('storePersonalUnavailable') }}
-          <DfButton size="xs" :disabled="busy" data-testid="retry-status" @click="run(() => load(offer))">{{ t('refresh') }}</DfButton>
+          <template #action>
+            <DfButton size="xs" :disabled="busy" data-testid="retry-status" @click="run(() => load(offer))">{{ t('refresh') }}</DfButton>
+          </template>
+        </DfAlert>
+        <DfAlert v-if="statusError" variant="warning" data-testid="status-error">
+          {{ statusError }}
+          <template #action>
+            <DfButton size="xs" :disabled="busy" @click="run(() => load(offer))">{{ t('refresh') }}</DfButton>
+          </template>
         </DfAlert>
         <DfAlert v-if="offline" variant="warning">{{ t('storeOffline') }}</DfAlert>
         <section v-if="expanded && (linked || offer)" class="space-y-3 rounded-xl bg-[var(--bg-surface-2)] p-3 text-sm">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <strong>{{ linked ? t('storeConnected') : t('storeOnline') }}</strong>
-            <a v-if="offer" :href="offer.privacy_url" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-[var(--accent-strong)] hover:underline">
+            <a v-if="privacyUrl" :href="privacyUrl" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-[var(--accent-strong)] hover:underline">
               {{ t('storePrivacy') }}<ExternalLink class="h-3.5 w-3.5" />
             </a>
           </div>
           <template v-if="!linked">
             <p class="text-[var(--text-secondary)]">{{ t('storeOnlineHint') }}</p>
-            <form class="flex flex-wrap gap-2" @submit.prevent="run(connect)">
+            <form class="flex flex-wrap gap-2" @submit.prevent="onConnect">
               <DfInput v-model="code" class="min-w-0 flex-1 basis-48" :placeholder="t('storePairHint')" :aria-label="t('storePairHint')" :disabled="busy" autocomplete="off" />
               <DfButton data-testid="connect" type="submit" variant="primary" :disabled="busy">{{ code.trim() ? t('storeJoin') : t('storeConnect') }}</DfButton>
             </form>
           </template>
           <template v-else>
-            <div v-if="syncEnabled || status?.features.includes('favorites')" class="flex items-center gap-2">
-              <DfSwitch data-testid="sync" :model-value="syncEnabled" :label="t('storeSync')" :disabled="busy" @update:model-value="run(toggleSync)" />
-              {{ t('storeSync') }}
-            </div>
+            <label v-if="syncEnabled || status?.features.includes('favorites')" class="flex cursor-pointer items-center gap-2">
+              <DfSwitch data-testid="sync" :model-value="syncEnabled" :label="t('storeSync')" :disabled="busy" @update:model-value="onToggleSync" />
+              <span>{{ t('storeSync') }}</span>
+            </label>
             <div class="flex flex-wrap gap-2">
               <DfButton v-if="status?.connected" data-testid="pair" size="xs" :disabled="busy" @click="run(generatePair)">{{ t('storePair') }}</DfButton>
-              <DfButton size="xs" variant="outline" :disabled="busy" @click="run(() => leave(false))">{{ t('storeDisconnect') }}</DfButton>
-              <DfButton v-if="offline || error" data-testid="forget-device" size="xs" variant="outline" :disabled="busy" @click="run(() => leave(false, true))">{{ t('storeForget') }}</DfButton>
-              <DfButton size="xs" variant="danger" :disabled="busy" @click="run(() => leave(true))">{{ t('storeErase') }}</DfButton>
+              <DfButton size="xs" variant="outline" :disabled="busy" @click="onLeave(false)">{{ t('storeDisconnect') }}</DfButton>
+              <DfButton v-if="offline || statusError || error" data-testid="forget-device" size="xs" variant="outline" :disabled="busy" @click="onLeave(false, true)">{{ t('storeForget') }}</DfButton>
+              <DfButton size="xs" variant="danger" :disabled="busy" @click="onLeave(true)">{{ t('storeErase') }}</DfButton>
             </div>
             <div v-if="pair" class="flex flex-wrap items-center gap-2" role="status">
               <p class="min-w-0 flex-1 basis-56 break-all select-text">{{ t('storePairNotice', { code: pair.pair_code, seconds: pair.expires_in }) }}</p>
@@ -228,9 +301,9 @@ defineExpose({ refreshActive })
       <DfEmptyState v-if="!filtered.length && !busy && !error" :title="t('noResults')" />
       <div v-else class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-4">
         <CommunityStoreItem
-          v-for="row in filtered" :key="row.id" :store-id="selected" :row="row" :stats="stats(row)" :status="status" :busy="busy" :installing="installingId === row.id"
+          v-for="row in filtered" :key="row.id" :store-id="selected" :row="row" :stats="stats(row)" :status="status" :busy="busy" :synced="synced" :installing="installingId === row.id"
           :saved="favorites.includes(row.id)" @bookmark="run(() => bookmark(row.id))"
-          @vote="stars => run(() => vote(row.id, stars))" @install="run(() => install(row))"
+          @vote="stars => run(() => vote(row.id, stars))" @install="install(row)"
         />
       </div>
     </template>

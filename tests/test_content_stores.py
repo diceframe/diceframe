@@ -39,10 +39,18 @@ def catalog(*entries):
 @pytest.mark.parametrize("url", [
     "http://example.org/store.json", "https://127.0.0.1/store.json",
     "https://u:p@example.org/store.json", "https://localhost/s", "https://example.org/a?token=x",
+    "https://intranet/store.json", "https://example.org./store.json",
+    "https://example..org/store.json", "https://example.org/a/../store.json",
+    "https://example.org/./store.json", "https://example.org//store.json",
+    "https://example.org/%73tore.json", "https://example.org/store\x7f.json",
 ])
 def test_store_url_boundary(url):
     with pytest.raises(ValueError):
         validate_store_url(url)
+
+
+def test_store_url_normalizes_host_case_for_dedup():
+    assert validate_store_url("https://Example.ORG/a/store.json") == "https://example.org/a/store.json"
 
 
 @pytest.mark.parametrize("path", ["../bad", "//other.org/x", "https://other.org/x", "%2e%2e/x", "a\\b"])
@@ -179,8 +187,13 @@ async def test_store_builder_preserves_input_and_works_through_owner_routes(tmp_
         headers = {"X-TRPG-Confirm": "true"}
         assert (await client.post(root + "list", json={})).status == 403
         assert (await client.post(root + "preview?user=guest", headers=headers, json={})).status == 403
-
         assert (await client.post(root + "list?share=1", headers=headers, json={})).status == 403
+
+        # H1: ALL actions reject seat token, player passport and share flag regardless of case.
+        for action in ("add", "install", "remove", "preview"):
+            assert (await client.post(root + action, headers={**headers, "X-Seat-Token": "tok"}, json={})).status == 403
+            assert (await client.post(root + action, headers={**headers, "X-Player-Passport": "p"}, json={})).status == 403
+            assert (await client.post(root + action + "?share=TRUE", headers=headers, json={})).status == 403
 
         async def call(action, **body):
             res = await client.post(root + action, headers=headers, json=body)
@@ -288,3 +301,72 @@ async def test_real_module_validation_and_update_protection(tmp_path):
         assert host.plugins["castle-module"].manifest["version"] == "1.0.0"
     finally:
         lorebook.close()
+
+
+@pytest.mark.asyncio
+async def test_reinstall_after_default_uninstall_resets_enabled(setup_store):
+    stores, host, files, _ = setup_store
+    a = await subscribe(stores, files, A, pack())
+    row = (await stores.browse(a))["entries"][0]
+    await stores.install(a, row)
+    cfg_path = host.data_dir / "demo-pack" / "config.json"
+    cfg_path.write_text(json.dumps({"enabled": True}), encoding="utf-8")
+    await host.uninstall("demo-pack", delete_data=False)
+    assert json.loads(cfg_path.read_text(encoding="utf-8"))["enabled"] is True
+    await stores.install(a, (await stores.browse(a))["entries"][0])
+    assert host.plugins["demo-pack"].config["enabled"] is False
+    assert json.loads(cfg_path.read_text(encoding="utf-8"))["enabled"] is False
+
+
+@pytest.mark.asyncio
+async def test_builtin_source_ignores_stale_external_store_receipt(tmp_path):
+    from types import SimpleNamespace
+    builtin_dir = tmp_path / "builtin"
+    user_dir = tmp_path / "user"
+    data_dir = tmp_path / "data"
+    pkg_dir = builtin_dir / "demo-pack"
+    pkg_dir.mkdir(parents=True)
+    manifest = {
+        "schema_version": 1, "id": "demo-pack", "version": "1.0.0",
+        "name": "Demo", "plugin_type": "content-pack",
+        "content_delivery_mode": "catalog", "permissions": ["content.read"],
+    }
+    (pkg_dir / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
+    host = PluginHost(user_dir, data_dir, builtin_dir=builtin_dir)
+    host.discover()
+    host._storage.save_install_receipt("demo-pack", manifest, artifact_hash="a" * 64, source="content-store:old")
+    assert host.plugins["demo-pack"].source == "builtin"
+    assert host._installer._external("demo-pack") is False
+    async def fake_list_plugins():
+        return {"ok": True, "plugins": [{"id": "demo-pack", "version": "1.0.0", "installable": True}]}
+    host._installer._marketplace_source = SimpleNamespace(list_plugins=fake_list_plugins)  # type: ignore[assignment]
+    listing = await host._installer.marketplace_plugins()
+    assert listing["plugins"][0].get("source_conflict") is not True
+    assert listing["plugins"][0]["installable"] is True
+
+
+@pytest.mark.asyncio
+async def test_store_fetch_error_maps_to_502():
+    from types import SimpleNamespace
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+    from src.plugin_host.store_catalog import StoreError
+    from src.webui.routes.auth import ACCESS_PASSWORD_CONFIGURED_KEY
+    from src.webui.routes.content_stores import register
+
+    async def failing_preview(_url):
+        raise StoreError("fetch")
+
+    @web.middleware
+    async def local_mode(request, handler):
+        request[ACCESS_PASSWORD_CONFIGURED_KEY] = False
+        return await handler(request)
+
+    app = web.Application(middlewares=[local_mode])
+    app["api"] = SimpleNamespace(content_stores=SimpleNamespace(preview=failing_preview))
+    register(app)
+    async with TestClient(TestServer(app)) as client:
+        res = await client.post("/api/modules/stores/preview", headers={"X-TRPG-Confirm": "true"},
+                                json={"url": "https://example.org/store.json"})
+        assert res.status == 502
+        assert (await res.json())["error_code"] == "store_fetch"

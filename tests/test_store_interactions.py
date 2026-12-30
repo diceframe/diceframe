@@ -356,3 +356,94 @@ async def test_saved_identity_is_reported_connected_if_personal_read_times_out(t
             assert current["connected"] and not current.get("personal_unavailable")
             assert current["personal"].get("demo-pack", {}).get("liked", False) is pairing
             assert sum(method == "POST" and path == "/api/v1/session" for method, path, _ in observed) == 1 + pairing
+
+
+@pytest.mark.asyncio
+async def test_corrupt_credentials_allow_forget_remove_and_disconnect(tmp_path, publish):
+    async def fetch(url, **kwargs):
+        raw = json.loads((publish / "store.json").read_bytes())
+        raw["interactions"] = DECLARATION
+        return json.dumps(raw).encode()
+
+    async def request(method, url, **kwargs):
+        return 200, {}
+
+    client, store_id = await app_client(tmp_path / "device", fetch, request)
+    cred_path = tmp_path / "device/_marketplace/content-store-credentials.json"
+    cred_path.parent.mkdir(parents=True, exist_ok=True)
+    cred_path.write_text("{corrupt-json", encoding="utf-8")
+    async with client:
+        await call(client, store_id, "interaction-disconnect", forget=True)
+        assert not cred_path.exists()
+        assert list(cred_path.parent.glob("content-store-credentials.json.corrupt-*"))
+        cred_path.write_text(json.dumps({store_id: "bad-record"}), encoding="utf-8")
+        await call(client, store_id, "remove", forget=True)
+        assert not json.loads(cred_path.read_text(encoding="utf-8"))
+
+
+@pytest.mark.asyncio
+async def test_slow_store_interaction_does_not_block_other_store_remove(tmp_path, publish):
+    import asyncio
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def fetch(url, **kwargs):
+        raw = json.loads((publish / "store.json").read_bytes())
+        raw["interactions"] = DECLARATION
+        return json.dumps(raw).encode()
+
+    async def request(method, url, **kwargs):
+        if "/a/" in url:
+            started.set()
+            await release.wait()
+        return 200, {"protocol": 1, "features": list(FEATURES), "stats": {}, "personal": {}}
+
+    client, a = await app_client(tmp_path / "device", fetch, request, ORIGIN + "a/")
+    async with client:
+        b_prev = await call(client, a, "preview", url=ORIGIN + "b/store.json")
+        b = (await call(client, a, "add", **b_prev))["id"]
+        slow = asyncio.create_task(call(client, a, "interaction-status"))
+        await started.wait()
+        # Removing store B or forgetting store A must not wait on store A's slow HTTP call.
+        await asyncio.wait_for(call(client, b, "remove", forget=True), timeout=1.0)
+        await asyncio.wait_for(call(client, a, "interaction-disconnect", forget=True), timeout=1.0)
+        release.set()
+        await slow
+
+
+@pytest.mark.asyncio
+async def test_store_server_wal_disconnect_401_privacy_and_catalog_cache(tmp_path, publish):
+    from scripts.serve_content_store import PublishedStore
+    from src.plugin_host.store_activity import ActivityError, StoreActivity
+
+    db_path = tmp_path / "private" / "store.sqlite"
+    activity = StoreActivity(db_path, max_identities=1)
+    with closing(sqlite3.connect(db_path)) as db:
+        assert db.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
+    activity.connect()
+    with pytest.raises(ActivityError) as full:
+        activity.connect()
+    assert full.value.status == 429
+    with pytest.raises(ActivityError) as missing:
+        activity.disconnect("x" * 43)
+    assert missing.value.status == 401
+
+    bad_privacy = tmp_path / "bad.txt"
+    bad_privacy.write_bytes(b"\xff\xfe")
+    app = create_store_app(publish, db_path, privacy_file=bad_privacy, trusted_proxies=("127.0.0.1",))
+    async with TestClient(TestServer(app)) as remote:
+        assert (await remote.get("/privacy")).status == 503
+        assert (await remote.get("/store.json")).status == 200
+    bad_privacy.write_bytes(b"a" * (64 * 1024 + 1))
+    app2 = create_store_app(publish, db_path, privacy_file=bad_privacy)
+    async with TestClient(TestServer(app2)) as remote:
+        assert (await remote.get("/privacy")).status == 503
+
+    store = PublishedStore(publish, db_path, FEATURES, None, trusted_proxies=("10.0.0.1",))
+    first = store.catalog()
+    second = store.catalog()
+    assert first is second
+    req_trusted = SimpleNamespace(remote="10.0.0.1", headers={"X-Forwarded-For": "203.0.113.5, 10.0.0.1"})
+    req_untrusted = SimpleNamespace(remote="198.51.100.7", headers={"X-Forwarded-For": "203.0.113.5"})
+    assert store._client_key(req_trusted) == "203.0.113.5"
+    assert store._client_key(req_untrusted) == "198.51.100.7"

@@ -20,13 +20,11 @@ async def content_stores(request: web.Request) -> web.Response:
     if (denial := _require_confirmed_request(request)) is not None:
         return denial
     action = request.match_info["action"]
-    owner_only = action.startswith(("interaction-", "cover")) or action == "official-cover"
-    if (not is_owner_or_local_host(request) or (owner_only and (
-        request.get("bot_authenticated") or request.headers.get("X-Bot-Token")
-        or request.get("seat_token_uid") or request.headers.get(SEAT_TOKEN_HEADER)
-        or request.headers.get("X-Player-Passport")
-        or request.query.get("user") or request.query.get("share", "").lower() in {"1", "true", "yes"}
-    ))):
+    if (not is_owner_or_local_host(request)
+            or request.get("bot_authenticated") or request.headers.get("X-Bot-Token")
+            or request.get("seat_token_uid") or request.headers.get(SEAT_TOKEN_HEADER)
+            or request.headers.get("X-Player-Passport")
+            or request.query.get("user") or request.query.get("share", "").lower() in {"1", "true", "yes"}):
         return web.json_response({"ok": False, "error_code": "OWNER_REQUIRED"}, status=403)
     service = _get_api(request).content_stores
     if service is None:
@@ -80,12 +78,13 @@ async def content_stores(request: web.Request) -> web.Response:
             **exc.details,
         }, status=exc.status, headers={"Cache-Control": "no-store"})
     except StoreError as exc:
+        status = 502 if exc.reason == "fetch" else 400
         return web.json_response(error_payload(
             f"plugin_host.store_catalog.{exc.reason}", code=f"store_{exc.reason}",
-        ), status=400)
+        ), status=status)
     except (aiohttp.ClientError, OSError, TimeoutError):
         return web.json_response(error_payload("plugin_host.store_catalog.fetch", code="store_fetch"), status=502)
-    except (ValueError, TypeError, AttributeError, RecursionError, KeyError, BadZipFile) as exc:
+    except (ValueError, TypeError, RecursionError, BadZipFile) as exc:
         logging.getLogger(__name__).info("Content store request rejected (%s)", type(exc).__name__)
         return web.json_response(error_payload("plugin_host.store_catalog.invalid", code="store_invalid"), status=400)
 

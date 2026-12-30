@@ -8,8 +8,8 @@ from aiohttp.resolver import ThreadedResolver
 from yarl import URL
 
 from src.localization.messages import t
-from .downloads import read_response_bytes, small_fetch_timeout, streaming_timeout
-from .public_urls import validate_public_http_url
+from .downloads import read_response_bytes, small_fetch_timeout, store_archive_timeout
+from .public_urls import is_non_public_ip, validate_public_http_url
 
 
 class PublicStoreResolver(ThreadedResolver):
@@ -17,7 +17,7 @@ class PublicStoreResolver(ThreadedResolver):
         records = await super().resolve(host, port, family)
         for record in records:
             ip = ipaddress.ip_address(record["host"])
-            if not ip.is_global or ip.is_multicast or ip.is_reserved or getattr(ip, "ipv4_mapped", None):
+            if is_non_public_ip(ip):
                 raise ValueError(t("net.mirrors.url_non_public", ip=ip))
         return records
 
@@ -34,14 +34,17 @@ def _public_https(url: str) -> URL:
 
 async def fetch_store_bytes(url: str, *, max_bytes: int, archive: bool = False) -> bytes:
     target = _public_https(url)
-    timeout = streaming_timeout() if archive else small_fetch_timeout()
+    timeout = store_archive_timeout() if archive else small_fetch_timeout()
     connector = aiohttp.TCPConnector(resolver=PublicStoreResolver(), use_dns_cache=False)
     async with aiohttp.ClientSession(connector=connector, timeout=timeout, auto_decompress=False,
                                      headers={"Accept-Encoding": "identity"}) as session:
         async with session.get(target, allow_redirects=False) as response:
             if response.status != 200 or (response.content_length or 0) > max_bytes:
-                raise ValueError(t("plugin_host.store_catalog.fetch"))
-            return await read_response_bytes(response, max_bytes=max_bytes)
+                raise aiohttp.ClientError(t("plugin_host.store_catalog.fetch"))
+            try:
+                return await read_response_bytes(response, max_bytes=max_bytes)
+            except ValueError as exc:
+                raise aiohttp.ClientError(t("plugin_host.store_catalog.fetch")) from exc
 
 
 async def request_store_json(method: str, url: str, *, token=None, body=None) -> tuple[int, dict]:

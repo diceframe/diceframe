@@ -90,11 +90,15 @@ def test_validate_public_http_url_allows_https_public_domain_via_tun_fake_ip_onl
         mirrors.validate_public_http_url("https://router.local/manifest.json")
 
     # True RFC 1918 / loopback / link-local addresses remain strictly blocked even over HTTPS
-    for private_ip in ("127.0.0.1", "10.0.0.1", "172.16.0.5", "192.168.1.1", "169.254.169.254"):
+    for private_ip in (
+        "127.0.0.1", "10.0.0.1", "172.16.0.5", "192.168.1.1", "169.254.169.254",
+        "100.64.0.1", "0.0.0.0", "::", "::ffff:127.0.0.1",
+        "2002:7f00:1::", "2001:0000:4136:e378:8000:63bf:3fff:fdd2",
+    ):
         monkeypatch.setattr(
             socket,
             "getaddrinfo",
-            lambda host, port, type=0, ip=private_ip: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, port))],
+            lambda host, port, type=0, ip=private_ip: [(socket.AF_INET6 if ":" in ip else socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, port))],
         )
         with pytest.raises(ValueError):
             mirrors.validate_public_http_url("https://api.github.com/secret")

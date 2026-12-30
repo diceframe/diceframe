@@ -25,11 +25,12 @@ async function refresh() {
 
 async function clear() {
   if (busy.value || !usage.value?.files) return
+  if (!await toast.confirm({
+    title: t('coverClear'), content: t('coverClearNotice'), confirmText: t('coverClear'), danger: true,
+  })) return
+  if (busy.value) return
   busy.value = true
   try {
-    if (!await toast.confirm({
-      title: t('coverClear'), content: t('coverClearNotice'), confirmText: t('coverClear'), danger: true,
-    })) return
     const next = await communityStores.clearCovers()
     usage.value = next
     const result = t('coverFreed', { size: formatRuntimeBytes(next.removed_bytes), count: next.removed_files })

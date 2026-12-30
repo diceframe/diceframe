@@ -168,14 +168,22 @@ function viewAllBySort(nextMode: ModuleSortMode) {
   catalogSectionEl.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
+const coverVersions = new Map<string, string>()
 function loadInstalledCovers(list: ModuleSummary[]) {
-  coverUrls.value = {}
+  const next: Record<string, string> = {}
+  const pending: Array<{ id: string; ver: string }> = []
   for (const mod of list) {
-    if (!mod.cover) continue
-    const path = `/modules/${encodeURIComponent(mod.id)}/cover?v=${encodeURIComponent(mod.version || '1')}`
-    void resolveAuthBlobUrl(path)
-      .then((url) => { if (list === installed.value) coverUrls.value[mod.id] = url })
-      .catch(() => {})
+    if (!mod.cover) { coverVersions.delete(mod.id); continue }
+    const ver = mod.version || '1'
+    if (coverVersions.get(mod.id) === ver && coverUrls.value[mod.id]) next[mod.id] = coverUrls.value[mod.id]!
+    else pending.push({ id: mod.id, ver })
+  }
+  coverUrls.value = next
+  for (const { id, ver } of pending) {
+    const path = `/modules/${encodeURIComponent(id)}/cover?v=${encodeURIComponent(ver)}`
+    void resolveAuthBlobUrl(path).then((url) => {
+      if (list === installed.value) { coverVersions.set(id, ver); coverUrls.value = { ...coverUrls.value, [id]: url } }
+    }).catch(() => {})
   }
 }
 

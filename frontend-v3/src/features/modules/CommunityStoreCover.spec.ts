@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { i18n } from '@/lib/i18n'
 import { api } from '@/api/client'
 import { mutationInvalidationScope } from '@/api/requestCache'
+import { clearStoreCoverCache } from '@/composables/useStoreCover'
 import StoreCover from './StoreCover.vue'
 import CommunityStoreItem from './CommunityStoreItem.vue'
 
@@ -18,6 +19,7 @@ let leave: () => void
 const disconnect = vi.fn()
 beforeEach(() => {
   vi.mocked(api).mockReset()
+  clearStoreCoverCache()
   vi.stubGlobal('IntersectionObserver', class {
     constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
       enter = () => callback([{ isIntersecting: true }])
@@ -128,4 +130,11 @@ it('retains loaded cover across leave/re-enter and retries transient failures on
   await flushPromises()
   expect(api).toHaveBeenCalledTimes(2)
   wrapper.unmount()
+})
+
+it('only invalidates /modules cache for community store install, not other store actions', () => {
+  expect(mutationInvalidationScope('/modules/stores/install')).toEqual({ prefixes: ['/modules'] })
+  for (const action of ['add', 'remove', 'cover-cache-clear', 'interaction-like', 'interaction-connect']) {
+    expect(mutationInvalidationScope('/modules/stores/' + action)).toBeNull()
+  }
 })

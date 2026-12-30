@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import secrets
+import tempfile
 from pathlib import Path
 from urllib.parse import urljoin
 
@@ -45,9 +47,15 @@ class ContentStores:
 
     def _save(self, stores):
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        temp = self.path.with_suffix(".tmp")
-        temp.write_text(json.dumps(stores, ensure_ascii=False), encoding="utf-8")
-        temp.replace(self.path)
+        fd, temporary = tempfile.mkstemp(dir=self.path.parent, prefix=".content-stores-", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump(stores, handle, ensure_ascii=False)
+                handle.flush()
+                os.fsync(handle.fileno())
+            Path(temporary).replace(self.path)
+        finally:
+            Path(temporary).unlink(missing_ok=True)
 
     def list(self):
         stores = self.subscriptions()

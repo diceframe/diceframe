@@ -32,6 +32,10 @@ TTS_MANIFEST_TIMEOUT_SEC = 20
 TTS_MANIFEST_CONNECT_TIMEOUT_SEC = 10
 #: UI bundle direct-download fallback (zip up to 64 MB).
 UI_BUNDLE_DIRECT_TIMEOUT_SEC = 300
+#: Community store archive downloads must have a total deadline to avoid slow-drip slot lockups.
+STORE_ARCHIVE_TIMEOUT_SEC = 300
+#: Per-attempt timeout for official store cover index and thumbnail fetches.
+COVER_FETCH_TIMEOUT_SEC = 15
 
 #: Chunk size used when streaming large responses into memory.
 DOWNLOAD_CHUNK_SIZE = 64 * 1024
@@ -86,6 +90,26 @@ def tts_manifest_timeout() -> aiohttp.ClientTimeout:
 def ui_bundle_direct_timeout() -> aiohttp.ClientTimeout:
     """Timeout for the direct (non-mirror) UI bundle download fallback."""
     return aiohttp.ClientTimeout(total=UI_BUNDLE_DIRECT_TIMEOUT_SEC)
+
+
+def store_archive_timeout(
+    *,
+    total_sec: int = STORE_ARCHIVE_TIMEOUT_SEC,
+    connect_sec: int = STREAMING_CONNECT_TIMEOUT_SEC,
+    sock_read_sec: int = STREAMING_SOCK_READ_TIMEOUT_SEC,
+) -> aiohttp.ClientTimeout:
+    """Timeout for community store archive downloads with a hard total deadline."""
+    return aiohttp.ClientTimeout(
+        total=int(total_sec),
+        connect=int(connect_sec),
+        sock_connect=int(connect_sec),
+        sock_read=int(sock_read_sec),
+    )
+
+
+def cover_fetch_timeout(timeout_sec: int = COVER_FETCH_TIMEOUT_SEC) -> aiohttp.ClientTimeout:
+    """Per-attempt timeout for official cover index and thumbnail fetches."""
+    return aiohttp.ClientTimeout(total=int(timeout_sec))
 
 
 async def _report_progress(on_progress: ProgressCallback | None, done: int, total: int) -> None:

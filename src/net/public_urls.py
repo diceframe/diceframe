@@ -30,6 +30,22 @@ def _is_ip_literal(hostname: str) -> bool:
         return False
 
 
+def is_non_public_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    """Return True if *ip* or any embedded IPv4 transition address is non-global."""
+    if not ip.is_global or ip.is_multicast or ip.is_reserved or ip.is_unspecified:
+        return True
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped is not None and is_non_public_ip(ip.ipv4_mapped):
+            return True
+        if ip.sixtofour is not None and is_non_public_ip(ip.sixtofour):
+            return True
+        if ip.teredo is not None:
+            server, client = ip.teredo
+            if is_non_public_ip(server) or is_non_public_ip(client):
+                return True
+    return False
+
+
 def _is_allowed_tun_fake_ip(scheme: str, hostname: str, ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     if scheme.lower() != "https":
         return False
@@ -60,14 +76,7 @@ def validate_public_http_url(url: str, *, resolve: bool = True) -> str:
         raise ValueError(t("net.mirrors.url_localhost"))
     if _is_ip_literal(hostname):
         literal = ipaddress.ip_address(hostname.strip("[]"))
-        if (
-            literal.is_private
-            or literal.is_loopback
-            or literal.is_link_local
-            or literal.is_multicast
-            or literal.is_reserved
-            or literal.is_unspecified
-        ):
+        if is_non_public_ip(literal):
             raise ValueError(t("net.mirrors.url_non_public", ip=literal))
     if resolve:
         try:
@@ -76,7 +85,7 @@ def validate_public_http_url(url: str, *, resolve: bool = True) -> str:
             raise ValueError(t("net.mirrors.url_host_unresolved", hostname=hostname)) from exc
         for item in addresses:
             ip = ipaddress.ip_address(item[4][0])
-            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved:
+            if is_non_public_ip(ip):
                 if _is_allowed_tun_fake_ip(parsed.scheme, hostname, ip):
                     continue
                 raise ValueError(t("net.mirrors.url_non_public", ip=ip))

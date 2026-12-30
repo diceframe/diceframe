@@ -1,11 +1,13 @@
 """Owner opt-in and isolated third-party store sessions."""
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import os
 import re
 import tempfile
+import time
 from pathlib import Path
 from urllib.parse import urljoin
 
@@ -95,8 +97,25 @@ class StoreInteractions:
         self.path = data_dir / "_marketplace" / "content-store-credentials.json"
         self.lookup = lookup
         self.catalog = catalog
+        # Short critical-section lock ONLY for local store/credential JSON reads and writes.
         self.lock = lock
+        self._store_locks: dict[str, asyncio.Lock] = {}
         self.request = request
+
+    def _store_lock(self, store_id: str) -> asyncio.Lock:
+        lock = self._store_locks.get(store_id)
+        if lock is None:
+            lock = self._store_locks[store_id] = asyncio.Lock()
+        return lock
+
+    def _quarantine_corrupt_credentials(self) -> None:
+        if not self.path.exists():
+            return
+        corrupt = self.path.with_name(f"{self.path.name}.corrupt-{time.time_ns()}")
+        try:
+            self.path.replace(corrupt)
+        except OSError:
+            self.path.unlink(missing_ok=True)
 
     def _records(self):
         if not self.path.exists():
@@ -138,17 +157,24 @@ class StoreInteractions:
         }
 
     def prepare_remove(self, store_id, *, forget=False):
+        if forget is True:
+            try:
+                records = self._records()
+            except StoreInteractionError:
+                self._quarantine_corrupt_credentials()
+                return
+            if store_id in records:
+                del records[store_id]
+                self._save(records)
+            return
         records = self._records()
         if store_id in records:
-            if forget is not True:
-                raise StoreInteractionError("disconnect_required", 409)
-            del records[store_id]
-            self._save(records)
+            raise StoreInteractionError("disconnect_required", 409)
 
     async def _call(self, method, base, path, *, token=None, body=None):
         try:
             code, result = await self.request(method, base + path, token=token, body=body)
-        except (aiohttp.ClientError, OSError, ValueError, TimeoutError) as exc:
+        except (aiohttp.ClientError, OSError, ValueError, TimeoutError, RecursionError) as exc:
             raise StoreInteractionError("fetch", 502) from exc
         if code == 200:
             if isinstance(result, dict):
@@ -195,7 +221,7 @@ class StoreInteractions:
         raw = await self._call("GET", base, "favorites", token=token)
         return _snapshot(raw.get("favorites"))
 
-    async def _connect(self, base, privacy, declared, entries, body, records, store_id, url):
+    async def _connect(self, base, privacy, declared, entries, body, store_id, url):
         pair_code = body.get("pair_code")
         if body.get("accepted") is not True:
             raise StoreInteractionError("bad_interaction")
@@ -213,47 +239,92 @@ class StoreInteractions:
             raise StoreInteractionError("fetch", 502)
         record = {"base": base, "catalog_url": url, "privacy_url": privacy, "token": token,
                   "favorites_enabled": False}
-        records[store_id] = record
-        self._save(records)
+        async with self.lock:
+            self._require_unchanged_url(store_id, url)
+            records = self._records()
+            if store_id in records:
+                raise StoreInteractionError("disconnect_required", 409)
+            records[store_id] = record
+            self._save(records)
         try:
             return await self._status(base, declared, entries, record)
         except StoreInteractionError as exc:
             if exc.reason == "unauthorized":
-                self.prepare_remove(store_id, forget=True)
+                async with self.lock:
+                    self._remove_if_token(store_id, token)
                 raise
             return {**public, "connected": True, "personal_unavailable": True}
 
-    async def _detach(self, action, store_id, body, records, record):
-        if action == "interaction-disconnect" and body.get("forget") is True:
-            self.prepare_remove(store_id, forget=True)
-            return {"connected": False}
+    def _require_unchanged_url(self, store_id: str, url: str) -> None:
+        try:
+            current_url = self.lookup(store_id)
+        except StoreError as exc:
+            raise StoreInteractionError(exc.reason, 409) from exc
+        if current_url != url:
+            raise StoreInteractionError("changed", 409)
+
+    def _remove_if_token(self, store_id: str, token: str) -> None:
+        try:
+            records = self._records()
+        except StoreInteractionError:
+            self._quarantine_corrupt_credentials()
+            return
+        existing = records.get(store_id)
+        if isinstance(existing, dict) and existing.get("token") == token:
+            del records[store_id]
+            self._save(records)
+
+    async def _detach(self, action, store_id, url, body, record):
         if record is None:
             raise StoreInteractionError("unauthorized", 409)
         delete = action == "interaction-delete"
         if delete and body.get("confirmed") is not True:
             raise StoreInteractionError("bad_interaction")
         await self._call("DELETE", record["base"], "identity" if delete else "session", token=record["token"])
-        records.pop(store_id, None)
-        self._save(records)
+        async with self.lock:
+            self._remove_if_token(store_id, record["token"])
         return {"connected": False}
 
     async def run(self, action, store_id, body):
+        if not isinstance(store_id, str) or not store_id:
+            raise StoreInteractionError("changed", 400)
+        # Local-only actions acquire only the short JSON lock and never block on remote HTTP.
+        if action == "interaction-disconnect" and body.get("forget") is True:
+            async with self.lock:
+                self.lookup(store_id)
+                self.prepare_remove(store_id, forget=True)
+            return {"connected": False}
+        if action == "interaction-favorites" and body.get("enabled") is False:
+            async with self.lock:
+                url = self.lookup(store_id)
+                records = self._records()
+                record = records.get(store_id)
+                if record is not None:
+                    if not self._valid_record(record, url):
+                        raise StoreInteractionError("credentials", 500)
+                    record["favorites_enabled"] = False
+                    self._save(records)
+                    return {"favorites_enabled": False, "favorites": None}
         async with self.lock:
-            url = self.lookup(store_id)
-            records = self._records()
-            record = records.get(store_id)
-            if record is not None and not self._valid_record(record, url):
-                raise StoreInteractionError("credentials", 500)
+            self.lookup(store_id)
+        async with self._store_lock(store_id):
+            async with self.lock:
+                url = self.lookup(store_id)
+                records = self._records()
+                raw_record = records.get(store_id)
+                if raw_record is not None and not self._valid_record(raw_record, url):
+                    raise StoreInteractionError("credentials", 500)
+                record = dict(raw_record) if raw_record is not None else None
             try:
-                result = await self._run(action, store_id, url, body, records, record)
+                return await self._run(action, store_id, url, body, record)
             except StoreInteractionError as exc:
                 if exc.reason != "unauthorized" or record is None:
                     raise
-                self.prepare_remove(store_id, forget=True)
+                async with self.lock:
+                    self._remove_if_token(store_id, record["token"])
                 if action != "interaction-status":
                     raise
-                return await self._run(action, store_id, url, body, self._records(), None)
-            return result
+                return await self._run(action, store_id, url, body, None)
 
     @staticmethod
     def _valid_record(record, url):
@@ -265,12 +336,17 @@ class StoreInteractions:
                 and re.fullmatch(r"(?:[A-Za-z0-9_-]+/)+", base[len(root):])
                 and isinstance(token, str) and _TOKEN.fullmatch(token))
 
-    async def _run(self, action, store_id, url, body, records, record):
+    async def _run(self, action, store_id, url, body, record):
         if action in ("interaction-disconnect", "interaction-delete"):
-            return await self._detach(action, store_id, body, records, record)
+            return await self._detach(action, store_id, url, body, record)
         if action == "interaction-favorites" and body.get("enabled") is False and record is not None:
-            record["favorites_enabled"] = False
-            self._save(records)
+            async with self.lock:
+                self._require_unchanged_url(store_id, url)
+                records = self._records()
+                existing = records.get(store_id)
+                if isinstance(existing, dict) and existing.get("token") == record["token"]:
+                    existing["favorites_enabled"] = False
+                    self._save(records)
             return {"favorites_enabled": False, "favorites": None}
         catalog = await self.catalog(url)
         declaration = catalog.get("interactions")
@@ -284,7 +360,7 @@ class StoreInteractions:
         entries = {entry["id"] for entry in catalog["entries"] if entry["status"] == "active"}
 
         if action == "interaction-connect" and record is None:
-            return await self._connect(base, privacy, declared, entries, body, records, store_id, url)
+            return await self._connect(base, privacy, declared, entries, body, store_id, url)
         if action in ("interaction-status", "interaction-connect"):
             if action == "interaction-connect" and body.get("pair_code"):
                 raise StoreInteractionError("disconnect_required", 409)
@@ -295,9 +371,9 @@ class StoreInteractions:
         required = _WRITE_FEATURES.get(action)
         if required is not None and required not in features:
             raise StoreInteractionError("interaction_unavailable")
-        return await self._write(action, base, body, entries, features, records, record)
+        return await self._write(action, store_id, url, base, body, entries, features, record)
 
-    async def _write(self, action, base, body, entries, features, records, record):
+    async def _write(self, action, store_id, url, base, body, entries, features, record):
         token = record["token"]
         if action == "interaction-pair":
             raw = await self._call("POST", base, "pair", token=token)
@@ -311,8 +387,14 @@ class StoreInteractions:
             if type(enabled) is not bool:
                 raise StoreInteractionError("bad_interaction")
             favorites = await self._favorites(base, token)
-            record["favorites_enabled"] = True
-            self._save(records)
+            async with self.lock:
+                self._require_unchanged_url(store_id, url)
+                records = self._records()
+                existing = records.get(store_id)
+                if not isinstance(existing, dict) or existing.get("token") != token:
+                    raise StoreInteractionError("unauthorized", 409)
+                existing["favorites_enabled"] = True
+                self._save(records)
             return {"favorites_enabled": True, "favorites": favorites}
 
         package = body.get("id")
