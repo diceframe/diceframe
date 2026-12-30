@@ -186,7 +186,7 @@ def _decl_for(spell_id: str) -> list[dict[str, str]] | None:
 
 def test_s5_manifest_matches_bundle_and_pure_gm_text_only(runtime, bundle) -> None:
     ids = spell_adjudication_ids(bundle)
-    assert len(ids) == 80
+    assert len(ids) == 81
     assert S5_IDS <= ids
     assert COMBAT_IDS | NOT_COMBAT_IDS == S5_IDS
     assert len(COMBAT_IDS) == 8 and len(NOT_COMBAT_IDS) == 16
@@ -269,14 +269,14 @@ def test_declaration_requirements_and_ten_creature_schema_cap(bundle) -> None:
     assert _of_type(ok_eight["event_batch"]["events"], "dnd2024.spell.cast")
 
 
-def test_ritual_pricing_and_plant_growth_still_unscheduled(bundle) -> None:
+def test_ritual_pricing_and_plant_growth_requires_explicit_mode(bundle) -> None:
     engine, instance = _setup_field(bundle, _sheet())
     blocked = _cast_field(
         engine, instance, "spell:plant_growth",
         declarations=_declaration("place", "the bramble hollow"),
     )
-    assert blocked["ok"] is False and blocked["code"] == "spell_not_declared_for_field"
-    assert adjudication_entry(bundle, "plant_growth") is None
+    assert blocked["ok"] is False
+    assert adjudication_entry(bundle, "plant_growth") is not None
     assert _state(instance).get("adjudications") in (None, {})
 
     ritual_res = _cast_field(

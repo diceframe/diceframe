@@ -58,6 +58,7 @@ from ..features.combat import species_capability_projection
 from ..items.activation import ItemActivationError, validate_activation_declaration
 from ..items.activation_save import ACTIVATION_SAVE_MODES
 from ..spells.adjudications import adjudication_entry, has_branch, spell_adjudication_ids
+from ..spells.casting_time_modes import casting_time_mode_refusal, field_casting_time_seconds
 from ..spells.wish import WishRefusal, has_wish_keys, wish_stress_tail_events
 from ..spells.casting import free_cast_resource, spell_caster, spell_cost_events
 from ..spells.feat_spells import concentration_holder
@@ -65,7 +66,6 @@ from ..spells.ritual import can_cast_as_ritual, spellbook_refs
 from ..timeunits import (
     SECONDS_PER_ROUND,
     action_clock_advance_minutes,
-    casting_time_to_seconds,
 )
 from .adjudications import (
     AdjudicationRefusal,
@@ -970,7 +970,12 @@ class Dnd2024FieldMixin:
                 )
         elif not override and not waive_requirements and spell_ref not in (actor.get("spell_refs") or []):
             raise CombatIntentError("spell is not prepared or known by the actor")
-        if not waive_requirements and casting_time_to_seconds(str(spell.get("casting_time") or "")) is None:
+        mode_refusal = casting_time_mode_refusal(spell_ref.removeprefix("spell:"), intent)
+        if mode_refusal is not None:
+            raise _FieldRefusal(mode_refusal[0], mode_refusal[1])
+        if not waive_requirements and field_casting_time_seconds(
+            spell_ref.removeprefix("spell:"), str(spell.get("casting_time") or ""), intent,
+        ) is None:
             raise CombatIntentError(
                 "this spell's casting time cannot be scheduled out of combat"
             )
@@ -1196,7 +1201,9 @@ class Dnd2024FieldMixin:
             spell_source = actor_spell_source(caster_view, spell_ref)
             spell = self.spells.get(spell_ref, source=spell_source) or {}
             ritual = bool(normalized.get("ritual"))
-            base = casting_time_to_seconds(str(spell.get("casting_time") or ""))
+            base = field_casting_time_seconds(
+                spell_ref.removeprefix("spell:"), str(spell.get("casting_time") or ""), normalized,
+            )
             if base is None:  # pragma: no cover - validation guards this
                 raise CombatIntentError("casting time cannot be scheduled out of combat")
             time_cost_seconds = base + (RITUAL_SURCHARGE_SECONDS if ritual else 0)

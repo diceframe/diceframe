@@ -3,13 +3,12 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { Wand2 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfField from '@/components/ui/DfField.vue'
-import DfInput from '@/components/ui/DfInput.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
 import { rulesetGameplayApi, type JsonRecord } from '@/api/modules/rulesetGameplay'
 import { useAppLocale } from '@/lib/i18n'
 import CastOriginSelect from './CastOriginSelect.vue'
-import FieldSpellText from '../field/FieldSpellText.vue'
+import CombatAdjudicationFields from './CombatAdjudicationFields.vue'
 import SpellChoiceSelect from './SpellChoiceSelect.vue'
 import SpellPlacementPanel from './SpellPlacementPanel.vue'
 import SummonControls from './SummonControls.vue'
@@ -63,6 +62,7 @@ const selectedSummonCreatureType = ref('')
 const declareLuck = ref(false)
 const declareMaximize = ref(false)
 const declarationLabel = ref('')
+const castingTimeMode = ref('')
 const wishState = ref<WishBranchState>(initialWishBranchState())
 
 const spells = computed<RulesetCombatSpell[]>(() => props.spellAction?.spells || [])
@@ -165,6 +165,7 @@ watch([effectiveSpell, () => props.spellAction?.actor_id], ([spell, actorId], [p
     selectedSlot.value = spell.available_slot_levels[0] ?? 0
   }
   declarationLabel.value = ''
+  castingTimeMode.value = spell.casting_time_modes?.[0]?.id || ''
   selectedResistType.value = spell.resist_choice?.[0] || ''
   const sameCast = actorId === previousActorId && spell.spell_ref === previous?.spell_ref
   if (!sameCast || !spell.damage_type_choice?.includes(selectedDamageType.value)) {
@@ -261,6 +262,8 @@ const adjudicationPayload = computed<JsonRecord | null>(() => {
   if (!spell?.adjudication || !props.spellAction) return null
   const label = declarationLabel.value.trim()
   if (spell.required_targets && !label) return null
+  const modes = spell.casting_time_modes || []
+  if (modes.length && !modes.some(mode => mode.id === castingTimeMode.value)) return null
   const payload: JsonRecord = {
     type: 'cast_spell',
     actor_id: String(props.spellAction.actor_id || ''),
@@ -273,6 +276,7 @@ const adjudicationPayload = computed<JsonRecord | null>(() => {
       label,
     }]
   }
+  if (modes.length) payload.casting_time_mode = castingTimeMode.value
   return payload
 })
 
@@ -366,26 +370,14 @@ function stageSpell(): void {
         </DfField>
       </div>
 
-      <!-- Adjudication spell: show the printed spell and require a declaration -->
-      <template v-if="selectedSpell?.adjudication">
-        <FieldSpellText :spell="selectedSpell" />
-        <DfField
-          v-if="selectedSpell.required_targets && !isWish"
-          for-id="combat-adjudication-declaration"
-          :label="t('fieldAdjudicationDeclarations')"
-          class="space-y-1"
-        >
-          <template #default="{ id }">
-            <DfInput
-              :id="id"
-              v-model="declarationLabel"
-              :placeholder="t('fieldAdjudicationDeclarationPlaceholder')"
-              class="h-8 text-xs"
-              data-testid="combat-adjudication-declaration"
-            />
-          </template>
-        </DfField>
-      </template>
+      <!-- Adjudication spell: printed text, mode pick and declaration -->
+      <CombatAdjudicationFields
+        v-if="selectedSpell?.adjudication"
+        :spell="selectedSpell"
+        :is-wish="isWish"
+        v-model:declaration="declarationLabel"
+        v-model:casting-time-mode="castingTimeMode"
+      />
 
       <WishBranchControls
         v-if="isWish && selectedSpell?.branches"

@@ -28,6 +28,7 @@ from ..spells.adjudications import (
 )
 from ..spells.wish import MAX_REPLICATE_LEVEL, WISH_SPELL_ID
 from ..spells.casting import free_cast_resource
+from ..spells.casting_time_modes import casting_time_mode_rows, has_casting_time_modes
 from ..spells.ritual import ritual_capable_refs, spellbook_refs
 from ..timeunits import casting_time_to_seconds
 from .adjudications import has_gm_text
@@ -183,6 +184,8 @@ def _field_spell_rows(
         if not isinstance(spell, dict):
             continue
         row.update(_spell_text_fields(spell))
+        if has_casting_time_modes(spell_ref.removeprefix("spell:")):
+            row["casting_time_modes"] = casting_time_mode_rows(spell_ref.removeprefix("spell:"))
         adj_entry = adjudication_entry(engine.bundle, spell_ref)
         if has_branch(adj_entry):
             row["branches"] = project_branch_options(adj_entry)
@@ -280,6 +283,7 @@ def _field_spell_rows(
             "available_slot_levels": levels,
             "mode": "adjudication",
             "adjudication": True,
+            **({"casting_time_modes": casting_time_mode_rows(spell_ref.removeprefix("spell:"))} if has_casting_time_modes(spell_ref.removeprefix("spell:")) else {}),
             "needs_gm_reply": has_gm_text(entry),
             "target_kind": str(targets.get("kind") or "self"),
             "required_targets": bool(targets.get("required")),
@@ -357,7 +361,10 @@ def _field_wish_replicate_options(
                 row["damage_type_choice"] = list(effect["damage_type_choice"])
             options.append(row)
             continue
-        if not isinstance(entry, dict) or has_branch(entry) or comm_part(entry) is not None:
+        if (
+            not isinstance(entry, dict) or has_branch(entry)
+            or comm_part(entry) is not None or has_casting_time_modes(bare)
+        ):
             continue
         targets = entry.get("targets") or {}
         options.append({

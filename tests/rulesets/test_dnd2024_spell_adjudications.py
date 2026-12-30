@@ -82,8 +82,9 @@ S5_IDS = frozenset({
     "water_walk", "private_sanctum", "secret_chest", "stone_shape",
     "heroes_feast", "instant_summons", "magnificent_mansion", "demiplane",
 })
+PG_IDS = frozenset({"plant_growth"})
 ALL_ADJUDICATION_IDS = (
-    frozenset(ADJUDICATION_IDS) | S2_IDS | E1_IDS | E2_IDS | SPECIES_NARRATIVE_IDS | GNOME_IDS | COMM_IDS | E3_IDS | S5_IDS
+    frozenset(ADJUDICATION_IDS) | S2_IDS | E1_IDS | E2_IDS | SPECIES_NARRATIVE_IDS | GNOME_IDS | COMM_IDS | E3_IDS | S5_IDS | PG_IDS
 )
 
 

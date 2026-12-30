@@ -13,6 +13,7 @@ export const DECLARATION_KIND_KEYS: Record<string, string> = {
   creature: 'fieldAdjudicationKindCreature',
   object: 'fieldAdjudicationKindObject',
   place: 'fieldAdjudicationKindPlace',
+  casting_time: 'fieldAdjudicationKindCastingTime',
   other: 'fieldAdjudicationKindOther',
 }
 
