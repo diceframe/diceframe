@@ -40,6 +40,10 @@ from .action_adapter import (
     spell_formula_node,
 )
 from .attachments import apply_statblock_riders
+from .triggered_attacks import (
+    damage_bloodied_trigger_events,
+    wants_granted_attack,
+)
 from .reaction_spells import attack_is_ranged
 from .primitives import (
     SAVAGE_ATTACKER_DECISION,
@@ -516,6 +520,10 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
             # S0-MM18：擒抱的射程就是攻击的触及（Bugbear / Giant Octopus 都是
             # 10 尺），随 rider 一起交给应用点，不要在落地时再猜。
             damage_event["statblock_reach_ft"] = int(weapon.get("range") or 5)
+            if wants_granted_attack(intent):
+                # 这是免费授予换来的攻击：命中后的 free_attack rider 不再
+                # 继续发放（单层），内部标记在落线上形前摘掉。
+                damage_event["statblock_granted"] = True
         mastery = self._weapon_mastery_effect(actor, weapon)
         if mastery is not None and str(mastery.get("on")) == "hit" and (
             not mastery.get("requires_damage") or damage > 0
@@ -1121,6 +1129,8 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
             events=events,
         )
         events.extend(save_events)
+        events.extend(damage_bloodied_trigger_events(
+            self, instance, combat, attacker_id, target, damage_event, events))
         if damage_event.get(SPECIES_REACTION_HANDLED_KEY):
             for event in events:
                 if (
@@ -1186,6 +1196,7 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
         applied = apply_statblock_riders(
             self, instance, combat, attacker_id, target, riders, rng, events,
             reach_ft=int(damage_event.get("statblock_reach_ft") or 0),
+            granted=bool(damage_event.get("statblock_granted")),
         )
         # S0-MM20：小时级 rider 时长（例如 Petrified 24 小时）要盖世界时钟
         # 截止；只给本次新落的 rider 事件盖章，旧事件形状不变。
@@ -1327,6 +1338,7 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
         event.pop("extra_damage_parts", None)
         event.pop("statblock_riders", None)
         event.pop("statblock_reach_ft", None)
+        event.pop("statblock_granted", None)
         # Punch and Grab is settled by the commit hook, not by the wire event.
         event.pop("punch_and_grab", None)
         # 命中触发的声明只给决策路径用：待定的命中法术决策在创建时留了一份

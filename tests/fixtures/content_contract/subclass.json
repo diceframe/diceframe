@@ -1,0 +1,111 @@
+{
+  "kind": "subclass",
+  "cases": [
+    {
+      "name": "valid_fighter_extra_subclass_v2_ref",
+      "record": {
+        "subclass_id": "contract_shadow_lord",
+        "class_ref": {
+          "source": "core:srd",
+          "kind": "class",
+          "id": "fighter"
+        },
+        "name": "Shadow Lord",
+        "description": "A contract shadow tradition.",
+        "feature_ids_by_level": {
+          "3": [
+            "contract_shroud"
+          ],
+          "6": [
+            "contract_dread"
+          ]
+        },
+        "source_ref": "module:contract-pack"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "valid_string_class_ref",
+      "record": {
+        "subclass_id": "contract_battle_scholar",
+        "class_ref": "class:wizard",
+        "name": "Battle Scholar",
+        "feature_ids_by_level": {
+          "3": [
+            "contract_tactics"
+          ]
+        },
+        "source_ref": "module:contract-pack"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "not_an_object",
+      "record": [
+        1
+      ],
+      "expect": {
+        "ok": false,
+        "code": "record_not_object"
+      }
+    },
+    {
+      "name": "owner_field_not_allowed",
+      "record": {
+        "subclass_id": "contract_bad_owner",
+        "class_ref": "class:fighter",
+        "name": "X",
+        "owner": "class:fighter",
+        "feature_ids_by_level": {
+          "3": [
+            "x"
+          ]
+        },
+        "source_ref": "module:contract-pack"
+      },
+      "expect": {
+        "ok": false,
+        "code": "unknown_field"
+      }
+    },
+    {
+      "name": "missing_feature_ids_by_level",
+      "record": {
+        "subclass_id": "contract_missing_map",
+        "class_ref": "class:fighter",
+        "name": "X",
+        "source_ref": "module:contract-pack"
+      },
+      "expect": {
+        "ok": false,
+        "code": "field_required"
+      }
+    },
+    {
+      "name": "class_ref_wrong_kind",
+      "record": {
+        "subclass_id": "contract_bad_ref",
+        "class_ref": {
+          "source": "core:srd",
+          "kind": "item",
+          "id": "potion_of_healing"
+        },
+        "name": "X",
+        "feature_ids_by_level": {
+          "3": [
+            "x"
+          ]
+        },
+        "source_ref": "module:contract-pack"
+      },
+      "expect": {
+        "ok": false,
+        "code": "catalog_contract_invalid"
+      }
+    }
+  ]
+}

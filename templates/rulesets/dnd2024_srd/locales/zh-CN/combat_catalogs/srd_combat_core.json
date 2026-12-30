@@ -12,6 +12,8 @@
       "condition.enfeebled": "衰弱",
       "condition.enfeebled.summary": "以力量为基础的属性检定与豁免具有劣势。",
       "condition.blinded": "目盲",
+      "condition.bane": "灾祸",
+      "condition.bane.summary": "受术者攻击检定与豁免检定减去 1d4（持续至施法者专注结束）。",
       "condition.blinded.summary": "看不见：自己的攻击有劣势，打向你的攻击有优势。",
       "condition.charmed": "魅惑",
       "condition.charmed.summary": "不能攻击施加魅惑的生物。",

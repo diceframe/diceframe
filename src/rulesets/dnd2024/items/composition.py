@@ -22,9 +22,12 @@ to the layer alone would silently turn "Chain Mail +1" into unarmored
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import re
+from collections.abc import Collection, Mapping
 from copy import deepcopy
 from typing import Any
+
+from .errors import ItemActivationError
 
 #: Item types a generic layer may attach to.  Shields have their own concrete
 #: ``shield_plus_N`` entries and are not part of this axis.
@@ -48,6 +51,16 @@ BASE_OWNED_FIELDS = frozenset({
 _LAYER_KEY_FIELDS = frozenset({
     "schema_version", "kind", "id", "item_type", "base_kind", "name",
 })
+
+#: IT-29（秘银甲）：层自有键 ``armor_overrides`` 的可剥除基座字段闭集与基座类别词表。
+#: 只允许剥除护甲训练惩罚字段，绝不放行 ``ac_base`` / ``category`` / ``dex_cap``
+#: 等基础结构字段——那些字段一旦被剥除，``resolve_item`` 返回的就是一件假护甲。
+ARMOR_PROPERTY_REMOVALS = frozenset({"strength_minimum", "stealth_disadvantage"})
+ARMOR_FILTER_CATEGORIES = frozenset({"light", "medium", "heavy"})
+ARMOR_OVERRIDE_KEYS = frozenset({
+    "remove_properties", "base_categories", "exclude_bases",
+})
+_BASE_ID_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
 def item_definition_id(value: Any) -> str:
@@ -158,6 +171,113 @@ def resolve_weapon_profile(
     return profile if isinstance(profile, Mapping) else None
 
 
+def validate_armor_overrides_declaration(
+    item: Mapping[str, Any], *, armor_ids: Collection[str] | None = None,
+) -> None:
+    """Validate optional ``item.armor_overrides`` on an armor enchantment layer.
+
+    Layer fields never copy ``strength_minimum`` or ``stealth_disadvantage``
+    directly (both belong to the base and sit in ``BASE_OWNED_FIELDS``): a
+    layer names *which base properties to remove* and *which bases qualify*.
+    The loader and the runtime merge predicate share this exact rule so a
+    declaration rejected at load time can never half-merge at runtime.
+    """
+
+    if "armor_overrides" not in item:
+        return
+    if item.get("base_kind") != "armor":
+        raise ItemActivationError("armor_overrides is only allowed on an armor layer")
+    raw = item["armor_overrides"]
+    if not isinstance(raw, Mapping):
+        raise ItemActivationError("armor_overrides must be an object")
+    unknown = sorted(set(raw) - ARMOR_OVERRIDE_KEYS)
+    if unknown:
+        raise ItemActivationError(f"unknown armor_overrides field: {unknown[0]}")
+    if set(raw) != ARMOR_OVERRIDE_KEYS:
+        raise ItemActivationError(
+            "armor_overrides must declare remove_properties, base_categories "
+            "and exclude_bases"
+        )
+    removals = raw["remove_properties"]
+    if (
+        not isinstance(removals, list) or not removals
+        or any(not isinstance(p, str) or p not in ARMOR_PROPERTY_REMOVALS for p in removals)
+        or len(set(removals)) != len(removals)
+    ):
+        raise ItemActivationError(
+            "armor_overrides.remove_properties must be a non-empty list of "
+            "strength_minimum or stealth_disadvantage without duplicates"
+        )
+    categories = raw["base_categories"]
+    if (
+        not isinstance(categories, list) or not categories
+        or any(not isinstance(c, str) or c not in ARMOR_FILTER_CATEGORIES for c in categories)
+        or len(set(categories)) != len(categories)
+    ):
+        raise ItemActivationError(
+            "armor_overrides.base_categories must be a non-empty list of "
+            "light, medium or heavy without duplicates"
+        )
+    excludes = raw["exclude_bases"]
+    if (
+        not isinstance(excludes, list)
+        or any(not isinstance(b, str) or _BASE_ID_RE.fullmatch(b) is None for b in excludes)
+        or len(set(excludes)) != len(excludes)
+    ):
+        raise ItemActivationError(
+            "armor_overrides.exclude_bases must be a list of item ids without duplicates"
+        )
+    if armor_ids is not None:
+        unknown_bases = [b for b in excludes if b not in armor_ids]
+        if unknown_bases:
+            raise ItemActivationError(
+                f"armor_overrides.exclude_bases references unknown armor: {unknown_bases[0]}"
+            )
+
+
+def validate_enchantment_layer_declaration(
+    item: Mapping[str, Any], *, armor_ids: Collection[str] | None = None,
+) -> None:
+    """A generic enchantment layer names its base kind and no base-item fields."""
+
+    if "base_kind" not in item:
+        validate_armor_overrides_declaration(item, armor_ids=armor_ids)
+        return
+    kind = item["base_kind"]
+    if not isinstance(kind, str) or kind not in BASE_KINDS:
+        raise ItemActivationError("base_kind must be armor or weapon")
+    if str(item.get("item_type") or "") != kind:
+        raise ItemActivationError("enchantment layer item_type must match base_kind")
+    forbidden = sorted(set(item) & BASE_OWNED_FIELDS)
+    if forbidden:
+        raise ItemActivationError(
+            f"enchantment layer must not declare base item field: {forbidden[0]}"
+        )
+    validate_armor_overrides_declaration(item, armor_ids=armor_ids)
+
+
+def _armor_overrides_allow(
+    layer: Mapping[str, Any], base: Mapping[str, Any], base_id: str,
+) -> bool:
+    """Runtime fail-closed counterpart of the loader validator (never raises)."""
+
+    if "armor_overrides" not in layer:
+        return True
+    raw = layer.get("armor_overrides")
+    if not isinstance(raw, Mapping):
+        return False
+    try:
+        validate_armor_overrides_declaration(
+            {"base_kind": layer.get("base_kind"), "armor_overrides": raw}
+        )
+    except ItemActivationError:
+        return False
+    return (
+        str(base.get("category")) in raw["base_categories"]
+        and base_id not in raw["exclude_bases"]
+    )
+
+
 def _merge_layer(
     bundle: Any, layer: Mapping[str, Any], base_item_ref: Any,
 ) -> dict[str, Any] | None:
@@ -174,10 +294,12 @@ def _merge_layer(
         return None
     if str(base.get("item_type") or "") != base_kind:
         return None
+    if not _armor_overrides_allow(layer, base, item_definition_id(base_ref)):
+        return None
     merged = deepcopy(dict(base))
     base_name = str(base.get("name") or base.get("id") or "")
     for key, value in layer.items():
-        if key in _LAYER_KEY_FIELDS:
+        if key in _LAYER_KEY_FIELDS or key == "armor_overrides":
             continue
         if key == "worn" and isinstance(value, list):
             existing = merged.get("worn")
@@ -187,6 +309,11 @@ def _merge_layer(
             ]
             continue
         merged[key] = deepcopy(value)
+    overrides = layer.get("armor_overrides")
+    if isinstance(overrides, Mapping) and isinstance(overrides.get("remove_properties"), list):
+        for prop in overrides["remove_properties"]:
+            merged.pop(str(prop), None)
+    merged.pop("armor_overrides", None)
     merged["item_type"] = base_kind
     merged["base_item_ref"] = base_ref
     template = str(layer.get("name") or "")

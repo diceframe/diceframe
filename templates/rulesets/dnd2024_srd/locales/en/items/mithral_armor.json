@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "mithral_armor"
+  },
+  "fields": {
+    "name": "Mithral {base}",
+    "description": "Mithral Armor: armor made of light, flexible mithral that can be worn under normal clothes; it does not impose Disadvantage on Dexterity (Stealth) checks and has no Strength requirement. For Medium or Heavy armor other than Hide Armor; no attunement required."
+  }
+}

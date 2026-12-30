@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from .environment_gates import LIGHT_REQUIREMENTS
 from .primitives import ACTION_COSTS, CombatIntentError, validate_statblock_text
 from .usage_limits import validate_usage_limits
 
@@ -20,7 +21,10 @@ CONVERTIBLE_ACTIONS = frozenset({"dash", "dodge", "disengage", "hide"})
 
 
 def validate_convert_action(action: dict[str, Any], label: str) -> None:
-    allowed = {"id", "name", "kind", "description", "cost", "grants", "usage_limits"}
+    allowed = {
+        "id", "name", "kind", "description", "cost", "grants", "usage_limits",
+        "requires_light",
+    }
     for field in ("name", "description"):
         if field in action:
             validate_statblock_text(action[field], f"{label} {field}")
@@ -45,6 +49,12 @@ def validate_convert_action(action: dict[str, Any], label: str) -> None:
         if verb in seen:
             raise CombatIntentError(f"{label} convert action grants a duplicate action")
         seen.add(verb)
+    if "requires_light" in action:
+        # S0-MM24：Shadow Stealth 的「微光或黑暗」前提。闭集之外的值整条拒，
+        # 不把可疑的前提当成没有前提。
+        requirement = action.get("requires_light")
+        if not isinstance(requirement, str) or requirement not in LIGHT_REQUIREMENTS:
+            raise CombatIntentError(f"{label} convert action requires_light is invalid")
 
 
 def authorize_convert_declaration(

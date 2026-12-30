@@ -49,6 +49,10 @@ from src.rulesets.dnd2024.combat.action_adapter import (
 )
 from src.rulesets.dnd2024.combat.catalog import Dnd2024CombatCatalog
 from src.rulesets.dnd2024.combat.check_modes import condition_flags
+from src.rulesets.dnd2024.combat.disintegrate import (
+    DISINTEGRATED_EVENT, is_disintegrated, reduce_disintegrated, revival_forbidden_refusal,
+    strip_nonmagical_items,
+)
 from src.rulesets.dnd2024.combat.revive_window import revive_remains_refusal, revive_window_refusal
 from src.rulesets.dnd2024.combat.conditions import (
     worn_item_expired_codes,
@@ -111,6 +115,7 @@ from src.rulesets.dnd2024.spells.casting import (
 )
 from src.rulesets.dnd2024.spells.catalog import Dnd2024SpellCatalog
 from src.rulesets.dnd2024.spells.font_of_magic import font_slots
+from src.rulesets.dnd2024.spells.removal import remove_condition_choices_of, remove_condition_refusal
 from src.rulesets.dnd2024.spells.feat_spells import concentration_holder
 from src.rulesets.dnd2024.spells.ritual import ritual_capable_refs, spellbook_refs
 from src.rulesets.dnd2024.treasure import (
@@ -667,6 +672,11 @@ class Dnd2024ExplorationEngine:
             remains_refusal = revive_remains_refusal(state.get("combat") or {}, target_id)
             if remains_refusal:
                 raise ExplorationIntentError(remains_refusal[1], code=remains_refusal[0])
+            dust_refusal = revival_forbidden_refusal(
+                self._canonical_of(instance, target_id), spell_ref,
+            )
+            if dust_refusal:
+                raise ExplorationIntentError(dust_refusal[1], code=dust_refusal[0])
             max_dead = effect.get("max_dead_minutes") if isinstance(effect, dict) else None
             if max_dead is None:
                 max_dead = revive.get("max_dead_minutes")
@@ -678,7 +688,11 @@ class Dnd2024ExplorationEngine:
                 )
                 if refusal:
                     raise ExplorationIntentError(refusal[1], code=refusal[0])
-        elif effect is not None and str(effect.get("mode")) not in _SUPPORTED_EFFECT_MODES:
+        elif (
+            effect is not None
+            and not remove_condition_choices_of(effect)
+            and str(effect.get("mode")) not in _SUPPORTED_EFFECT_MODES
+        ):
             # 伤害/豁免类确定性效果需要敌对目标，探索态不存在；这类请求拒绝，
             # 而不是让叙事层自行决定数值。
             raise ExplorationIntentError(
@@ -688,7 +702,10 @@ class Dnd2024ExplorationEngine:
             effect or {}, spell, slot_level,
             character_level=int((canonical.get("build") or {}).get("level", 1) or 1),
         )
-        if effect is not None and effect.get("mode") in _SUPPORTED_EFFECT_MODES:
+        if effect is not None and (
+            effect.get("mode") in _SUPPORTED_EFFECT_MODES
+            or remove_condition_choices_of(effect)
+        ):
             if not targets or len(targets) > required_count or len(set(targets)) != len(targets):
                 raise ExplorationIntentError(
                     f"spell requires 1 to {required_count} unique targets"
@@ -697,6 +714,12 @@ class Dnd2024ExplorationEngine:
             for target_id in targets:
                 if target_id not in party_ids:
                     raise ExplorationIntentError("spell target must be a party member")
+                target_conditions = self._canonical_of(instance, target_id).get("conditions") or {}
+                if revive is None and "dead" in target_conditions:
+                    raise ExplorationIntentError("dead targets require a resurrection effect")
+                removal_refusal = remove_condition_refusal(effect, intent, target_conditions)
+                if removal_refusal is not None:
+                    raise ExplorationIntentError(removal_refusal[1], code=removal_refusal[0])
             if effect.get("target_scope") == "self" and targets != [actor_id]:
                 raise ExplorationIntentError("this spell can only target the caster")
 
@@ -1116,6 +1139,11 @@ class Dnd2024ExplorationEngine:
             ruleset_state = updated["ruleset_state"]
             ruleset_state["version"] = updated["version"]
             updated_sheets: dict[str, dict[str, Any]] = {}
+            dust_actor_ids = {
+                str(entry.get("actor_id"))
+                for entry in (batch.get("events") or [])
+                if isinstance(entry, dict) and entry.get("type") == DISINTEGRATED_EVENT
+            }
             for uid, canonical in updated["characters"].items():
                 if uid not in instance.players:
                     continue
@@ -1124,6 +1152,9 @@ class Dnd2024ExplorationEngine:
                 apply_live_item_events(
                     sheet, batch.get("events") or [], f"player:{uid}",
                 )
+                if f"player:{uid}" in dust_actor_ids and is_disintegrated(canonical):
+                    strip_nonmagical_items(sheet, self.bundle)
+                    self._reconciler().reconcile(sheet, frozenset({"equipment"}))
                 sync_health_display(sheet, canonical)
                 if before_ability_conditions.get(uid) != ability_overlay_key(
                     canonical.get("conditions"), self.catalog.conditions
@@ -1156,6 +1187,9 @@ class Dnd2024ExplorationEngine:
             return
         if event_type == "dnd2024.travel.completed":
             self._apply_travel(snapshot, event)
+            return
+        if event_type == DISINTEGRATED_EVENT:
+            reduce_disintegrated(snapshot, event)
             return
         if event_type == "dnd2024.character.revived":
             # 探索态没有 combat state，但 P9 的状态语义仍然适用：仅 player、

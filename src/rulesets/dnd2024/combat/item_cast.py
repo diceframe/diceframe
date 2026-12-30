@@ -238,7 +238,10 @@ def wish_item_cast_events(
     effect = engine.catalog.spell_effects.get(dup_id)
     effect = effect if isinstance(effect, Mapping) else {}
     target_id = item_wish_target_id(replicate, actor_id, effect)
-    extra_intent = {k: replicate[k] for k in ("damage_type", "resist_type") if k in replicate}
+    extra_intent = {
+        k: replicate[k] for k in ("damage_type", "resist_type", "remove_condition")
+        if k in replicate
+    }
     inner_entry: dict[str, Any] = {"spell": dup_id, "charge_cost": 0}
     events.extend(item_cast_events(
         engine, instance, combat, actor_id, inner_entry, target_id, rng,
@@ -282,7 +285,7 @@ def item_wish_row_projection(
         }
         if effect.get("target_scope"):
             row["target_scope"] = effect["target_scope"]
-        for key in ("damage_type_choice", "resist_choice"):
+        for key in ("damage_type_choice", "resist_choice", "remove_condition_choices"):
             if effect.get(key):
                 row[key] = list(effect[key])
         options.append(row)
@@ -312,6 +315,10 @@ def selected_item_spell_events(
     return item_cast_events(
         settler, instance, combat, actor_id, selected, target_id, rng,
         cast_fixed=cast_fixed,
+        extra_intent=(
+            {"remove_condition": str(payload["remove_condition"])}
+            if payload.get("remove_condition") is not None else None
+        ),
     )
 
 

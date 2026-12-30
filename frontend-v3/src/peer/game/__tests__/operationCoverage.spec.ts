@@ -298,4 +298,42 @@ describe('T14: Dynamic V3 player operation coverage gate & bridge parity', () =>
     })
   })
 
+  it('forwards remove_condition on ruleset.intent without dropping it', async () => {
+    const spec = PLAYER_OPERATION_SPECS.find(item => item.operation === 'ruleset.intent')
+    expect(spec?.allowedFields).toContain('remove_condition')
+
+    const direct = sanitizePayload('ruleset.intent', {
+      type: 'cast_spell', actor_id: 'player:u1', spell_ref: 'spell:lesser_restoration',
+      slot_level: 2, target_ids: ['player:u2'], remove_condition: 'poisoned',
+      unlisted_extra: 'drop-me',
+    })
+    expect(direct).toEqual({
+      type: 'cast_spell', actor_id: 'player:u1', spell_ref: 'spell:lesser_restoration',
+      slot_level: 2, target_ids: ['player:u2'], remove_condition: 'poisoned',
+    })
+
+    const calls: Array<{ path: string; method: string; body?: string }> = []
+    const bridge = new PeerHostGameBridge(
+      'g1',
+      async (path, init) => {
+        calls.push({ path, method: String(init?.method || 'GET'), body: typeof init?.body === 'string' ? init.body : undefined })
+        if (path === '/games/g1') return { game_key: 'g1', player_access_open: true }
+        return { ok: true }
+      },
+      vi.fn(),
+      { p_guest: 'u1' },
+      { p_guest: 'u1' },
+    )
+    const result = await bridge.handle('p_guest', 'ruleset.intent', {
+      type: 'activate_item', actor_id: 'player:u1', item_ref: 'inst:staff',
+      spell: 'lesser_restoration', target_id: 'player:u2', remove_condition: 'blinded',
+    })
+    expect(result).toMatchObject({ ok: true })
+    const sent = calls.find(c => c.method === 'POST' && JSON.parse(c.body || '{}').type === 'activate_item')
+    expect(sent).toBeDefined()
+    expect(JSON.parse(sent!.body || '{}')).toMatchObject({
+      item_ref: 'inst:staff', spell: 'lesser_restoration', remove_condition: 'blinded',
+    })
+  })
+
 })

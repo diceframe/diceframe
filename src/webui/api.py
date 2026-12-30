@@ -334,6 +334,8 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
         self._card_advancement_dependencies = content_domain.card_advancement_dependencies
         self._tavern_import = content_domain.tavern_import
         self._module_dependencies = content_domain.module_dependencies
+        from src.webui.services.content_stores import ContentStores
+        self.content_stores = ContentStores(data_dir, plugin_host, self.refresh_content_sources) if plugin_host is not None else None
         self._adventure_runtime_dependencies = content_domain.adventure_runtime_dependencies
         self._world_dependencies = content_domain.world_dependencies
         self._plugin_content_dependencies = content_domain.plugin_content_dependencies
@@ -2930,6 +2932,7 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
         recipient_uid: str = "",
         items: list[str] | None = None,
         source: str = "gm_manual",
+        idempotency_key: str = "",
     ) -> dict[str, Any]:
         return await characters.create_payment_proposal(
             self._character_dependencies,
@@ -2940,6 +2943,7 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
             recipient_uid=recipient_uid,
             items=items,
             source=source,
+            idempotency_key=idempotency_key,
         )
 
     async def _drain_economy_outbox(self, instance: Any) -> bool:

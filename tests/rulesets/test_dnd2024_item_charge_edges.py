@@ -320,7 +320,7 @@ def test_the_same_spell_at_different_levels_is_two_entries() -> None:
 
 
 def test_the_dock_lists_every_tier_and_counts_the_rest() -> None:
-    """坞里疗伤术四行、各带自己的环阶；没机制的两条计数，不冒充可点。"""
+    """坞里疗伤术四行各带环阶、次级复原术已可放；没机制的群体疗伤术计数，不冒充可点。"""
 
     runtime, instance = _healer_party()
     _staff_ready(runtime, instance)
@@ -329,12 +329,17 @@ def test_the_dock_lists_every_tier_and_counts_the_rest() -> None:
     row = _dock_row(combat, instance)
     assert row is not None
     tiers = [(entry["spell"], entry["slot_level"], entry["charge_cost"])
-             for entry in row["spells"]]
+             for entry in row["spells"] if entry["spell"] == "cure_wounds"]
     assert tiers == [
         ("cure_wounds", 1, 1), ("cure_wounds", 2, 2),
         ("cure_wounds", 3, 3), ("cure_wounds", 4, 4),
     ]
-    assert row["spells_pending"] == 2  # 次级复原术、群体疗伤术
+    lesser = [entry for entry in row["spells"] if entry["spell"] == "lesser_restoration"]
+    assert len(lesser) == 1
+    assert lesser[0]["remove_condition_choices"] == [
+        "blinded", "deafened", "paralyzed", "poisoned",
+    ]
+    assert row["spells_pending"] == 1  # 仅剩群体疗伤术
 
 
 # --------------------------------------------------------------------------

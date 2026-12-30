@@ -137,20 +137,25 @@ _DESC_SECOND_PART_RE = re.compile(
 )
 # 附带效果的三种可解析句式。不做"读完整段散文"的自然语言解析：只认这三条
 # 明确的形状，其余一律不猜（未解析的部分在执行报告里按数量登记）。
-#: 体型门。中间允许一段"前提"（"and the elk moved 20+ feet straight toward it
+#: 体型门。中间允许一段移动前提（"and the elk moved 20+ feet straight toward it
 #: immediately before the hit"）与一次额外伤害（"takes an extra 3 (1d6) ...
-#: damage and"）。前者是"这次有没有生效"，不改变"谁会被击倒"；后者由
-#: ``second_damage_part`` 单独读，这里只负责跨过它。不认这两段，
-#: Boar / Elk / Warhorse 等 6 只的整条 rider 会连同额外伤害一起消失。
+#: damage and"）。S0-MM25（GAP-28）：移动前提不再跨过就扔——捕获其中的 N，
+#: 落成本句每个 rider 的 ``requires_move``（"这次有没有生效"由运行期事实
+#: economy.move_run 判定）；额外伤害仍只跨过，由 ``second_damage_part`` 单独读。
 _RIDER_SIZE_GATE_RE = re.compile(
     r"If (?:the target is|target is) an? (?P<size>Tiny|Small|Medium|Large|Huge) or smaller creature"
-    r"(?:(?:\s+and the \w+ moved \d+\+ feet straight toward it[^,]*)?,?\s*"
+    r"(?:(?:\s+and the \w+ moved (?P<moved_feet>\d+)\+ feet straight toward it[^,]*)?,?\s*"
     r"(?:the target takes an extra [^.]*?damage and\s*)?)?"
     # 带额外伤害的那句省掉主语："...damage and has the Prone condition."
     # GAP-105：另有 "...before the hit, the target has the Prone condition."
     # 这种补回主语的写法（elephant / gorgon / mammoth / warhorse-skeleton）。
     r"(?:it |the target )?has the (?P<condition>" + _CONDITION_ALT + r") condition"
     r"(?: \(escape DC (?P<escape>\d+)\))?",
+)
+#: S0-MM23：命中后可再做一次的尾随免费攻击（Allosaurus Claws -> Bite）。
+_FREE_ATTACK_RE = re.compile(
+    r"\band (?:the [a-z' -]+? )?can make (?:one|1) "
+    r"(?P<attack>[A-Z][A-Za-z' -]*?) attack against it\b",
 )
 _RIDER_ON_HIT_RE = re.compile(
     # 主语可有可无："..., and the target has the Prone condition."（多数）
@@ -827,6 +832,7 @@ def parse_riders(desc: str) -> list[dict]:
     if gated is not None:
         condition = gated.group("condition").lower()
         escape = gated.group("escape")
+        before = len(riders)
         if condition == "grappled" and escape:
             riders.append({
                 "kind": "grapple", "escape_dc": int(escape),
@@ -840,6 +846,20 @@ def parse_riders(desc: str) -> list[dict]:
             }
             _default_stand_up_duration(rider)
             riders.append(rider)
+        free_attack = _FREE_ATTACK_RE.search(desc)
+        if free_attack is not None:
+            riders.append({
+                "kind": "free_attack",
+                "attack": free_attack.group("attack").strip(),
+                "max_target_size": gated.group("size").lower(),
+            })
+        moved_feet = gated.group("moved_feet")
+        if moved_feet:
+            # S0-MM25（GAP-28）：移动前提是本句所有 rider 共同的，不是某一个的。
+            for rider in riders[before:]:
+                rider["requires_move"] = {
+                    "kind": "straight_toward", "min_feet": int(moved_feet),
+                }
         return _with_grapple_links(riders, desc)
     saved = _RIDER_SAVE_RE.search(desc)
     if saved is not None:
@@ -1041,6 +1061,27 @@ def _attack_usage_limits(action: dict) -> dict | None:
     return None
 
 
+def _resolve_free_attack_riders(attacks: list[dict]) -> None:
+    """Resolve a ``free_attack`` rider's printed attack name to a profile id."""
+
+    for attack in attacks:
+        riders = attack.get("riders")
+        if not isinstance(riders, list):
+            continue
+        resolved: list[dict] = []
+        for rider in riders:
+            if not isinstance(rider, dict) or str(rider.get("kind") or "") != "free_attack":
+                resolved.append(rider)
+                continue
+            attack_id = _resolve_attack_id(attacks, str(rider.get("attack") or ""))
+            if attack_id is None:
+                continue
+            rider = {key: value for key, value in rider.items() if key != "attack"}
+            rider["attack_id"] = attack_id
+            resolved.append(rider)
+        attack["riders"] = resolved
+
+
 def map_attacks(actions: list[dict]) -> list[dict]:
     """Only the plain single-target weapon attacks survive.
 
@@ -1110,6 +1151,7 @@ def map_attacks(actions: list[dict]) -> list[dict]:
             fallback = parse_prose_attack(action, 0)
             if fallback is not None:
                 attacks.append(fallback)
+    _resolve_free_attack_riders(attacks)
     return attacks
 
 
@@ -2373,6 +2415,7 @@ def map_actions(
     convert_actions: list[dict] = []
     swallow_actions: list[dict] = []
     teleport_actions: list[dict] = []
+    rampage_actions: list[dict] = []
     primary_spellcasting = next(
         (
             parsed
@@ -2415,6 +2458,12 @@ def map_actions(
             teleport_action["id"] = f"teleport-{len(teleport_actions)}"
             teleport_actions.append(teleport_action)
             by_index[index] = teleport_action
+            continue
+        rampage_action = parse_rampage_action(action, attacks)
+        if rampage_action is not None:
+            rampage_action["id"] = f"rampage-{len(rampage_actions)}"
+            rampage_actions.append(rampage_action)
+            by_index[index] = rampage_action
             continue
         if action_type == "BONUS_ACTION":
             # 形态优先：Shape-Shift 的正文里没有豁免，不会被误判成存档动作，
@@ -3536,6 +3585,13 @@ def _claimed_rider_gap(name: str, desc: str, riders: list[dict], *, exclude: int
     precondition = _SAVE_TARGET_CONDITION_RE.search(body)
     if precondition is not None:
         body = body[:precondition.start()] + body[precondition.end():]
+    if _FREE_ATTACK_RE.search(body) and not any(
+        isinstance(rider, dict)
+        and str(rider.get("kind") or "") == "free_attack"
+        and rider.get("attack_id")
+        for rider in riders
+    ):
+        return f"{name} (rider)"
     if _ATTACH_START_RE.search(body) or re.search(
         r"\battaches to (?:the target|it)\b", body, re.IGNORECASE,
     ):
@@ -3594,6 +3650,9 @@ def _has_engine_fallbacks(riders: list[dict]) -> bool:
 
     for rider in riders:
         if "save" in rider or rider.get("kind") in {"push", "grapple", "attach"} or "push" in rider:
+            return True
+        kind = str(rider.get("kind") or "")
+        if kind == "free_attack" and rider.get("attack_id"):
             return True
         # S0-MM14：v2 效果项结果行（龙息的两阶段链/条件效果）。有轮数或
         # 按回合计数的时长、或有"受伤结束"都说明结束条件已落地。
@@ -3844,7 +3903,8 @@ _ONLY_FORM_RE = re.compile(r"\((?P<forms>[A-Z][a-z]+(?: or [A-Z][a-z]+)*) Form O
 #: 它会先匹配上转换、再把后半句吞掉。整句匹配把这类风险从"能不能想到"变成
 #: "句子对不上就不解析"。
 _CONVERT_SENTENCE_RE = re.compile(
-    r"^(?:the [a-z' -]+?\s)?takes the "
+    r"^(?P<light>While in Dim Light or darkness, )?"
+    r"(?:the [a-z' -]+?\s)?takes the "
     r"(?P<verbs>(?:dash|dodge|disengage|hide)"
     r"(?:(?:,\s*(?:or\s+)?|\s+or\s+|\s+and\s+)(?:dash|dodge|disengage|hide))*)"
     r" actions?\.?$",
@@ -3856,10 +3916,12 @@ _CONVERT_VERB_RE = re.compile(r"\b(dash|dodge|disengage|hide)\b", re.IGNORECASE)
 def parse_convert_action(action: dict) -> dict | None:
     """"The goblin takes the Disengage or Hide action." —— 一个成本声明。
 
-    只认**整句**：正文必须就是这么一句。多一个从句（前提、附带效果、形态限制）
-    就整条不解析——半条原文比没有更糟，这条规则在 Trampling Charge 上已经付过
+    只认**整句**：正文必须就是这么一句。多一个从句（附带效果、形态限制）就
+    整条不解析——半条原文比没有更糟，这条规则在 Trampling Charge 上已经付过
     学费。S0-MM21 起带结构化 ``usage_limits``（Hasten 的 Recharge 5-6）可解析，
     限制写进动作行、由引擎的动作使用账管；无结构化的限制仍整条拒。
+    S0-MM24 起 "While in Dim Light or darkness, …" 这个整句前缀写进
+    ``requires_light``（Shadow Stealth），仍不允许任何额外从句。
     """
 
     if _ONLY_FORM_RE.search(str(action.get("name") or "")):
@@ -3882,6 +3944,10 @@ def parse_convert_action(action: dict) -> dict | None:
         "cost": "bonus_action",
         "grants": verbs,
     }
+    if match.groupdict().get("light"):
+        # S0-MM24：Shadow Stealth 的 "While in Dim Light or darkness, ..." 整句
+        # 前提（不是半句）——引擎按权威光照出口校这一条，不是忽略。
+        row["requires_light"] = "dim_or_dark"
     if action.get("usage_limits"):
         # S0-MM21：Hasten 印着 (Recharge 5-6)。只接受结构化限制；读不出就
         # 整条不解析，不把限制静默丢掉。引擎侧 convert_action 已有 usage_limits。
@@ -3935,6 +4001,35 @@ def parse_teleport_action(action: dict) -> dict | None:
         if "usage_limits" not in row:
             return None
     return row
+
+
+_RAMPAGE_TEXT_RE = re.compile(
+    r"^Immediately after dealing damage to a creature that (?:was|is) already Bloodied, "
+    r"(?:the [A-Za-z' -]+? )?(?:can move|moves) up to half its Speed, and "
+    r"it (?:makes|can make) (?:one|1) (?P<attack>[A-Z][A-Za-z' -]*?) attack\.$"
+)
+
+
+def parse_rampage_action(action: dict, attacks: list[dict]) -> dict | None:
+    """S0-MM23: ``Immediately after dealing damage … Bloodied …`` + half move + attack."""
+
+    if str(action.get("action_type") or "ACTION").upper() != "BONUS_ACTION":
+        return None
+    text = " ".join(str(action.get("desc") or "").split())
+    match = _RAMPAGE_TEXT_RE.fullmatch(text)
+    if match is None:
+        return None
+    attack_id = _resolve_attack_id(attacks, match.group("attack"))
+    if attack_id is None:
+        return None
+    return {
+        "id": "rampage-0",
+        "name": str(action.get("name") or "Rampage"),
+        "kind": "rampage",
+        "cost": "bonus_action",
+        "attack_id": attack_id,
+        "description": text,
+    }
 
 
 def parse_move_grant(action: dict) -> dict | None:
@@ -4134,6 +4229,8 @@ def unmapped(record: dict) -> list[str]:
                 if parse_convert_action(action) is not None:
                     continue
                 if parse_teleport_action(action) is not None:
+                    continue
+                if parse_rampage_action(action, attacks) is not None:
                     continue
                 if not bonus_action_maps_to_save(action):
                     dropped.append(f"{name} (Bonus Action: {_bonus_action_shape(desc)})")

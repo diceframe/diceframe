@@ -5,6 +5,8 @@ from collections.abc import Mapping
 import re
 from typing import Any
 
+from src.content_modules.semver import compare_plugin_versions, parse_plugin_version_parts
+
 _PLUGIN_ID_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 
@@ -98,32 +100,18 @@ def normalize_plugin_requirements(manifest: Mapping[str, Any]) -> list[dict[str,
 
 def version_tuple(value: Any) -> tuple[int, ...]:
     """Parse the bounded numeric part of a plugin version for preflight."""
-    text = str(value or "").strip().lstrip("vV")
-    if not text:
-        raise ValueError("plugin version is empty")
-    raw_parts = text.split(".")
-    if not 1 <= len(raw_parts) <= 4:
+    parsed = parse_plugin_version_parts(value)
+    if parsed is None:
         raise ValueError("plugin version is invalid")
-    parts: list[int] = []
-    for raw in raw_parts:
-        number = raw.split("-", 1)[0]
-        if not number.isdigit():
-            raise ValueError("plugin version is not numeric")
-        parts.append(int(number))
-    return tuple(parts)
+    return parsed[0]
 
 
 def plugin_version_satisfies(minimum: str, current: str) -> bool:
-    """Return whether ``current`` satisfies a numeric minimum version."""
-    try:
-        left, right = version_tuple(minimum), version_tuple(current)
-    except ValueError:
-        return False
-    width = max(len(left), len(right))
-    return right + (0,) * (width - len(right)) >= left + (0,) * (width - len(left))
+    """Return whether ``current`` satisfies a semantic minimum version."""
+    return compare_plugin_versions(current, minimum) in (0, 1)
 
 
 __all__ = [
-    "normalize_plugin_requirements", "normalize_ruleset_requirements",
-    "plugin_version_satisfies", "ruleset_version_satisfies", "version_tuple",
+    "compare_plugin_versions", "normalize_plugin_requirements", "normalize_ruleset_requirements",
+    "parse_plugin_version_parts", "plugin_version_satisfies", "ruleset_version_satisfies", "version_tuple",
 ]

@@ -280,10 +280,13 @@ async def test_ruleset_catalogs_spell_and_patch_pass_webapi_install_gate(tmp_pat
         store.close()
 
 
-def test_lore_entry_routing_and_class_declared_only_untouched() -> None:
+def test_lore_entry_routing_untouched_and_growth_kinds_ruleset_scoped() -> None:
     for kind in ("spell", "class"):
         spec = CONTENT_KIND_REGISTRY.spec(kind)
         assert (spec.authority, spec.portable_schema, spec.import_target, spec.runtime_projection) == (
             "content_package", "lore-entry", "lorebook_entry", "lorebook",
         )
-    assert kind_contract("class", owner_runtime=RT).support_level == "declared_only"
+    for kind in ("subclass", "class_feature", "feat", "species", "background"):
+        spec = CONTENT_KIND_REGISTRY.spec(kind)
+        assert spec.authority == "ruleset" and spec.import_target == "catalog"
+    assert kind_contract("class", owner_runtime=RT).support_level == "supported"

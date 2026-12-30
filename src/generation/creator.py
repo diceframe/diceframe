@@ -414,15 +414,24 @@ _GENERATED_TOP_LEVEL_FIELDS = (
     "skill_pools",
     "item_categories",
 )
-_GENERATED_NESTED_COLLECTIONS = ("attributes", "classes", "special_stats")
+_GENERATED_NESTED_COLLECTIONS = ("attributes", "classes", "special_stats", "skills")
 
 
-def _materialize_generated_fields(data: dict, language: str) -> None:
+def _materialize_generated_fields(
+    data: dict,
+    language: str,
+    *,
+    overwrite: bool = False,
+) -> None:
     """Preserve the native display text before localized_field tries *_en.
 
     English generation has a separate Chinese base-name contract. Only copy
     fields written in the requested language, never values inherited later
     from a master rule or identifiers used by mechanics.
+
+    When ``overwrite=True`` (used by multi-turn draft refinement), updated
+    base fields replace stale ``*_<locale>`` shadow copies so localized reads
+    reflect the latest turn.
     """
     locale = normalize_language(language)
     if locale in {"zh-CN", "en"}:
@@ -431,14 +440,20 @@ def _materialize_generated_fields(data: dict, language: str) -> None:
     def preserve(row: dict, keys: tuple[str, ...]) -> None:
         for key in keys:
             target = f"{key}_{locale}"
-            if key in row and target not in row:
+            if key in row and (overwrite or target not in row):
                 row[target] = copy.deepcopy(row[key])
 
     preserve(data, _GENERATED_TOP_LEVEL_FIELDS)
     for collection in _GENERATED_NESTED_COLLECTIONS:
-        for item in data.get(collection) or []:
-            if isinstance(item, dict):
-                preserve(item, ("name", "description"))
+        entries = data.get(collection)
+        if isinstance(entries, dict):
+            for item in entries.values():
+                if isinstance(item, dict):
+                    preserve(item, ("name", "description"))
+        elif isinstance(entries, list):
+            for item in entries:
+                if isinstance(item, dict):
+                    preserve(item, ("name", "description"))
 
 
 async def generate_rule(

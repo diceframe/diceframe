@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from src.rulesets.bundle import LoadedRulesetBundle
@@ -38,10 +38,24 @@ class Dnd2024ProgressionCatalog:
     source_ref: str
     slot_profiles: dict[str, list[list[int]]]
     classes: dict[str, dict[str, Any]]
+    #: Keyed by local subclass ``id`` (not class id); a class may have several.
     subclasses: dict[str, dict[str, Any]]
     #: Subclass id -> display summary from the locale overlay.  Optional so
     #: synthetic catalogs without prose still load; unknown keys are errors.
     subclass_summaries: dict[str, str]
+    _subclass_ids_by_class: dict[str, tuple[str, ...]] = field(init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        by_id = {str(row["id"]): row for row in self.subclasses.values()}
+        grouped: dict[str, list[str]] = {}
+        for subclass_id, row in by_id.items():
+            grouped.setdefault(_class_id(str(row.get("class_ref"))), []).append(subclass_id)
+        object.__setattr__(self, "subclasses", by_id)
+        object.__setattr__(
+            self,
+            "_subclass_ids_by_class",
+            {key: tuple(value) for key, value in grouped.items()},
+        )
 
     @classmethod
     def from_bundle(cls, bundle: LoadedRulesetBundle) -> Dnd2024ProgressionCatalog:
@@ -124,36 +138,36 @@ class Dnd2024ProgressionCatalog:
             raise ProgressionCatalogError("D&D 2024 subclass catalog is missing")
         subclasses = raw_subclasses["subclasses"]
         if set(subclasses) != bundle_class_ids:
-            raise ProgressionCatalogError("subclass catalog must cover every SRD class exactly once")
+            raise ProgressionCatalogError("subclass catalog must cover every class")
         parsed_subclasses: dict[str, dict[str, Any]] = {}
-        for class_id, subclass in subclasses.items():
-            if not isinstance(subclass, dict):
-                raise ProgressionCatalogError(f"subclasses.{class_id} must be an object")
-            if subclass.get("class_ref") != f"class:{class_id}":
-                raise ProgressionCatalogError(f"subclasses.{class_id}.class_ref is invalid")
-            if not str(subclass.get("id") or "") or not str(subclass.get("source_ref") or ""):
-                raise ProgressionCatalogError(f"subclasses.{class_id} identity is incomplete")
-            by_level = subclass.get("feature_ids_by_level")
-            if not isinstance(by_level, dict) or not by_level:
-                raise ProgressionCatalogError(
-                    f"subclasses.{class_id}.feature_ids_by_level must be an object"
-                )
-            for raw_level, feature_ids in by_level.items():
-                try:
-                    feature_level = int(raw_level)
-                except (TypeError, ValueError) as exc:
-                    raise ProgressionCatalogError(
-                        f"subclasses.{class_id} contains an invalid feature level"
-                    ) from exc
-                if not 1 <= feature_level <= 20 or not isinstance(feature_ids, list):
-                    raise ProgressionCatalogError(
-                        f"subclasses.{class_id} contains an invalid feature level"
-                    )
-                if any(not isinstance(item, str) or not item for item in feature_ids):
-                    raise ProgressionCatalogError(
-                        f"subclasses.{class_id} contains an invalid feature id"
-                    )
-            parsed_subclasses[class_id] = deepcopy(subclass)
+        for class_id, raw_value in subclasses.items():
+            rows = [raw_value] if isinstance(raw_value, dict) else raw_value
+            label = f"subclasses.{class_id}"
+            if not isinstance(rows, list) or not rows:
+                raise ProgressionCatalogError(f"{label} must be a non-empty object or list")
+            for subclass in rows:
+                if not isinstance(subclass, dict):
+                    raise ProgressionCatalogError(f"{label} entries must be objects")
+                if subclass.get("class_ref") != f"class:{class_id}":
+                    raise ProgressionCatalogError(f"{label} class_ref is invalid")
+                subclass_id = str(subclass.get("id") or "")
+                if not subclass_id or not str(subclass.get("source_ref") or ""):
+                    raise ProgressionCatalogError(f"{label} identity is incomplete")
+                if subclass_id in parsed_subclasses:
+                    raise ProgressionCatalogError(f"duplicate subclass id: {subclass_id}")
+                by_level = subclass.get("feature_ids_by_level")
+                if not isinstance(by_level, dict) or not by_level:
+                    raise ProgressionCatalogError(f"{label}.feature_ids_by_level must be an object")
+                for raw_level, feature_ids in by_level.items():
+                    try:
+                        feature_level = int(raw_level)
+                    except (TypeError, ValueError) as exc:
+                        raise ProgressionCatalogError(f"{label} contains an invalid feature level") from exc
+                    if not 1 <= feature_level <= 20 or not isinstance(feature_ids, list):
+                        raise ProgressionCatalogError(f"{label} contains an invalid feature level")
+                    if any(not isinstance(item, str) or not item for item in feature_ids):
+                        raise ProgressionCatalogError(f"{label} contains an invalid feature id")
+                parsed_subclasses[subclass_id] = deepcopy(subclass)
 
         raw_summaries = raw_subclasses.get("summaries")
         subclass_summaries: dict[str, str] = {}
@@ -236,11 +250,24 @@ class Dnd2024ProgressionCatalog:
         }
 
     def subclass_choice(self, class_ref: str) -> dict[str, Any]:
-        class_id = _class_id(class_ref)
-        subclass = self.subclasses.get(class_id)
-        if subclass is None:
+        """Return the sole subclass for legacy callers; refuse ambiguous classes."""
+
+        rows = self.subclasses_for_class(class_ref)
+        if not rows:
             raise ProgressionCatalogError(f"unknown class progression: {class_ref}")
-        return deepcopy(subclass)
+        if len(rows) != 1:
+            raise ProgressionCatalogError("ambiguous subclass choice; use subclasses_for_class")
+        return rows[0]
+
+    def subclasses_for_class(self, class_ref: str) -> list[dict[str, Any]]:
+        """Return every candidate subclass row for ``class:<id>`` in declaration order."""
+
+        ids = self._subclass_ids_by_class.get(_class_id(class_ref), ())
+        return [deepcopy(self.subclasses[subclass_id]) for subclass_id in ids]
+
+    def subclass_by_id(self, subclass_id: str) -> dict[str, Any] | None:
+        row = self.subclasses.get(str(subclass_id))
+        return deepcopy(row) if row is not None else None
 
     def subclass_summary(self, subclass_id: str, default: str = "") -> str:
         """Display summary for one subclass id; ``default`` when none is declared."""
@@ -251,3 +278,45 @@ class Dnd2024ProgressionCatalog:
         if start_level > end_level:
             raise ProgressionCatalogError("start_level must not exceed end_level")
         return [self.snapshot(class_ref, level) for level in range(start_level, end_level + 1)]
+
+
+def subclass_candidate_rows(
+    catalog: Dnd2024ProgressionCatalog, class_ref: str,
+) -> list[dict[str, Any]]:
+    """Candidate subclass rows selectable for ``class_ref`` (public helper)."""
+
+    return catalog.subclasses_for_class(class_ref)
+
+
+def subclass_for_ref(
+    catalog: Dnd2024ProgressionCatalog, class_ref: str, subclass_ref: Any,
+) -> dict[str, Any] | None:
+    """Return the internal row iff ``subclass_ref`` is a subclass of ``class_ref``."""
+
+    value = subclass_ref if isinstance(subclass_ref, str) else ""
+    if not value.startswith("subclass:"):
+        return None
+    row = catalog.subclasses.get(value[len("subclass:"):])
+    if row is None or _class_id(str(row.get("class_ref"))) != _class_id(class_ref):
+        return None
+    return row
+
+
+def pending_subclass_level_for(
+    catalog: Dnd2024ProgressionCatalog,
+    class_ref: str,
+    feature_state: Mapping[str, Any],
+    level: int,
+) -> int | None:
+    """The earliest subclass granting level still owed at ``level``, or ``None``."""
+
+    if str(feature_state.get("subclass_ref") or ""):
+        return None
+    levels = [
+        min(int(raw_level) for raw_level in row.get("feature_ids_by_level") or {})
+        for row in catalog.subclasses_for_class(class_ref)
+        if row.get("feature_ids_by_level")
+    ]
+    if not levels or level < min(levels):
+        return None
+    return min(levels)

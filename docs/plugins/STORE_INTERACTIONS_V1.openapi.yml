@@ -1,0 +1,288 @@
+openapi: 3.1.0
+info:
+  title: DiceFrame community store interactions
+  version: "1"
+  description: >-
+    Optional third-party content store API. Resolve the catalog's interactions.base_path
+    relative to the HTTPS catalog URL on the same origin. The server owns package
+    availability and aggregate counts. Device credentials and pairing codes are private.
+servers:
+  - url: https://store.example.org/api/v1
+security:
+  - StoreDevice: []
+paths:
+  /status:
+    get:
+      operationId: getStoreInteractionStatus
+      security:
+        - {}
+        - StoreDevice: []
+      responses:
+        "200":
+          description: Enabled features and current aggregates for active packages.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Status" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /session:
+    post:
+      operationId: createStoreDevice
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                pair_code: { $ref: "#/components/schemas/PairCode" }
+      responses:
+        "200":
+          description: New anonymous identity or additional device for the paired identity.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token]
+                properties:
+                  token: { type: string, pattern: "^[A-Za-z0-9_-]{43}$" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+    delete:
+      operationId: revokeStoreDevice
+      responses:
+        "200": { $ref: "#/components/responses/Empty" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /identity:
+    delete:
+      operationId: deleteStoreIdentity
+      description: Delete the identity and all its interaction records. Revoke all its devices and pairing codes.
+      responses:
+        "200": { $ref: "#/components/responses/Empty" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /pair:
+    post:
+      operationId: issueStorePairingCode
+      responses:
+        "200":
+          description: Single-use code that expires in ten minutes. Replaces any code previously issued by this device.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [pair_code, expires_in]
+                properties:
+                  pair_code: { $ref: "#/components/schemas/PairCode" }
+                  expires_in: { type: integer, minimum: 1, maximum: 600 }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /packages/{package}/like:
+    parameters:
+      - $ref: "#/components/parameters/Package"
+    put:
+      operationId: setStoreLike
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [liked]
+              properties:
+                liked: { type: boolean }
+      responses:
+        "200": { $ref: "#/components/responses/Reaction" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/Unavailable" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /packages/{package}/rating:
+    parameters:
+      - $ref: "#/components/parameters/Package"
+    put:
+      operationId: setStoreRating
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [stars]
+              properties:
+                stars: { $ref: "#/components/schemas/Stars" }
+      responses:
+        "200": { $ref: "#/components/responses/Reaction" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/Unavailable" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /favorites:
+    get:
+      operationId: getStoreFavorites
+      responses:
+        "200": { $ref: "#/components/responses/Favorites" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/Unavailable" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /favorites/{package}:
+    parameters:
+      - $ref: "#/components/parameters/Package"
+    put:
+      operationId: setStoreFavorite
+      description: >-
+        Provide the latest known revision when changing whether a package is in favorites.
+        The service returns the current snapshot if the requested state already holds.
+        A stale request that would change state fails with a conflict and the latest snapshot.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [favorite, revision]
+              properties:
+                favorite: { type: boolean }
+                revision: { $ref: "#/components/schemas/Counter" }
+      responses:
+        "200": { $ref: "#/components/responses/Favorites" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/Unavailable" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+components:
+  securitySchemes:
+    StoreDevice:
+      type: http
+      scheme: bearer
+  parameters:
+    Package:
+      name: package
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/PackageId" }
+  schemas:
+    Counter:
+      type: integer
+      minimum: 0
+      maximum: 9007199254740991
+    PackageId:
+      type: string
+      pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+      maxLength: 128
+    PairCode:
+      type: string
+      pattern: "^[A-Za-z0-9_-]{24}$"
+    Stars:
+      type: [integer, "null"]
+      minimum: 1
+      maximum: 5
+      description: A null value removes a previous rating.
+    Stats:
+      type: object
+      properties:
+        likes: { $ref: "#/components/schemas/Counter" }
+        rating_count: { $ref: "#/components/schemas/Counter" }
+        rating_average: { type: [number, "null"], minimum: 1, maximum: 5 }
+      description: Only fields for enabled features are included.
+    Personal:
+      type: object
+      properties:
+        liked: { type: boolean, default: false }
+        rating: { $ref: "#/components/schemas/Stars" }
+    Status:
+      type: object
+      required: [protocol, features, stats, personal]
+      properties:
+        protocol: { const: 1 }
+        features:
+          type: array
+          uniqueItems: true
+          items: { enum: [likes, ratings, favorites] }
+        stats:
+          type: object
+          additionalProperties: { $ref: "#/components/schemas/Stats" }
+        personal:
+          type: object
+          description: Empty for unauthenticated requests. Only packages with the device identity's reactions are included.
+          additionalProperties: { $ref: "#/components/schemas/Personal" }
+    FavoriteSnapshot:
+      type: object
+      required: [ids, revision]
+      properties:
+        ids:
+          type: array
+          uniqueItems: true
+          maxItems: 2000
+          items: { $ref: "#/components/schemas/PackageId" }
+        revision: { $ref: "#/components/schemas/Counter" }
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+  responses:
+    Empty:
+      description: The requested state was applied.
+      content:
+        application/json:
+          schema: { type: object, maxProperties: 0 }
+    Reaction:
+      description: The selected package's current aggregate and personal state.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [id, stats, personal]
+            properties:
+              id: { $ref: "#/components/schemas/PackageId" }
+              stats: { $ref: "#/components/schemas/Stats" }
+              personal: { $ref: "#/components/schemas/Personal" }
+    Favorites:
+      description: The identity's current favorites snapshot.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [favorites]
+            properties:
+              favorites: { $ref: "#/components/schemas/FavoriteSnapshot" }
+    Invalid:
+      description: Invalid JSON body or operation arguments.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unauthorized:
+      description: Invalid or revoked device credential, or invalid or expired pairing code.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unavailable:
+      description: Unavailable package or disabled interaction feature.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Conflict:
+      description: Favorites changed since this revision, or the favorites or device limit was reached.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error: { enum: [sync_conflict, favorites_full, devices_full] }
+              favorites: { $ref: "#/components/schemas/FavoriteSnapshot" }
+    RateLimited:
+      description: Store admission limit reached.
+      headers:
+        Retry-After:
+          schema: { type: integer }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }

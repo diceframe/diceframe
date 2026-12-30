@@ -23,6 +23,7 @@ from src.rulesets.dnd2024.spells.catalog import known_spell_refs
 from src.rulesets.dnd2024.progression.catalog import (
     Dnd2024ProgressionCatalog,
     ProgressionCatalogError,
+    subclass_for_ref,
 )
 
 from .combat import (
@@ -1930,7 +1931,7 @@ class Dnd2024ClassFeatureResolver:
                     granted.add(key)
         subclass_ref = self._selected_subclass_ref(class_id, character)
         if subclass_ref:
-            subclass = self.progression.subclasses.get(str(class_id))
+            subclass = self.progression.subclass_by_id(subclass_ref[len("subclass:"):])
             if subclass is not None:
                 for raw_level, feature_ids in subclass["feature_ids_by_level"].items():
                     if 1 <= int(raw_level) <= level:
@@ -1978,14 +1979,11 @@ class Dnd2024ClassFeatureResolver:
 
         if self.progression is None:
             return ""
-        subclass = self.progression.subclasses.get(str(class_id))
-        if subclass is None:
-            return ""
         features = character.get("features") if isinstance(character, Mapping) else None
         ref = features.get("subclass_ref") if isinstance(features, Mapping) else None
         if not isinstance(ref, str) or not ref:
             return ""
-        return ref if ref == f"subclass:{subclass.get('id')}" else ""
+        return ref if subclass_for_ref(self.progression, f"class:{class_id}", ref) is not None else ""
 
     def _track_value(
         self,

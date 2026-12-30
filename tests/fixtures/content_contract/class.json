@@ -1,0 +1,136 @@
+{
+  "kind": "class",
+  "cases": [
+    {
+      "name": "valid_psion_like_class",
+      "record": {
+        "id": "contract_psion",
+        "name": "Contract Psion",
+        "hit_die": 8,
+        "primary_ability_refs": [
+          "ability:int"
+        ],
+        "saving_throw_refs": [
+          "ability:int",
+          "ability:wis"
+        ],
+        "skill_choice": {
+          "count": 2,
+          "allowed_refs": [
+            "skill:arcana",
+            "skill:history"
+          ]
+        },
+        "level_1_feature_ids": [
+          "contract_psionic_spark"
+        ],
+        "source_ref": "module:contract-pack"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "valid_class_with_defaults_and_array",
+      "record": {
+        "id": "contract_warden",
+        "name": "Contract Warden",
+        "hit_die": 10,
+        "fixed_hp_per_level": 6,
+        "primary_ability_refs": [
+          "ability:str",
+          "ability:wis"
+        ],
+        "saving_throw_refs": [
+          "ability:str",
+          "ability:con"
+        ],
+        "skill_choice": {
+          "count": 2,
+          "allowed_refs": [
+            "skill:athletics",
+            "skill:perception"
+          ]
+        },
+        "armor_proficiencies": [
+          "light",
+          "medium"
+        ],
+        "weapon_proficiencies": [
+          "simple"
+        ],
+        "recommended_standard_array": {
+          "str": 15,
+          "wis": 14
+        },
+        "source_ref": "module:contract-pack"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "not_an_object",
+      "record": "bad",
+      "expect": {
+        "ok": false,
+        "code": "record_not_object"
+      }
+    },
+    {
+      "name": "unknown_envelope_field",
+      "record": {
+        "id": "contract_bad",
+        "kind": "class",
+        "name": "X",
+        "hit_die": 8
+      },
+      "expect": {
+        "ok": false,
+        "code": "unknown_field"
+      }
+    },
+    {
+      "name": "missing_skill_choice",
+      "record": {
+        "id": "contract_no_skill",
+        "name": "X",
+        "hit_die": 8,
+        "primary_ability_refs": [
+          "ability:int"
+        ],
+        "saving_throw_refs": [
+          "ability:int"
+        ],
+        "source_ref": "module:contract-pack"
+      },
+      "expect": {
+        "ok": false,
+        "code": "field_required"
+      }
+    },
+    {
+      "name": "invalid_hit_die",
+      "record": {
+        "id": "contract_d7",
+        "name": "X",
+        "hit_die": 7,
+        "primary_ability_refs": [
+          "ability:int"
+        ],
+        "saving_throw_refs": [
+          "ability:int"
+        ],
+        "skill_choice": {
+          "count": 1,
+          "allowed_refs": []
+        },
+        "source_ref": "module:contract-pack"
+      },
+      "expect": {
+        "ok": false,
+        "code": "catalog_contract_invalid"
+      }
+    }
+  ]
+}

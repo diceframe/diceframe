@@ -1686,15 +1686,18 @@ def test_c1_familiar_cast_records_the_bat_and_shows_it_as_a_party_actor() -> Non
         {
             "actor_id": PLAYER, "kind": "player", "side": "party", "hp": 47,
             "max_hp": 47, "position": 5, "name": "Hero", "is_dead": False,
+            "conditions": {},
         },
         {
             "actor_id": FAMILIAR, "kind": "summon", "side": "party",
             "owner_actor_id": PLAYER, "source_spell_ref": "spell:find_familiar",
             "hp": 1, "max_hp": 1, "position": 10, "name": "Bat", "is_dead": False,
+            "conditions": {},
         },
         {
             "actor_id": ENEMY, "kind": "enemy", "side": "enemy", "hp": 100,
             "max_hp": 100, "position": 30, "name": "Goblin", "is_dead": False,
+            "conditions": {},
         },
     ]
 

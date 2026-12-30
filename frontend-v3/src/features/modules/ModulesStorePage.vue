@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import StoreCover from './StoreCover.vue'
 import { canApplyMarketVersion } from './marketActions'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   AlertTriangle, BookOpen, CloudDownload, Hammer, Heart, Play,
-  Search, Shuffle, SlidersHorizontal, Sparkles, Star, Upload,
+  Search, Shuffle, SlidersHorizontal, Sparkles, Star, Store as StoreIcon, Upload,
 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfFilePicker from '@/components/ui/DfFilePicker.vue'
@@ -18,13 +19,14 @@ import CompendiumImportDialog from '@/components/modules/CompendiumImportDialog.
 import ModuleInstalledGrid from './ModuleInstalledGrid.vue'
 import ModuleMarketDetailModal from './ModuleMarketDetailModal.vue'
 import ModuleMarketHotShelves from './ModuleMarketHotShelves.vue'
+import CommunityStores from './CommunityStores.vue'
 import ModuleSubmissionGuide from './ModuleSubmissionGuide.vue'
 import ModuleStoreCardGrid from './ModuleStoreCardGrid.vue'
 import { modulesFeatureApi, type ModuleMarketItem, type ModuleSummary } from './api'
 import { useModuleLocalImport } from './useModuleLocalImport'
 import { pickSpotlightPool, sortModuleMarketItems, type ModuleSortMode } from './moduleSort'
 import { resolveAuthBlobUrl } from '@/api/sceneImages'
-import { errorMessage, peekApiCache } from '@/api/client'
+import { errorMessage, invalidateApiCache, peekApiCache } from '@/api/client'
 import { usePageRefresh } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
 import { useInstallTaskStore } from '@/stores/useInstallTaskStore'
@@ -40,7 +42,10 @@ const installTasks = useInstallTaskStore()
 
 const cachedInstalled = peekApiCache<{ modules?: ModuleSummary[] }>('/modules')
 const cachedMarket = peekApiCache<{ modules?: ModuleMarketItem[]; items?: ModuleMarketItem[] }>('/modules/marketplace')
-const activeTab = ref<'store' | 'installed'>('store')
+const communityOpened = ref(false)
+const communityDirty = ref(false)
+const communityRef = ref<{ refreshActive: () => Promise<void> } | null>(null)
+const activeTab = ref<'store' | 'installed' | 'community'>('store')
 const installed = ref<ModuleSummary[]>(cachedInstalled?.modules || [])
 const market = ref<ModuleMarketItem[]>(cachedMarket?.modules || cachedMarket?.items || [])
 const loading = ref(!(cachedInstalled || cachedMarket))
@@ -163,21 +168,22 @@ function viewAllBySort(nextMode: ModuleSortMode) {
   catalogSectionEl.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
-const featuredCoverUrl = computed(() => {
-  const fp = featuredPack.value
-  if (!fp) return ''
-  if (coverUrls.value[fp.id]) return coverUrls.value[fp.id]
-  const remote = String(fp.cover_url || '').trim()
-  return /^https?:\/\//i.test(remote) ? remote : ''
-})
-
+const coverVersions = new Map<string, string>()
 function loadInstalledCovers(list: ModuleSummary[]) {
+  const next: Record<string, string> = {}
+  const pending: Array<{ id: string; ver: string }> = []
   for (const mod of list) {
-    if (!mod.cover || coverUrls.value[mod.id]) continue
-    const path = `/modules/${encodeURIComponent(mod.id)}/cover?v=${encodeURIComponent(mod.version || '1')}`
-    void resolveAuthBlobUrl(path)
-      .then((url) => { coverUrls.value = { ...coverUrls.value, [mod.id]: url } })
-      .catch(() => {})
+    if (!mod.cover) { coverVersions.delete(mod.id); continue }
+    const ver = mod.version || '1'
+    if (coverVersions.get(mod.id) === ver && coverUrls.value[mod.id]) next[mod.id] = coverUrls.value[mod.id]!
+    else pending.push({ id: mod.id, ver })
+  }
+  coverUrls.value = next
+  for (const { id, ver } of pending) {
+    const path = `/modules/${encodeURIComponent(id)}/cover?v=${encodeURIComponent(ver)}`
+    void resolveAuthBlobUrl(path).then((url) => {
+      if (list === installed.value) { coverVersions.set(id, ver); coverUrls.value = { ...coverUrls.value, [id]: url } }
+    }).catch(() => {})
   }
 }
 
@@ -205,13 +211,28 @@ async function loadAll() {
       return
     }
     loaded.value = true
-    if (!market.value.length && installed.value.length) activeTab.value = 'installed'
+    if (activeTab.value === 'store' && !market.value.length && installed.value.length) activeTab.value = 'installed'
   } finally { loading.value = false }
 }
 
-function moduleTaskKey(id: string, updating: boolean): string {
-  return `${updating ? 'module-update' : 'module-install'}:${id}`
+function toggleCommunity() {
+  const wasOpened = communityOpened.value
+  communityOpened.value = true
+  activeTab.value = activeTab.value === 'community' ? 'store' : 'community'
+  if (activeTab.value === 'community' && wasOpened && communityDirty.value) {
+    communityDirty.value = false
+    void communityRef.value?.refreshActive?.()
+  }
 }
+async function refreshInstalled(id: string) {
+  market.value = market.value.map(item => item.id === id ? { ...item, installed: true, installable: false, source_conflict: true, update_available: false } : item)
+  invalidateApiCache()
+  const [ins, mkt] = await Promise.allSettled([modulesFeatureApi.list(), modulesFeatureApi.marketplace()])
+  if (ins.status === 'fulfilled') { installed.value = ins.value.modules || []; loadInstalledCovers(installed.value) }
+  else toast.error(errorMessage(ins.reason))
+  if (mkt.status === 'fulfilled') market.value = mkt.value.modules || mkt.value.items || []
+}
+const moduleTaskKey = (id: string, updating: boolean) => `${updating ? 'module-update' : 'module-install'}:${id}`
 
 async function installOrUpdate(item: ModuleMarketItem) {
   if (!canApplyMarketVersion(item)) return
@@ -260,24 +281,29 @@ const headerMoreItems = computed<DfMoreMenuItem[]>(() => [
 ])
 
 onMounted(() => { void loadAll(); if (String(route.query.import || '') === '1') importOpen.value = true })
-watch(() => installTasks.completionTick, () => { void loadAll() })
-usePageRefresh(loadAll)
+watch(() => installTasks.completionTick, () => { communityDirty.value = true; void loadAll() })
+usePageRefresh(() => activeTab.value === 'community' ? communityRef.value?.refreshActive?.() : loadAll())
 </script>
 
 <template>
   <DfPageShell eyebrow="CONTENT PACKS" :title="t('modulesLibrary')" :subtitle="t('modulesMarketLead')">
     <template #actions>
-      <DfButton size="sm" variant="primary" @click="importOpen = true">
+      <DfButton v-if="activeTab !== 'community'" size="sm" variant="primary" @click="importOpen = true">
         <Upload class="h-4 w-4" />
         <span>{{ t('import') }}</span>
       </DfButton>
-      <ModuleSubmissionGuide />
-      <DfMoreMenu :items="headerMoreItems" size="sm" width="w-48" :busy="loading" />
+      <DfButton size="sm" variant="outline" data-testid="community-switch" @click="toggleCommunity">
+        <StoreIcon class="h-4 w-4" />{{ activeTab === 'community' ? t('storeHome') : t('storeCommunity') }}
+      </DfButton>
+      <ModuleSubmissionGuide v-if="activeTab !== 'community'" />
+      <DfMoreMenu v-if="activeTab !== 'community'" :items="headerMoreItems" size="sm" width="w-48" :busy="loading" />
     </template>
+
+    <div v-if="communityOpened" v-show="activeTab === 'community'" data-testid="community-panel"><CommunityStores ref="communityRef" @installed="refreshInstalled" @installed-view="activeTab = 'installed'" /></div>
 
     <!-- Archive Missing Module Recovery Mode Banner -->
     <section
-      v-if="recoveryGame || recoveryAdventure"
+      v-if="activeTab !== 'community' && (recoveryGame || recoveryAdventure)"
       class="rounded-2xl border border-[var(--warning)]/50 bg-[var(--warning-soft)] px-5 py-4 flex flex-wrap items-center justify-between gap-3 text-xs"
     >
       <div class="flex items-start gap-2.5">
@@ -294,7 +320,7 @@ usePageRefresh(loadAll)
     </section>
 
     <!-- Updates Available Banner -->
-    <div v-if="updatableCount > 0" role="status" data-testid="module-updates-banner" class="rounded-xl border border-[var(--warning)]/40 bg-[var(--warning-soft)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+    <div v-if="activeTab !== 'community' && updatableCount > 0" role="status" data-testid="module-updates-banner" class="rounded-xl border border-[var(--warning)]/40 bg-[var(--warning-soft)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
       <span class="font-medium text-[var(--warning)]">{{ t('modUpdatesAvailableBanner', { count: updatableCount }) }}</span>
       <DfButton size="xs" variant="primary" :loading="modulesBusy" @click="updateAll">
         <CloudDownload class="h-3.5 w-3.5" /><span>{{ t('modUpdateAll') }} ({{ updatableCount }})</span>
@@ -304,29 +330,22 @@ usePageRefresh(loadAll)
     <!-- Randomized Featured Pack Spotlight -->
     <section
       v-if="activeTab === 'store' && featuredPack"
-      class="df-hero-frame df-corner-ornaments relative overflow-hidden rounded-2xl p-6 flex flex-wrap items-center justify-between gap-5"
-      :class="featuredCoverUrl ? 'df-on-media bg-[var(--module-spotlight-bg)]' : 'bg-[var(--bg-surface-1)]'"
+      class="df-hero-frame df-corner-ornaments relative overflow-hidden rounded-2xl p-6 flex flex-wrap items-center justify-between gap-5 df-on-media bg-[var(--module-spotlight-bg)]"
       data-testid="module-spotlight"
     >
-      <template v-if="featuredCoverUrl">
-        <img
-          :src="featuredCoverUrl"
-          :alt="featuredPack.name"
-          class="pointer-events-none absolute inset-0 w-full h-full object-cover"
-        >
-        <div
-          class="pointer-events-none absolute inset-0 bg-gradient-to-r from-[var(--overlay-scrim-base)]/92 via-[var(--overlay-scrim-base)]/75 to-[var(--overlay-scrim-base)]/55"
-          aria-hidden="true"
-        />
-      </template>
+      <StoreCover backdrop :row="featuredPack" :installed-url="coverUrls?.[featuredPack.id]" />
+      <div
+        class="pointer-events-none absolute inset-0 bg-gradient-to-r from-[var(--overlay-scrim-base)]/92 via-[var(--overlay-scrim-base)]/75 to-[var(--overlay-scrim-base)]/55"
+        aria-hidden="true"
+      />
       <div class="relative z-10 space-y-2 max-w-2xl">
         <div class="flex flex-wrap items-center gap-2 text-xs">
           <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--accent-soft)] border border-[var(--accent-border)] text-[var(--accent-strong)] font-semibold">
             <Sparkles class="h-3 w-3" />
             {{ featuredPack.trust_level === 'official' ? t('modFilterOfficial') : t('modSpotlightTag') }}
           </span>
-          <span class="font-mono" :class="featuredCoverUrl ? 'text-slate-200/80' : 'text-[var(--text-muted)]'">v{{ featuredPack.latest_version || featuredPack.version }}</span>
-          <span v-if="featuredPack.stats?.downloads_total" class="inline-flex items-center gap-1 font-mono" :class="featuredCoverUrl ? 'text-slate-100' : 'text-[var(--text-secondary)]'">
+          <span class="font-mono text-slate-200/80">v{{ featuredPack.latest_version || featuredPack.version }}</span>
+          <span v-if="featuredPack.stats?.downloads_total" class="inline-flex items-center gap-1 font-mono text-slate-100">
             <CloudDownload class="h-3 w-3" />{{ featuredPack.stats.downloads_total }}
           </span>
           <span v-if="featuredPack.stats?.likes" class="inline-flex items-center gap-1 text-rose-400 font-mono">
@@ -336,8 +355,8 @@ usePageRefresh(loadAll)
             <Star class="h-3 w-3" />{{ featuredPack.stats?.rating_average ? featuredPack.stats.rating_average.toFixed(1) : featuredPack.stars }}
           </span>
         </div>
-        <h2 class="df-display text-2xl font-bold" :class="featuredCoverUrl ? 'text-white drop-shadow-sm' : 'text-[var(--text-primary)]'">{{ featuredPack.name }}</h2>
-        <p class="text-sm leading-relaxed line-clamp-2" :class="featuredCoverUrl ? 'text-slate-100/90' : 'text-[var(--text-secondary)]'">{{ featuredPack.description || t('noDescription') }}</p>
+        <h2 class="df-display text-2xl font-bold text-white drop-shadow-sm">{{ featuredPack.name }}</h2>
+        <p class="text-sm leading-relaxed line-clamp-2 text-slate-100/90">{{ featuredPack.description || t('noDescription') }}</p>
       </div>
       <div class="relative z-10 flex flex-wrap items-center gap-2">
         <DfButton v-if="spotlightPool.length > 1" size="sm" variant="outline" data-testid="module-spotlight-shuffle" @click="shuffleSpotlight">
@@ -353,7 +372,7 @@ usePageRefresh(loadAll)
     </section>
 
     <!-- Tabs + Search + Category Chips + Multi-Facet Filter Bar -->
-    <div class="space-y-2.5">
+    <div v-if="activeTab !== 'community'" class="space-y-2.5">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-1 gap-1 text-xs">
           <button type="button" class="h-8 px-3.5 rounded-lg font-semibold cursor-pointer" :class="activeTab === 'store' ? 'bg-[var(--bg-surface-2)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="activeTab = 'store'">
@@ -439,17 +458,9 @@ usePageRefresh(loadAll)
       </div>
     </div>
 
-    <DfLoadingState :loading="loading" :loaded="loaded" :error="loadError" variant="cards" :count="6" @retry="loadAll">
+    <DfLoadingState v-if="activeTab !== 'community'" :loading="loading" :loaded="loaded" :error="loadError" variant="cards" :count="6" @retry="loadAll">
       <div v-if="activeTab === 'store'" class="space-y-6">
-        <ModuleMarketHotShelves
-          v-if="showHotShelves"
-          :items="market"
-          :cover-urls="coverUrls"
-          :busy-ids="moduleRunningIds"
-          @detail="detailItem = $event"
-          @install="installOrUpdate"
-          @see-all="viewAllBySort"
-        />
+        <ModuleMarketHotShelves v-if="showHotShelves" :items="market" :cover-urls="coverUrls" :busy-ids="moduleRunningIds" @detail="detailItem = $event" @install="installOrUpdate" @see-all="viewAllBySort" />
         <div ref="catalogSectionEl" class="space-y-3">
           <div v-if="showHotShelves" class="flex items-center justify-between pt-2 border-t border-[var(--border-subtle)]">
             <h3 class="text-sm font-bold text-[var(--text-primary)]">{{ t('modAllPacksTitle') }} ({{ filteredMarket.length }})</h3>
@@ -460,7 +471,7 @@ usePageRefresh(loadAll)
       <ModuleInstalledGrid v-else :items="filteredInstalled" :cover-urls="coverUrls" :updates-by-id="updatableById" :busy-ids="moduleRunningIds" :loading="loading" @update="installOrUpdate" />
     </DfLoadingState>
 
-    <ModuleMarketDetailModal :item="detailItem" :busy="Boolean(detailItem && moduleRunningIds.includes(detailItem.id))" @close="detailItem = null" @install="installOrUpdate" />
+    <ModuleMarketDetailModal :installed-url="detailItem ? coverUrls[detailItem.id] : undefined" :item="detailItem" :busy="Boolean(detailItem && moduleRunningIds.includes(detailItem.id))" @close="detailItem = null" @install="installOrUpdate" />
     <!-- Local 2-Step .dfplugin Import Modal -->
     <DfModal :open="importOpen" :title="t('import')" width="max-w-md" @close="importOpen = false">
       <div class="space-y-3 text-xs">

@@ -68,7 +68,11 @@ class PluginApiAuth:
                     continue
                 permissions = effective_plugin_permissions(runtime.manifest, runtime.schema)
                 if "diceframe.http" in permissions:
-                    return {"plugin_id": plugin_id, "permissions": permissions}
+                    return {
+                        "plugin_id": plugin_id,
+                        "plugin_type": str(runtime.manifest.get("plugin_type") or "").strip(),
+                        "permissions": permissions,
+                    }
         return None
 
     def api_token_active(self, plugin_id: str, token_digest: str) -> bool:

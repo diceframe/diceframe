@@ -2834,7 +2834,16 @@
           "description": "Melee Attack Roll: +5, reach 5 ft. 10 (2d6 + 3) Piercing damage."
         }
       ],
-      "actions": [],
+      "actions": [
+        {
+          "id": "rampage-0",
+          "name": "Rampage",
+          "kind": "rampage",
+          "cost": "bonus_action",
+          "attack_id": "bite-0",
+          "description": "Immediately after dealing damage to a creature that was already Bloodied, the hyena can move up to half its Speed, and it makes one Bite attack."
+        }
+      ],
       "traits": []
     },
     {
@@ -4737,7 +4746,11 @@
             {
               "kind": "prone",
               "max_target_size": "large",
-              "duration": "until_stand"
+              "duration": "until_stand",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 20
+              }
             }
           ]
         }
@@ -4932,7 +4945,16 @@
           "description": "Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Piercing damage."
         }
       ],
-      "actions": [],
+      "actions": [
+        {
+          "id": "rampage-0",
+          "name": "Rampage",
+          "kind": "rampage",
+          "cost": "bonus_action",
+          "attack_id": "rend-0",
+          "description": "Immediately after dealing damage to a creature that is already Bloodied, the gnoll moves up to half its Speed, and it makes one Rend attack."
+        }
+      ],
       "traits": []
     },
     {
@@ -5889,7 +5911,19 @@
           "description": "Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Necrotic damage, and the target's Strength score decreases by 1d4. The target dies if this reduces that score to 0. If a Humanoid is slain by this attack, a Shadow rises from the corpse 1d4 hours later."
         }
       ],
-      "actions": [],
+      "actions": [
+        {
+          "id": "convert-0",
+          "name": "Shadow Stealth",
+          "kind": "convert_action",
+          "cost": "bonus_action",
+          "grants": [
+            "hide"
+          ],
+          "requires_light": "dim_or_dark",
+          "description": "While in Dim Light or darkness, the shadow takes the Hide action."
+        }
+      ],
       "traits": [
         {
           "id": "amorphous",
@@ -6152,7 +6186,11 @@
             {
               "kind": "prone",
               "max_target_size": "large",
-              "duration": "until_stand"
+              "duration": "until_stand",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 20
+              }
             }
           ]
         }
@@ -6216,7 +6254,11 @@
             {
               "kind": "prone",
               "max_target_size": "large",
-              "duration": "until_stand"
+              "duration": "until_stand",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 20
+              }
             }
           ]
         }
@@ -6530,7 +6572,11 @@
             {
               "kind": "prone",
               "max_target_size": "medium",
-              "duration": "until_stand"
+              "duration": "until_stand",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 20
+              }
             }
           ]
         }
@@ -6810,7 +6856,11 @@
             {
               "kind": "prone",
               "max_target_size": "large",
-              "duration": "until_stand"
+              "duration": "until_stand",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 20
+              }
             }
           ]
         }
@@ -13793,7 +13843,20 @@
             {
               "kind": "prone",
               "max_target_size": "large",
-              "duration": "until_stand"
+              "duration": "until_stand",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 30
+              }
+            },
+            {
+              "kind": "free_attack",
+              "max_target_size": "large",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 30
+              },
+              "attack_id": "bite-0"
             }
           ]
         }
@@ -14821,7 +14884,11 @@
             {
               "kind": "prone",
               "max_target_size": "large",
-              "duration": "until_stand"
+              "duration": "until_stand",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 20
+              }
             }
           ]
         }
@@ -15019,7 +15086,11 @@
             {
               "kind": "prone",
               "max_target_size": "huge",
-              "duration": "until_stand"
+              "duration": "until_stand",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 20
+              }
             }
           ]
         }
@@ -15562,7 +15633,11 @@
             {
               "kind": "prone",
               "max_target_size": "large",
-              "duration": "until_stand"
+              "duration": "until_stand",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 20
+              }
             }
           ]
         },
@@ -16145,7 +16220,11 @@
             {
               "kind": "prone",
               "max_target_size": "large",
-              "duration": "until_stand"
+              "duration": "until_stand",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 20
+              }
             }
           ]
         }
@@ -20543,7 +20622,11 @@
             {
               "kind": "prone",
               "max_target_size": "large",
-              "duration": "until_stand"
+              "duration": "until_stand",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 10
+              }
             }
           ],
           "usage_limits": {
@@ -21358,7 +21441,11 @@
             {
               "kind": "prone",
               "max_target_size": "huge",
-              "duration": "until_stand"
+              "duration": "until_stand",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 20
+              }
             }
           ]
         }
@@ -21875,7 +21962,11 @@
             {
               "kind": "prone",
               "max_target_size": "medium",
-              "duration": "until_stand"
+              "duration": "until_stand",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 20
+              }
             }
           ]
         }
@@ -22558,7 +22649,11 @@
             {
               "kind": "prone",
               "max_target_size": "large",
-              "duration": "until_stand"
+              "duration": "until_stand",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 20
+              }
             }
           ]
         }
@@ -22934,7 +23029,11 @@
           "riders": [
             {
               "kind": "prone",
-              "duration": "until_stand"
+              "duration": "until_stand",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 20
+              }
             }
           ]
         }
@@ -23775,7 +23874,11 @@
             {
               "kind": "prone",
               "max_target_size": "huge",
-              "duration": "until_stand"
+              "duration": "until_stand",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 20
+              }
             }
           ]
         }
@@ -25566,9 +25669,6 @@
     "ghoul": [
       "Claw (rider)"
     ],
-    "giant-hyena": [
-      "Rampage (Bonus Action: movement)"
-    ],
     "giant-octopus": [
       "Ink Cloud (Reaction)"
     ],
@@ -25577,9 +25677,6 @@
     ],
     "giant-spider": [
       "Web"
-    ],
-    "gnoll-warrior": [
-      "Rampage (Bonus Action: movement)"
     ],
     "goblin-boss": [
       "Redirect Attack (Reaction)"
@@ -25622,7 +25719,6 @@
       "Bubble Dash"
     ],
     "shadow": [
-      "Shadow Stealth (Bonus Action: conversion)",
       "Sunlight Weakness"
     ],
     "shrieker-fungus": [

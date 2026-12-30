@@ -293,6 +293,100 @@ def _reduce_attack_mark_cleared(
         per_actor.pop(target_id, None)
 
 
+def _current_granted_entry(combat: dict[str, Any], actor_id: str) -> dict[str, Any]:
+    granted = combat.setdefault("granted_attacks", {})
+    round_index = int(combat.get("round", 0) or 0)
+    turn_index = int(combat.get("turn_index", 0) or 0)
+    entry = granted.get(actor_id)
+    if (
+        not isinstance(entry, dict)
+        or int(entry.get("round", -1)) != round_index
+        or int(entry.get("turn_index", -1)) != turn_index
+    ):
+        entry = {"round": round_index, "turn_index": turn_index}
+        granted[actor_id] = entry
+    return entry
+
+
+def _reduce_trigger_armed(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    combat = snapshot["ruleset_state"]["combat"]
+    actor_id = str(event["actor_id"])
+    trigger = str(event["trigger"])
+    triggers = combat.setdefault("armed_triggers", {}).setdefault(actor_id, {})
+    triggers[trigger] = {
+        "round": int(combat.get("round", 0) or 0),
+        "turn_index": int(combat.get("turn_index", 0) or 0),
+    }
+
+
+def _reduce_trigger_consumed(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    combat = snapshot["ruleset_state"]["combat"]
+    actor_id = str(event["actor_id"])
+    trigger = str(event["trigger"])
+    armed = combat.get("armed_triggers") or {}
+    triggers = armed.get(actor_id)
+    if not isinstance(triggers, dict) or trigger not in triggers:
+        raise EventBatchError("trigger is not armed")
+    triggers.pop(trigger, None)
+    if not triggers:
+        armed.pop(actor_id, None)
+
+
+def _reduce_attack_granted(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    combat = snapshot["ruleset_state"]["combat"]
+    entry = _current_granted_entry(combat, str(event["actor_id"]))
+    free = entry.get("free")
+    if not isinstance(free, list):
+        free = []
+        entry["free"] = free
+    grant: dict[str, Any] = {
+        "attack_id": str(event.get("attack_id") or ""),
+        "source": str(event.get("source") or ""),
+    }
+    if event.get("target_id"):
+        grant["target_id"] = str(event["target_id"])
+    free.append(grant)
+
+
+def _reduce_attack_grant_used(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    combat = snapshot["ruleset_state"]["combat"]
+    actor_id = str(event.get("actor_id") or "")
+    entry = (combat.get("granted_attacks") or {}).get(actor_id)
+    if (
+        not isinstance(entry, dict)
+        or int(entry.get("round", -1)) != int(combat.get("round", 0) or 0)
+        or int(entry.get("turn_index", -1)) != int(combat.get("turn_index", 0) or 0)
+    ):
+        raise EventBatchError("no granted attack is available")
+    free = entry.get("free")
+    if not isinstance(free, list):
+        raise EventBatchError("no granted attack is available")
+    attack_id = str(event.get("attack_id") or "")
+    target_id = str(event.get("target_id") or "")
+    for index, grant in enumerate(free):
+        if not isinstance(grant, dict):
+            continue
+        if str(grant.get("attack_id") or "") != attack_id:
+            continue
+        locked = str(grant.get("target_id") or "")
+        if locked and locked != target_id:
+            continue
+        free.pop(index)
+        break
+    else:
+        raise EventBatchError("no granted attack is available")
+    if not free:
+        entry.pop("free", None)
+
+
 ECONOMY_HANDLERS: dict[str, EventHandler] = {
     "dnd2024.weapon.swapped": _reduce_weapon_swapped,
     "dnd2024.action.spent": _reduce_action_spent,
@@ -305,4 +399,8 @@ ECONOMY_HANDLERS: dict[str, EventHandler] = {
     "dnd2024.attack_roll.recorded": _reduce_attack_roll_recorded,
     "dnd2024.attack_mark.set": _reduce_attack_mark_set,
     "dnd2024.attack_mark.cleared": _reduce_attack_mark_cleared,
+    "dnd2024.attack.granted": _reduce_attack_granted,
+    "dnd2024.attack.grant_used": _reduce_attack_grant_used,
+    "dnd2024.trigger.armed": _reduce_trigger_armed,
+    "dnd2024.trigger.consumed": _reduce_trigger_consumed,
 }

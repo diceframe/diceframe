@@ -50,6 +50,8 @@ CONTENT_KINDS = (
     # D&D ruleset catalog（§29）
     "monster", "npc_statblock", "item", "spell", "class_extension",
     "feature", "hazard", "trap", "encounter_profile", "reward", "event_table",
+    # D&D native growth ruleset_catalog kinds (C5): authority="ruleset", not lore-entry
+    "subclass", "class_feature", "feat", "species", "background",
     "portrait_asset", "scene_image_asset", "standing_portrait",
 )
 
@@ -121,6 +123,11 @@ _CONTENT_KIND_SPECS: dict[str, ContentKindSpec] = {
     "spell": ContentKindSpec("content_package", "lore-entry", "lorebook_entry", "lorebook"),
     "class": ContentKindSpec("content_package", "lore-entry", "lorebook_entry", "lorebook"),
     "class_extension": ContentKindSpec("ruleset", "class-extension", "catalog", "ruleset"),
+    "subclass": ContentKindSpec("ruleset", "class-subclass", "catalog", "ruleset"),
+    "class_feature": ContentKindSpec("ruleset", "class-feature", "catalog", "ruleset"),
+    "feat": ContentKindSpec("ruleset", "feat-v1", "catalog", "ruleset"),
+    "species": ContentKindSpec("ruleset", "species-v1", "catalog", "ruleset"),
+    "background": ContentKindSpec("ruleset", "background-v1", "catalog", "ruleset"),
     "rule": ContentKindSpec("ruleset", "rule-v2", "catalog", "ruleset"),
     "portrait_asset": ContentKindSpec("portrait", "avatar-ref", "avatar_upload", "portrait", cloneable=True),
     "scene_image_asset": ContentKindSpec("scene_image", "scene-image-ref", "scene_image_upload", "scene_image", cloneable=True),

@@ -25,7 +25,8 @@ from .effect_items import (
 )
 from .action_economy import reaction_gate_reason
 from .check_modes import (
-    apply_damage_roll_penalty, condition_check_bonus_rolls, condition_flags,
+    apply_damage_roll_penalty, condition_check_bonus_rolls,
+    condition_check_penalty_rolls, condition_flags,
 )
 from .revive_penalty import penalized_total
 from .primitives import (
@@ -138,15 +139,23 @@ def effective_armor_class(
             value = ((registry or {}).get(str(condition_id)) or {}).get("armor_class_bonus")
         if isinstance(value, int) and not isinstance(value, bool):
             bonus += value
-    base = int(target["armor_class"])
-    # Mage Armor replaces the base before any bonus lands.
+    raw_unarmored_bonus = target.get("unarmored_ac_bonus")
+    unarmored_item_bonus = (
+        raw_unarmored_bonus
+        if isinstance(raw_unarmored_bonus, int)
+        and not isinstance(raw_unarmored_bonus, bool)
+        and raw_unarmored_bonus > 0
+        else 0
+    )
+    base = int(target["armor_class"]) - unarmored_item_bonus
+    # Mage Armor replaces the unarmored base AC before item and spell bonuses land.
     for row in conditions.values():
         if not isinstance(row, dict):
             continue
         floor = row.get("armor_class_base_min")
         if isinstance(floor, int) and not isinstance(floor, bool) and floor > base:
             base = floor
-    result = base + bonus
+    result = base + unarmored_item_bonus + bonus
     # Barkskin floors the *final* AC: bonuses cannot lift the wearer past it.
     for row in conditions.values():
         if not isinstance(row, dict):
@@ -1340,8 +1349,12 @@ class CombatReactionSpellsMixin:
             check_bonus_rolls = condition_check_bonus_rolls(
                 self.catalog.conditions, caster["conditions"], "saving_throw", rng,
             )
+            save_penalty_rolls = condition_check_penalty_rolls(
+                self.catalog.conditions, caster["conditions"], "saving_throw", rng,
+            )
+            save_penalty = sum(row["roll"] for row in save_penalty_rolls)
             check_bonus = sum(row["roll"] for row in check_bonus_rolls)
-            total = roll + modifier + check_bonus
+            total = roll + modifier + check_bonus - save_penalty
             total, revive_penalty = penalized_total(caster, total)
             succeeded = total >= dc
             check_event = {
@@ -1354,6 +1367,9 @@ class CombatReactionSpellsMixin:
                 **({"revive_penalty": revive_penalty} if revive_penalty else {}),
                 "target": dc, "success": succeeded, "counterspell": True,
             }
+            if save_penalty:
+                check_event["check_penalty"] = save_penalty
+                check_event["check_penalty_rolls"] = save_penalty_rolls
         events.append(check_event)
         if succeeded:
             events.extend(resolve_top_level_cast_events(self, instance, combat, cast_intent, rng))

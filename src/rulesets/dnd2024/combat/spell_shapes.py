@@ -397,7 +397,10 @@ SPELL_MODE_SHAPES: dict[str, ModeShape] = {
     "stabilize": ModeShape(
         resolution=Resolution.AUTOMATIC,
         side=Side.ALLY,
-        keys=frozenset({"mode", "range", "range_kind", "target_count", "target_scope"}),
+        keys=frozenset({
+            "mode", "range", "range_kind", "target_count", "target_scope",
+            "remove_condition_choices",
+        }),
     ),
     "teleport": ModeShape(
         resolution=Resolution.AUTOMATIC,

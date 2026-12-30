@@ -166,14 +166,14 @@ def test_reference_drop_leaves_guided_and_mechanics_counts_unchanged(bundle) -> 
     tiers: dict[str, int] = {}
     for item in items:
         tiers[item["automation_level"]] = tiers.get(item["automation_level"], 0) + 1
-    assert len(items) == 364
-    assert len(magic) == 249
-    assert tiers == {"deterministic": 163, "guided": 97, "reference": 104}
+    assert len(items) == 368
+    assert len(magic) == 253
+    assert tiers == {"deterministic": 168, "guided": 96, "reference": 104}
     scoped = [
         item for item in items
         if str(item.get("source_ref") or "").startswith(("dmg-2024:", "phb-2024:"))
     ]
-    assert len(scoped) == 249
+    assert len(scoped) == 253
     reference_magic = [
         item for item in magic if item["automation_level"] == "reference"
     ]
@@ -194,4 +194,5 @@ def test_all_d_bucket_rows_are_now_covered(bundle) -> None:
     #   sword_of_wounding #228）
     # + IT-26 的 1 件状态附伤魔法武器（flame_tongue #80）
     # + IT-28 的 2 件豁免激活物品（potion_of_poison #158、wand_of_paralysis #247）
-    assert len(covered) == 124 + 54 + 10
+    # + IT-29 的 2 件护甲小轴物品（bracers_of_defense #30、mithral_armor #125）
+     # + IT-30 的 2 件守方劣势物品（cloak_of_elvenkind #42、spellguard_shield #208）   assert len(covered) == 124 + 54 + 14

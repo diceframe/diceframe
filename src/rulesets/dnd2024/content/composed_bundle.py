@@ -20,6 +20,11 @@ import threading
 from typing import Any
 
 from src.rulesets.bundle import LoadedRulesetBundle
+from src.rulesets.dnd2024.content.contracts import GROWTH_KINDS
+from src.rulesets.dnd2024.content.growth_compose import (
+    build_growth_entities,
+    growth_grouped_from_sources,
+)
 from src.rulesets.dnd2024.projections import (
     _COMBAT_CATALOG,
     _COMBAT_CATALOG_VALIDATED,
@@ -32,6 +37,7 @@ logger = logging.getLogger("trpg")
 _BASE_ITEM_NAMES_CACHE_KEY = "dnd2024.base_item_names"
 _BUNDLE_CACHE_MAXSIZE = 32
 _BUNDLE_CATALOG_KINDS = frozenset({"monster", "item"})
+_PROVIDER_CONTENT_KINDS = frozenset({"spell", "monster", "item", *GROWTH_KINDS})
 
 
 def _rebuild_monster_entities(
@@ -262,6 +268,10 @@ def build_composed_dnd_bundle(
         _ordered_item_records(snapshot_catalog),
         en_base_items=en_base_items,
     )
+    growth_grouped = growth_grouped_from_sources(
+        [*(core_composed or []), *(module_sources or [])],
+    )
+    new_entities.update(build_growth_entities(base_bundle.entities, growth_grouped))
     final = replace(composed, entities=new_entities)
 
     spell_cat = composed.derived(_SPELL_CATALOG, lambda: None)
@@ -415,12 +425,12 @@ def make_dnd_bundle_provider(
             )
             has_module_content = any(
                 isinstance(item, (tuple, list)) and isinstance(item[1], Mapping)
-                and bool(set(item[1]) & {"spell", "monster", "item"})
+                and bool(set(item[1]) & _PROVIDER_CONTENT_KINDS)
                 for item in (module_sources or [])
             )
             has_adv_content = (
                 adv_source is not None
-                and bool(set(adv_source[1]) & {"spell", "monster", "item"})
+                and bool(set(adv_source[1]) & _PROVIDER_CONTENT_KINDS)
             )
             if core_composed is None and not has_module_content and not has_adv_content:
                 _cache_put(cache_key, base_bundle)

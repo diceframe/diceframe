@@ -24,6 +24,7 @@ from .effect_items import area_settles_at_cast, settlement_damage
 from .action_adapter import spell_caster_level, spell_target_limit
 from .spell_shapes import Resolution, Side, Window, ZoneKind, shape_of
 from ..spells.casting import free_cast_resource
+from ..spells.removal import remove_condition_choices_of, remove_condition_refusal
 from ..spells.sources import actor_spell_source
 from .invocation_effects import cast_route_refusal
 from . import apex, spatial
@@ -32,6 +33,7 @@ from .polymorph import carries_form_ref, validate_form_target
 from .summoning import has_summon_cast_input, validate_summon_cast
 from .spell_constructs import validate_construct_cast
 from .preserve_remains import has_preserve_cast_input, validate_preserve_cast
+from .disintegrate import revival_forbidden_refusal
 from .revive_window import revive_remains_refusal, revive_window_refusal
 from .adjudication_spells import (
     REFUSAL_MODIFIER_KEYS,
@@ -85,7 +87,7 @@ class CombatValidationSpellsMixin:
 
         mode = str(effect.get("mode") or "")
         conditions = target.get("conditions") or {}
-        if mode == "stabilize" and (
+        if mode == "stabilize" and not remove_condition_choices_of(effect) and (
             target.get("kind") != "player"
             or int(target.get("hp", 0) or 0) > 0
             or "stable" in conditions
@@ -189,6 +191,11 @@ class CombatValidationSpellsMixin:
                 remains_refusal = revive_remains_refusal(combat, target_id)
                 if remains_refusal:
                     raise CombatIntentError(remains_refusal[1], code=remains_refusal[0])
+                dust_refusal = revival_forbidden_refusal(
+                    self._canonical_for_actor(instance, target_id),
+                )
+                if dust_refusal:
+                    raise CombatIntentError(dust_refusal[1], code=dust_refusal[0])
                 max_dead = effect.get("max_dead_minutes")
                 if isinstance(max_dead, int) and not isinstance(max_dead, bool):
                     # S0-SP revive：有效死亡时长要扣掉遗体防腐暂停的分钟数。
@@ -222,6 +229,11 @@ class CombatValidationSpellsMixin:
         downed_refusal = self._downed_target_refusal(effect, target)
         if downed_refusal is not None:
             raise CombatIntentError(downed_refusal)
+        removal_refusal = remove_condition_refusal(
+            effect, intent or {}, target.get("conditions") or {},
+        )
+        if removal_refusal is not None:
+            raise CombatIntentError(removal_refusal[1], code=removal_refusal[0])
         allowed_types = effect.get("target_creature_types")
         if allowed_types and str(target.get("creature_type") or "") not in allowed_types:
             raise CombatIntentError("the spell target's creature type is not eligible")

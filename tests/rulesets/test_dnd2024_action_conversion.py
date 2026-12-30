@@ -277,7 +277,9 @@ def test_the_shipped_catalog_carries_the_conversion_and_not_the_refused_one() ->
     nimble = kinds("goblin-minion")
     assert nimble and nimble[0]["grants"] == ["disengage", "hide"]
     assert kinds("spy")[0]["grants"] == ["dash", "disengage", "hide"]
-    # 影魔的前提是光照，引擎没有光照状态：它必须仍然是缺口。
-    assert kinds("shadow") == []
+    # S0-MM24：影魔的 Shadow Stealth 已落地——光照前提是声明字段，不是缺口。
+    shadow = kinds("shadow")
+    assert shadow and shadow[0]["grants"] == ["hide"]
+    assert shadow[0]["requires_light"] == "dim_or_dark"
     gap_rows = catalog["skipped"].get("shadow") or catalog["incomplete"].get("shadow") or []
-    assert any("Shadow Stealth" in row for row in gap_rows)
+    assert not any("Shadow Stealth" in row for row in gap_rows)

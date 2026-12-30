@@ -103,7 +103,7 @@ def validate_bridge_extension_descriptors(initialized: object) -> list[BridgeExt
             raise PluginProtocolError(t("plugin_host.descriptors.extension_priority_or_timeout_invalid", name=name)) from exc
         if not -1000 <= priority <= 1000:
             raise PluginProtocolError(t("plugin_host.descriptors.extension_priority_range", name=name))
-        if not 1 <= timeout_sec <= 30:
+        if not 1 <= timeout_sec <= 90:
             raise PluginProtocolError(t("plugin_host.descriptors.extension_timeout_range", name=name))
         descriptors.append({
             "name": name,
@@ -210,13 +210,47 @@ def normalize_bridge_outputs(
             lines = raw.get("lines")
             if not isinstance(lines, list) or len(lines) > 100:
                 raise PluginProtocolError(t("plugin_host.descriptors.card_lines_invalid"))
-            outputs.append({
+            card_out: dict[str, Any] = {
                 "type": "card",
                 "title": str(raw.get("title") or "").strip()[:200],
                 "subtitle": str(raw.get("subtitle") or "").strip()[:500],
                 "lines": [str(line)[:1000] for line in lines],
                 "fallback_text": fallback_text,
-            })
+            }
+            if raw.get("language"):
+                card_out["language"] = str(raw.get("language") or "").strip()[:32]
+            outputs.append(card_out)
+            continue
+        if output_type == "list_card":
+            raw_items = raw.get("items")
+            if not isinstance(raw_items, list) or len(raw_items) > 16:
+                raise PluginProtocolError(t("plugin_host.descriptors.list_card_items_invalid"))
+            items: list[dict[str, str]] = []
+            for item in raw_items:
+                if not isinstance(item, dict):
+                    raise PluginProtocolError(t("plugin_host.descriptors.list_card_items_invalid"))
+                items.append({
+                    "title": str(item.get("title") or item.get("name") or "").strip()[:160],
+                    "subtitle": str(item.get("subtitle") or item.get("note") or "").strip()[:240],
+                    "badge": str(item.get("badge") or "").strip()[:40],
+                    "value": str(item.get("value") or "").strip()[:80],
+                    "meta": str(item.get("meta") or "").strip()[:120],
+                })
+            theme = str(raw.get("theme") or "ledger").strip().lower()
+            if theme not in {"ledger", "paper"}:
+                theme = "ledger"
+            list_out: dict[str, Any] = {
+                "type": "list_card",
+                "title": str(raw.get("title") or "").strip()[:200],
+                "subtitle": str(raw.get("subtitle") or "").strip()[:500],
+                "items": items,
+                "footer": str(raw.get("footer") or "").strip()[:300],
+                "theme": theme,
+                "fallback_text": fallback_text,
+            }
+            if raw.get("language"):
+                list_out["language"] = str(raw.get("language") or "").strip()[:32]
+            outputs.append(list_out)
             continue
         if output_type == "image":
             relative_path = str(raw.get("path") or "").strip().replace("\\", "/")

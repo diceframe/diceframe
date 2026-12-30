@@ -26,8 +26,19 @@ from src.plugin_host.package_limits import (
     MAX_PLUGIN_PATH_CHARS,
     MAX_PLUGIN_UNPACKED_BYTES,
 )
+from src.plugin_host.policy import contribution_permission_blockers
 from src.plugin_host.registry import ContributionRegistry
-from src.plugin_host.views import VIEW_VISIBILITIES, parse_views_contributions, view_diagnostic
+from src.plugin_host.views import (
+    VIEW_ACTION_RE,
+    VIEW_VISIBILITIES,
+    manifest_declared_mechanics_ids,
+    parse_views_contributions,
+    view_diagnostic,
+)
+from src.plugin_host.views.vocabulary import (
+    INTENT_NAME_RE,
+    INTENT_RESERVED_ARGUMENT_KEYS,
+)
 
 logger = logging.getLogger("trpg")
 
@@ -208,6 +219,47 @@ def _collect_preview_records(
     return rows
 
 
+def _preview_authorize_action(
+    plugin_id: str,
+    mechanics_ids: frozenset[str],
+) -> Callable[[Mapping[str, Any]], bool]:
+    """Preview-mode action validator: check action shape and declared target.
+
+    Node-level ``visibility`` (``owner`` / ``gm`` / ``player``) is already
+    enforced by ``render_view_root`` before this callback runs. Here we keep
+    syntactically valid actions visible in ``gm`` / ``player`` preview instead
+    of stripping them all out, while still rejecting malformed, reserved-key,
+    cross-plugin, or undeclared mechanics actions.
+    """
+
+    def _authorize(action: Mapping[str, Any]) -> bool:
+        if not isinstance(action, Mapping):
+            return False
+        kind = action.get("type")
+        if kind == "mechanics.action":
+            raw = action.get("action")
+            if not isinstance(raw, str):
+                return False
+            match = VIEW_ACTION_RE.fullmatch(raw)
+            if match is None:
+                return False
+            return match.group(1) == plugin_id and match.group(2) in mechanics_ids
+        if kind == "intent":
+            name = action.get("name")
+            if not isinstance(name, str) or INTENT_NAME_RE.fullmatch(name) is None:
+                return False
+            arguments = action.get("arguments")
+            if arguments is not None:
+                if not isinstance(arguments, Mapping):
+                    return False
+                if set(arguments) & INTENT_RESERVED_ARGUMENT_KEYS:
+                    return False
+            return True
+        return False
+
+    return _authorize
+
+
 def _package_check_status(package_check: Any) -> str:
     if package_check is None:
         return "unchecked"
@@ -340,13 +392,27 @@ def preview_creator_draft_views(
             return _draft_failure({"code": "draft_io_error", "severity": "error", "detail": detail}, detail)
 
         try:
+            package_check_failed = isinstance(package_check, dict) and not package_check.get("ok")
+            package_errors = [
+                _sanitize_text(str(item), temp_root)
+                for item in ((package_check or {}).get("errors") or ())
+                if str(item).strip()
+            ] if package_check_failed else []
+            permission_blockers = list(contribution_permission_blockers(manifest))
             custom_validation = parse_content_contributions(manifest, directory=temp_root)
             records = _collect_preview_records(plugin_id, custom_validation)
 
             if not has_views:
                 base_diags = _sanitize_diagnostics(list(checked.get("diagnostics") or ()), temp_root)
+                base_errors = list(package_errors)
+                for blocker in permission_blockers:
+                    clean_blocker = _sanitize_text(blocker, temp_root)
+                    base_diags.append({"code": "permission_blocked", "detail": clean_blocker, "severity": "error"})
+                    if clean_blocker not in base_errors:
+                        base_errors.append(clean_blocker)
+                is_blocked = package_check_failed or bool(permission_blockers)
                 return {
-                    "ok": True,
+                    "ok": not is_blocked,
                     "project_id": checked["project_id"],
                     "revision": revision,
                     "digest": digest,
@@ -358,7 +424,7 @@ def preview_creator_draft_views(
                     "records": records,
                     "surfaces": [],
                     "diagnostics": base_diags,
-                    "errors": [],
+                    "errors": base_errors,
                     "project_check": project_check,
                     "package_check": package_check,
                     "package_check_status": pkg_status,
@@ -383,6 +449,18 @@ def preview_creator_draft_views(
                 if clean_blocker not in errors:
                     diagnostics.append({"code": "contribution_invalid", "detail": clean_blocker, "severity": "error"})
                     errors.append(clean_blocker)
+            for blocker in permission_blockers:
+                clean_blocker = _sanitize_text(blocker, temp_root)
+                diagnostics.append({"code": "permission_blocked", "detail": clean_blocker, "severity": "error"})
+                if clean_blocker not in errors:
+                    errors.append(clean_blocker)
+            if package_check_failed:
+                for diag in _sanitize_diagnostics(list(checked.get("diagnostics") or ()), temp_root):
+                    if diag not in diagnostics:
+                        diagnostics.append(diag)
+                for err in package_errors:
+                    if err not in errors:
+                        errors.append(err)
 
             if errors:
                 return {
@@ -443,6 +521,10 @@ def preview_creator_draft_views(
             )
 
             draft_resources = _DraftModuleResources(plugin_id, manifest, temp_root, custom_validation)
+            authorize_action = _preview_authorize_action(
+                plugin_id,
+                frozenset(manifest_declared_mechanics_ids(manifest)),
+            )
             projected = project_views(
                 draft_resources,
                 plugin_id,
@@ -451,6 +533,7 @@ def preview_creator_draft_views(
                 target_id=effective_id,
                 language=str(language or "").strip(),
                 viewer_role=role,
+                authorize_action=authorize_action,
             )
         except OSError as exc:
             detail = _sanitize_text(str(exc) or exc.__class__.__name__, temp_root)

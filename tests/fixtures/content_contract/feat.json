@@ -1,0 +1,87 @@
+{
+  "kind": "feat",
+  "cases": [
+    {
+      "name": "valid_origin_feat_minimal",
+      "record": {
+        "id": "contract_keen_eye",
+        "name": "Keen Eye",
+        "category": "origin",
+        "summary": "A contract origin feat.",
+        "source_ref": "module:contract-pack"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "valid_general_feat_ability_increase",
+      "record": {
+        "id": "contract_might_training",
+        "name": "Might Training",
+        "category": "general",
+        "minimum_level": 4,
+        "repeatable": false,
+        "ability_increase": {
+          "allowed": "any",
+          "points": 1,
+          "maximum": 20
+        },
+        "source_ref": "module:contract-pack"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "not_an_object",
+      "record": "feat",
+      "expect": {
+        "ok": false,
+        "code": "record_not_object"
+      }
+    },
+    {
+      "name": "retired_prerequisite_field_rejected",
+      "record": {
+        "id": "contract_retired",
+        "category": "general",
+        "minimum_level": 4,
+        "requires_spellcasting": true,
+        "source_ref": "module:contract-pack"
+      },
+      "expect": {
+        "ok": false,
+        "code": "unknown_field"
+      }
+    },
+    {
+      "name": "missing_category",
+      "record": {
+        "id": "contract_no_cat",
+        "source_ref": "module:contract-pack"
+      },
+      "expect": {
+        "ok": false,
+        "code": "field_required"
+      }
+    },
+    {
+      "name": "bad_ability_increase_points",
+      "record": {
+        "id": "contract_bad_asi",
+        "category": "general",
+        "ability_increase": {
+          "allowed": "any",
+          "points": 99,
+          "maximum": 20
+        },
+        "source_ref": "module:contract-pack"
+      },
+      "expect": {
+        "ok": false,
+        "code": "catalog_contract_invalid"
+      }
+    }
+  ]
+}

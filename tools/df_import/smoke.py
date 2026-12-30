@@ -26,6 +26,7 @@ from typing import Any
 from scripts.package_plugin import make_zip
 
 from src.engine.game_instance import GameInstance, GameRegistry
+from src.knowledge.visibility import entry_visible_to_viewer
 from src.llm.client import LLMResponse
 from src.lorebook.matcher import KeywordMatcher
 from src.lorebook.module_books import module_book_id
@@ -302,13 +303,24 @@ async def _run_smoke_async(
                 and str(item.get("scope_id") or "") == world_id
                 for item in (bindings or [])
             )
-            book_ok = stored is not None and len(rows or []) == len(book_entries) and world_bound
+            book_entries_ok, entry_mismatches = check_materialized_book_entries(
+                book_entries, rows or [],
+            )
+            book_ok = (
+                stored is not None
+                and len(rows or []) == len(book_entries)
+                and world_bound
+                and book_entries_ok
+            )
             book_detail = {
                 "book_id": expected_book_id,
                 "stored": stored is not None,
                 "entries": len(rows or []),
                 "world_bound": world_bound,
+                "entries_ok": book_entries_ok,
             }
+            if entry_mismatches:
+                book_detail["mismatches"] = entry_mismatches
         step("book_binding", book_ok, **book_detail)
 
         assembly["ok"] = not result["errors"]
@@ -440,6 +452,52 @@ def _play_preset(
         "intent_counts": dict(intents),
         "errors": errors,
     }
+
+
+def check_materialized_book_entries(
+    expected_entries: list[Any],
+    stored_rows: list[dict[str, Any]],
+) -> tuple[bool, list[str]]:
+    """Verify materialized book entries kept keys, visibility, and type."""
+
+    by_external_id: dict[str, dict[str, Any]] = {}
+    by_name: dict[str, dict[str, Any]] = {}
+    for row in stored_rows:
+        if not isinstance(row, dict):
+            continue
+        provenance = row.get("provenance")
+        ext_id = str(provenance.get("external_id") or "") if isinstance(provenance, dict) else ""
+        if ext_id:
+            by_external_id[ext_id] = row
+        name = str(row.get("name") or "")
+        if name and name not in by_name:
+            by_name[name] = row
+
+    mismatches: list[str] = []
+    for expected in expected_entries:
+        if not isinstance(expected, dict):
+            continue
+        entry_id = str(expected.get("id") or "")
+        entry_name = str(expected.get("name") or "")
+        stored = by_external_id.get(entry_id) if entry_id else None
+        if stored is None and entry_name:
+            stored = by_name.get(entry_name)
+        label = entry_id or entry_name or "entry"
+        if stored is None:
+            mismatches.append(f"missing_entry:{label}")
+            continue
+        expected_keys = [str(k).strip() for k in (expected.get("keywords") or []) if str(k).strip()]
+        stored_keys = [str(k).strip() for k in (stored.get("keywords") or []) if str(k).strip()]
+        if expected_keys != stored_keys:
+            mismatches.append(f"keywords_mismatch:{label}")
+        expected_public = str(expected.get("visibility") or "gm").strip().casefold() == "public"
+        actual_public = entry_visible_to_viewer(stored, "party")
+        if actual_public != expected_public:
+            mismatches.append(f"visibility_mismatch:{label}")
+        expected_type = str(expected.get("type") or "").strip()
+        if expected_type and str(stored.get("type") or "").strip() != expected_type:
+            mismatches.append(f"type_mismatch:{label}")
+    return not mismatches, mismatches
 
 
 def run_combat_smoke(plan: dict[str, Any], build_dir: str | Path, work_root: str | Path) -> list[dict[str, Any]]:

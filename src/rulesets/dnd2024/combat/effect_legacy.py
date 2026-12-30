@@ -43,6 +43,10 @@ LEGACY_ONLY_FIELDS = frozenset({
     # manifest 的 delegated_subtrees 里，bundle 扫描禁止 `code` 键，所以
     # 目录里沿用旧 rider 方言，由这里翻成 v2 的 upkeep / condition.meta。
     "repeat_save", "repeat_fail", "meta",
+    # S0-MM25：rider 的移动前提（GAP-28）。它不改变"落什么状态"，只决定
+    # "这次命中落不落"，由唯一应用点 apply_statblock_riders 在归一之前消费；
+    # 这里只负责不被当成未知字段拒绝。
+    "requires_move",
 })
 
 

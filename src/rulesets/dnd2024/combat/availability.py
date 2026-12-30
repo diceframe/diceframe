@@ -37,6 +37,7 @@ from .clockwork_devices import clockwork_function_options
 from .heroic_windows import legacy_check_window_decision, legacy_reroll_surface
 from .chain_familiar import familiar_attack_row
 from .granted_actions import granted_action_rows
+from .triggered_attacks import granted_attack_rows, prepare_rampage_entry
 from .primitives import (
     OPPORTUNITY_ATTACK_DECISION,
     SAVE_ACTION_MAX_TARGETS,
@@ -54,6 +55,7 @@ from .primitives import (
     stand_up_declaration,
 )
 from .validation_move_grant import move_grant_distance
+from .environment_gates import environment_precondition_error
 from .targeting import (
     AreaCandidate,
     area_candidates_for_effect,
@@ -73,7 +75,7 @@ from .enemy_spellcasting_view import enemy_spellcasting_rows
 from .enemy_spellcasting_ai import automatic_enemy_spellcasting
 from .legendary_window_view import legendary_window_rows
 from .legendary_action_ai import automatic_legendary_action
-from .teleport_projection import attach_teleport_rows, companion_candidates
+from .teleport_projection import attach_teleport_rows, prepare_teleport_entry
 from .spell_origin import cast_origins
 from .readiness import required_encounter_player_ids
 from .hit_triggers import HIT_TRIGGER_DECISION
@@ -83,7 +85,7 @@ from .spell_healing import (
     automatic_power_word_heal_intent,
 )
 from .legendary_resistance import LEGENDARY_RESISTANCE_DECISION
-from .availability_helpers import companion_healing_options, usable_enemy_attacks
+from .availability_helpers import companion_healing_options, hide_conversion_entry, usable_enemy_attacks
 from .multiattack_parts import (
     multiattack_damage_type_rows, multiattack_part_usage_keys,
     multiattack_usage_blocked, usable_pool_attack_ids,
@@ -497,6 +499,7 @@ class CombatAvailabilityMixin:
         cleave_row = self._cleave_row(instance, actor, combat, version)
         if cleave_row:
             actions.append(cleave_row)
+        actions.extend(granted_attack_rows(self, instance, combat, actor, version))
         has_action = (
             action_pool_available(economy, "action", "attack")
             or int(economy.get("attacks_remaining", 0) or 0) > 0
@@ -561,14 +564,14 @@ class CombatAvailabilityMixin:
                 action_id = str(declaration.get("id") or "")
                 if not action_id or kind not in {
                     "multiattack", "save_action", "form_change", "grant_move",
-                    "convert_action", "swallow", "teleport",
+                    "convert_action", "swallow", "teleport", "rampage",
                 }:
                     continue
                 if actor.get("can_attack") is False and kind == "multiattack":
                     continue
                 if not action_available_in_form(declaration, actor.get("form")):
                     continue
-                if kind in {"save_action", "convert_action", "teleport"} and not self._action_usage(actor, action_id)["available"]:
+                if kind in {"save_action", "convert_action", "teleport", "rampage"} and not self._action_usage(actor, action_id)["available"]:
                     continue
                 # S0-MM9A：成本是声明的一部分，按动作/附赠动作各自门禁；主动作已花后
                 # 附赠动作仍必须可见，附赠动作耗尽后则隐藏。
@@ -594,10 +597,7 @@ class CombatAvailabilityMixin:
                             **({"cost": action_cost} if action_cost != "action" else {}),
                         }
                         if str(verb) == "hide":
-                            # 转换不改变 Hide 的前提：没有遮蔽/掩护照样不可用。
-                            gate = self.hide_preconditions(instance, combat, current)
-                            converted["available"] = bool(gate["allowed"])
-                            converted["unavailable_reason"] = str(gate["reason"])
+                            hide_conversion_entry(converted, self.hide_preconditions(instance, combat, current), environment_precondition_error(combat, current, declaration))
                         actions.append(converted)
                     continue
                 entry_type = (
@@ -615,6 +615,11 @@ class CombatAvailabilityMixin:
                     **({"cost": action_cost} if action_cost != "action" else {}),
                 }
                 if kind == "swallow": fill_swallow_entry(combat, actor, declaration, entry)
+                if kind == "rampage":
+                    if not prepare_rampage_entry(
+                        entry, declaration, combat, actor, self.catalog.conditions,
+                    ):
+                        continue
                 if kind == "grant_move":
                     # 位移动作不是"换个目标"：界面要知道走多远、扣多少、引不引发借机攻击。
                     granted = move_grant_distance(
@@ -646,21 +651,11 @@ class CombatAvailabilityMixin:
                     )
                     entry["targets"] = []
                 if kind == "teleport":
-                    entry["targets"] = []
-                    entry["distance_ft"] = int(
-                        (declaration.get("distance") or {}).get("feet") or 0,
+                    prepare_teleport_entry(
+                        entry, declaration, combat, actor,
+                        roster=[str(t["actor_id"]) for t in self._all_targets(instance, combat)],
+                        view_of=lambda tid: self._actor_view(instance, combat, tid),
                     )
-                    if declaration.get("willing_ally_within_ft") is not None:
-                        within = int(declaration["willing_ally_within_ft"])
-                        entry["willing_ally_within_ft"] = within
-                        entry["targets"] = companion_candidates(
-                            combat, actor, {"companions": {"within_ft": within}},
-                            roster=[
-                                str(t["actor_id"])
-                                for t in self._all_targets(instance, combat)
-                            ],
-                            view_of=lambda tid: self._actor_view(instance, combat, tid),
-                        )
                 if kind == "save_action":
                     excluded = [
                         str(code) for code in declaration.get("exclude_conditions") or ()

@@ -38,6 +38,8 @@ from src.rulesets.dnd2024.features import option_pool
 from src.rulesets.dnd2024.progression.catalog import (
     Dnd2024ProgressionCatalog,
     ProgressionCatalogError,
+    pending_subclass_level_for,
+    subclass_for_ref,
 )
 from src.rulesets.dnd2024.spells.metamagic import (
     MetamagicError,
@@ -244,12 +246,8 @@ class Dnd2024AdvancementEngine(AdvancementChoicesMixin):
         class_ref, level = self._single_class_state(character)
         feature_state = character.get("features")
         feature_state = feature_state if isinstance(feature_state, dict) else {}
-        subclass = self.catalog.subclass_choice(class_ref)
         missing: list[dict[str, Any]] = []
-
-        missing.extend(
-            self._missing_subclass(level, feature_state, subclass)
-        )
+        missing.extend(self._missing_subclass(class_ref, level, feature_state))
         missing.extend(
             self._missing_advancements(class_ref, level, character)
         )
@@ -260,11 +258,11 @@ class Dnd2024AdvancementEngine(AdvancementChoicesMixin):
 
     def _missing_subclass(
         self,
+        class_ref: str,
         level: int,
         feature_state: dict[str, Any],
-        subclass: dict[str, Any],
     ) -> list[dict[str, Any]]:
-        grant_level = self._pending_subclass_level(feature_state, level, subclass)
+        grant_level = pending_subclass_level_for(self.catalog, class_ref, feature_state, level)
         if grant_level is None:
             return []
         return [{
@@ -272,36 +270,23 @@ class Dnd2024AdvancementEngine(AdvancementChoicesMixin):
             "kind": "single",
             "required": True,
             "level": grant_level,
-            "options": [{
-                "value": f"subclass:{subclass['id']}",
-                "name": self._subclass_name(str(subclass["id"])),
-                "source_ref": str(subclass.get("source_ref") or ""),
-                "description": self.catalog.subclass_summary(str(subclass["id"])),
-            }],
+            "options": [
+                self._subclass_option(row)
+                for row in self.catalog.subclasses_for_class(class_ref)
+            ],
             "reason": (
                 f"level {grant_level} granted a subclass and none was selected"
             ),
         }]
 
-    @staticmethod
-    def _pending_subclass_level(
-        feature_state: dict[str, Any], level: int, subclass: dict[str, Any],
-    ) -> int | None:
-        """The granting level this character still owes, or ``None``.
-
-        The question is "does this character have a subclass", not "does this
-        level grant one".  Those agree for a card grown from level 1, and stop
-        agreeing the moment a card arrives from outside -- which is exactly the
-        case this exists for.
-        """
-
-        if str(feature_state.get("subclass_ref") or ""):
-            return None
-        by_level = subclass.get("feature_ids_by_level") or {}
-        if not by_level:
-            return None
-        grant_level = min(int(raw_level) for raw_level in by_level)
-        return grant_level if level >= grant_level else None
+    def _subclass_option(self, row: dict[str, Any]) -> dict[str, Any]:
+        subclass_id = str(row["id"])
+        return {
+            "value": f"subclass:{subclass_id}",
+            "name": self._subclass_name(subclass_id),
+            "source_ref": str(row.get("source_ref") or ""),
+            "description": self.catalog.subclass_summary(subclass_id),
+        }
 
     def _missing_advancements(
         self, class_ref: str, level: int, character: dict[str, Any],
@@ -503,26 +488,21 @@ class Dnd2024AdvancementEngine(AdvancementChoicesMixin):
         selected_subclass_ref = str(
             choices.get("subclass_ref") or feature_state.get("subclass_ref") or ""
         )
-        subclass = self.catalog.subclass_choice(class_ref)
-        expected_subclass_ref = f"subclass:{subclass['id']}"
+        subclasses = self.catalog.subclasses_for_class(class_ref)
+        allowed_subclass_refs = {f"subclass:{row['id']}" for row in subclasses}
         # 判定读"升级后这个角色是否仍缺子职"，而不是"本级是否授予子职"。
         # 两者对从 1 级长起来的卡等价；对导入卡不等价，而导入卡正是缺口来源。
-        if self._pending_subclass_level(feature_state, target_level, subclass) is not None:
+        if pending_subclass_level_for(self.catalog, class_ref, feature_state, target_level) is not None:
             requirements.append({
                 "id": "subclass_ref",
                 "kind": "single",
                 "required": True,
-                "options": [{
-                    "value": expected_subclass_ref,
-                    "name": self._subclass_name(str(subclass["id"])),
-                    "source_ref": str(subclass["source_ref"]),
-                    "description": self.catalog.subclass_summary(str(subclass["id"])),
-                }],
+                "options": [self._subclass_option(row) for row in subclasses],
             })
             if not selected_subclass_ref:
                 errors.append("subclass_ref is required at this level")
-            elif selected_subclass_ref != expected_subclass_ref:
-                errors.append("subclass_ref is not an SRD subclass for this class")
+            elif selected_subclass_ref not in allowed_subclass_refs:
+                errors.append("subclass_ref is not an available subclass for this class")
         elif choices.get("subclass_ref") and selected_subclass_ref != feature_state.get("subclass_ref"):
             # 已有子职不可改选；"从空到有"走上面的补齐分支，不落在这里。
             errors.append("subclass_ref cannot be changed once selected")
@@ -584,7 +564,7 @@ class Dnd2024AdvancementEngine(AdvancementChoicesMixin):
             )
             spell_feature_state["subclass_ref"] = (
                 selected_subclass_ref
-                if selected_subclass_ref == expected_subclass_ref
+                if selected_subclass_ref in allowed_subclass_refs
                 else str(spell_feature_state.get("subclass_ref") or "")
             )
             spell_state["features"] = spell_feature_state
@@ -698,7 +678,7 @@ class Dnd2024AdvancementEngine(AdvancementChoicesMixin):
         current_subclass_ref = str(feature_state.get("subclass_ref") or "")
         next_subclass_ref = (
             selected_subclass_ref
-            if selected_subclass_ref == expected_subclass_ref
+            if selected_subclass_ref in allowed_subclass_refs
             else current_subclass_ref
         )
         next_feature_state = _feature_state(class_ref, target_level, next_subclass_ref)
@@ -730,14 +710,17 @@ class Dnd2024AdvancementEngine(AdvancementChoicesMixin):
         feature_hp_gain = feature_hp_after - feature_hp_before
         hp_gain = new_level_hp + retrospective_con_hp + feature_hp_gain
 
+        chosen_subclass = subclass_for_ref(self.catalog, class_ref, next_subclass_ref)
+        is_subclass_selected = (
+            chosen_subclass is not None and selected_subclass_ref in allowed_subclass_refs
+        )
         subclass_feature_ids = self._subclass_features(
-            subclass,
+            chosen_subclass or {},
             target_level,
-            selected_subclass_ref == expected_subclass_ref,
+            is_subclass_selected,
             # 原本没有子职、本次补选：低等级的子职特性对它全是新的。
             catching_up=(
-                not str(feature_state.get("subclass_ref") or "")
-                and selected_subclass_ref == expected_subclass_ref
+                not str(feature_state.get("subclass_ref") or "") and is_subclass_selected
             ),
         )
         gained_feature_ids = [*after["gained_feature_ids"], *subclass_feature_ids]

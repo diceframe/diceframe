@@ -37,8 +37,18 @@ def detect_lorebook_format(payload: dict[str, Any]) -> str:
     if isinstance(inner.get("character_book"), dict):
         return "character_card_v3"
     rows = payload.get("entries", [])
-    if isinstance(rows, list) and any(isinstance(row, dict) and any(k in row for k in ("key", "keysecondary", "selectiveLogic", "uid")) for row in rows):
-        return "sillytavern"
+    if isinstance(rows, list):
+        dict_rows = [row for row in rows if isinstance(row, dict)]
+        has_st_only = any(
+            any(k in row for k in ("key", "keysecondary", "selectiveLogic"))
+            for row in dict_rows
+        )
+        has_diceframe = any(
+            any(k in row for k in ("keywords", "visibility", "type"))
+            for row in dict_rows
+        )
+        if has_st_only or (any("uid" in row for row in dict_rows) and not has_diceframe):
+            return "sillytavern"
     return "diceframe_legacy"
 
 

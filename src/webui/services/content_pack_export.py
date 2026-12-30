@@ -417,6 +417,14 @@ def export_content_pack(
                 raw = path.read_bytes()
                 if world_id and exported_world_id != world_id:
                     raw = _rewrite_adventure_world_ref(raw, world_id, exported_world_id)
+                if relative == "manifest.json":
+                    raw = _rewrite_adventure_manifest(
+                        raw,
+                        plugin_id=plugin_id,
+                        adventure_id=adventure_id,
+                        original_rule_id=rule_id,
+                        exported_rule_id=exported_rule_id,
+                    )
                 files[f"adventures/{directory}/{relative}"] = raw
             has_adventures = True
         if selected_adventure_refs:
@@ -588,7 +596,7 @@ def build_content_pack_manifest(
         manifest["adventure_packages"] = [
             f"adventures/{directory}" for directory in (adventure_directories or [])
         ]
-        contributes["adventure_resources"] = ["adventures/*/*.json"]
+        contributes["adventure_resources"] = ["adventures/*/adventure.json"]
         manifest["contributes"] = contributes
     return manifest
 
@@ -866,6 +874,45 @@ def _rewrite_adventure_world_ref(raw: bytes, original_world_id: str, exported_wo
         if str(value.get(key) or "") == original_world_id:
             value[key] = exported_world_id
             changed = True
+    return json.dumps(value, ensure_ascii=False, indent=2).encode("utf-8") if changed else raw
+
+
+def _rewrite_adventure_manifest(
+    raw: bytes,
+    *,
+    plugin_id: str,
+    adventure_id: str,
+    original_rule_id: str = "",
+    exported_rule_id: str = "",
+) -> bytes:
+    """Keep an exported adventure manifest valid and conflict-free on re-import.
+
+    - Local ``user:<slug>`` adventures are namespaced to ``plugin:<plugin_id>:<slug>``
+      so installing the exported pack on the same machine does not collide with
+      the original user adventure.
+    - When an accompanying custom rule is renamed during export, keep
+      ``required_rule_id`` pointing at the exported rule id.
+    """
+    try:
+        value = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return raw
+    if not isinstance(value, dict):
+        return raw
+    changed = False
+    if adventure_id.startswith("user:") and str(value.get("adventure_id") or "") == adventure_id:
+        raw_slug = adventure_id.split(":", 1)[1].strip()
+        slug = re.sub(r"[^a-z0-9_.-]+", "-", raw_slug.lower()).strip(".-_") or "adventure"
+        value["adventure_id"] = f"plugin:{plugin_id}:{slug}"
+        changed = True
+    if (
+        original_rule_id
+        and exported_rule_id
+        and exported_rule_id != original_rule_id
+        and str(value.get("required_rule_id") or "") == original_rule_id
+    ):
+        value["required_rule_id"] = exported_rule_id
+        changed = True
     return json.dumps(value, ensure_ascii=False, indent=2).encode("utf-8") if changed else raw
 
 

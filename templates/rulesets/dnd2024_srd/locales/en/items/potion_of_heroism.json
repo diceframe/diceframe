@@ -7,7 +7,6 @@
   },
   "fields": {
     "name": "Potion of Heroism",
-    "guided_choice": "player: after drinking, track the 1-hour Bless by hand",
-    "description": "Potion of Heroism: grants an ally 10 Temporary Hit Points as a Bonus Action; the 1-hour Bless effect is tracked by hand after drinking."
+    "description": "Potion of Heroism: as a Bonus Action, grants a target 10 Temporary Hit Points and the Bless spell's effect for 1 hour (no Concentration required)."
   }
 }

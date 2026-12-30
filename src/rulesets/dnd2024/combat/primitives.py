@@ -589,6 +589,9 @@ INTENT_TYPES = frozenset({
     # S0-MM22：stat block 的传送动作（blink dog / marilith / balor / nalfeshnee）。
     # 传送不是移动：不花移动力、不引借机、无视墙体，落点由 teleport_plan 回答。
     "teleport",
+    # S0-MM23：Rampage——伤害到已 Bloodied 目标后花附赠动作，拿半速移动与
+    # 一次指定攻击的免费攻击授予。
+    "rampage",
 })
 # 归零前的存活决策（Relentless Rage）：伤害已被掷出并挂起，HP 尚未改变。
 # 它和其它 pending decision 一样由 resolution 结算、reducer 记账，区别只在
@@ -705,7 +708,9 @@ MAX_ATTACK_DAMAGE_PARTS = 2
 # 叫 prone 的条件"。
 # S0-MM17：`attach` 是关系（附着），不是状态：记录进 `combat["attachments"]`，
 # 由每回合 tick / 攻击封锁 / detach 意图各自消费。
-RIDER_KINDS = frozenset({"condition", "grapple", "push", "prone", "attach"})
+RIDER_KINDS = frozenset({
+    "condition", "grapple", "push", "prone", "attach", "free_attack",
+})
 # 条件名与 `condition` kind 的差别：`grapple` 施加的条件是固定的。
 GRAPPLE_CONDITION = "grappled"
 MAX_ATTACK_RIDERS = 3
@@ -1234,6 +1239,34 @@ def save_action_target_ids(payload: Mapping[str, Any]) -> list[str]:
     if isinstance(raw, list) and raw:
         return [str(item) for item in raw]
     return [single] if single else []
+
+
+def ability_check_skill(payload: Mapping[str, Any]) -> str:
+    """Optional ``skill`` field of a structured ``ability_check`` (``""`` if none)."""
+
+    raw = payload.get("skill")
+    return raw.strip() if isinstance(raw, str) else ""
+
+
+def ability_check_perceive_id(payload: Mapping[str, Any]) -> str:
+    """Creature a ``perception`` ``ability_check`` is trying to perceive."""
+
+    raw = payload.get("perceive_actor_id")
+    return raw.strip() if isinstance(raw, str) else ""
+
+
+def ability_check_actor_id(payload: Mapping[str, Any]) -> str:
+    """Submitting actor of an ``ability_check`` payload."""
+
+    raw = payload.get("actor_id")
+    return raw.strip() if isinstance(raw, str) else ""
+
+
+def ability_check_intent_id(payload: Mapping[str, Any]) -> str:
+    """Intent id of an ``ability_check`` payload."""
+
+    raw = payload.get("intent_id")
+    return raw.strip() if isinstance(raw, str) else ""
 
 
 def designated_unaffected(payload: Mapping[str, Any]) -> list[str]:

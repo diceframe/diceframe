@@ -1,0 +1,104 @@
+{
+  "kind": "species",
+  "cases": [
+    {
+      "name": "valid_senses_and_speed_species",
+      "record": {
+        "id": "contract_aetherborn",
+        "speed": 30,
+        "size_options": [
+          "medium"
+        ],
+        "senses": {
+          "darkvision": 60
+        },
+        "source_ref": "module:contract-pack"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "valid_species_with_trait_rules",
+      "record": {
+        "id": "contract_wardkin",
+        "speed": 30,
+        "size_options": [
+          "medium"
+        ],
+        "traits": [
+          {
+            "id": "ward_resist",
+            "source_ref": "module:contract-pack",
+            "automation_level": "guided"
+          }
+        ],
+        "trait_rules": [
+          {
+            "id": "ward_resist_rule",
+            "trait_id": "ward_resist",
+            "trigger": "passive",
+            "effects": [
+              {
+                "kind": "damage_resistance",
+                "damage_type": "acid"
+              }
+            ]
+          }
+        ],
+        "source_ref": "module:contract-pack"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "not_an_object",
+      "record": 7,
+      "expect": {
+        "ok": false,
+        "code": "record_not_object"
+      }
+    },
+    {
+      "name": "unknown_sense_typo_field",
+      "record": {
+        "id": "contract_bad_sp",
+        "sence": 5,
+        "source_ref": "module:contract-pack"
+      },
+      "expect": {
+        "ok": false,
+        "code": "unknown_field"
+      }
+    },
+    {
+      "name": "missing_id",
+      "record": {
+        "speed": 30,
+        "source_ref": "module:contract-pack"
+      },
+      "expect": {
+        "ok": false,
+        "code": "field_required"
+      }
+    },
+    {
+      "name": "malformed_trait_rules_type",
+      "record": {
+        "id": "contract_bad_trait",
+        "traits": [
+          {
+            "id": "t1"
+          }
+        ],
+        "trait_rules": "not-a-list",
+        "source_ref": "module:contract-pack"
+      },
+      "expect": {
+        "ok": false,
+        "code": "catalog_contract_invalid"
+      }
+    }
+  ]
+}

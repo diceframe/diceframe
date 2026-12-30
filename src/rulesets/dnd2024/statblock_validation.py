@@ -17,6 +17,7 @@ from .statblock_schema import CREATURE_TYPES, ENEMY_KEYS
 from .combat.action_adapter import validate_damage_formula
 from .combat.afflictions import validate_condition_affliction
 from .combat.effect_items import validate_effect_item
+from .combat.move_requirements import validate_move_requirement
 from .combat.primitives import (
     CONDITION_CODES,
     MAX_ATTACK_DAMAGE_PARTS,
@@ -35,10 +36,12 @@ from .combat.primitives import (
     validate_statblock_text,
 )
 from .combat.validation_conversion import validate_convert_action
+from .combat.validation_free_attack import validate_free_attack_graph
 from .combat.validation_forms_enemy import validate_form_change
 from .combat.validation_move_grant import validate_grant_move
 from .combat.validation_swallow import validate_swallow_action
 from .combat.validation_teleport import validate_teleport_action
+from .combat.validation_rampage import validate_rampage_action
 from .combat.validation_multiattack import (
     validate_multiattack_action,
     validate_save_action,
@@ -258,6 +261,17 @@ def validate_enemy_profiles(enemies: Any) -> None:
             if not isinstance(attack, dict):
                 raise CombatIntentError("enemy attack profile is invalid")
             _validate_attack_profile(attack, attack_ids)
+        for attack in attacks:
+            for rider in attack.get("riders") or []:
+                if (
+                    isinstance(rider, dict)
+                    and str(rider.get("kind") or "") == "free_attack"
+                    and str(rider.get("attack_id") or "") not in attack_ids
+                ):
+                    raise CombatIntentError(
+                        "enemy attack free_attack rider references an unknown attack"
+                    )
+        validate_free_attack_graph(attacks, f"enemy {enemy_id}")
         # Multiattack 的引用可以写 id、别名或名字（`resolve_attack_ref` 就是这么
         # 找的），所以校验用的键集必须与它一致，否则合法的别名会被误拒。
         known_refs = set(attack_ids)
@@ -266,7 +280,7 @@ def validate_enemy_profiles(enemies: Any) -> None:
             name = str(attack.get("name") or "").lower()
             if name:
                 known_refs.add(name)
-        _validate_enemy_actions(enemy, f"enemy {enemy_id}", known_refs)
+        _validate_enemy_actions(enemy, f"enemy {enemy_id}", known_refs, attack_ids)
         validate_legendary_actions(enemy, f"enemy {enemy_id}", attack_ids)
         _validate_enemy_traits(enemy, f"enemy {enemy_id}")
         _validate_enemy_ability_rules(enemy, f"enemy {enemy_id}")
@@ -372,8 +386,26 @@ def _validate_rider(rider: dict[str, Any], label: str) -> None:
     kind = str(rider.get("kind") or "")
     if kind not in RIDER_KINDS:
         raise CombatIntentError(f"{label} rider kind is invalid")
+    # S0-MM25（GAP-28）：任何 rider 都可以带移动前提（「命中前朝目标直线移动
+    # N 尺」）。形状是闭集；成立与否由运行期事实（economy.move_run）判定，
+    # 这里只管声明本身合不合法。校验前先摘掉，后面的 kind 闭集不必逐个认识它。
+    requirement = rider.get("requires_move")
+    if requirement is not None:
+        validate_move_requirement(requirement, f"{label} rider")
+        rider = {key: value for key, value in rider.items() if key != "requires_move"}
     if kind == "attach":
         _validate_attach_rider(rider, label)
+        return
+    if kind == "free_attack":
+        if set(rider) - {"kind", "attack_id", "max_target_size"}:
+            raise CombatIntentError(f"{label} free attack rider has unknown field(s)")
+        if not isinstance(rider.get("attack_id"), str) or not rider["attack_id"]:
+            raise CombatIntentError(f"{label} free attack rider attack_id is invalid")
+        size = rider.get("max_target_size")
+        if size is not None and (
+            not isinstance(size, str) or size not in SIZE_CODES
+        ):
+            raise CombatIntentError(f"{label} free attack rider target size limit is invalid")
         return
     from .combat.catalog import SAVE_ABILITIES
 
@@ -581,6 +613,7 @@ def _validate_enemy_ability_rules(enemy: dict[str, Any], label: str) -> None:
 
 def _validate_enemy_actions(
     enemy: dict[str, Any], label: str, attack_ids: set[str],
+    raw_attack_ids: set[str] | frozenset[str] = frozenset(),
 ) -> None:
     """S0-MM3b: the stat block's ``actions[]`` container.
 
@@ -648,6 +681,11 @@ def _validate_enemy_actions(
             continue
         if kind == "teleport":
             validate_teleport_action(action, f"{label} {action_id}")
+            continue
+        if kind == "rampage":
+            validate_rampage_action(
+                action, f"{label} {action_id}", set(raw_attack_ids) or attack_ids,
+            )
             continue
         raise CombatIntentError(f"{label} action kind is not supported")
 

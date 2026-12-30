@@ -12,7 +12,8 @@ from src.rulesets.dnd2024.character.builder import ability_modifier
 from src.rulesets.dnd2024.character.species_rules import SpeciesTraitResolver
 from ..features.resources import long_effect_active
 from ..items.worn import (
-    worn_ability_check_bonus, worn_advantage_sources, worn_save_bonus,
+    worn_ability_check_bonus, worn_advantage_sources, worn_disadvantage_sources,
+    worn_save_bonus,
 )
 from .effect_items import (
     ORDER_APPLICATION,
@@ -29,6 +30,9 @@ from .invocation_effects import concentration_advantage
 from .primitives import (
     LEGENDARY_RESISTANCE_DEFAULT_PER_DAY,
     CombatIntentError,
+    ability_check_intent_id,
+    ability_check_perceive_id,
+    ability_check_skill,
     save_action_target_ids,
     trait_ids,
     trait_params,
@@ -432,10 +436,14 @@ class CombatSavingThrowsMixin:
         check_bonus_rolls = condition_check_bonus_rolls(
             self.catalog.conditions, conditions, "saving_throw", rng,
         )
+        save_penalty_rolls = condition_check_penalty_rolls(
+            self.catalog.conditions, conditions, "saving_throw", rng,
+        )
+        save_penalty = sum(row["roll"] for row in save_penalty_rolls)
         aura = self._saving_throw_aura_bonus(instance, combat, target)
         check_bonus = sum(row["roll"] for row in check_bonus_rolls)
         item_bonus = self._concentration_item_bonus(target)
-        total = roll + modifier + check_bonus + int(aura["bonus"]) + item_bonus
+        total = roll + modifier + check_bonus - save_penalty + int(aura["bonus"]) + item_bonus
         total, revive_penalty = penalized_total(target, total)
         success = total >= dc
         check_event: dict[str, Any] = {
@@ -452,6 +460,9 @@ class CombatSavingThrowsMixin:
             "total": total, "target": dc, "success": success,
             "roll_id": f"concentration:{target['actor_id']}:1",
         }
+        if save_penalty:
+            check_event["check_penalty"] = save_penalty
+            check_event["check_penalty_rolls"] = save_penalty_rolls
         windows = (
             self._concentration_reroll_offers(
                 instance, target, check_event,
@@ -500,6 +511,25 @@ class CombatSavingThrowsMixin:
                 "type": "dnd2024.action.spent", "actor_id": actor_id,
                 "resource": cost, "amount": 1,
             })
+        skill = ability_check_skill(intent)
+        if skill:
+            # IT-30：带技能的 ability_check 委托给唯一技能检定结算，不复制第二套
+            # 修正/条件/重掷窗口逻辑；被观察者的 worn 劣势只进本次 sources。
+            perceive_id = ability_check_perceive_id(intent)
+            sources: list[dict[str, str]] = []
+            if perceive_id and instance is not None:
+                subject = self._actor_view(instance, combat, perceive_id)
+                sources = worn_disadvantage_sources(
+                    subject.get("worn"), f"skill:{skill}",
+                )
+            settled, check = self._skill_check_events(
+                instance, combat, actor, rng,
+                skill=skill, dc=dc, kind="ability_check", events=events,
+                sources=sources, intent_id=ability_check_intent_id(intent),
+            )
+            if check is not None:
+                settled.append(check)
+            return settled
         modifier = ability_modifier(int((actor.get("abilities") or {}).get(ability, 10)))
         # 条件施加的检定劣势/罚骰都读有效条件集：被光环压制的条件不能让
         # 本次检定多一个劣势或罚骰（与攻击/法术检定同一口径）。
@@ -903,6 +933,10 @@ class CombatSavingThrowsMixin:
         check_bonus_rolls = condition_check_bonus_rolls(
             self.catalog.conditions, actor["conditions"], "saving_throw", rng,
         )
+        save_penalty_rolls = condition_check_penalty_rolls(
+            self.catalog.conditions, actor["conditions"], "saving_throw", rng,
+        )
+        save_penalty = sum(row["roll"] for row in save_penalty_rolls)
         check_bonus = sum(row["roll"] for row in check_bonus_rolls)
         # S0-MV S2：状态给某次豁免的平坦加值/惩罚（Slow 的敏捷豁免 -2）。
         # 与骰式加值分开记，事件里能看出这一项从哪条状态来。
@@ -919,7 +953,7 @@ class CombatSavingThrowsMixin:
         # 后 derived 不刷新"成为新 bug。来源追溯走 ``worn`` 投影，不另建列表。
         item_bonus = worn_save_bonus(actor)
         total = (
-            roll + modifier + check_bonus + flat_bonus
+            roll + modifier + check_bonus - save_penalty + flat_bonus
             + int(aura["bonus"]) + int(cover["bonus"]) + item_bonus
         )
         total, revive_penalty = penalized_total(actor, total)
@@ -938,6 +972,9 @@ class CombatSavingThrowsMixin:
             "roll_id": self._roll_id(events, "saving_throw", actor_id),
             **replacement,
         }
+        if save_penalty:
+            check_event["check_penalty"] = save_penalty
+            check_event["check_penalty_rolls"] = save_penalty_rolls
         if int(cover["bonus"]):
             check_event["cover_bonus"] = int(cover["bonus"])
             check_event["cover_sources"] = cover["sources"]
@@ -1131,6 +1168,10 @@ class CombatSavingThrowsMixin:
         check_bonus_rolls = condition_check_bonus_rolls(
             self.catalog.conditions, actor["conditions"], "saving_throw", rng,
         )
+        save_penalty_rolls = condition_check_penalty_rolls(
+            self.catalog.conditions, actor["conditions"], "saving_throw", rng,
+        )
+        save_penalty = sum(row["roll"] for row in save_penalty_rolls)
         check_bonus = sum(row["roll"] for row in check_bonus_rolls)
         # Aura of Protection covers death saves too.  The bonus is itemised
         # rather than folded into ``modifier`` so the event still shows a bare
@@ -1141,7 +1182,7 @@ class CombatSavingThrowsMixin:
             int(actor["proficiency_bonus"])
             if self.features.saving_throw_proficiency_all(character) else 0
         )
-        total = roll + modifier + check_bonus + int(aura["bonus"]) + item_bonus
+        total = roll + modifier + check_bonus - save_penalty + int(aura["bonus"]) + item_bonus
         total, revive_penalty = penalized_total(actor, total)
         check_event = {
             "type": "check.resolved", "kind": "death_save", "actor_id": actor_id,
@@ -1155,6 +1196,9 @@ class CombatSavingThrowsMixin:
             "success": roll != 1 and (roll >= crit_threshold or total >= 10),
             "roll_id": f"death_save:{actor_id}:1",
         }
+        if save_penalty:
+            check_event["check_penalty"] = save_penalty
+            check_event["check_penalty_rolls"] = save_penalty_rolls
         if item_bonus:
             check_event["item_bonus"] = item_bonus
         if revive_penalty:
@@ -1334,10 +1378,14 @@ class CombatSavingThrowsMixin:
         bonus_rolls = condition_check_bonus_rolls(
             self.catalog.conditions, actor["conditions"], "saving_throw", rng,
         )
+        save_penalty_rolls = condition_check_penalty_rolls(
+            self.catalog.conditions, actor["conditions"], "saving_throw", rng,
+        )
+        save_penalty = sum(row["roll"] for row in save_penalty_rolls)
         bonus = sum(row["roll"] for row in bonus_rolls)
         aura = self._saving_throw_aura_bonus(instance, combat, actor)
         item_bonus = worn_save_bonus(actor)
-        total = natural + modifier + bonus + int(aura["bonus"]) + item_bonus
+        total = natural + modifier + bonus - save_penalty + int(aura["bonus"]) + item_bonus
         total, revive_penalty = penalized_total(actor, total)
         success = total >= dc
         check: dict[str, Any] = {
@@ -1350,6 +1398,9 @@ class CombatSavingThrowsMixin:
             "total": total, "target": dc, "success": success,
             "feature_id": "relentless_rage", "trigger": "zero_hp",
         }
+        if save_penalty:
+            check["check_penalty"] = save_penalty
+            check["check_penalty_rolls"] = save_penalty_rolls
         if item_bonus:
             check["item_bonus"] = item_bonus
         if revive_penalty:

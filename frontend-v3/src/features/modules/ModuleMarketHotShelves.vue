@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import StoreCover from './StoreCover.vue'
 import { canApplyMarketVersion } from './marketActions'
 import { computed } from 'vue'
 import { ArrowRight, Clock, CloudDownload, Flame, Heart, Package, ScrollText, Star } from 'lucide-vue-next'
@@ -43,12 +44,6 @@ const shelves = computed(() => ([
   },
 ]).filter(shelf => shelf.items.length > 0))
 
-function coverOf(item: ModuleMarketItem): string {
-  const local = props.coverUrls?.[item.id]
-  if (local) return local
-  const remote = String(item.cover_url || '').trim()
-  return /^https?:\/\//i.test(remote) ? remote : ''
-}
 
 function shortDate(raw?: string): string {
   if (!raw) return ''
@@ -77,28 +72,18 @@ function shortDate(raw?: string): string {
         </DfButton>
       </header>
 
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+      <div class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-3">
         <article
           v-for="(item, idx) in shelf.items"
           :key="`${shelf.id}-${item.id}`"
-          class="group relative overflow-hidden rounded-2xl border p-4 flex flex-col justify-between gap-3 transition-all cursor-pointer min-h-[146px]"
-          :class="coverOf(item)
-            ? 'df-on-media border-white/15 hover:border-[var(--accent-border)] shadow-md'
-            : 'df-glass-panel border-[var(--border-subtle)] hover:border-[var(--accent-border)]'"
+          class="group relative overflow-hidden rounded-2xl border p-4 flex flex-col justify-between gap-3 transition-all cursor-pointer min-h-[146px] df-on-media border-white/15 hover:border-[var(--accent-border)] shadow-md"
           @click="emit('detail', item)"
         >
-          <template v-if="coverOf(item)">
-            <img
-              :src="coverOf(item)"
-              :alt="item.name"
-              loading="lazy"
-              class="pointer-events-none absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-            >
-            <div
-              class="pointer-events-none absolute inset-0 bg-gradient-to-t from-[var(--overlay-scrim-base)]/95 via-[var(--overlay-scrim-base)]/74 to-[var(--overlay-scrim-base)]/48"
-              aria-hidden="true"
-            />
-          </template>
+          <StoreCover backdrop :row="item" :installed-url="coverUrls?.[item.id]" />
+          <div
+            class="pointer-events-none absolute inset-0 bg-gradient-to-t from-[var(--overlay-scrim-base)]/95 via-[var(--overlay-scrim-base)]/74 to-[var(--overlay-scrim-base)]/48"
+            aria-hidden="true"
+          />
 
           <div class="relative z-10 space-y-1.5">
             <div class="flex items-start justify-between gap-2">
@@ -111,17 +96,16 @@ function shortDate(raw?: string): string {
                 </span>
                 <span
                   v-else
-                  class="h-7 w-7 rounded-lg border grid place-items-center text-[var(--accent-strong)] shrink-0"
-                  :class="coverOf(item) ? 'bg-black/45 border-white/20' : 'bg-[var(--accent-soft)] border-[var(--accent-border)]'"
+                  class="h-7 w-7 rounded-lg border grid place-items-center text-[var(--accent-strong)] shrink-0 bg-black/45 border-white/20"
                 >
                   <ScrollText v-if="item.content_profile === 'adventure-module'" class="h-3.5 w-3.5" />
                   <Package v-else class="h-3.5 w-3.5" />
                 </span>
                 <div class="min-w-0">
-                  <h4 class="df-display text-[14.5px] font-bold truncate" :class="coverOf(item) ? 'text-white' : 'text-[var(--text-primary)]'">
+                  <h4 class="df-display text-[14.5px] font-bold truncate text-white">
                     {{ item.name }}
                   </h4>
-                  <span class="block text-[10.5px] font-mono truncate" :class="coverOf(item) ? 'text-slate-200/80' : 'text-[var(--text-muted)]'">
+                  <span class="block text-[10.5px] font-mono truncate text-slate-200/80">
                     v{{ item.latest_version || item.version }}
                     <template v-if="shortDate(item.published_at)"> · {{ shortDate(item.published_at) }}</template>
                   </span>
@@ -129,23 +113,21 @@ function shortDate(raw?: string): string {
               </div>
               <span
                 v-if="item.languages?.length"
-                class="px-1.5 py-0.5 rounded font-mono text-[10px] shrink-0"
-                :class="coverOf(item) ? 'bg-black/45 text-slate-100 border border-white/15' : 'bg-[var(--bg-surface-2)] text-[var(--text-muted)]'"
+                class="px-1.5 py-0.5 rounded font-mono text-[10px] shrink-0 bg-black/45 text-slate-100 border border-white/15"
               >
                 {{ item.languages.slice(0, 2).join('/') }}
               </span>
             </div>
-            <p class="text-[11.5px] leading-relaxed line-clamp-2" :class="coverOf(item) ? 'text-slate-100/90' : 'text-[var(--text-secondary)]'">
+            <p class="text-[11.5px] leading-relaxed line-clamp-2 text-slate-100/90">
               {{ item.description || t('noDescription') }}
             </p>
           </div>
 
           <div
-            class="relative z-10 flex items-center justify-between gap-2 pt-2 border-t"
-            :class="coverOf(item) ? 'border-white/15' : 'border-[var(--border-subtle)]'"
+            class="relative z-10 flex items-center justify-between gap-2 pt-2 border-t border-white/15"
             @click.stop
           >
-            <div class="flex items-center gap-2 text-[11px] font-mono" :class="coverOf(item) ? 'text-slate-200/85' : 'text-[var(--text-muted)]'">
+            <div class="flex items-center gap-2 text-[11px] font-mono text-slate-200/85">
               <span v-if="item.stats?.downloads_total" class="inline-flex items-center gap-1"><CloudDownload class="h-3 w-3" />{{ item.stats.downloads_total }}</span>
               <span v-if="item.stats?.likes" class="inline-flex items-center gap-1 text-rose-400"><Heart class="h-3 w-3" />{{ item.stats.likes }}</span>
               <span v-if="item.stats?.rating_average || item.stars" class="inline-flex items-center gap-1 text-[var(--accent-strong)]"><Star class="h-3 w-3" />{{ item.stats?.rating_average ? item.stats.rating_average.toFixed(1) : item.stars }}</span>

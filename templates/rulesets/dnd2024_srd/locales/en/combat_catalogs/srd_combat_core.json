@@ -12,6 +12,8 @@
       "condition.enfeebled": "Enfeebled",
       "condition.enfeebled.summary": "Disadvantage on Strength-based ability checks and saving throws.",
       "condition.blinded": "Blinded",
+      "condition.bane": "Bane",
+      "condition.bane.summary": "Attack rolls and saving throws subtract 1d4 while under the caster's concentration.",
       "condition.blinded.summary": "Can't see: your attacks have disadvantage, attacks against you have advantage.",
       "condition.charmed": "Charmed",
       "condition.charmed.summary": "You can't attack the creature that charmed you.",

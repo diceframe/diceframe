@@ -559,7 +559,7 @@ def bound_help_text(
             f"   补前情：{command_example('前情', command_prefix=command_prefix)}\n"
             f"   看地图：{command_example('地图', command_prefix=command_prefix)}\n"
             f"2. 描述行动：{command_example('我观察四周', command_prefix=command_prefix)} / {command_example('我攻击守卫', command_prefix=command_prefix)}\n"
-            f"   桌外问 KP（不耗行动）：{command_example('询问 <问题>', command_prefix=command_prefix)}\n"
+            f"   桌外询问主持人（不耗行动）：{command_example('询问 <问题>', command_prefix=command_prefix)}\n"
             "3. 人齐后系统自动判断并掷骰，不需要发送掷骰命令。\n"
             f"   如果可以消耗幸运：{command_example('幸运', command_prefix=command_prefix)} / {command_example('不用幸运', command_prefix=command_prefix)}\n"
             f"4. 查看自己状态：{command_example('状态', command_prefix=command_prefix)}\n"

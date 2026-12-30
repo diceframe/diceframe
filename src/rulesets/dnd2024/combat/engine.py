@@ -24,6 +24,7 @@ from src.rulesets.bundle import LoadedRulesetBundle
 from src.rulesets.dnd2024.character.item_targets import apply_live_item_events, sync_item_instance_counter
 from src.rulesets.dnd2024.character.health_display import sync_health_display
 from src.rulesets.dnd2024.character.reconciliation import Dnd2024CharacterStateReconciler, merge_live_character_projection
+from .disintegrate import DISINTEGRATED_EVENT, is_disintegrated, strip_nonmagical_items
 from src.rulesets.dnd2024.combat.attack_budget import attack_budget
 from src.rulesets.dnd2024.combat.catalog import Dnd2024CombatCatalog
 from src.rulesets.dnd2024.encounters import monster_records
@@ -88,6 +89,8 @@ from .reducer import CombatReducerMixin
 from .attachments import detach_events
 from .swallows import swallow_escape_events, swallow_intent_events
 from .teleport_action import teleport_action_events
+from .triggered_attacks import rampage_intent_events
+from .environment_gates import environment_precondition_error
 from .resolution import CombatResolutionMixin
 from .spell_resolution import CombatSpellResolutionMixin
 from .spell_resolution_helpers import CombatSpellResolutionHelpersMixin
@@ -527,6 +530,8 @@ class Dnd2024CombatEngine(
             events.extend(movement_events)
         elif intent_type == "teleport":
             events.extend(teleport_action_events(self, instance, combat, intent))
+        elif intent_type == "rampage":
+            events.extend(rampage_intent_events(self, instance, combat, intent))
         elif intent_type in {"dash", "dodge", "disengage"}:
             conversion = self._convert_declaration(instance, combat, intent, actor_id, intent_type)
             if conversion is not None:
@@ -537,6 +542,9 @@ class Dnd2024CombatEngine(
         elif intent_type == "hide":
             conversion = self._convert_declaration(instance, combat, intent, actor_id, intent_type)
             if conversion is not None:
+                refusal = environment_precondition_error(combat, actor_id, conversion)
+                if refusal:
+                    raise CombatIntentError(refusal)
                 events.extend(self._convert_spend_events(combat, actor_id, conversion, intent_type))
             events.extend(self._hide_events(
                 instance, combat, actor_id, rng,
@@ -804,6 +812,11 @@ class Dnd2024CombatEngine(
             ruleset_state = updated["ruleset_state"]
             ruleset_state["version"] = updated["version"]
             updated_sheets: dict[str, dict[str, Any]] = {}
+            dust_actor_ids = {
+                str(entry.get("actor_id"))
+                for entry in (result_batch.get("events") or [])
+                if isinstance(entry, dict) and entry.get("type") == DISINTEGRATED_EVENT
+            }
             for uid, canonical in updated["characters"].items():
                 existing = deepcopy(instance.get_character_sheet(uid))
                 projection = merge_live_character_projection(existing, self._project_character(canonical))
@@ -811,6 +824,8 @@ class Dnd2024CombatEngine(
                 # conjure 在 canonical 根上领了 inst 号：live 计数器立刻追上，
                 # 否则战斗后新获得的真实物品可能复用同一个 id。
                 sync_item_instance_counter(existing, canonical)
+                if f"player:{uid}" in dust_actor_ids and is_disintegrated(canonical):
+                    strip_nonmagical_items(existing, self.bundle)
                 if uid in dead_uids or ability_overlay_key((before_characters.get(uid) or {}).get("conditions"), self.catalog.conditions) != ability_overlay_key(canonical.get("conditions"), self.catalog.conditions):
                     # 死亡清空同调、或限时属性设定（力量药水）施加/到期后，AC
                     # 等属性派生必须立刻重算，不能等下一次换装或休息才纠正。名字

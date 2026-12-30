@@ -11,7 +11,15 @@ export function contentPackSubmissionUrl(pluginId = '', repositoryUrl = ''): str
   return `${REGISTRY_REPOSITORY}/issues/new?${query.toString()}`
 }
 
-export function contentPackRegistryGuideUrl(locale: string): string {
+function guideUrl(locale: string, page: 'plugin-registry' | 'community-store'): string {
   const prefix = locale === 'zh-CN' ? '' : '/en'
-  return `https://diceframe.com${prefix}/docs/plugin-registry`
+  return `https://diceframe.com${prefix}/docs/${page}`
+}
+
+export function contentPackRegistryGuideUrl(locale: string): string {
+  return guideUrl(locale, 'plugin-registry')
+}
+
+export function communityStoreGuideUrl(locale: string): string {
+  return guideUrl(locale, 'community-store')
 }

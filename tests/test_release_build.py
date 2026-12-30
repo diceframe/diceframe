@@ -52,6 +52,8 @@ def test_prepare_package_tree_excludes_non_server_projects(monkeypatch, tmp_path
     (root / "mobile" / "package.json").write_text("{}", encoding="utf-8")
     (root / "tools" / "df_import").mkdir(parents=True)
     (root / "tools" / "df_import" / "build.py").write_text("ok", encoding="utf-8")
+    (root / "tools" / "df_content").mkdir(parents=True)
+    (root / "tools" / "df_content" / "plan_schema.py").write_text("ok", encoding="utf-8")
     (root / "tools" / "asset_forge").mkdir(parents=True)
     (root / "tools" / "asset_forge" / "dev.py").write_text("dev", encoding="utf-8")
     (root / "scripts").mkdir(parents=True)
@@ -68,6 +70,7 @@ def test_prepare_package_tree_excludes_non_server_projects(monkeypatch, tmp_path
     assert not (package / "docs").exists()
     assert not (package / "mobile").exists()
     assert (package / "tools" / "df_import" / "build.py").is_file()
+    assert (package / "tools" / "df_content" / "plan_schema.py").is_file()
     assert not (package / "tools" / "asset_forge").exists()
     assert (package / "scripts" / "package_plugin.py").is_file()
 
@@ -154,11 +157,14 @@ def test_runtime_app_tree_ships_only_importer_tools(monkeypatch, tmp_path):
     root = tmp_path / "root"
     (root / "tools" / "df_import").mkdir(parents=True)
     (root / "tools" / "df_import" / "build.py").write_text("ok", encoding="utf-8")
+    (root / "tools" / "df_content").mkdir(parents=True)
+    (root / "tools" / "df_content" / "plan_schema.py").write_text("ok", encoding="utf-8")
     (root / "tools" / "asset_forge").mkdir(parents=True)
     (root / "tools" / "asset_forge" / "dev.py").write_text("dev", encoding="utf-8")
     (root / "scripts").mkdir(parents=True)
     (root / "scripts" / "package_plugin.py").write_text("ok", encoding="utf-8")
     (root / "scripts" / "validate_content_module.py").write_text("ok", encoding="utf-8")
+    (root / "scripts" / "df_content.py").write_text("ok", encoding="utf-8")
     (root / "scripts" / "dev_only.py").write_text("dev", encoding="utf-8")
     app_dir = tmp_path / "app"
     monkeypatch.setattr(build_release, "ROOT", root)
@@ -167,7 +173,9 @@ def test_runtime_app_tree_ships_only_importer_tools(monkeypatch, tmp_path):
     build_release.prepare_runtime_app_tree(app_dir)
 
     assert (app_dir / "tools" / "df_import" / "build.py").is_file()
+    assert (app_dir / "tools" / "df_content" / "plan_schema.py").is_file()
     assert not (app_dir / "tools" / "asset_forge").exists()
     assert (app_dir / "scripts" / "package_plugin.py").is_file()
     assert (app_dir / "scripts" / "validate_content_module.py").is_file()
+    assert (app_dir / "scripts" / "df_content.py").is_file()
     assert not (app_dir / "scripts" / "dev_only.py").exists()

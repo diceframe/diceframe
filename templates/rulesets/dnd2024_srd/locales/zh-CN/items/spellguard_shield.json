@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "spellguard_shield"
+  },
+  "fields": {
+    "name": "法术守卫之盾",
+    "description": "法术守卫之盾：需同调；持握这面盾牌时，你对抗法术和其他魔法效应的豁免检定具有优势，且法术攻击检定对你具有劣势。"
+  }
+}

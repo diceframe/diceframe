@@ -1,0 +1,8 @@
+zh-CN:
+  brand_slogan: "把一句话，掷成冒险"
+  brand_footer: "DiceFrame · 把一句话，掷成冒险"
+  hint_header: "不知道写什么？可参考"
+  err_bridge_asset_url_invalid: "Bot Bridge 图片地址无效"
+  err_bridge_asset_format_unsupported: "Bot Bridge 图片格式不受支持"
+  err_bridge_asset_download_failed: "Bot Bridge 图片下载失败：HTTP %{status}"
+  err_bridge_asset_size_invalid: "Bot Bridge 图片为空或超过 10 MB"

@@ -8,6 +8,8 @@ import DfSwitch from '@/components/ui/DfSwitch.vue'
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
 import { useAppLocale } from '@/lib/i18n'
 import WishBranchControls from '../wish/WishBranchControls.vue'
+import RemoveConditionSelect from '../removal/RemoveConditionSelect.vue'
+import { removeConditionSelectionValid } from '../removal/removalCondition'
 import FieldSpellText from './FieldSpellText.vue'
 import { castingTimeModeLabelKey, fieldSpellPayload } from './fieldPanelHelpers'
 import {
@@ -44,6 +46,7 @@ const slotLevel = ref(0)
 const ritual = ref(false)
 const castingTimeMode = ref('')
 const declarationLabel = ref('')
+const removeCondition = ref('')
 const wishState = ref<WishBranchState>(initialWishBranchState())
 
 const spellRows = computed<RulesetCombatSpell[]>(() => props.spellAction.spells || [])
@@ -55,6 +58,7 @@ watch(() => props.selectedSpell, spell => {
   ritual.value = Boolean(spell?.ritual_only)
   castingTimeMode.value = spell?.casting_time_modes?.[0]?.id || ''
   declarationLabel.value = ''
+  removeCondition.value = ''
   wishState.value = initialWishBranchState()
 }, { immediate: true })
 
@@ -64,11 +68,15 @@ const canSubmit = computed(() => {
     return wishBranchStateValid(
       wishState.value, props.selectedSpell.branches,
       props.selectedSpell.replicate_options, 'field',
+      props.targets, String(props.spellAction.actor_id || ''),
     )
   }
   if (!props.selectedSpell.available_slot_levels.includes(slotLevel.value)) return false
   if (props.selectedSpell.casting_time_modes?.length && !castingTimeMode.value) return false
   if (props.selectedSpell.target_count && !props.selectedSpell.adjudication && !targetId.value) return false
+  if (props.selectedSpell.remove_condition_choices?.length && !removeConditionSelectionValid(
+    props.selectedSpell.remove_condition_choices, removeCondition.value, targetId.value, props.targets,
+  )) return false
   if (props.selectedSpell.adjudication && props.selectedSpell.required_targets && !declarationLabel.value.trim()) return false
   return true
 })
@@ -80,7 +88,8 @@ function submitSpell(): void {
     ? buildFieldWishCastPayload(spell, String(props.spellAction.actor_id || ''), wishState.value)
     : fieldSpellPayload(
         spell, props.spellAction.actor_id, slotLevel.value,
-        ritual.value, declarationLabel.value, targetId.value, castingTimeMode.value,
+        ritual.value, declarationLabel.value, targetId.value,
+        removeCondition.value, castingTimeMode.value,
       )
   if (payload) emit('submit', payload)
 }
@@ -158,6 +167,13 @@ function submitSpell(): void {
         </DfSelect>
       </template>
     </DfField>
+    <RemoveConditionSelect
+      v-if="!isWishBranch && selectedSpell?.remove_condition_choices?.length"
+      v-model="removeCondition"
+      :choices="selectedSpell.remove_condition_choices"
+      :target-id="targetId"
+      :targets="targets"
+    />
     <DfButton size="xs" variant="primary" :disabled="!canSubmit" :loading="busy" @click="submitSpell">
       {{ t('rulesetExecuteAction') }}
     </DfButton>

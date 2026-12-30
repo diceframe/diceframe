@@ -14,7 +14,9 @@ from __future__ import annotations
 SPELL_CASTING_SECTIONS: dict[str, frozenset[str]] = {
     # S0-SP10：`cast_dash` 是"施放当刻顺带做一次 Dash"，属于施放程序而不是
     # 效应：它不落在任何目标身上，也不占效应项（Expeditious Retreat 的第一句）。
-    "procedure": frozenset({"mode", "trigger", "cast_dash"}),
+    "procedure": frozenset({
+        "mode", "trigger", "cast_dash", "remove_condition_choices",
+    }),
     # S0-RG1：`range` 说距离，`range_kind` 说语义（feet/self/touch/...）。
     # 两者同在 targeting：一个法术的射程是一条声明，不是两处各说各话。
     "targeting": frozenset({"range", "range_kind", "target_count", "repeat_targets"}),

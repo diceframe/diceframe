@@ -86,6 +86,7 @@ export function itemActivationPayload(input: {
   branch?: string | null
   replicate?: JsonRecord | null
   wishText?: string | null
+  removeCondition?: string | null
 }): JsonRecord | null {
   if (!input.itemRef) return null
   if (input.needsTarget && !input.targetId) return null
@@ -97,6 +98,7 @@ export function itemActivationPayload(input: {
   if (input.spell) payload.spell = input.spell
   if (input.slotLevel) payload.slot_level = input.slotLevel
   if (input.needsTarget && input.targetId) payload.target_id = input.targetId
+  if (input.removeCondition) payload.remove_condition = input.removeCondition
   if (input.branch) {
     payload.branch = input.branch
     if (input.replicate) payload.replicate = input.replicate
