@@ -25,6 +25,7 @@ from typing import Any
 from .action_adapter import formula_node_from_dice_formula, roll_damage_node
 from .check_modes import apply_damage_roll_penalty, condition_flags, damage_roll_penalty
 from .effect_items import ORDER_RIDER, normalize_rider
+from .move_requirements import move_requirement_refusal
 from .primitives import CombatIntentError
 from .swallows import filter_swallow_blocked_attacks
 from .triggered_attacks import free_attack_rider_events
@@ -296,12 +297,31 @@ def apply_statblock_riders(
     application point, one at a time, so the declaration order is preserved.
     S0-MM18: ``reach_ft`` is the attack's reach, handed to the renderer so a
     landed grapple opens its ledger entry with the right range.
+    S0-MM25: a rider may carry ``requires_move`` (GAP-28) — the whole rider is
+    skipped, with a ``rider.skipped`` receipt, unless the attacker's trailing
+    straight run this turn actually points at this target and is long enough.
+    The gate sits here, before the kind dispatch, so ``prone`` / ``condition``
+    and ``free_attack`` all read the same fact the same way.
     """
 
     target_id = str(target["actor_id"])
     applied: list[dict[str, Any]] = []
     for raw in riders:
-        kind = str(raw.get("kind") or "") if isinstance(raw, dict) else ""
+        if not isinstance(raw, dict):
+            continue
+        requirement = raw.get("requires_move")
+        if requirement is not None:
+            refusal = move_requirement_refusal(
+                combat, attacker_id, target_id, requirement,
+            )
+            if refusal is not None:
+                applied.append({
+                    "type": "dnd2024.rider.skipped", "target_id": target_id,
+                    "source_actor_id": attacker_id, "kind": "rider",
+                    "reason": refusal,
+                })
+                continue
+        kind = str(raw.get("kind") or "")
         if kind == "attach":
             applied.append(attach_event(attacker_id, target_id, raw))
         elif kind == "free_attack":

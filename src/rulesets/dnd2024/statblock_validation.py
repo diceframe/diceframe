@@ -17,6 +17,7 @@ from .statblock_schema import CREATURE_TYPES, ENEMY_KEYS
 from .combat.action_adapter import validate_damage_formula
 from .combat.afflictions import validate_condition_affliction
 from .combat.effect_items import validate_effect_item
+from .combat.move_requirements import validate_move_requirement
 from .combat.primitives import (
     CONDITION_CODES,
     MAX_ATTACK_DAMAGE_PARTS,
@@ -385,6 +386,13 @@ def _validate_rider(rider: dict[str, Any], label: str) -> None:
     kind = str(rider.get("kind") or "")
     if kind not in RIDER_KINDS:
         raise CombatIntentError(f"{label} rider kind is invalid")
+    # S0-MM25（GAP-28）：任何 rider 都可以带移动前提（「命中前朝目标直线移动
+    # N 尺」）。形状是闭集；成立与否由运行期事实（economy.move_run）判定，
+    # 这里只管声明本身合不合法。校验前先摘掉，后面的 kind 闭集不必逐个认识它。
+    requirement = rider.get("requires_move")
+    if requirement is not None:
+        validate_move_requirement(requirement, f"{label} rider")
+        rider = {key: value for key, value in rider.items() if key != "requires_move"}
     if kind == "attach":
         _validate_attach_rider(rider, label)
         return

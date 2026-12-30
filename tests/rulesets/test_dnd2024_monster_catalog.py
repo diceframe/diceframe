@@ -411,8 +411,15 @@ def test_s0mm7_only_admits_cr5_creatures_that_need_nothing_new(catalog) -> None:
         if attack["id"] == "claws-0"
     )
     assert allosaurus_claws["riders"] == [
-        {"kind": "prone", "max_target_size": "large", "duration": "until_stand"},
-        {"kind": "free_attack", "max_target_size": "large", "attack_id": "bite-0"},
+        {
+            "kind": "prone", "max_target_size": "large", "duration": "until_stand",
+            "requires_move": {"kind": "straight_toward", "min_feet": 30},
+        },
+        {
+            "kind": "free_attack", "max_target_size": "large",
+            "requires_move": {"kind": "straight_toward", "min_feet": 30},
+            "attack_id": "bite-0",
+        },
     ]
     # S0-MM23：Giant Hyena / Gnoll Warrior 的 Rampage（伤害到已 Bloodied 目标
     # 后的附赠动作：半速移动 + 一次指定攻击）落成 rampage 动作后清掉缺口。

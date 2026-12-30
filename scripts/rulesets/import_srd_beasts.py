@@ -137,14 +137,14 @@ _DESC_SECOND_PART_RE = re.compile(
 )
 # 附带效果的三种可解析句式。不做"读完整段散文"的自然语言解析：只认这三条
 # 明确的形状，其余一律不猜（未解析的部分在执行报告里按数量登记）。
-#: 体型门。中间允许一段"前提"（"and the elk moved 20+ feet straight toward it
+#: 体型门。中间允许一段移动前提（"and the elk moved 20+ feet straight toward it
 #: immediately before the hit"）与一次额外伤害（"takes an extra 3 (1d6) ...
-#: damage and"）。前者是"这次有没有生效"，不改变"谁会被击倒"；后者由
-#: ``second_damage_part`` 单独读，这里只负责跨过它。不认这两段，
-#: Boar / Elk / Warhorse 等 6 只的整条 rider 会连同额外伤害一起消失。
+#: damage and"）。S0-MM25（GAP-28）：移动前提不再跨过就扔——捕获其中的 N，
+#: 落成本句每个 rider 的 ``requires_move``（"这次有没有生效"由运行期事实
+#: economy.move_run 判定）；额外伤害仍只跨过，由 ``second_damage_part`` 单独读。
 _RIDER_SIZE_GATE_RE = re.compile(
     r"If (?:the target is|target is) an? (?P<size>Tiny|Small|Medium|Large|Huge) or smaller creature"
-    r"(?:(?:\s+and the \w+ moved \d+\+ feet straight toward it[^,]*)?,?\s*"
+    r"(?:(?:\s+and the \w+ moved (?P<moved_feet>\d+)\+ feet straight toward it[^,]*)?,?\s*"
     r"(?:the target takes an extra [^.]*?damage and\s*)?)?"
     # 带额外伤害的那句省掉主语："...damage and has the Prone condition."
     # GAP-105：另有 "...before the hit, the target has the Prone condition."
@@ -832,6 +832,7 @@ def parse_riders(desc: str) -> list[dict]:
     if gated is not None:
         condition = gated.group("condition").lower()
         escape = gated.group("escape")
+        before = len(riders)
         if condition == "grappled" and escape:
             riders.append({
                 "kind": "grapple", "escape_dc": int(escape),
@@ -852,6 +853,13 @@ def parse_riders(desc: str) -> list[dict]:
                 "attack": free_attack.group("attack").strip(),
                 "max_target_size": gated.group("size").lower(),
             })
+        moved_feet = gated.group("moved_feet")
+        if moved_feet:
+            # S0-MM25（GAP-28）：移动前提是本句所有 rider 共同的，不是某一个的。
+            for rider in riders[before:]:
+                rider["requires_move"] = {
+                    "kind": "straight_toward", "min_feet": int(moved_feet),
+                }
         return _with_grapple_links(riders, desc)
     saved = _RIDER_SAVE_RE.search(desc)
     if saved is not None:
