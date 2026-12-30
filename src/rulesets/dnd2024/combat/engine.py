@@ -89,6 +89,7 @@ from .attachments import detach_events
 from .swallows import swallow_escape_events, swallow_intent_events
 from .teleport_action import teleport_action_events
 from .triggered_attacks import rampage_intent_events
+from .environment_gates import environment_precondition_error
 from .resolution import CombatResolutionMixin
 from .spell_resolution import CombatSpellResolutionMixin
 from .spell_resolution_helpers import CombatSpellResolutionHelpersMixin
@@ -540,6 +541,9 @@ class Dnd2024CombatEngine(
         elif intent_type == "hide":
             conversion = self._convert_declaration(instance, combat, intent, actor_id, intent_type)
             if conversion is not None:
+                refusal = environment_precondition_error(combat, actor_id, conversion)
+                if refusal:
+                    raise CombatIntentError(refusal)
                 events.extend(self._convert_spend_events(combat, actor_id, conversion, intent_type))
             events.extend(self._hide_events(
                 instance, combat, actor_id, rng,

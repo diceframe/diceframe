@@ -14,6 +14,20 @@ from .spell_shapes import SPELL_MODE_SHAPES, shape_of
 from .weapon_masteries import nick_active
 
 
+def hide_conversion_entry(
+    converted: dict[str, Any], gate: Mapping[str, Any], refusal: str,
+) -> None:
+    """S0-MM24: the ``hide`` row of a convert_action.
+
+    Hide keeps its own preconditions (heavy obscuration / cover / enemy sight)
+    and the declaration may add a light clause (Shadow Stealth); the row is
+    available only when both hold, and the light refusal wins the reason text.
+    """
+
+    converted["available"] = bool(gate["allowed"]) and not refusal
+    converted["unavailable_reason"] = refusal or str(gate["reason"])
+
+
 class CombatAvailabilityHelpersMixin:
     def _light_extra_attack_rows(
         self, instance: Any, actor: dict[str, Any], combat: dict[str, Any],

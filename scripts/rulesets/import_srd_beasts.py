@@ -3895,7 +3895,8 @@ _ONLY_FORM_RE = re.compile(r"\((?P<forms>[A-Z][a-z]+(?: or [A-Z][a-z]+)*) Form O
 #: 它会先匹配上转换、再把后半句吞掉。整句匹配把这类风险从"能不能想到"变成
 #: "句子对不上就不解析"。
 _CONVERT_SENTENCE_RE = re.compile(
-    r"^(?:the [a-z' -]+?\s)?takes the "
+    r"^(?P<light>While in Dim Light or darkness, )?"
+    r"(?:the [a-z' -]+?\s)?takes the "
     r"(?P<verbs>(?:dash|dodge|disengage|hide)"
     r"(?:(?:,\s*(?:or\s+)?|\s+or\s+|\s+and\s+)(?:dash|dodge|disengage|hide))*)"
     r" actions?\.?$",
@@ -3907,10 +3908,12 @@ _CONVERT_VERB_RE = re.compile(r"\b(dash|dodge|disengage|hide)\b", re.IGNORECASE)
 def parse_convert_action(action: dict) -> dict | None:
     """"The goblin takes the Disengage or Hide action." —— 一个成本声明。
 
-    只认**整句**：正文必须就是这么一句。多一个从句（前提、附带效果、形态限制）
-    就整条不解析——半条原文比没有更糟，这条规则在 Trampling Charge 上已经付过
+    只认**整句**：正文必须就是这么一句。多一个从句（附带效果、形态限制）就
+    整条不解析——半条原文比没有更糟，这条规则在 Trampling Charge 上已经付过
     学费。S0-MM21 起带结构化 ``usage_limits``（Hasten 的 Recharge 5-6）可解析，
     限制写进动作行、由引擎的动作使用账管；无结构化的限制仍整条拒。
+    S0-MM24 起 "While in Dim Light or darkness, …" 这个整句前缀写进
+    ``requires_light``（Shadow Stealth），仍不允许任何额外从句。
     """
 
     if _ONLY_FORM_RE.search(str(action.get("name") or "")):
@@ -3933,6 +3936,10 @@ def parse_convert_action(action: dict) -> dict | None:
         "cost": "bonus_action",
         "grants": verbs,
     }
+    if match.groupdict().get("light"):
+        # S0-MM24：Shadow Stealth 的 "While in Dim Light or darkness, ..." 整句
+        # 前提（不是半句）——引擎按权威光照出口校这一条，不是忽略。
+        row["requires_light"] = "dim_or_dark"
     if action.get("usage_limits"):
         # S0-MM21：Hasten 印着 (Recharge 5-6)。只接受结构化限制；读不出就
         # 整条不解析，不把限制静默丢掉。引擎侧 convert_action 已有 usage_limits。
