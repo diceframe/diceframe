@@ -48,7 +48,7 @@
 | `extract_output_invalid` | extract 的 --out/--report 与源文件重叠、互相同路径、是符号链接，或未加 --overwrite 而要覆盖已有输出。 |
 | `extract_plan_not_reviewed` | Plan 来自 extract 草稿且 provenance.reviewed 不是 true；核对 extract_report.json 的 unmapped_fields/skipped 并手动改 true 后再跑 doctor（--fix 不代审）。 |
 | `fix_not_written_shape_invalid` | --fix 规范化后的副本仍有结构错误（如缺 license），未写回 Plan 文件。 |
-| `guest_compile_failed` | cargo build --release --target wasm32-unknown-unknown 编译失败或超时；看 message 中 stderr 尾部修 lib.rs，或编译产物缺失。 |
+| `guest_compile_failed` | cargo build --release --locked --target wasm32-unknown-unknown 编译失败或超时（离线模式下缺缓存 crate 也会失败）；看 message 中 stderr 尾部修源码，或确认 Cargo.lock / 离线缓存。 |
 | `guest_forbidden_std_api` | （警告）lib.rs 源码扫描发现 std::fs / std::net / println! 等宏或 API 字样；最终以宿主沙箱 import 白名单与真跑为硬闸。 |
 | `guest_module_too_large` | 编译出的 .wasm 超过 4 MiB ABI 上限；关闭多余特性、精简静态字符串表。 |
 | `guest_toolchain_missing` | 本机缺 Rust cargo 或 wasm32-unknown-unknown target（工具不自动安装）；按提示运行 rustup target add wasm32-unknown-unknown 或设置 DF_CONTENT_CARGO。 |
@@ -83,6 +83,7 @@
 | `mechanics_action_template_invalid` | action 的 effects / smoke_params 容器类型不合法。 |
 | `mechanics_actions_invalid` | mechanics.actions 不是数组、条目非对象或超过 32 项。 |
 | `mechanics_actions_require_hooks` | 声明了非空静态 actions 但 hooks 未同时包含 available_actions 与 resolve（可改为动态 action 并省略 actions）。 |
+| `mechanics_compile_skipped` | （警告）plan-check 传了 --skip-guest-compile，跳过 cargo 编译与 .wasm sha256 核验，只跑静态形状与 EffectMatrix 预检。 |
 | `mechanics_confirmation_gate_failed` | 沙箱包在没有 confirm_sandbox=true 时被启用（安全确认门失效）；属宿主行为异常，报告需排查。 |
 | `mechanics_effect_rejected` | effect 字段、amount/condition 参数或目标引用未通过宿主校验；核对 MECHANICS_ABI_CN.md §8。 |
 | `mechanics_effect_unsupported` | 声明式 effects 或沙箱返回了当前规则集 EffectMatrix 未启用的 op（DND v1 仅 7 个 op，force_save/grant_item 等未启用）。 |
