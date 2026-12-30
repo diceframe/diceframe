@@ -1,6 +1,6 @@
 # df_content 工具错误码 / 警告 / 索引差异码对照表
 
-本表第一列的 code 集合由 `tests/test_dnd2024_dfc_extract_skill.py` 通过 AST 扫描 `tools/df_content/*.py` 与 `scripts/df_content.py` 构造（`_err`/`_issue`/`_error` 首参、`_nonempty_str` 第 4 参、字典键 `"code"`/`"error_code"` 常量值），外加 4 个在局部变量中拼装后间接传入的已知码（`guest_toolchain_missing`、`mechanics_smoke_failed`、`mechanics_smoke_intent_failed`、`package_overwrite_refused`）做显式允许集比对：**表里的每个码都在源码或允许集出现，源码每个字面量码也都在表里**（多一个少一个都会红）。
+本表第一列的 code 集合由 `tests/test_dnd2024_dfc_extract_skill.py` 通过 AST 扫描 `tools/df_content/*.py` 与 `scripts/df_content.py` 构造（`_err`/`_issue`/`_error` 首参、`_nonempty_str` 第 4 参、字典键 `"code"`/`"error_code"` 常量值），外加 3 个在局部变量中拼装后间接传入的已知码（`guest_toolchain_missing`、`mechanics_smoke_failed`、`mechanics_smoke_intent_failed`）做显式允许集比对：**表里的每个码都在源码或允许集出现，源码每个字面量码也都在表里**（多一个少一个都会红）。
 
 注意：宿主产品校验器（`validate_module_package` 等）返回的产品 blocker token 以及沙箱运行时 `MechanicsRuntimeError.code` 透传值由宿主源码与 `docs/plugins/MECHANICS_ABI_CN.md` §12 定义；其中 `foundry_compendium_malformed` / `foundry_compendium_format_unsupported` 来自宿主 `parse_compendium_source` 原样上抛（`extract` 解析失败报告里直接给出）。
 
@@ -96,6 +96,7 @@
 | `mechanics_intent_schema_invalid` | mechanics action 的 intent_schema 缺失或不是对象。 |
 | `mechanics_limit_invalid` | mechanics.limits 必须是对象。 |
 | `mechanics_limit_out_of_range` | limits 越界：fuel_per_call ∈ [10000,10000000]、timeout_ms ∈ [10,250]（只能调低宿主默认上限）。 |
+| `mechanics_plan_empty` | mechanics 不能是空对象 `{}`；请声明至少 hooks/actions/derive_defaults 等有效配置，或移除 mechanics 字段。 |
 | `mechanics_plan_float_forbidden` | mechanics 静态配置（effects/smoke_params/derive_defaults）含浮点或非法嵌套；ABI 只允许整数与 JSON 标量。 |
 | `mechanics_plan_invalid` | mechanics 字段必须是对象。 |
 | `mechanics_preview_blocked` | WebAPI preview_module_import 对产品包预览返回了 blockers；先解决产品级安装拦截。 |
@@ -122,6 +123,7 @@
 | `patch_operations_required` | operations 缺失或不是非空数组。 |
 | `patch_optional_invalid` | patch.optional 不是布尔值。 |
 | `patch_source_kind_invalid` | target_ref.source_kind 只能是 core 或 module。 |
+| `patch_target_invalid` | patch.target 不是可 JSON 序列化的对象。 |
 | `patch_target_ref_field_missing` | target_ref 缺少必需的 source_kind/source_id/kind/id 字段。 |
 | `patch_target_ref_invalid` | target_ref 必须是对象且只含 source_kind/source_id/kind/id 键。 |
 | `patches_not_list` | patches 不是数组。 |

@@ -347,7 +347,7 @@ def test_provenance_shape_and_doctor_reviewed_gate_without_fix_bypass(tmp_path: 
 AST_FUNC_NAMES = {"_err", "_issue", "_error"}
 INDIRECT_CODES = {
     "guest_toolchain_missing", "mechanics_smoke_failed",
-    "mechanics_smoke_intent_failed", "package_overwrite_refused",
+    "mechanics_smoke_intent_failed",
 }
 
 
@@ -421,3 +421,80 @@ def test_skill_abi_anchors_and_tool_network_and_drm_redlines() -> None:
                 root = node.module.split(".")[0]
                 assert root not in forbidden_import_roots, (py.name, node.module)
                 assert not node.module.startswith("urllib.request"), (py.name, node.module)
+
+
+def test_extract_dot_and_long_lore_id_and_spell_nonfinite_numbers(tmp_path: Path) -> None:
+    from tools.df_content.foundry_spell import map_spell_record
+
+    long_title = "Chapter 1.2 " + "Clockwork Chronicle " * 6
+    src = tmp_path / "v1.2_lore.json"
+    src.write_text(json.dumps([
+        {
+            "_id": "jrnl_1.2", "documentName": "JournalEntry", "name": "1.2 序章",
+            "pages": [
+                {"_id": "p1", "name": "1.2 序章", "text": {"content": "<p>Short dotted note.</p>"}},
+                {"_id": "p2", "name": long_title, "text": {"content": "<p>Long dotted note.</p>"}},
+            ],
+        },
+    ]), encoding="utf-8")
+    res = extract_foundry_draft(src, license_spdx="CC-BY-4.0")
+    assert res["ok"] is True
+    plan = res["plan"]
+    lorebook = plan["lorebooks"][0]
+    assert "." not in lorebook["id"]
+    for ent in lorebook["entries"]:
+        assert "." not in ent["id"] and len(ent["id"]) <= 64
+    plan["provenance"]["reviewed"] = True
+    assert check_plan_shape(plan) == []
+    assert check_plan(plan)["ok"] is True
+
+    # Non-finite floats in spell activation/range/duration must not raise.
+    for bad_val in (float("nan"), float("inf"), float("-inf")):
+        rec, notes = map_spell_record(
+            {
+                "system": {
+                    "level": 1, "school": "evo",
+                    "activation": {"value": bad_val, "type": "action"},
+                    "range": {"value": bad_val, "units": "ft"},
+                    "duration": {"value": bad_val, "units": "minute"},
+                    "components": {"vocal": True},
+                    "class": "wizard",
+                },
+            },
+            "Nonfinite Sample", "nonfinite_sample", "desc", ("evocation",),
+        )
+        assert "casting_time" not in rec and "range" not in rec and "duration" not in rec
+        codes = {c for _, c, _ in notes}
+        assert {"spell_casting_time_missing", "spell_range_missing", "spell_duration_missing"} <= codes
+
+
+def test_unreviewed_draft_doctor_fix_fails_before_fix_or_build(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    import tools.df_content.generate as gen_mod
+
+    def _forbidden_build(*_a: Any, **_kw: Any) -> Any:
+        raise AssertionError("build_package must not run for unreviewed extract draft")
+
+    monkeypatch.setattr(gen_mod, "build_package", _forbidden_build)
+    plan = {
+        "schema_version": 1,
+        "plugin": {"id": "clockwork-unrev", "name": "Unrev", "version": "1.0.0", "license": "CC-BY-4.0"},
+        "ruleset": {"runtime_id": "core:dnd2024", "minimum_runtime_version": 1},
+        "custom_kinds": [{
+            "content_kind": "relic_seed", "record_id_field": "relic_id",
+            "keys": ["relic_id"], "required_keys": ["relic_id"],
+            "records": [{"relic_id": "a"}],
+        }],
+        "provenance": {"kind": "foundry-extract", "reviewed": False},
+    }
+    ws = tmp_path / "ws"
+    ws.mkdir(parents=True)
+    pfile = ws / "draft.plan.json"
+    pfile.write_text(json.dumps(plan, indent=2), encoding="utf-8")
+    before = pfile.read_bytes()
+
+    doc = run_doctor(plan, ws, fix=True, plan_path=pfile)
+    assert doc["ok"] is False
+    assert _codes(doc) == ["extract_plan_not_reviewed"]
+    assert doc["applied_fixes"] == [] and doc["fix_written"] is False
+    assert pfile.read_bytes() == before
+    assert not (ws / "build").exists()

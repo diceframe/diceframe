@@ -5,6 +5,7 @@ so the caller owns report assembly and there is no module import cycle.
 """
 from __future__ import annotations
 
+import math
 from typing import Any, Mapping
 import re
 
@@ -129,7 +130,7 @@ def _spell_time_string(raw: Any, types: tuple[str, ...], default_unit: str) -> s
     unit = str(raw.get("type") or raw.get("unit") or default_unit).strip()
     if unit not in types and unit != default_unit:
         unit = unit or default_unit
-    if isinstance(val, (int, float)) and not isinstance(val, bool) and val > 0:
+    if isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(val) and val > 0:
         n = int(val) if float(val).is_integer() else val
         return f"{n} {unit}" + ("s" if n != 1 and not unit.endswith("s") else "")
     return ""
@@ -144,7 +145,7 @@ def _range_string(raw: Any) -> str:
     if units in ("touch", "self"):
         return units.capitalize() if units == "touch" else "Self"
     val = raw.get("value")
-    if isinstance(val, (int, float)) and not isinstance(val, bool) and val > 0:
+    if isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(val) and val > 0:
         n = int(val) if float(val).is_integer() else val
         unit_label = "feet" if units in ("ft", "foot", "feet") else (units or "feet")
         return f"{n} {unit_label}"
@@ -162,7 +163,7 @@ def _duration_string(raw: Any) -> str:
         return "Instantaneous"
     if units in ("spec", "special"):
         return "Special"
-    if isinstance(val, (int, float)) and not isinstance(val, bool) and val > 0 and units:
+    if isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(val) and val > 0 and units:
         n = int(val) if float(val).is_integer() else val
         return f"{n} {units}" + ("s" if n != 1 and not units.endswith("s") else "")
     return ""

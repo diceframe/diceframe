@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from pathlib import Path
 import re
 from typing import Any, Mapping
@@ -19,7 +20,7 @@ from tools.df_content.foundry_spell import map_spell_record
 
 SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 PLUGIN_ID_SAFE_RE = re.compile(r"[^a-z0-9]+")
-ID_SLUG_SAFE_RE = re.compile(r"[^a-z0-9_.-]+")
+ID_SLUG_SAFE_RE = re.compile(r"[^a-z0-9_-]+")
 
 _ITEM_CATEGORY_MAP = {
     "weapon": "equipment", "equipment": "equipment", "armor": "equipment",
@@ -55,8 +56,8 @@ def _text_value(raw: Any) -> str:
 
 def _safe_slug(text: Any, fallback_prefix: str, *, max_len: int = 63, alpha_start: bool = False) -> str:
     raw = str(text or "").strip().lower().replace(" ", "_")
-    slug = ID_SLUG_SAFE_RE.sub("_", raw).strip("_.-")
-    slug = re.sub(r"^[_.-]+", "", slug)
+    slug = ID_SLUG_SAFE_RE.sub("_", raw).strip("_-")
+    slug = re.sub(r"^[_-]+", "", slug)
     if alpha_start and (not slug or not slug[0].isalpha()):
         slug = f"{fallback_prefix}_{slug}".strip("_")
     if not slug or not re.match(r"^[a-z0-9]", slug):
@@ -64,7 +65,7 @@ def _safe_slug(text: Any, fallback_prefix: str, *, max_len: int = 63, alpha_star
         slug = f"{fallback_prefix}_{digest}"
     if alpha_start and not slug[0].isalpha():
         slug = f"e{slug}"
-    return slug[:max_len].rstrip("_-.") or f"{fallback_prefix}_item"
+    return slug[:max_len].rstrip("_-") or f"{fallback_prefix}_item"
 
 
 def _unique_id(base: str, used: set[str], max_len: int) -> str:
@@ -145,7 +146,7 @@ def _map_monster(raw: Mapping[str, Any], name: str, profile_id: str, ct_enum: tu
     cr_code = ""
     if isinstance(cr_raw, str) and cr_raw.strip():
         cands = [cr_raw.strip()]
-    elif isinstance(cr_raw, (int, float)) and not isinstance(cr_raw, bool) and cr_raw >= 0:
+    elif isinstance(cr_raw, (int, float)) and not isinstance(cr_raw, bool) and math.isfinite(cr_raw) and cr_raw >= 0:
         cands = [_CR_FRACTIONS.get(round(float(cr_raw), 3), str(int(cr_raw)) if float(cr_raw).is_integer() else "")]
     else:
         cands = []
@@ -294,7 +295,7 @@ def extract_foundry_draft(
                 if not content:
                     skipped.append({"source_id": rec.id, "name": title, "document_type": dt, "reason_code": "journal_page_empty_after_text_strip", "detail": f"Journal page pages[{pidx}] has no plain text after stripping markup."})
                     continue
-                lid = _unique_id(_safe_slug(f"{title}_{rec.id[-4:]}", "lore", max_len=95, alpha_start=True), used_ids["lore"], 95)
+                lid = _unique_id(_safe_slug(f"{title}_{rec.id[-4:]}", "lore", max_len=64, alpha_start=True), used_ids["lore"], 64)
                 lore_entries.append({"id": lid, "name": title, "content": content, "keywords": [title]})
                 page_written += 1
             if page_written == 0:
