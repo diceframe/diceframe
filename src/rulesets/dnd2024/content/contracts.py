@@ -25,10 +25,18 @@ from pathlib import Path
 import re
 from typing import Any
 
-from src.content_modules.refs import parse_content_ref
+from src.content_modules.refs import ContentRefError, parse_content_ref
 from src.engine.world.contracts import validate_source_ref
-from src.rulesets.bundle import LoadedRulesetBundle, RulesetBundleLoader
+from src.rulesets.bundle import LOCALE_FIELDS, LoadedRulesetBundle, RulesetBundleLoader
+from src.rulesets.dnd2024.character.primitives import ABILITY_IDS
+from src.rulesets.dnd2024.character.species import SPECIES_FIELDS
+from src.rulesets.dnd2024.character.species_rules import validate_trait_rules
 from src.rulesets.dnd2024.combat.catalog import CombatCatalogError, Dnd2024CombatCatalog
+from src.rulesets.dnd2024.features.feat_models import (
+    FEAT_FIELDS,
+    FeatDefinitionError,
+    parse_feat,
+)
 from src.rulesets.dnd2024.content.diagnostics import FALLBACK_DIAGNOSTIC_CODE
 from src.rulesets.dnd2024.spells.catalog import SCHOOLS, SpellCatalogError, _validate_spell_fields, spell_descriptions
 from src.rulesets.dnd2024.encounters.events import (
@@ -50,7 +58,11 @@ from src.rulesets.dnd2024.statblock_schema import (
     validate_abilities,
 )
 
-CATALOG_KINDS = ("monster", "npc_statblock", "item", "encounter_profile", "event_table", "spell")
+CATALOG_KINDS = (
+    "monster", "npc_statblock", "item", "encounter_profile", "event_table", "spell",
+    "class", "subclass", "class_feature", "feat", "species", "background",
+)
+GROWTH_KINDS = ("class", "subclass", "class_feature", "feat", "species", "background")
 
 # Top-level author-key sets for the D&D content contracts.  They are the single
 # source for validation and for the neutral kind-contract descriptors
@@ -780,9 +792,247 @@ def build_core_spell_records(locale: str = "") -> dict[str, dict[str, Any]]:
     return out
 
 
+# ---- C5 growth prototype contracts (ruleset_catalog authoring records) ----
+
+_PROTO_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,63}$")
+_PROTO_LOCAL_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]*$")
+_AUTOMATION_LEVELS = ("deterministic", "guided", "reference")
+_FEATURE_OPTIONAL_KEYS = (
+    "parameters", "capabilities", "choice", "effect_items",
+    "equipment_requirement", "resource_id", "check_modifiers",
+)
+
+CLASS_PROTOTYPE_KEYS = tuple(sorted({
+    "id", "name", "summary", "description", "hit_die", "fixed_hp_per_level",
+    "primary_ability_refs", "saving_throw_refs", "skill_choice",
+    "armor_proficiencies", "weapon_proficiencies", "equipment_package_refs",
+    "recommended_standard_array", "level_1_feature_ids", "experience", "source_ref",
+}))
+CLASS_PROTOTYPE_REQUIRED = ("id", "name", "hit_die", "primary_ability_refs", "saving_throw_refs", "skill_choice")
+
+SUBCLASS_PROTOTYPE_KEYS = tuple(sorted({
+    "subclass_id", "class_ref", "name", "description", "feature_ids_by_level", "source_ref",
+}))
+SUBCLASS_PROTOTYPE_REQUIRED = ("subclass_id", "class_ref", "name", "feature_ids_by_level")
+
+CLASS_FEATURE_PROTOTYPE_KEYS = tuple(sorted({
+    "prototype_id", "class_ref", "local_id", "name", "summary", "minimum_level",
+    "source_ref", *_FEATURE_OPTIONAL_KEYS,
+}))
+CLASS_FEATURE_PROTOTYPE_REQUIRED = ("prototype_id", "class_ref", "name", "minimum_level")
+
+FEAT_PROTOTYPE_KEYS = tuple(sorted(FEAT_FIELDS - {"kind", "schema_version", "content_pack"}))
+FEAT_PROTOTYPE_REQUIRED = ("id", "category")
+
+SPECIES_PROTOTYPE_KEYS = tuple(sorted((SPECIES_FIELDS | LOCALE_FIELDS) - {"kind", "schema_version", "content_pack"}))
+SPECIES_PROTOTYPE_REQUIRED = ("id",)
+
+BACKGROUND_PROTOTYPE_KEYS = tuple(sorted({
+    "id", "name", "summary", "description", "ability_refs", "skill_refs",
+    "tool_proficiency_refs", "feat_ref", "equipment_package_refs",
+    "persona_suggestions", "source_ref",
+}))
+BACKGROUND_PROTOTYPE_REQUIRED = ("id", "name")
+
+
+def _proto_base(
+    kind: str,
+    record: Any,
+    keys: tuple[str, ...] | frozenset[str],
+    required: tuple[str, ...],
+    owner_source: str,
+) -> dict[str, Any]:
+    if not isinstance(record, dict):
+        raise CatalogContractError(f"{kind} record must be an object", code="record_not_object")
+    unknown = sorted(set(record) - set(keys))
+    if unknown:
+        raise CatalogContractError(f"{kind} record has unknown field: {unknown[0]}", code="unknown_field")
+    missing = [key for key in required if key not in record]
+    if missing:
+        raise CatalogContractError(f"{kind} record missing required field: {missing[0]}", code="field_required")
+    payload = copy.deepcopy(dict(record))
+    if not payload.get("source_ref") and owner_source:
+        payload["source_ref"] = owner_source
+    source_ref = payload.get("source_ref")
+    if not isinstance(source_ref, str) or not source_ref.strip():
+        raise CatalogContractError(f"{kind} source_ref must be a non-empty string", code="invalid_source_ref")
+    if source_ref.startswith("srd-5.2.1:") and owner_source != "core:srd":
+        raise CatalogContractError(f"{kind} source_ref is not valid core provenance", code="invalid_source_ref")
+    if "automation_level" in payload and payload["automation_level"] not in _AUTOMATION_LEVELS:
+        raise CatalogContractError(f"{kind} automation_level is invalid", code="catalog_contract_invalid")
+    return payload
+
+
+def _proto_id(value: Any, label: str) -> str:
+    if not isinstance(value, str) or not _PROTO_ID_RE.match(value):
+        raise CatalogContractError(f"{label} must be a lowercase id", code="invalid_id")
+    return value
+
+
+def _proto_text(value: Any, label: str) -> str:
+    return _required_text(value, label)
+
+
+def _proto_class_ref(value: Any, owner_source: str) -> Any:
+    try:
+        ref = parse_content_ref(value, default_source=owner_source or "core:srd")
+    except (ContentRefError, ValueError) as exc:
+        raise CatalogContractError(f"class_ref is invalid: {exc}", code="catalog_contract_invalid") from exc
+    if ref.kind != "class" or not ref.id:
+        raise CatalogContractError("class_ref must reference a class", code="catalog_contract_invalid")
+    return value
+
+
+def _proto_str_list(value: Any, label: str, *, allow_empty: bool = True) -> list[str]:
+    if not isinstance(value, list) or (not allow_empty and not value):
+        raise CatalogContractError(f"{label} must be a list", code="catalog_contract_invalid")
+    if any(not isinstance(item, str) or not item.strip() for item in value):
+        raise CatalogContractError(f"{label} items must be non-empty strings", code="catalog_contract_invalid")
+    return list(value)
+
+
+def _proto_ability_refs(value: Any, label: str, *, allow_empty: bool = True) -> list[str]:
+    refs = _proto_str_list(value, label, allow_empty=allow_empty)
+    for ref in refs:
+        if not ref.startswith("ability:") or ref.removeprefix("ability:") not in ABILITY_IDS:
+            raise CatalogContractError(f"{label} has invalid ability ref: {ref}", code="catalog_contract_invalid")
+    return refs
+
+
+def validate_class_prototype(record: Any, *, owner_source: str = "") -> dict[str, Any]:
+    """Validate a native ``class`` core-traits prototype record."""
+
+    payload = _proto_base("class", record, CLASS_PROTOTYPE_KEYS, CLASS_PROTOTYPE_REQUIRED, owner_source)
+    _proto_id(payload.get("id"), "class.id")
+    _proto_text(payload.get("name"), "class.name")
+    for opt in ("summary", "description"):
+        if opt in payload and not isinstance(payload[opt], str):
+            raise CatalogContractError(f"class {opt} must be a string", code="catalog_contract_invalid")
+    if payload["hit_die"] not in {6, 8, 10, 12} or isinstance(payload["hit_die"], bool):
+        raise CatalogContractError("class.hit_die must be one of 6, 8, 10, 12", code="catalog_contract_invalid")
+    fixed_hp = payload.get("fixed_hp_per_level", payload["hit_die"] // 2 + 1)
+    payload["fixed_hp_per_level"] = _bounded_int(fixed_hp, "class.fixed_hp_per_level", 1, 20)
+    payload["primary_ability_refs"] = _proto_ability_refs(
+        payload["primary_ability_refs"], "class.primary_ability_refs", allow_empty=False,
+    )
+    payload["saving_throw_refs"] = _proto_ability_refs(
+        payload["saving_throw_refs"], "class.saving_throw_refs", allow_empty=False,
+    )
+    skill_choice = payload["skill_choice"]
+    if not isinstance(skill_choice, dict) or set(skill_choice) - {"count", "allowed_refs"}:
+        raise CatalogContractError("class.skill_choice must be an object", code="catalog_contract_invalid")
+    _bounded_int(skill_choice.get("count"), "class.skill_choice.count", 0, 20)
+    _proto_str_list(skill_choice.get("allowed_refs"), "class.skill_choice.allowed_refs")
+    for field in ("armor_proficiencies", "weapon_proficiencies", "equipment_package_refs", "level_1_feature_ids"):
+        if field in payload:
+            payload[field] = _proto_str_list(payload[field], f"class.{field}")
+    if "recommended_standard_array" in payload:
+        array = payload["recommended_standard_array"]
+        if not isinstance(array, dict) or set(array) - set(ABILITY_IDS):
+            raise CatalogContractError("class.recommended_standard_array is invalid", code="catalog_contract_invalid")
+    return payload
+
+
+def validate_subclass_prototype(record: Any, *, owner_source: str = "") -> dict[str, Any]:
+    """Validate a ``subclass`` prototype (subclass_id + class_ref + feature_ids_by_level)."""
+
+    payload = _proto_base("subclass", record, SUBCLASS_PROTOTYPE_KEYS, SUBCLASS_PROTOTYPE_REQUIRED, owner_source)
+    _proto_id(payload.get("subclass_id"), "subclass.subclass_id")
+    payload["class_ref"] = _proto_class_ref(payload.get("class_ref"), owner_source)
+    _proto_text(payload.get("name"), "subclass.name")
+    if "description" in payload and not isinstance(payload["description"], str):
+        raise CatalogContractError("subclass.description must be a string", code="catalog_contract_invalid")
+    by_level = payload["feature_ids_by_level"]
+    if not isinstance(by_level, dict) or not by_level:
+        raise CatalogContractError("subclass.feature_ids_by_level must be a non-empty object", code="catalog_contract_invalid")
+    normalized_by_level: dict[str, list[str]] = {}
+    for raw_level, ids in by_level.items():
+        try:
+            level = int(raw_level)
+        except (TypeError, ValueError) as exc:
+            raise CatalogContractError("subclass feature level is invalid", code="catalog_contract_invalid") from exc
+        if isinstance(raw_level, bool) or str(level) != str(raw_level).strip() or not 1 <= level <= 20:
+            raise CatalogContractError("subclass feature level must be 1..20", code="catalog_contract_invalid")
+        normalized_by_level[str(level)] = _proto_str_list(ids, f"subclass.feature_ids_by_level.{level}")
+    payload["feature_ids_by_level"] = normalized_by_level
+    return payload
+
+
+def validate_class_feature_prototype(record: Any, *, owner_source: str = "") -> dict[str, Any]:
+    """Validate a ``class_feature`` prototype; nested mechanics checked on projection."""
+
+    payload = _proto_base("class_feature", record, CLASS_FEATURE_PROTOTYPE_KEYS, CLASS_FEATURE_PROTOTYPE_REQUIRED, owner_source)
+    _proto_id(payload.get("prototype_id"), "class_feature.prototype_id")
+    local_id = payload.get("local_id", payload["prototype_id"])
+    if not isinstance(local_id, str) or not _PROTO_LOCAL_ID_RE.match(local_id):
+        raise CatalogContractError("class_feature.local_id is invalid", code="invalid_id")
+    payload["local_id"] = local_id
+    payload["class_ref"] = _proto_class_ref(payload.get("class_ref"), owner_source)
+    _proto_text(payload.get("name"), "class_feature.name")
+    payload["minimum_level"] = _bounded_int(payload.get("minimum_level"), "class_feature.minimum_level", 1, 20)
+    if "summary" in payload and not isinstance(payload["summary"], str):
+        raise CatalogContractError("class_feature.summary must be a string", code="catalog_contract_invalid")
+    for field in ("parameters", "choice", "equipment_requirement"):
+        if field in payload and payload[field] is not None and not isinstance(payload[field], dict):
+            raise CatalogContractError(f"class_feature.{field} must be an object", code="catalog_contract_invalid")
+    return payload
+
+
+def validate_feat_prototype(record: Any, *, owner_source: str = "") -> dict[str, Any]:
+    """Validate a ``feat`` prototype by delegating to the native ``parse_feat`` parser."""
+
+    payload = _proto_base("feat", record, FEAT_PROTOTYPE_KEYS, FEAT_PROTOTYPE_REQUIRED, owner_source)
+    _proto_id(payload.get("id"), "feat.id")
+    entity = {**payload, "kind": "feat", "schema_version": 1, "automation_level": payload.get("automation_level", "guided")}
+    try:
+        parse_feat(entity)
+    except (FeatDefinitionError, ValueError) as exc:
+        raise CatalogContractError(str(exc), code="catalog_contract_invalid") from exc
+    return payload
+
+
+def validate_species_prototype(record: Any, *, owner_source: str = "") -> dict[str, Any]:
+    """Validate a ``species`` prototype including native ``trait_rules`` structure."""
+
+    payload = _proto_base("species", record, SPECIES_PROTOTYPE_KEYS, SPECIES_PROTOTYPE_REQUIRED, owner_source)
+    _proto_id(payload.get("id"), "species.id")
+    if "speed" in payload:
+        _bounded_int(payload["speed"], "species.speed", 0, 200)
+    if "senses" in payload and not isinstance(payload["senses"], dict):
+        raise CatalogContractError("species.senses must be an object", code="catalog_contract_invalid")
+    try:
+        validate_trait_rules(payload)
+    except ValueError as exc:
+        raise CatalogContractError(str(exc), code="catalog_contract_invalid") from exc
+    return payload
+
+
+def validate_background_prototype(record: Any, *, owner_source: str = "") -> dict[str, Any]:
+    """Validate a ``background`` prototype record shape."""
+
+    payload = _proto_base("background", record, BACKGROUND_PROTOTYPE_KEYS, BACKGROUND_PROTOTYPE_REQUIRED, owner_source)
+    _proto_id(payload.get("id"), "background.id")
+    _proto_text(payload.get("name"), "background.name")
+    if "ability_refs" in payload:
+        _proto_ability_refs(payload["ability_refs"], "background.ability_refs", allow_empty=False)
+    for field in ("skill_refs", "tool_proficiency_refs", "equipment_package_refs"):
+        if field in payload:
+            _proto_str_list(payload[field], f"background.{field}")
+    if "feat_ref" in payload and (not isinstance(payload["feat_ref"], str) or (payload["feat_ref"] and not payload["feat_ref"].startswith("feat:"))):
+        raise CatalogContractError("background.feat_ref must be a feat: ref", code="catalog_contract_invalid")
+    return payload
+
+
 __all__ = [
     "ABILITY_SCORES",
+    "BACKGROUND_PROTOTYPE_KEYS",
+    "BACKGROUND_PROTOTYPE_REQUIRED",
     "CATALOG_KINDS",
+    "CLASS_FEATURE_PROTOTYPE_KEYS",
+    "CLASS_FEATURE_PROTOTYPE_REQUIRED",
+    "CLASS_PROTOTYPE_KEYS",
+    "CLASS_PROTOTYPE_REQUIRED",
+    "GROWTH_KINDS",
     "ENCOUNTER_DIFFICULTIES",
     "ENCOUNTER_ENEMY_ENTRY_KEYS",
     "ENCOUNTER_PROFILE_KEYS",
@@ -790,11 +1040,21 @@ __all__ = [
     "FALLBACK_DIAGNOSTIC_CODE",
     "ITEM_CATEGORIES",
     "ITEM_RECORD_KEYS",
+    "SPECIES_PROTOTYPE_KEYS",
+    "SPECIES_PROTOTYPE_REQUIRED",
     "SPELL_RECORD_KEYS",
     "SPELL_REQUIRED_KEYS",
     "SPELL_SCHOOLS",
     "STATBLOCK_OVERRIDE_KEYS",
+    "SUBCLASS_PROTOTYPE_KEYS",
+    "SUBCLASS_PROTOTYPE_REQUIRED",
     "build_core_spell_records",
+    "validate_background_prototype",
+    "validate_class_feature_prototype",
+    "validate_class_prototype",
+    "validate_feat_prototype",
+    "validate_species_prototype",
+    "validate_subclass_prototype",
     "CatalogContractError",
     "DAMAGE_DICE_RE",
     "apply_encounter_overrides",

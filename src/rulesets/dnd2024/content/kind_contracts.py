@@ -1,6 +1,6 @@
 """D&D 2024 kind-contract descriptors (C0).
 
-Five catalog kinds are ``supported`` and describe their top-level authoring
+Supported native catalog kinds describe their top-level authoring
 surface from the same constants and validators the content contracts use; the
 remaining D&D catalog kinds are ``declared_only`` placeholders (no schema, no
 validator) so authors can tell "listed in the vocabulary" from "consumed by
@@ -27,9 +27,27 @@ from src.content_modules.kind_contracts import (
     VariantSchema,
 )
 from src.rulesets.dnd2024.content.contracts import (
+    BACKGROUND_PROTOTYPE_KEYS,
+    BACKGROUND_PROTOTYPE_REQUIRED,
+    CLASS_FEATURE_PROTOTYPE_KEYS,
+    CLASS_FEATURE_PROTOTYPE_REQUIRED,
+    CLASS_PROTOTYPE_KEYS,
+    CLASS_PROTOTYPE_REQUIRED,
+    FEAT_PROTOTYPE_KEYS,
+    FEAT_PROTOTYPE_REQUIRED,
+    SPECIES_PROTOTYPE_KEYS,
+    SPECIES_PROTOTYPE_REQUIRED,
     SPELL_RECORD_KEYS,
     SPELL_REQUIRED_KEYS,
     SPELL_SCHOOLS,
+    SUBCLASS_PROTOTYPE_KEYS,
+    SUBCLASS_PROTOTYPE_REQUIRED,
+    validate_background_prototype,
+    validate_class_feature_prototype,
+    validate_class_prototype,
+    validate_feat_prototype,
+    validate_species_prototype,
+    validate_subclass_prototype,
     validate_spell_record,
     ENCOUNTER_DIFFICULTIES,
     ENCOUNTER_PROFILE_KEYS,
@@ -55,7 +73,6 @@ DND2024_OWNER_RUNTIME = "core:dnd2024"
 # Vocabulary kinds with no record contract yet: listed so authors see them, but
 # they carry no keys, no validator and no schema.
 _DECLARED_ONLY_KINDS = (
-    "class",
     "class_extension",
     "feature",
     "hazard",
@@ -109,6 +126,15 @@ def _patch_policy(
 
 
 _STATBLOCK_PATCH_FIELDS = tuple(sorted(set(STATBLOCK_OVERRIDE_KEYS) | {"name", "description"}))
+
+
+def _proto_patch_policy(keys: tuple[str, ...], id_field: str) -> CompositionPolicy:
+    immutable = {id_field, "source_ref", "class_ref"}
+    return CompositionPolicy(
+        patch_fields=tuple(key for key in sorted(keys) if key not in immutable),
+        patch_operations=("set", "unset"),
+        allow_tombstone=False,
+    )
 
 _SUPPORTED_CONTRACTS: tuple[KindContract, ...] = (
     KindContract(
@@ -192,6 +218,62 @@ _SUPPORTED_CONTRACTS: tuple[KindContract, ...] = (
             patch_fields=tuple(key for key in SPELL_RECORD_KEYS if key not in {"id", "source_ref"}),
             patch_operations=("set", "unset"),
         ),
+    ),
+    KindContract(
+        kind="class",
+        owner_runtime=DND2024_OWNER_RUNTIME,
+        record_id_field="id",
+        keys=CLASS_PROTOTYPE_KEYS,
+        required_keys=CLASS_PROTOTYPE_REQUIRED,
+        validator=validate_class_prototype,
+        composition=_proto_patch_policy(CLASS_PROTOTYPE_KEYS, "id"),
+    ),
+    KindContract(
+        kind="subclass",
+        owner_runtime=DND2024_OWNER_RUNTIME,
+        record_id_field="subclass_id",
+        keys=SUBCLASS_PROTOTYPE_KEYS,
+        required_keys=SUBCLASS_PROTOTYPE_REQUIRED,
+        validator=validate_subclass_prototype,
+        ref_fields=("class_ref",),
+        composition=_proto_patch_policy(SUBCLASS_PROTOTYPE_KEYS, "subclass_id"),
+    ),
+    KindContract(
+        kind="class_feature",
+        owner_runtime=DND2024_OWNER_RUNTIME,
+        record_id_field="prototype_id",
+        keys=CLASS_FEATURE_PROTOTYPE_KEYS,
+        required_keys=CLASS_FEATURE_PROTOTYPE_REQUIRED,
+        validator=validate_class_feature_prototype,
+        ref_fields=("class_ref",),
+        composition=_proto_patch_policy(CLASS_FEATURE_PROTOTYPE_KEYS, "prototype_id"),
+    ),
+    KindContract(
+        kind="feat",
+        owner_runtime=DND2024_OWNER_RUNTIME,
+        record_id_field="id",
+        keys=FEAT_PROTOTYPE_KEYS,
+        required_keys=FEAT_PROTOTYPE_REQUIRED,
+        validator=validate_feat_prototype,
+        composition=_proto_patch_policy(FEAT_PROTOTYPE_KEYS, "id"),
+    ),
+    KindContract(
+        kind="species",
+        owner_runtime=DND2024_OWNER_RUNTIME,
+        record_id_field="id",
+        keys=SPECIES_PROTOTYPE_KEYS,
+        required_keys=SPECIES_PROTOTYPE_REQUIRED,
+        validator=validate_species_prototype,
+        composition=_proto_patch_policy(SPECIES_PROTOTYPE_KEYS, "id"),
+    ),
+    KindContract(
+        kind="background",
+        owner_runtime=DND2024_OWNER_RUNTIME,
+        record_id_field="id",
+        keys=BACKGROUND_PROTOTYPE_KEYS,
+        required_keys=BACKGROUND_PROTOTYPE_REQUIRED,
+        validator=validate_background_prototype,
+        composition=_proto_patch_policy(BACKGROUND_PROTOTYPE_KEYS, "id"),
     ),
 )
 
