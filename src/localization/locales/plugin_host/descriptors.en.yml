@@ -21,7 +21,7 @@
   extension_priority_range: "priority of Bot Bridge extension %{name} must be between -1000 and 1000"
   extension_required: "A bot-extension plugin must register at least one extension"
   extension_stages_required: "Bot Bridge extension %{name} must declare stages"
-  extension_timeout_range: "timeout_sec of Bot Bridge extension %{name} must be between 1 and 180 seconds"
+  extension_timeout_range: "timeout_sec of Bot Bridge extension %{name} must be between 1 and 90 seconds"
   extension_too_many: "A plugin can register at most 32 Bot Bridge extensions"
   extension_unknown_stages: "Bot Bridge extension %{name} uses unknown stages: %{unknown}"
   image_file_empty: "The Bot Bridge image file is empty"

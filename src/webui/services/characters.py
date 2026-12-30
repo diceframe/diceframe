@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from src.engine.modules import game_config
 
+import hashlib
+import json
 import logging
 import re
 import time
@@ -245,6 +247,7 @@ class CharacterDependencies:
 
 
 _PAYMENT_IDEMPOTENCY_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,96}$")
+_MAX_PLAYER_SELF_PENDING_PROPOSALS = 20
 
 
 async def create_payment_proposal(
@@ -257,7 +260,7 @@ async def create_payment_proposal(
     recipient_uid: str = "",
     items: list[str] | None = None,
     source: str = "gm_manual",
-    idempotency_key: str = "",
+    idempotency_key: str | None = "",
 ) -> dict[str, Any]:
     """Create a payment proposal without changing balances.
 
@@ -274,6 +277,8 @@ async def create_payment_proposal(
         return error_payload(f"{_NS}.game_not_found", code="game_not_found")
     payer_uid = str(payer_uid or "").strip()
     recipient_uid = str(recipient_uid or payer_uid).strip()
+    if isinstance(amount, bool):
+        return error_payload("webui.services.characters.amount_not_integer")
     try:
         amount = int(amount)
     except (TypeError, ValueError):
@@ -284,7 +289,9 @@ async def create_payment_proposal(
         return error_payload("webui.services.characters.payer_missing")
     if recipient_uid not in inst.players:
         return error_payload("webui.services.characters.payee_missing")
-    clean_idempotency = str(idempotency_key or "").strip()
+    if idempotency_key is not None and not isinstance(idempotency_key, str):
+        return error_payload("webui.services.characters.idempotency_key_invalid", code="ORDER_INVALID")
+    clean_idempotency = (idempotency_key or "").strip()
     if clean_idempotency and not _PAYMENT_IDEMPOTENCY_RE.fullmatch(clean_idempotency):
         return error_payload("webui.services.characters.idempotency_key_invalid", code="ORDER_INVALID")
     normalized_items = [
@@ -303,11 +310,15 @@ async def create_payment_proposal(
         current = dependencies.games.get_instance(inst.game_key)
         if current is None or current is not inst:
             return error_payload("webui.services.characters.game_reset_refresh_before_payment", code="STALE_RUN")
-        source_ref = (
-            f"idemp:{normalized_source}:{inst.run_id}:{payer_uid}:{clean_idempotency}"
-            if clean_idempotency
-            else f"gm_manual:{inst.run_id}:{uuid4().hex}"
-        )
+        if clean_idempotency:
+            key_material = json.dumps(
+                [normalized_source, str(inst.run_id), payer_uid, clean_idempotency],
+                ensure_ascii=False,
+                separators=(",", ":"),
+            ).encode("utf-8")
+            source_ref = f"idemp:{hashlib.sha256(key_material).hexdigest()[:32]}"
+        else:
+            source_ref = f"gm_manual:{inst.run_id}:{uuid4().hex}"
         existing_proposal = None
         if clean_idempotency:
             for item in economy_state.state(inst).get("proposals", []):
@@ -324,17 +335,34 @@ async def create_payment_proposal(
                 for r in (existing_proposal.get("rewards") or [])
                 if isinstance(r, dict) and str(r.get("name") or "")
             ]
+            existing_reason = str(existing_proposal.get("reason") or "").strip()
             if (
                 str(existing_proposal.get("kind") or "") != expected_kind
                 or int(existing_proposal.get("amount", 0) or 0) != amount
                 or str(existing_proposal.get("recipient_uid") or "") != recipient_uid
                 or existing_items != normalized_items
+                or existing_reason != reason
             ):
                 return error_payload(
                     "webui.services.characters.idempotency_conflict",
                     code="idempotency_conflict",
                 )
             return {"ok": True, "proposal": existing_proposal, "deduplicated": True}
+        if normalized_source == "player_self":
+            pending_count = sum(
+                1
+                for item in economy_state.state(inst).get("proposals", [])
+                if isinstance(item, dict)
+                and item.get("source") == "player_self"
+                and str(item.get("payer_uid") or "") == payer_uid
+                and str(item.get("status") or "pending") == "pending"
+            )
+            if pending_count >= _MAX_PLAYER_SELF_PENDING_PROPOSALS:
+                return error_payload(
+                    "webui.services.characters.too_many_pending_payments",
+                    max_pending=_MAX_PLAYER_SELF_PENDING_PROPOSALS,
+                    code="too_many_pending_payments",
+                )
         if normalized_items:
             try:
                 proposal = queue_purchase_offer(

@@ -103,7 +103,7 @@ def validate_bridge_extension_descriptors(initialized: object) -> list[BridgeExt
             raise PluginProtocolError(t("plugin_host.descriptors.extension_priority_or_timeout_invalid", name=name)) from exc
         if not -1000 <= priority <= 1000:
             raise PluginProtocolError(t("plugin_host.descriptors.extension_priority_range", name=name))
-        if not 1 <= timeout_sec <= 180:
+        if not 1 <= timeout_sec <= 90:
             raise PluginProtocolError(t("plugin_host.descriptors.extension_timeout_range", name=name))
         descriptors.append({
             "name": name,

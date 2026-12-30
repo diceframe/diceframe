@@ -32,3 +32,5 @@ zh-CN:
   err_image_format_unsupported: "生成图片格式不受支持"
   err_image_too_large: "生成图片超过 10 MB"
   err_image_empty: "生成图片为空"
+  header_sheet: "角色卡"
+  header_record: "角色档案"

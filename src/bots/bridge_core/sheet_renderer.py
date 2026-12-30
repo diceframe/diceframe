@@ -21,6 +21,8 @@ from src.localization.messages import t
 
 _NS = "bots.bridge_core.sheet_renderer"
 _MAX_PORTRAIT_PIXELS = 25_000_000
+_MAX_DETAIL_ROWS = 120
+_MAX_DETAIL_ROW_CHARS = 500
 
 SHEET_PAPER = "#f6f2e8"
 SHEET_PANE = "#fdfbf6"
@@ -46,12 +48,20 @@ def _loc(key: str, *, language: object) -> str:
     return t(f"{_NS}.{key}", language)
 
 
+def _rarity_token_matches(token: str, lower: str) -> bool:
+    if not token:
+        return False
+    if token.isascii():
+        return re.search(rf"\b{re.escape(token)}\b", lower) is not None
+    return token in lower
+
+
 def item_rarity_ink(label: str) -> str | None:
     """Return subtle ink color matching rarity keywords in an equipment label."""
     lower = str(label or "").casefold()
     for key, color in _RARITY_KEYS:
         tokens = (t(f"{_NS}.{key}", "zh-CN").casefold(), t(f"{_NS}.{key}", "en").casefold())
-        if any(token and token in lower for token in tokens):
+        if any(_rarity_token_matches(token, lower) for token in tokens):
             return color
     return None
 
@@ -413,7 +423,7 @@ def render_sheet_overview_png(
     # Outer frame & DiceFrame brand header bar
     draw.rectangle((22, 22, width - 22, height - 22), outline=SHEET_RULE)
     draw.line((left, 32, right, 32), fill=SHEET_ACCENT, width=3)
-    draw.text((left, 40), f"{BRAND_NAME.upper()}  /  CHARACTER SHEET", font=brand_font, fill=SHEET_ACCENT)
+    draw.text((left, 40), f"{BRAND_NAME.upper()}  /  {_loc('header_sheet', language=lang)}", font=brand_font, fill=SHEET_ACCENT)
 
     if portrait is not None:
         _box(right - 164, 52, 164, 188, "#e8e2d8")
@@ -553,7 +563,7 @@ def render_sheet_detail_png(
     if portrait is not None:
         left = 368
 
-    content = [str(row) for row in rows]
+    content = [str(row)[:_MAX_DETAIL_ROW_CHARS] for row in list(rows)[:_MAX_DETAIL_ROWS]]
     footer_lines = _wrap_tokens(footer, font, width - 136) if footer else []
 
     full_width = width - left - 52
@@ -589,10 +599,17 @@ def render_sheet_detail_png(
     extra = (len(headings) - 1) * 38
     columns_of_blocks = [blocks]
     if folio and len(blocks) > 1:
-        split = min(
-            range(1, len(blocks)),
-            key=lambda i: abs(sum(b[3] for b in blocks[:i]) - sum(b[3] for b in blocks[i:])),
-        )
+        heights = [b[3] for b in blocks]
+        total_body = sum(heights)
+        prefix = 0
+        split = 1
+        best_diff = total_body
+        for i in range(1, len(blocks)):
+            prefix += heights[i - 1]
+            diff = abs(prefix - (total_body - prefix))
+            if diff < best_diff:
+                best_diff = diff
+                split = i
         columns_of_blocks = [blocks[:split], blocks[split:]]
 
     body_len = max((sum(b[3] for b in part) for part in columns_of_blocks), default=0)
@@ -605,7 +622,7 @@ def render_sheet_detail_png(
     draw = ImageDraw.Draw(canvas)
     draw.rectangle((22, 22, width - 22, total_h - 22), outline=SHEET_RULE)
     draw.line((52, 32, 948, 32), fill=SHEET_ACCENT, width=3)
-    draw.text((52, 42), f"{BRAND_NAME.upper()}  /  CHARACTER RECORD", font=brand_font, fill=SHEET_ACCENT)
+    draw.text((52, 42), f"{BRAND_NAME.upper()}  /  {_loc('header_record', language=language)}", font=brand_font, fill=SHEET_ACCENT)
 
     display_name = _fit_text(str(name or BRAND_NAME), title_font, 886)
     draw.text((52, 74), display_name, font=title_font, fill=SHEET_INK)

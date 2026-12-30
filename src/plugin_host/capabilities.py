@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
+import copy
 import logging
 from pathlib import Path
+import time
 from typing import Any, cast
 
 from src.plugin_sdk.contracts import ProviderCapabilityDescriptor
@@ -29,6 +31,15 @@ from src.localization.messages import t
 
 _BRIDGE_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
 _MAX_BRIDGE_IMAGE_BYTES = 10 * 1024 * 1024
+BRIDGE_STAGE_TOTAL_BUDGET_SEC = 90.0
+_IMMUTABLE_BRIDGE_AUTHORITY_FIELDS = (
+    "_caller",
+    "is_gm",
+    "gm_uid",
+    "bound_groups",
+    "user_id",
+    "stream_id",
+)
 
 RpcProtocolErrorHandler = Callable[[PluginRuntime, str], Awaitable[None]]
 
@@ -255,6 +266,7 @@ async def apply_runtime_bridge_extensions(
     asset_resolver: Callable[[str, str], Path],
     on_protocol_error: RpcProtocolErrorHandler,
     logger: logging.Logger,
+    stage_budget_sec: float = BRIDGE_STAGE_TOTAL_BUDGET_SEC,
 ) -> dict[str, Any]:
     stage = str(stage or "").strip()
     if stage not in BRIDGE_EXTENSION_STAGES:
@@ -262,11 +274,25 @@ async def apply_runtime_bridge_extensions(
     if not isinstance(payload, dict):
         raise ValueError(t("plugin_host.host.bridge_payload_not_object"))
     current = dict(payload)
+    authority_snapshot: dict[str, tuple[bool, Any]] = {
+        field: (field in current, copy.deepcopy(current[field]) if field in current else None)
+        for field in _IMMUTABLE_BRIDGE_AUTHORITY_FIELDS
+    }
+
+    def _restore_authority(target: dict[str, Any]) -> None:
+        for field, (present, value) in authority_snapshot.items():
+            if present:
+                target[field] = copy.deepcopy(value)
+            else:
+                target.pop(field, None)
+
     outputs: list[dict[str, Any]] = []
     applied: list[dict[str, str]] = []
     handled = False
     platform = str(current.get("platform") or "").strip().lower()
     kind = str(current.get("kind") or "").strip().lower()
+    budget = max(0.05, min(BRIDGE_STAGE_TOTAL_BUDGET_SEC, float(stage_budget_sec)))
+    deadline = time.monotonic() + budget
 
     for descriptor in list_runtime_bridge_extensions(runtimes):
         if stage not in descriptor.get("stages", []):
@@ -281,15 +307,26 @@ async def apply_runtime_bridge_extensions(
         runtime = runtimes.get(plugin_id)
         if runtime is None or not runtime.rpc_client:
             continue
+        remaining = deadline - time.monotonic()
+        if remaining <= 0.0:
+            logger.warning(
+                "Bot Bridge 扩展阶段总预算耗尽，跳过后续扩展: stage=%s plugin=%s extension=%s",
+                stage,
+                plugin_id,
+                descriptor["name"],
+            )
+            break
+        requested_timeout = max(1.0, min(BRIDGE_STAGE_TOTAL_BUDGET_SEC, float(descriptor.get("timeout_sec", 5))))
+        step_timeout = min(remaining, requested_timeout)
         try:
             result = await runtime.rpc_client.request(
                 "bridge.apply",
                 {
                     "name": descriptor["name"],
                     "stage": stage,
-                    "payload": current,
+                    "payload": copy.deepcopy(current),
                 },
-                timeout=min(180.0, max(1.0, float(descriptor.get("timeout_sec", 5)))),
+                timeout=step_timeout,
             )
             if not isinstance(result, dict):
                 raise PluginProtocolError(t("plugin_host.host.bridge_result_not_object"))
@@ -298,6 +335,7 @@ async def apply_runtime_bridge_extensions(
                 if not isinstance(next_payload, dict):
                     raise PluginProtocolError(t("plugin_host.host.bridge_returned_payload_not_object"))
                 current = next_payload
+                _restore_authority(current)
             normalized_outputs = normalize_bridge_outputs(
                 runtime,
                 result.get("outputs"),

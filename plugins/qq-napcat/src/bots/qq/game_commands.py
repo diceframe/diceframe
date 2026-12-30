@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import inspect
+import time
 from typing import Any
 
 from src.bots.bridge_core.errors import DiceFrameHTTPError
@@ -18,6 +20,7 @@ from src.localization.messages import t
 
 _DEFAULT_AVATAR_STYLE_ZH = "单人角色头像，胸像，居中构图，面部清晰，无文字，无边框，电影感柔光，细节丰富"
 _DEFAULT_AVATAR_STYLE_EN = "Single character portrait bust, centered composition, clear face, no text, no border, cinematic lighting, detailed"
+_AVATAR_COOLDOWN_SEC = 60.0
 
 
 class QQGameCommandsMixin:
@@ -267,19 +270,45 @@ class QQGameCommandsMixin:
         target: dict[str, str] | None = None
         if target_name:
             wanted = target_name.replace(" ", "").casefold()
-            target = next((e for e in entries if e["name"].replace(" ", "").casefold() == wanted), None)
-            if target is None:
-                target = next((e for e in entries if wanted and wanted in e["name"].replace(" ", "").casefold()), None)
-            if target is None:
+            exact_matches = [e for e in entries if e["name"].replace(" ", "").casefold() == wanted]
+            if len(exact_matches) == 1:
+                target = exact_matches[0]
+            elif len(exact_matches) > 1:
+                candidates = (", " if english else "、").join(e["name"] for e in exact_matches[:8])
                 await self._send_group_text(
                     group_id,
                     bridge_text(
                         language,
-                        f"未找到角色「{target_name}」。发送“@我 角色列表”查看本团角色。",
-                        f"Character “{target_name}” not found. Send “@me roster” to view party characters.",
+                        f"存在多个同名角色「{candidates}」，请使用更精确的角色名或在网页端操作。",
+                        f"Multiple characters matched “{candidates}”. Please specify the exact character name or use the web UI.",
                     ),
                 )
                 return
+            else:
+                partial_matches = [e for e in entries if wanted and wanted in e["name"].replace(" ", "").casefold()]
+                if len(partial_matches) == 1:
+                    target = partial_matches[0]
+                elif len(partial_matches) >= 2:
+                    candidates = (", " if english else "、").join(e["name"] for e in partial_matches[:8])
+                    await self._send_group_text(
+                        group_id,
+                        bridge_text(
+                            language,
+                            f"「{target_name}」匹配到多个角色：{candidates}。请精确指定角色名。",
+                            f"“{target_name}” matched multiple characters: {candidates}. Please specify the exact name.",
+                        ),
+                    )
+                    return
+                else:
+                    await self._send_group_text(
+                        group_id,
+                        bridge_text(
+                            language,
+                            f"未找到角色「{target_name}」。发送“@我 角色列表”查看本团角色。",
+                            f"Character “{target_name}” not found. Send “@me roster” to view party characters.",
+                        ),
+                    )
+                    return
             if not is_gm and target.get("user_id") != own_uid:
                 await self._send_group_text(
                     group_id,
@@ -307,11 +336,28 @@ class QQGameCommandsMixin:
         if not isinstance(inflight, set):
             inflight = set()
             self._avatar_inflight = inflight
+        cooldowns = getattr(self, "_avatar_cooldowns", None)
+        if not isinstance(cooldowns, dict):
+            cooldowns = {}
+            self._avatar_cooldowns = cooldowns
         lock_key = f"{group_id}:{platform_user_id}"
         if lock_key in inflight:
             await self._send_group_text(
                 group_id,
                 bridge_text(language, "上一条头像生成仍在进行中，请稍候。", "Your previous avatar generation is still running."),
+            )
+            return
+        now = time.monotonic()
+        last_ts = cooldowns.get(lock_key)
+        if last_ts is not None and now - last_ts < _AVATAR_COOLDOWN_SEC:
+            remaining = max(1, int(_AVATAR_COOLDOWN_SEC - (now - last_ts)))
+            await self._send_group_text(
+                group_id,
+                bridge_text(
+                    language,
+                    f"头像生成冷却中，请 {remaining} 秒后再试。",
+                    f"Avatar generation is on cooldown. Please wait {remaining}s before trying again.",
+                ),
             )
             return
         inflight.add(lock_key)
@@ -347,6 +393,7 @@ class QQGameCommandsMixin:
                 if cleaned:
                     parts.append(f"{label}: {cleaned[:200]}")
             prompt = "; ".join(parts) if english else "；".join(parts)
+            cooldowns[lock_key] = time.monotonic()
             await self._send_group_text(
                 group_id,
                 bridge_text(
@@ -363,20 +410,72 @@ class QQGameCommandsMixin:
                     bridge_text(language, "生成头像失败：服务端未返回图片编号。", "Avatar generation failed: no asset ID returned."),
                 )
                 return
-            await self.api.update_character(
-                game_key,
-                actor,
-                {"portrait": {"kind": "generated", "asset_id": asset_id}},
-                target_uid=target_uid,
-            )
-            await self._send_group_text(
-                group_id,
-                bridge_text(
-                    language,
-                    f"已为「{target['name']}」生成头像并写入角色卡（编号：{asset_id}）。发「@我 状态」即可预览带头像的角色卡。",
-                    f"Avatar generated and saved to “{target['name']}” (asset: {asset_id}). Send “@me status” to preview the character sheet.",
-                ),
-            )
+            portrait_payload = {"portrait": {"kind": "generated", "asset_id": asset_id}}
+            saved = False
+            write_error_code = ""
+            write_error_msg = ""
+            try:
+                update_result = await self.api.update_character(
+                    game_key,
+                    actor,
+                    portrait_payload,
+                    target_uid=target_uid,
+                )
+                if isinstance(update_result, dict) and update_result.get("ok") is False:
+                    write_error_code = str(update_result.get("error_code") or update_result.get("code") or "")
+                    write_error_msg = str(update_result.get("error") or "")
+                else:
+                    saved = True
+            except DiceFrameHTTPError as exc:
+                write_error_code = str(getattr(exc, "code", "") or "")
+                write_error_msg = str(exc)
+                if write_error_code != "RULESET_CHARACTER_OPERATION_REQUIRED":
+                    raise
+            if not saved and write_error_code == "RULESET_CHARACTER_OPERATION_REQUIRED":
+                profile_updater = getattr(self.api, "update_character_profile", None)
+                if callable(profile_updater) and inspect.iscoroutinefunction(profile_updater):
+                    try:
+                        profile_result = await profile_updater(
+                            game_key,
+                            actor,
+                            portrait_payload,
+                            target_uid=target_uid,
+                        )
+                        if isinstance(profile_result, dict) and profile_result.get("ok") is False:
+                            write_error_msg = str(profile_result.get("error") or write_error_msg)
+                        else:
+                            saved = True
+                    except DiceFrameHTTPError as exc:
+                        write_error_msg = str(exc)
+            if saved:
+                await self._send_group_text(
+                    group_id,
+                    bridge_text(
+                        language,
+                        f"已为「{target['name']}」生成头像并写入角色卡（编号：{asset_id}）。发「@我 状态」即可预览带头像的角色卡。",
+                        f"Avatar generated and saved to “{target['name']}” (asset: {asset_id}). Send “@me status” to preview the character sheet.",
+                    ),
+                )
+            elif write_error_code == "RULESET_CHARACTER_OPERATION_REQUIRED":
+                await self._send_group_text(
+                    group_id,
+                    bridge_text(
+                        language,
+                        f"已为「{target['name']}」生成头像（编号：{asset_id}），但当前规则暂不支持直接写入，请在网页端角色资料页应用该头像。",
+                        f"Avatar generated for “{target['name']}” (asset: {asset_id}), but the current ruleset requires applying it on the web character profile page.",
+                    ),
+                )
+            else:
+                reason_zh = f"：{write_error_msg}" if write_error_msg else ""
+                reason_en = f": {write_error_msg}" if write_error_msg else ""
+                await self._send_group_text(
+                    group_id,
+                    bridge_text(
+                        language,
+                        f"已为「{target['name']}」生成头像（编号：{asset_id}），但写入角色卡失败{reason_zh}。请在网页端角色资料页手动应用。",
+                        f"Avatar generated for “{target['name']}” (asset: {asset_id}), but saving to the character sheet failed{reason_en}. Please apply it on the web character profile page.",
+                    ),
+                )
         finally:
             inflight.discard(lock_key)
 

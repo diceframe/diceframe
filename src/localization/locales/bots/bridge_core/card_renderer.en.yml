@@ -2,3 +2,7 @@ en:
   brand_slogan: "Turn a sentence into an adventure"
   brand_footer: "DiceFrame · Turn a sentence into an adventure"
   hint_header: "Not sure what to write? Try"
+  err_bridge_asset_url_invalid: "Bot Bridge image URL is invalid"
+  err_bridge_asset_format_unsupported: "Bot Bridge image format is unsupported"
+  err_bridge_asset_download_failed: "Bot Bridge image download failed: HTTP %{status}"
+  err_bridge_asset_size_invalid: "Bot Bridge image is empty or exceeds 10 MB"

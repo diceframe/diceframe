@@ -82,7 +82,7 @@ async def api_apply_bridge_extensions(request: web.Request) -> web.Response:
     payload = dict(payload)
     caller_info: dict[str, object] = {
         "plugin_id": str((caller or {}).get("plugin_id") or "external"),
-        "managed": bool(caller) and (not caller_type or caller_type == "channel-adapter"),
+        "managed": bool(caller) and caller_type == "channel-adapter",
     }
     if caller_type:
         caller_info["plugin_type"] = caller_type

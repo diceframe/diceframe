@@ -746,19 +746,31 @@ async def api_payment_create(request: web.Request) -> web.Response:
             return web.json_response(error_payload(f"{_NS}.gm_only", code="gm_only"), status=403)
     elif source not in {"gm_manual", "player_self"}:
         source = "gm_manual"
+    raw_amount = body.get("amount", 0)
+    if isinstance(raw_amount, bool):
+        return web.json_response(
+            error_payload("webui.services.characters.amount_not_integer", code="ORDER_INVALID"),
+            status=400,
+        )
+    raw_idempotency = body.get("idempotency_key")
+    if raw_idempotency is not None and not isinstance(raw_idempotency, str):
+        return web.json_response(
+            error_payload("webui.services.characters.idempotency_key_invalid", code="ORDER_INVALID"),
+            status=400,
+        )
     result = await api.create_payment_proposal(
         gk,
         payer_uid=payer_uid,
-        amount=body.get("amount", 0),
+        amount=raw_amount,
         reason=str(body.get("reason") or ""),
         recipient_uid=recipient_uid,
         items=body.get("items") if isinstance(body.get("items"), list) else [],
         source=source,
-        idempotency_key=str(body.get("idempotency_key") or ""),
+        idempotency_key=raw_idempotency if raw_idempotency is not None else "",
     )
     code = str(result.get("code") or result.get("error_code") or "")
     status = 200 if result.get("ok") else (
-        409 if code in {"REWRITE_IN_PROGRESS", "STALE_RUN", "idempotency_conflict"} else 400
+        409 if code in {"REWRITE_IN_PROGRESS", "STALE_RUN", "idempotency_conflict", "too_many_pending_payments"} else 400
     )
     return web.json_response(result, status=status)
 

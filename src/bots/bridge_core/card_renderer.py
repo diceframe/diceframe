@@ -39,10 +39,20 @@ _MD_BLOCK_RE = re.compile(r"^\s{0,3}(?:#{1,6}\s+|>\s?|[-+*]\s+|\d{1,9}[.)]\s+|`{
 _MD_RULE_RE = re.compile(r"^\s*(?:-{3,}|\*{3,}|_{3,})\s*$")
 _MD_TABLE_SEP_RE = re.compile(r"^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$")
 _MD_INLINE_RE = re.compile(
-    r"!?\[([^\]\n]+)\]\(([^\s)]+)\)|(`+)([^`\n]+)\3|"
-    r"((?<!\*)\*{1,3}|(?<![A-Za-z0-9_])_{1,3}|~~)(?![*_\s])(.+?)(?<=\S)\5(?![*_])"
+    r"!?\[([^\]\n]{1,200})\]\(([^\s)]{1,500})\)"
+    r"|(`{1,4})([^`\n]{1,300}?)\3"
+    r"|\*\*\*([^\s*](?:[^*\n]{0,198}?[^\s*])?)\*\*\*"
+    r"|\*\*([^\s*](?:[^*\n]{0,198}?[^\s*])?)\*\*"
+    r"|(?<!\*)\*(?!\*)([^\s*](?:[^*\n]{0,198}?[^\s*])?)\*(?!\*)"
+    r"|(?<![A-Za-z0-9_])___([^\s_](?:[^_\n]{0,198}?[^\s_])?)___(?![A-Za-z0-9_])"
+    r"|(?<![A-Za-z0-9_])__([^\s_](?:[^_\n]{0,198}?[^\s_])?)__(?![A-Za-z0-9_])"
+    r"|(?<![A-Za-z0-9_])_([^\s_](?:[^_\n]{0,198}?[^\s_])?)_(?![A-Za-z0-9_])"
+    r"|~~([^\s~](?:[^~\n]{0,198}?[^\s~])?)~~"
 )
 _MD_SETEXT_RE = re.compile(r"^\s{0,3}(?:={2,}|-{2,})\s*$")
+_MAX_MARKDOWN_INPUT_CHARS = 24_000
+_MAX_MARKDOWN_LINES = 400
+_MAX_MARKDOWN_LINE_CHARS = 1_200
 
 
 def strip_inline_marks(text: str) -> str:
@@ -55,8 +65,9 @@ def markdown_to_card_lines(text: str) -> tuple[bool, list[str]]:
     rows: list[str] = []
     detected = False
     fence = ""
-    for raw in str(text or "").splitlines():
-        line = raw.rstrip()
+    raw_lines = str(text or "")[:_MAX_MARKDOWN_INPUT_CHARS].splitlines()[:_MAX_MARKDOWN_LINES]
+    for raw in raw_lines:
+        line = raw[:_MAX_MARKDOWN_LINE_CHARS].rstrip()
         boundary = re.match(r"^\s{0,3}(`{3,}|~{3,})(.*)$", line)
         if boundary and (not fence or (boundary.group(1).startswith(fence) and not boundary.group(2).strip())):
             fence = "" if fence else boundary.group(1)
@@ -87,7 +98,13 @@ def markdown_to_card_lines(text: str) -> tuple[bool, list[str]]:
         def _replace_inline(match: re.Match[str]) -> str:
             if match.group(1):
                 return f"{match.group(1)}（{match.group(2)}）"
-            return match.group(4) if match.group(3) else match.group(6)
+            if match.group(3):
+                return match.group(4)
+            for idx in range(5, 12):
+                value = match.group(idx)
+                if value is not None:
+                    return value
+            return match.group(0)
 
         for _ in range(3):
             line, count = _MD_INLINE_RE.subn(_replace_inline, line)

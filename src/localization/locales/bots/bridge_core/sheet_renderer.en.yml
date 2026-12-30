@@ -32,3 +32,5 @@ en:
   err_image_format_unsupported: "Generated image format is unsupported"
   err_image_too_large: "Generated image exceeds 10 MB"
   err_image_empty: "Generated image is empty"
+  header_sheet: "CHARACTER SHEET"
+  header_record: "CHARACTER RECORD"

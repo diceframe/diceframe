@@ -94,6 +94,8 @@ from src.bots.qq.web_sync import QQWebSyncMixin
 
 TRPGBotAPI = DiceFrameClient
 QQSessionStore = JsonBridgeStore
+_MAX_BRIDGE_BOUND_GROUPS = 32
+_MAX_BRIDGE_ROSTER_ENTRIES = 64
 
 
 class GroupSender(Protocol):
@@ -221,13 +223,24 @@ class QQTRPGAdapter(QQDeliveryMixin, QQWebSyncMixin, QQCharacterFlowMixin, QQGam
         if not await self._message_allowed(group_id, platform_user_id, message_type == "private"):
             return
         text = event.text.strip()
-        extension = await self._apply_message_extensions(
-            message_type=message_type,
-            stream_id=platform_user_id if message_type == "private" else group_id,
-            platform_user_id=platform_user_id,
-            text=text,
-            mentioned_bot=message_type == "group",
-        )
+        skip_extensions = False
+        if message_type == "private" and platform_user_id:
+            wizard = self.character_wizards.get(platform_user_id)
+            if wizard is not None:
+                if self._wizard_stale(wizard):
+                    self.character_wizards.pop(platform_user_id, None)
+                else:
+                    skip_extensions = True
+        if skip_extensions:
+            extension = {"handled": False, "payload": {"text": text}, "outputs": []}
+        else:
+            extension = await self._apply_message_extensions(
+                message_type=message_type,
+                stream_id=platform_user_id if message_type == "private" else group_id,
+                platform_user_id=platform_user_id,
+                text=text,
+                mentioned_bot=message_type == "group",
+            )
         if extension.get("handled"):
             outputs = extension.get("outputs") if isinstance(extension.get("outputs"), list) else []
             if message_type == "private":
@@ -309,11 +322,13 @@ class QQTRPGAdapter(QQDeliveryMixin, QQWebSyncMixin, QQCharacterFlowMixin, QQGam
                     "user_id": entry["user_id"],
                     "claimed": bool(entry["platform_id"]),
                 }
-                for entry in self._group_roster_entries(stream_id, group)
+                for entry in self._group_roster_entries(stream_id, group)[:_MAX_BRIDGE_ROSTER_ENTRIES]
             ]
         elif message_type == "private":
             bound_groups: list[dict[str, Any]] = []
             for gid, ginfo in sorted(getattr(self.store, "groups", {}).items()):
+                if len(bound_groups) >= _MAX_BRIDGE_BOUND_GROUPS:
+                    break
                 if not isinstance(ginfo, dict) or not ginfo.get("game_key"):
                     continue
                 is_gm = bool(platform_user_id and str(ginfo.get("gm_platform_id") or "") == platform_user_id)
@@ -326,7 +341,6 @@ class QQTRPGAdapter(QQDeliveryMixin, QQWebSyncMixin, QQCharacterFlowMixin, QQGam
                     "game_key": str(ginfo.get("game_key") or ""),
                     "actor": str((player or {}).get("user_id") or ""),
                     "is_gm": is_gm,
-                    "gm_uid": str(ginfo.get("gm_uid") or "") if is_gm else "",
                     "language": self._group_language(ginfo),
                 })
             payload["bound_groups"] = bound_groups
@@ -671,7 +685,7 @@ class QQTRPGAdapter(QQDeliveryMixin, QQWebSyncMixin, QQCharacterFlowMixin, QQGam
                     "角色头像：@我 __生成头像__ [角色名]｜邀请：@我 邀请",
                     "补前情：@我 前情｜看地图：@我 地图",
                     "2. 描述行动：@我 __我观察四周__",
-                    "桌外问 KP（不耗行动）：@我 __询问__ <问题>",
+                    "桌外询问主持人（不耗行动）：@我 __询问__ <问题>",
                     "桌边发言（不耗行动）：@我 说 <台词> / @我 场外 <内容>",
                     "自由掷骰 / 待掷检定：@我 .r 1d20+2 / @我 待掷骰 / @我 投检定",
                     "3. 全员行动齐后，系统自动判断检定并掷骰",
