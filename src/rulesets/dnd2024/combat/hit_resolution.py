@@ -26,6 +26,7 @@ from .effect_items import (
     normalize_mastery_row,
     render_effect,
     render_effect_items,
+    stamp_turn_duration_events,
 )
 from .action_adapter import (
     attack_damage_node,
@@ -84,6 +85,7 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
         def attack_ability(actor: dict[str, Any], weapon: dict[str, Any]) -> str: ...
         def _actor_view(self, instance: Any, combat: dict[str, Any], actor_id: str) -> dict[str, Any]: ...
         def _all_targets(self, instance: Any, combat: dict[str, Any]) -> list[dict[str, Any]]: ...
+        def _logical_minutes(self, instance: Any) -> int: ...
         def _attack_state_riders(
             self, character: Any, weapon: dict[str, Any], combat: dict[str, Any],
             actor_id: str, *, damage_type: str = "",
@@ -1181,10 +1183,16 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
             return []
         # S0-EFFECT1 P2a：唯一应用点。`attach`（S0-MM17）是关系不是效果项，
         # 由 `apply_statblock_riders` 直接发附着事件；其余 rider 仍走同一渲染器。
-        return apply_statblock_riders(
+        applied = apply_statblock_riders(
             self, instance, combat, attacker_id, target, riders, rng, events,
             reach_ft=int(damage_event.get("statblock_reach_ft") or 0),
         )
+        # S0-MM20：小时级 rider 时长（例如 Petrified 24 小时）要盖世界时钟
+        # 截止；只给本次新落的 rider 事件盖章，旧事件形状不变。
+        stamp_turn_duration_events(
+            applied, now_minute=self._logical_minutes(instance),
+        )
+        return applied
 
     def _apply_effect_items(
         self, instance: Any, combat: dict[str, Any], attacker_id: str,
@@ -1224,6 +1232,7 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
                 })
                 continue
             save = gate.get("save")
+            check = None
             if isinstance(save, dict) and save.get("ability"):
                 check = self._saving_throw_check(
                     instance, combat, target, target_id,
@@ -1235,13 +1244,19 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
                 if check["success"]:
                     continue
             expires_after = self._expires_after(combat, item, target_id, attacker_id)
+            # S0-MM20：重复豁免的快照要 DC。法术/存活动作的调用方自己传
+            # （动作 DC / 施法 DC）；攻击 rider 的 DC 只在这里的 gate 里，
+            # 不补这一步 `upkeep.repeat_save` 就会悄悄不落地。
+            item_save_dc = save_dc
+            if item_save_dc is None and isinstance(save, dict) and check is not None:
+                item_save_dc = int(save.get("dc") or 0) or None
             applied.extend(render_effect(
                 item,
                 source=EffectSource(
                     source_rider=source, order=order,
                     # S0-MM14：save_action 结果行上的重复豁免/升级链要记住
                     # 落那一刻的 DC（与施放侧同一个快照字段）。
-                    save_dc=save_dc, grapple_range_ft=grapple_range_ft,
+                    save_dc=item_save_dc, grapple_range_ft=grapple_range_ft,
                 ),
                 target_id=target_id,
                 source_actor_id=attacker_id,

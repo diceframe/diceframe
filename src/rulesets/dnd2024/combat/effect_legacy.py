@@ -9,6 +9,7 @@ against.
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import Any
 
 from .primitives import CombatIntentError
@@ -38,6 +39,10 @@ LEGACY_RIDER_KINDS = frozenset({"condition", "prone", "grapple", "push"})
 LEGACY_ONLY_FIELDS = frozenset({
     "kind", "distance", "duration", "escape_dc", "max_target_size",
     "save", "half_on_success", "save_repeat",
+    # S0-MM20：攻击 rider 的失败链 / 疾病元数据。攻击子树不在
+    # manifest 的 delegated_subtrees 里，bundle 扫描禁止 `code` 键，所以
+    # 目录里沿用旧 rider 方言，由这里翻成 v2 的 upkeep / condition.meta。
+    "repeat_save", "repeat_fail", "meta",
 })
 
 
@@ -92,6 +97,9 @@ def legacy_to_v2(
         condition: dict[str, Any] = {"code": str(code)}
         if raw.get("escape_dc") is not None:
             condition["escape_dc"] = int(raw["escape_dc"])
+        meta = raw.get("meta")
+        if isinstance(meta, dict) and meta:
+            condition["meta"] = deepcopy(meta)
         item["condition"] = condition
 
     gate: dict[str, Any] = {}
@@ -114,6 +122,24 @@ def legacy_to_v2(
 
     if raw.get("save_repeat") not in (None, "", {}):
         item["upkeep"] = {"repeat_save": raw["save_repeat"]}
+    # S0-MM20：旧 rider 方言里的失败链（First/Second Failure）。每一项的
+    # 升级后条件也走同一套归一，嵌套未知字段照旧拒绝。
+    if raw.get("repeat_save") is not None or raw.get("repeat_fail") is not None:
+        repeat_ability = str(raw.get("repeat_save") or "").strip()
+        repeat_fail = raw.get("repeat_fail")
+        if not repeat_ability or not isinstance(repeat_fail, list) or not repeat_fail:
+            raise CombatIntentError(
+                "legacy rider repeat_fail needs repeat_save",
+            )
+        upgraded: list[dict[str, Any]] = []
+        for row in repeat_fail:
+            if not isinstance(row, dict):
+                raise CombatIntentError("legacy rider repeat_fail entry is invalid")
+            converted = legacy_to_v2(row, known_fields)
+            if converted is None:
+                raise CombatIntentError("legacy rider repeat_fail entry is invalid")
+            upgraded.append(converted)
+        item["upkeep"] = {"repeat_save": repeat_ability, "repeat_fail": upgraded}
 
     if not item:
         return None

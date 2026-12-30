@@ -35,7 +35,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..character.primitives import ABILITY_IDS, DAMAGE_TYPES
-from ..timeunits import rounds_to_minutes_ceil
+from ..timeunits import duration_code_to_minutes, rounds_to_minutes_ceil
 from .effect_legacy import (
     CAST_OR_ALLIES,
     LEGACY_ONLY_FIELDS,
@@ -247,6 +247,9 @@ class EffectSource:
 ORDER_RIDER = (
     "type", "target_id", "condition", "source_actor_id", "source_rider",
     "duration", "expires_after", "escape_dc",
+    # S0-MM20：攻击 rider 的两阶段失败链与世界时钟到期。新键排在旧形状
+    # 之后，未使用这些声明的 rider 事件逐键不变。
+    "expires_at_minute", "save_repeat", "repeat_fail",
 )
 
 #: IT-20：魔法武器自身的命中附伤带豁免时挂上的状态。来源是物品条目 ref，
@@ -708,6 +711,18 @@ def stamp_turn_duration_events(events: list[dict[str, Any]], *, now_minute: int)
         turns = event.get("turns_remaining")
         if event.get("source_rider") == "save_action" and isinstance(turns, int):
             event["expires_at_minute"] = now_minute + rounds_to_minutes_ceil(turns)
+            continue
+        # S0-MM20：小时级时长（`24_hours` 的 Petrified 等）不进回合计数器，
+        # 但也不是永不过期——按世界时钟盖章，`world_clock_expired_codes`
+        # 在战斗与脱战两侧清扫。带 `expires_at_minute` 的已有事件不覆盖。
+        if (
+            "turns_remaining" not in event
+            and not event.get("concentration_owner")
+            and "expires_at_minute" not in event
+        ):
+            minutes = duration_code_to_minutes(duration)
+            if minutes:
+                event["expires_at_minute"] = now_minute + minutes
 
 
 def area_settles_at_cast(effect: dict[str, Any]) -> bool:

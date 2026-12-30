@@ -16,6 +16,7 @@ import re
 from typing import Any
 
 from .action_adapter import validate_damage_formula
+from .afflictions import validate_condition_affliction
 from .effect_items import SAVE_ACTION_ROW_FIELDS, validate_effect_item
 from .primitives import (
     SIZE_CODES,
@@ -344,6 +345,11 @@ def validate_save_action(action: dict[str, Any], label: str) -> None:
                         f"{label} save action {key} outcome cannot add a second gate"
                     )
                 validate_effect_item(row, f"{label} save action {key} outcome")
+                condition = row.get("condition")
+                if isinstance(condition, dict):
+                    validate_condition_affliction(
+                        condition.get("meta"), f"{label} save action {key} outcome",
+                    )
                 continue
             if set(row) - SAVE_ACTION_ROW_FIELDS:
                 raise CombatIntentError(f"{label} save action {key} outcome is invalid")
