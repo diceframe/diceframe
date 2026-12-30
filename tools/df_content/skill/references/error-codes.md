@@ -58,7 +58,7 @@
 | `index_maximum_version_not_accepted` | （index-info，不阻断本地）官方索引当前快照暂不收 requires.rulesets[].maximum_version。 |
 | `index_variant_or_composition_not_accepted` | （index-info，不阻断本地）官方索引当前快照暂不收自定义 content 的 variant/composition 扩展块。 |
 | `index_views_min_app_version_required` | （index-info，不阻断本地）官方索引要求带 views 的包显式声明 min_app_version >= 5.1.0（先设 plugin.min_app_version 再看本地兼容性）。 |
-| `kind_declared_only` | 该 kind 为 declared_only（如 class/feature），宿主尚不作为 catalog 消费；不要伪装成可玩条目。 |
+| `kind_declared_only` | 该 kind 为 declared_only（如 class_extension/feature），宿主尚不作为 catalog 消费；不要伪装成可玩条目。 |
 | `license_file_invalid` | --license-file 是符号链接、不存在、不可读或字节数为 0/超过 256 KiB； doctor 落盘 ok=false。 |
 | `license_file_missing` | （警告）未提供 LICENSE 文件；工具绝不伪造许可证正文，只写 manifest 的 license 字段。 |
 | `license_required` | plugin.license 缺失、空串或为 TODO/TBD 等占位串；作者必须显式写许可证标识（工具不填默认许可证）。 |
