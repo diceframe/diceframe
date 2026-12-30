@@ -74,7 +74,7 @@ from .enemy_spellcasting_view import enemy_spellcasting_rows
 from .enemy_spellcasting_ai import automatic_enemy_spellcasting
 from .legendary_window_view import legendary_window_rows
 from .legendary_action_ai import automatic_legendary_action
-from .teleport_projection import attach_teleport_rows, companion_candidates
+from .teleport_projection import attach_teleport_rows, prepare_teleport_entry
 from .spell_origin import cast_origins
 from .readiness import required_encounter_player_ids
 from .hit_triggers import HIT_TRIGGER_DECISION
@@ -653,21 +653,11 @@ class CombatAvailabilityMixin:
                     )
                     entry["targets"] = []
                 if kind == "teleport":
-                    entry["targets"] = []
-                    entry["distance_ft"] = int(
-                        (declaration.get("distance") or {}).get("feet") or 0,
+                    prepare_teleport_entry(
+                        entry, declaration, combat, actor,
+                        roster=[str(t["actor_id"]) for t in self._all_targets(instance, combat)],
+                        view_of=lambda tid: self._actor_view(instance, combat, tid),
                     )
-                    if declaration.get("willing_ally_within_ft") is not None:
-                        within = int(declaration["willing_ally_within_ft"])
-                        entry["willing_ally_within_ft"] = within
-                        entry["targets"] = companion_candidates(
-                            combat, actor, {"companions": {"within_ft": within}},
-                            roster=[
-                                str(t["actor_id"])
-                                for t in self._all_targets(instance, combat)
-                            ],
-                            view_of=lambda tid: self._actor_view(instance, combat, tid),
-                        )
                 if kind == "save_action":
                     excluded = [
                         str(code) for code in declaration.get("exclude_conditions") or ()

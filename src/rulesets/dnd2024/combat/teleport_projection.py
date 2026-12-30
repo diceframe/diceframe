@@ -94,3 +94,21 @@ def attach_teleport_rows(
             if isinstance(failed, Mapping):
                 row["failed_arrival"] = dict(failed)
     return actions
+
+
+def prepare_teleport_entry(
+    entry: dict[str, Any], declaration: Mapping[str, Any],
+    combat: Mapping[str, Any], actor: Mapping[str, Any],
+    *, roster: list[str], view_of: Any,
+) -> None:
+    """Attach stat-block teleport distance and willing-ally target projection."""
+
+    entry["targets"] = []
+    entry["distance_ft"] = int((declaration.get("distance") or {}).get("feet") or 0)
+    if declaration.get("willing_ally_within_ft") is not None:
+        within = int(declaration["willing_ally_within_ft"])
+        entry["willing_ally_within_ft"] = within
+        entry["targets"] = companion_candidates(
+            combat, actor, {"companions": {"within_ft": within}},
+            roster=roster, view_of=view_of,
+        )
