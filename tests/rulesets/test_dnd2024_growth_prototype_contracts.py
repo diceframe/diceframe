@@ -1,9 +1,8 @@
-"""C5 Slice B1: pure single-record contracts for the 6 growth prototype kinds.
+"""C5 Slices B1+B2: contracts and catalog loading for the 6 growth prototype kinds.
 
-B1 registers the KindContracts, validators and schema exports, but intentionally
-does not wire ``catalog._VALIDATORS`` or package projection yet (that closed loop
-is B2).  Consequently ``ruleset_catalogs`` directory loading must still reject
-these kinds explicitly rather than accepting data the engine would not read.
+B1 registers KindContracts, validators and schema exports; B2 additionally wires
+``catalog._VALIDATORS`` and shared growth projection so loaded packages reach the
+runtime derived bundle.
 """
 
 from __future__ import annotations
@@ -44,18 +43,28 @@ def test_growth_kind_contracts_policies_and_declared_only_remainder() -> None:
             assert contract.ref_fields == ()
 
 
-def test_b1_does_not_open_ruleset_catalog_loading_without_runtime_closure(tmp_path: Path) -> None:
-    """No fake support: directory loader rejects growth kinds until B2 wires projection."""
-    from src.rulesets.dnd2024.content.catalog import _VALIDATORS, _RECORD_ID_FIELDS
+def test_b2_wires_growth_kinds_into_catalog_loading(tmp_path: Path) -> None:
+    """B2 opens directory loading for all 6 growth kinds with owner_source defaulting."""
+    from src.rulesets.dnd2024.content.catalog import _RECORD_ID_FIELDS, _VALIDATORS
 
-    for kind in ("class", "subclass", "class_feature", "feat", "species", "background"):
-        assert kind not in _VALIDATORS
-        assert kind not in _RECORD_ID_FIELDS
-        (tmp_path / f"{kind}.json").write_text('{"kind": "%s", "id": "x"}' % kind, encoding="utf-8")
-        with pytest.raises(CatalogLoadError) as exc_info:
-            load_catalog_dir(tmp_path, source_label="module:pack-b1-probe")
-        assert exc_info.value.code == "catalog_entry_kind_invalid"
-        (tmp_path / f"{kind}.json").unlink()
+    expected_ids = {
+        "class": "id", "subclass": "subclass_id", "class_feature": "prototype_id",
+        "feat": "id", "species": "id", "background": "id",
+    }
+    for kind, id_field in expected_ids.items():
+        assert kind in _VALIDATORS
+        assert _RECORD_ID_FIELDS[kind] == id_field
+
+    (tmp_path / "feat_entry.json").write_text(
+        '{"kind": "feat", "id": "feat_c5_wire", "category": "general"}', encoding="utf-8",
+    )
+    loaded = load_catalog_dir(tmp_path, source_label="module:pack-b2-probe")
+    assert loaded.records[("feat", "feat_c5_wire")]["source_ref"] == "module:pack-b2-probe"
+
+    (tmp_path / "unknown.json").write_text('{"kind": "not_a_kind", "id": "x"}', encoding="utf-8")
+    with pytest.raises(CatalogLoadError) as exc_info:
+        load_catalog_dir(tmp_path, source_label="module:pack-b2-probe")
+    assert exc_info.value.code == "catalog_entry_kind_invalid"
 
 
 @pytest.mark.parametrize("kind, record", [
