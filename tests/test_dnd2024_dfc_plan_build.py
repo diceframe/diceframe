@@ -501,12 +501,16 @@ def test_windows_drive_and_unsafe_paths_rejected(tmp_path: Path, bad_dir: str) -
 def test_write_package_files_rejects_symlink_parent(tmp_path: Path) -> None:
     outside = tmp_path / "outside"
     outside.mkdir()
-    root = tmp_path / "pkg"
-    root.mkdir()
+    root_link = tmp_path / "pkg_link"
+    pkg_dir = tmp_path / "pkg"
+    pkg_dir.mkdir()
     try:
-        os.symlink(outside, root / "content", target_is_directory=True)
+        os.symlink(outside, root_link, target_is_directory=True)
+        os.symlink(outside, pkg_dir / "content", target_is_directory=True)
     except OSError:
         pytest.skip("directory symlink creation not permitted on this host")
     with pytest.raises(ValueError, match="symlink"):
-        gen_mod.write_package_files(root, {"id": "x"}, {"content/escape.json": b"{}"})
+        gen_mod.write_package_files(root_link, {"id": "x"}, {"content/escape.json": b"{}"})
+    with pytest.raises(ValueError, match="symlink"):
+        gen_mod._assert_no_symlink_components(pkg_dir, ("content", "escape.json"))
     assert not (outside / "escape.json").exists()
