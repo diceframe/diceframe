@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
-import { Bookmark, ChevronDown, ExternalLink, Plus, RefreshCw, Trash2 } from 'lucide-vue-next'
+import { Bookmark, ChevronDown, ExternalLink, Info, Plus, RefreshCw, Trash2 } from 'lucide-vue-next'
 import DfAlert from '@/components/ui/DfAlert.vue'
 import DfBadge from '@/components/ui/DfBadge.vue'
 import DfButton from '@/components/ui/DfButton.vue'
@@ -205,41 +205,53 @@ defineExpose({ refreshActive })
 
 <template>
   <div data-testid="community-market" class="min-w-0 space-y-4">
-    <div class="df-glass-panel rounded-2xl space-y-3 p-4">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <h2 class="df-display text-lg font-bold">{{ t('storeCommunity') }}</h2>
-        <DfButton size="sm" variant="outline" :disabled="busy" @click="emit('installedView')">{{ t('modInstalledTab') }}</DfButton>
-      </div>
-      <p class="text-sm text-[var(--text-secondary)]">{{ t('storeNotice') }}</p>
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <a :href="communityStoreGuideUrl(locale)" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--accent-strong)] hover:underline">
-          {{ t('storeGuide') }}<ExternalLink class="h-4 w-4" aria-hidden="true" />
-        </a>
-        <DfButton v-if="active" size="xs" variant="outline" :aria-expanded="adding" :disabled="busy" @click="adding = !adding">
-          <Plus class="h-4 w-4" />{{ t('storeSubscribe') }}
-        </DfButton>
+    <div class="df-glass-panel rounded-2xl space-y-4 p-4">
+      <div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+        <div class="min-w-0 flex-1 basis-80 space-y-1">
+          <h2 class="df-display text-lg font-bold">{{ t('storeCommunity') }}</h2>
+          <p class="text-xs leading-relaxed text-[var(--text-muted)]">
+            <Info class="mr-1 inline h-3.5 w-3.5 align-[-2px]" aria-hidden="true" />{{ t('storeNotice') }}
+            <a :href="communityStoreGuideUrl(locale)" target="_blank" rel="noopener noreferrer" class="ml-1 inline-flex items-center gap-1 font-medium text-[var(--accent-strong)] hover:underline">
+              {{ t('storeGuide') }}<ExternalLink class="h-3.5 w-3.5" aria-hidden="true" />
+            </a>
+          </p>
+        </div>
+        <div class="flex shrink-0 flex-wrap gap-2">
+          <DfButton v-if="active" size="sm" variant="outline" :aria-expanded="adding" :disabled="busy" @click="adding = !adding">
+            <Plus class="h-4 w-4" />{{ t('storeSubscribe') }}
+          </DfButton>
+          <DfButton size="sm" variant="outline" :disabled="busy" @click="emit('installedView')">{{ t('modInstalledTab') }}</DfButton>
+        </div>
       </div>
       <form v-if="!active || adding" class="flex flex-wrap gap-2" @submit.prevent="subscribe">
         <DfInput v-model="url" type="url" class="min-w-0 flex-1 basis-48" :placeholder="t('storeAddress')" :aria-label="t('storeAddress')" :disabled="busy" />
         <DfButton type="submit" variant="accent-soft" :disabled="busy || !url.trim()">{{ t('storePreview') }}</DfButton>
       </form>
-      <div v-if="stores.length" class="flex items-center gap-2">
-        <DfSelect
-          size="md" class="min-w-0 flex-1" :aria-label="t('storeChoose')" :options="options" :disabled="busy"
-          :model-value="selected" @update:model-value="value => run(() => browse(String(value)))"
-        />
-        <DfButton size="icon" :title="t('refresh')" :aria-label="t('refresh')" :disabled="busy || !active" @click="run(() => browse(selected))">
-          <RefreshCw class="h-4 w-4" :class="{ 'animate-spin': busy }" />
-        </DfButton>
-        <DfButton size="icon" variant="ghost" :title="t('remove')" :aria-label="t('remove')" :disabled="busy || !active" @click="remove">
-          <Trash2 class="h-4 w-4" />
-        </DfButton>
+      <div v-if="stores.length" class="flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] pt-4">
+        <div class="flex min-w-0 flex-1 basis-64 items-center gap-2" :class="{ 'lg:max-w-md': active }">
+          <DfSelect
+            size="md" class="min-w-0 flex-1" :aria-label="t('storeChoose')" :options="options" :disabled="busy"
+            :model-value="selected" @update:model-value="value => run(() => browse(String(value)))"
+          />
+          <DfButton size="icon" :title="t('refresh')" :aria-label="t('refresh')" :disabled="busy || !active" @click="run(() => browse(selected))">
+            <RefreshCw class="h-4 w-4" :class="{ 'animate-spin': busy }" />
+          </DfButton>
+          <DfButton size="icon" variant="ghost" :title="t('remove')" :aria-label="t('remove')" :disabled="busy || !active" @click="remove">
+            <Trash2 class="h-4 w-4" />
+          </DfButton>
+        </div>
+        <div v-if="active" class="flex min-w-0 flex-1 basis-64 items-center gap-2">
+          <DfInput v-model="query" :placeholder="t('search')" :aria-label="t('search')" class="min-w-0 flex-1" />
+          <DfButton :aria-pressed="savedOnly" :variant="savedOnly ? 'accent-soft' : 'outline'" @click="savedOnly = !savedOnly">
+            <Bookmark class="h-4 w-4" />{{ t('storeSaved') }}
+          </DfButton>
+        </div>
       </div>
       <DfAlert v-if="error" variant="danger">{{ error }}</DfAlert>
       <p v-if="busy" role="status" :class="{ 'sr-only': active }">{{ t('loading') }}</p>
       <template v-if="active">
-        <div class="flex flex-wrap items-center gap-2">
-          <p class="min-w-0 flex-1 basis-44 break-all text-xs text-[var(--text-muted)]">{{ active.url }}</p>
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-[var(--bg-surface-2)] px-3 py-2">
+          <p class="min-w-0 flex-1 basis-44 truncate text-xs text-[var(--text-muted)]" :title="active.url">{{ active.url }}</p>
           <DfBadge :variant="synced ? 'success' : 'neutral'" dot>{{ synced ? t('storeSynced') : t('storeLocal') }}</DfBadge>
           <DfButton v-if="linked || status?.features.length || statusError" size="xs" variant="accent-soft" data-testid="online-settings" :aria-expanded="expanded" :disabled="busy" @click="expanded = !expanded">
             {{ linked ? t('storeSettings') : t('storeOnline') }}<ChevronDown class="h-4 w-4" :class="{ 'rotate-180': expanded }" />
@@ -289,12 +301,6 @@ defineExpose({ refreshActive })
             </div>
           </template>
         </section>
-        <div class="flex items-center gap-2">
-          <DfInput v-model="query" :placeholder="t('search')" :aria-label="t('search')" class="min-w-0 flex-1" />
-          <DfButton :aria-pressed="savedOnly" :variant="savedOnly ? 'accent-soft' : 'outline'" @click="savedOnly = !savedOnly">
-            <Bookmark class="h-4 w-4" />{{ t('storeSaved') }}
-          </DfButton>
-        </div>
       </template>
     </div>
     <template v-if="active">
