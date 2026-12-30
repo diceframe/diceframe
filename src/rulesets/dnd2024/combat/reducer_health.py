@@ -37,7 +37,7 @@ from .reducer_scene_objects import (
 )
 from .revive_penalty import apply_revive_penalty
 from .revive_window import death_condition
-from .reducer_summons import dismiss_owned, dismiss_summon
+from .reducer_summons import dismiss_owned, dismiss_summons_for_actor_remains, dismiss_summon
 
 
 def damage_ends_condition(meta: dict[str, Any], event: dict[str, Any]) -> bool:
@@ -426,6 +426,7 @@ def _reduce_character_revived(
             raise EventBatchError("revived actor must be an existing player")
         enemy["hp"] = hp
         (enemy.get("conditions") or {}).pop("defeated", None)
+        dismiss_summons_for_actor_remains(snapshot, str(event["actor_id"]))
         remove_remains_on_revive(snapshot, str(event["actor_id"]))
         return
     if kind == "summon":
@@ -448,6 +449,7 @@ def _reduce_character_revived(
     for condition in ("dead", "unconscious", "stable", "death_saves"):
         conditions.pop(condition, None)
     apply_revive_penalty(character, event)
+    dismiss_summons_for_actor_remains(snapshot, str(event["actor_id"]))
     remove_remains_on_revive(snapshot, str(event["actor_id"]))
 
 

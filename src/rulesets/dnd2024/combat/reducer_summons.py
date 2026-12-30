@@ -16,6 +16,7 @@ from src.rulesets.events import EventBatchError
 
 from .attachments import release_attachments
 from .reducer_common import EventHandler, ReduceContext, conditions_for_actor, release_grapples_of
+from .scene_objects import consumed_remains_ids, restore_remains_record
 from .spatial import fits_board, footprint_for_size
 from .summon_presence import LINKED_MODES, owner_initiative_total
 
@@ -135,6 +136,27 @@ def _reduce_summon_created(
     _insert_turn_slot(combat, stored, event)
 
 
+def dismiss_summons_for_actor_remains(snapshot: dict[str, Any], actor_id: str) -> None:
+    """Dismiss any live remains-servants consuming ``actor_id``'s remains."""
+
+    state = snapshot.get("ruleset_state") or {}
+    combat = state.get("combat")
+    combat_dict = combat if isinstance(combat, dict) else None
+    targets = set(consumed_remains_ids(combat_dict, actor_id))
+    if not targets:
+        return
+    party = state.get("party") or {}
+    summons = party.get("summons") or {}
+    for summon_id in sorted(list(summons)):
+        record = summons.get(summon_id)
+        if (
+            isinstance(record, Mapping)
+            and str(record.get("summon_kind") or "") == "remains"
+            and str(record.get("remains_object_id") or "") in targets
+        ):
+            dismiss_summon(snapshot, combat_dict, str(summon_id))
+
+
 def dismiss_summon(
     snapshot: dict[str, Any], combat: Mapping[str, Any] | None, summon_id: str,
 ) -> None:
@@ -148,6 +170,11 @@ def dismiss_summon(
     record = summons.get(str(summon_id))
     if not isinstance(record, Mapping):
         return
+    if str(record.get("summon_kind") or "") == "remains":
+        restore_remains_record(
+            combat, str(record.get("remains_object_id") or ""),
+            str(record.get("actor_id") or ""),
+        )
     if not isinstance(combat, dict) or str(combat.get("status") or "") != "active":
         summons.pop(str(summon_id), None)
         return
