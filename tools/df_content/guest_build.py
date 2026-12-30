@@ -9,6 +9,7 @@ import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 import dataclasses
+import hashlib
 import io
 import json
 import os
@@ -100,12 +101,26 @@ def scan_guest_source(lib_rs: str) -> list[dict[str, Any]]:
     return warnings
 
 
+def _stage_author_sources(src_root: Path, dst_src: Path) -> tuple[str, str]:
+    """Copy author .rs modules (multi-file crate) and return `(error, combined_text)`."""
+    root_res = src_root.resolve()
+    files = sorted(p for p in src_root.rglob("*.rs") if p.is_file() or p.is_symlink())
+    bad = next((f for f in files if f.is_symlink() or not f.resolve().is_relative_to(root_res) or f.stat().st_size > 1024 * 1024), None)
+    if bad is not None:
+        return f"author Rust source is a symlink or larger than 1 MiB: {bad}", ""
+    texts = [f.read_text(encoding="utf-8") for f in files]
+    for f, text in zip(files, texts):
+        rel = f.relative_to(src_root)
+        if rel.as_posix() != "abi.rs":
+            out = dst_src / rel
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text(text, encoding="utf-8", newline="\n")
+    return "", "\n".join(texts)
+
+
 def compile_mechanics(
-    plan: Mapping[str, Any],
-    work_dir: Path | None,
-    *,
-    source_dir: Path | None = None,
-    timeout_s: int = 420,
+    plan: Mapping[str, Any], work_dir: Path | None, *,
+    source_dir: Path | None = None, timeout_s: int = 420, offline: bool | None = None,
 ) -> dict[str, Any]:
     """Compile the Rust guest and return `{ok, wasm_bytes, entry, sha256, warnings, errors}`."""
     mech = normalize_mechanics(plan)
@@ -113,70 +128,63 @@ def compile_mechanics(
     ok_tc, cargo_bin, tc_code, tc_hint = toolchain_status()
     if not ok_tc:
         return {"ok": False, "errors": [_issue(tc_code, "mechanics", tc_hint)], "warnings": [], "entry": entry}
+    use_offline = offline if offline is not None else os.environ.get("DF_CONTENT_CARGO_OFFLINE", "").strip().lower() in ("1", "true", "yes")
 
+    src_root: Path | None = None
+    lib_text = ""
     if source_dir is not None:
         if source_dir.is_symlink() or not source_dir.is_dir():
             return {"ok": False, "errors": [_issue("mechanics_source_invalid", str(source_dir), "source_dir must be an existing non-symlink directory")], "warnings": [], "entry": entry}
-        lib_src = source_dir / "src" / "lib.rs" if (source_dir / "src" / "lib.rs").is_file() else source_dir / "lib.rs"
+        src_root = source_dir / "src" if (source_dir / "src" / "lib.rs").is_file() else source_dir
+        lib_src = src_root / "lib.rs"
         if not lib_src.is_file() or lib_src.is_symlink() or lib_src.stat().st_size > 1024 * 1024:
             return {"ok": False, "errors": [_issue("mechanics_source_invalid", str(lib_src), "author lib.rs missing, symlink, or larger than 1 MiB")], "warnings": [], "entry": entry}
-        lib_text = lib_src.read_text(encoding="utf-8")
+    elif work_dir is not None and (work_dir / "mechanics-src" / "src" / "lib.rs").is_file():
+        ws_lib = work_dir / "mechanics-src" / "src" / "lib.rs"
+        if ws_lib.is_symlink() or ws_lib.stat().st_size > 1024 * 1024:
+            return {"ok": False, "errors": [_issue("mechanics_source_invalid", str(ws_lib), "workspace lib.rs symlink or larger than 1 MiB")], "warnings": [], "entry": entry}
+        src_root = ws_lib.parent
     else:
-        ws_lib = (work_dir / "mechanics-src" / "src" / "lib.rs") if work_dir is not None else None
-        if ws_lib is not None and ws_lib.is_file() and not ws_lib.is_symlink():
-            if ws_lib.stat().st_size > 1024 * 1024:
-                return {"ok": False, "errors": [_issue("mechanics_source_invalid", str(ws_lib), "workspace lib.rs larger than 1 MiB")], "warnings": [], "entry": entry}
-            lib_text = ws_lib.read_text(encoding="utf-8")
-        else:
-            lib_text = render_default_lib_rs(mech)
-            if work_dir is not None:
-                from tools.df_content.guest_template import write_mechanics_scaffold
+        lib_text = render_default_lib_rs(mech)
+        if work_dir is not None:
+            from tools.df_content.guest_template import write_mechanics_scaffold
+            write_mechanics_scaffold(work_dir, plan)
 
-                write_mechanics_scaffold(work_dir, plan)
-
-    scan_warnings = scan_guest_source(lib_text)
     crate_dir = (work_dir / "guest_build_crate") if work_dir is not None else Path(tempfile.mkdtemp(prefix="dfc-guest-crate-"))
     target_dir = (work_dir / ".cargo-target") if work_dir is not None else Path(tempfile.mkdtemp(prefix="dfc-guest-target-"))
-    tmp_cleanup: list[Path] = []
-    if work_dir is None:
-        tmp_cleanup = [crate_dir, target_dir]
     try:
-        (crate_dir / "src").mkdir(parents=True, exist_ok=True)
+        shutil.rmtree(crate_dir / "src", ignore_errors=True)
+        (crate_dir / "src").mkdir(parents=True)
+        if src_root is not None:
+            src_err, lib_text = _stage_author_sources(src_root, crate_dir / "src")
+            if src_err:
+                return {"ok": False, "errors": [_issue("mechanics_source_invalid", str(src_root), src_err)], "warnings": [], "entry": entry}
+        else:
+            (crate_dir / "src" / "lib.rs").write_text(lib_text, encoding="utf-8", newline="\n")
+        scan_warnings = scan_guest_source(lib_text)
         (crate_dir / "Cargo.toml").write_text(render_cargo_toml(), encoding="utf-8", newline="\n")
+        (crate_dir / "Cargo.lock").write_bytes(Path(__file__).with_name("cargo_lock_template.txt").read_bytes())
         (crate_dir / "src" / "abi.rs").write_text(render_abi_rs(mech), encoding="utf-8", newline="\n")
-        (crate_dir / "src" / "lib.rs").write_text(lib_text, encoding="utf-8", newline="\n")
-        cmd = [
-            cargo_bin, "build", "--release", "--target", "wasm32-unknown-unknown",
-            "--target-dir", str(target_dir.resolve()),
-        ]
+        cmd = [cargo_bin, "build", "--release", "--locked", "--target", "wasm32-unknown-unknown", "--target-dir", str(target_dir.resolve())] + (["--offline"] if use_offline else [])
         started = time.monotonic()
         try:
-            proc = subprocess.run(
-                cmd, cwd=str(crate_dir), env=_cargo_env(cargo_bin),
-                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout_s,
-            )
+            proc = subprocess.run(cmd, cwd=str(crate_dir), env=_cargo_env(cargo_bin), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout_s)
         except subprocess.TimeoutExpired:
             return {"ok": False, "errors": [_issue("guest_compile_failed", "mechanics", f"cargo build timed out after {timeout_s}s")], "warnings": scan_warnings, "entry": entry}
         if proc.returncode != 0:
+            hint = " (offline mode: warm cache once online or unset DF_CONTENT_CARGO_OFFLINE)" if use_offline else ""
             stderr_tail = (proc.stderr or proc.stdout or "").strip()[-2500:]
-            return {"ok": False, "errors": [_issue("guest_compile_failed", "mechanics", f"cargo build failed (exit {proc.returncode}): {stderr_tail}")], "warnings": scan_warnings, "entry": entry}
+            return {"ok": False, "errors": [_issue("guest_compile_failed", "mechanics", f"cargo build failed (exit {proc.returncode}){hint}: {stderr_tail}")], "warnings": scan_warnings, "entry": entry}
 
         wasm_path = target_dir / "wasm32-unknown-unknown" / "release" / "df_guest.wasm"
-        if not wasm_path.is_file():
-            return {"ok": False, "errors": [_issue("guest_compile_failed", "mechanics", f"expected cdylib artifact missing: {wasm_path}")], "warnings": scan_warnings, "entry": entry}
-        data = wasm_path.read_bytes()
+        data = wasm_path.read_bytes() if wasm_path.is_file() else b""
         if not data or len(data) > MAX_WASM_BYTES:
-            return {"ok": False, "errors": [_issue("guest_module_too_large", entry, f"compiled wasm is {len(data)} bytes; ABI limit is {MAX_WASM_BYTES} bytes (disable default features, avoid large string tables)")], "warnings": scan_warnings, "entry": entry}
-        import hashlib
-
-        return {
-            "ok": True, "wasm_bytes": data, "entry": entry,
-            "sha256": "sha256:" + hashlib.sha256(data).hexdigest(),
-            "size_bytes": len(data), "warnings": scan_warnings, "errors": [],
-            "compile_elapsed_ms": round((time.monotonic() - started) * 1000.0, 1),
-        }
+            return {"ok": False, "errors": [_issue("guest_module_too_large" if data else "guest_compile_failed", entry, f"compiled wasm size {len(data)} invalid (limit {MAX_WASM_BYTES} bytes)")], "warnings": scan_warnings, "entry": entry}
+        return {"ok": True, "wasm_bytes": data, "entry": entry, "sha256": "sha256:" + hashlib.sha256(data).hexdigest(),
+                "size_bytes": len(data), "warnings": scan_warnings, "errors": [], "offline": use_offline,
+                "compile_elapsed_ms": round((time.monotonic() - started) * 1000.0, 1)}
     finally:
-        for p in tmp_cleanup:
+        for p in ((crate_dir, target_dir) if work_dir is None else ()):
             shutil.rmtree(p, ignore_errors=True)
 
 

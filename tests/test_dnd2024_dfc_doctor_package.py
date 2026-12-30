@@ -409,3 +409,49 @@ def test_doctor_gate_requires_both_zero_errors_and_smoke_ok(monkeypatch: pytest.
     monkeypatch.setattr(doctor_mod, "_run_archive_smoke", lambda *_a, **_kw: ({"ok": False, "mode": "package_archive_install_boundary"}, []))
     r_smoke_only_fail = doctor_mod.run_doctor(plan, ws)
     assert r_smoke_only_fail["errors"] == [] and r_smoke_only_fail["ok"] is False
+
+
+def test_doctor_and_safe_fix_survive_malformed_plans_and_views_no_dup_errors(tmp_path: Path) -> None:
+    from tools.df_content.doctor import apply_safe_fixes
+    from tools.df_content.plan_schema import check_plan_shape
+
+    malformed_variants: list[Any] = [
+        {},
+        {"schema_version": 1, "plugin": []},
+        {"schema_version": 1, "plugin": {"id": {"bad": "id"}}, "custom_kinds": ["not-a-dict"], "requires_plugins": [42, "x"], "patches": ["bad", 7]},
+        {"schema_version": 1, "plugin": "str-plugin", "custom_kinds": {"x": 1}, "requires_plugins": "deps", "patches": {"p": 1}},
+        {
+            **_base_plan("ck-bad-elem"),
+            "custom_kinds": [{"schema_version": "wrong"}, None, 5],
+            "requires_plugins": [{"minimum_version": 3}, "not-dict"],
+            "patches": [{"target_ref": "bad-ref"}, None, {"target_ref": {"source_kind": "module", "source_id": "other-pack"}}],
+        },
+    ]
+    for idx, bad in enumerate(malformed_variants):
+        ws = tmp_path / f"ws-{idx}"
+        pfile = ws / "plan.json"
+        ws.mkdir(parents=True)
+        pfile.write_text(json.dumps(bad), encoding="utf-8")
+        original_bytes = pfile.read_bytes()
+        for use_fix in (False, True):
+            res = run_doctor(bad, ws, fix=use_fix, plan_path=pfile)
+            assert res["ok"] is False and res["errors"], (idx, use_fix)
+            saved = json.loads((ws / "doctor.json").read_text(encoding="utf-8"))
+            assert saved["ok"] is False and saved["package_dir_sha256"] == ""
+            assert saved["smoke"]["mode"] == "not_run"
+            assert saved["index_compatibility"]["ok"] is False and saved["index_compatibility"]["skipped"] is True
+            assert pfile.read_bytes() == original_bytes
+
+    # Also verify valid plugin.id + cross-module patch on non-dict requires_plugins does not raise in apply_safe_fixes.
+    fixed, _ = apply_safe_fixes({"plugin": {"id": "me"}, "requires_plugins": "weird", "patches": [None, {"target_ref": {"source_kind": "module", "source_id": "other"}}]})
+    assert isinstance(fixed["requires_plugins"], list)
+
+    v_missing_tpl = {"views": [{"views": [{"surface": "action_bar", "bindings": []}]}], **{k: v for k, v in _base_plan().items() if k != "views"}}
+    errs1 = [e["code"] for e in check_plan_shape(v_missing_tpl) if e["path"].startswith("$.views[0]")]
+    assert "views_templates_invalid" in errs1 and "views_templates_required" not in errs1
+
+    v_empty_tpl = deepcopy(v_missing_tpl)
+    v_empty_tpl["views"][0]["templates"] = {}
+    v_empty_tpl["views"][0]["views"] = [{"surface": "action_bar"}]
+    errs2 = [e["code"] for e in check_plan_shape(v_empty_tpl) if e["path"].startswith("$.views[0]")]
+    assert "views_templates_required" in errs2 and "views_templates_invalid" not in errs2

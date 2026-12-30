@@ -398,3 +398,53 @@ def test_tool_has_no_network_imports_or_non_srd_book_terms() -> None:
                 root_mod = node.module.split(".")[0]
                 assert root_mod not in forbidden_modules, f"network import in {path.name}: {node.module}"
                 assert not (node.module.startswith("urllib") and "request" in node.module)
+
+
+def test_malformed_plans_never_crash_build_and_cross_contrib_ids_checked(tmp_path: Path) -> None:
+    from tools.df_content.plan_schema import check_plan_shape
+
+    ws = tmp_path / "ws"
+    good = build_package(_base_plan("keep-safe"), ws)
+    assert good["published"] is True
+    good_pkg = Path(good["package_dir"])
+    before = {p.relative_to(good_pkg).as_posix(): p.read_bytes() for p in good_pkg.rglob("*") if p.is_file()}
+
+    malformed_plans = [
+        {},
+        {"schema_version": 1, "plugin": {}},
+        {"schema_version": 1, "plugin": {"id": "../../escape"}},
+        {**_base_plan("bad-custom-list"), "custom_kinds": "not-a-list"},
+        {
+            **_base_plan("bad-ck-item"),
+            "custom_kinds": [{
+                "content_kind": "relic_seed", "record_id_field": {"bad": 1},
+                "keys": ["relic_id"], "records": [{"relic_id": {"unhashable": 1}}],
+            }],
+        },
+    ]
+    for bad in malformed_plans:
+        res = build_package(bad, ws)
+        assert res["ok"] is False and res["published"] is False and res["errors"], bad
+        saved = json.loads((ws / "build_report.json").read_text(encoding="utf-8"))
+        assert saved["ok"] is False and saved["published"] is False
+        assert Path(saved["package_dir"]).parent == ws / "build"
+    assert {p.relative_to(good_pkg).as_posix(): p.read_bytes() for p in good_pkg.rglob("*") if p.is_file()} == before
+    assert not (tmp_path / "escape").exists()
+
+    ck = _relic_source_plan()
+    ck["custom_kinds"][0]["records"][0]["relic_id"] = {"unhashable": True}
+    assert any(e["code"] == "custom_record_id_invalid" for e in check_plan_shape(ck))
+    ck["custom_kinds"][0]["records"][0]["relic_id"] = ["also-unhashable"]
+    assert "custom_record_id_invalid" in _codes(check_plan(ck))
+
+    cross = _relic_source_plan()
+    cross["custom_kinds"][0]["contribution_id"] = "shared-cid"
+    base_ref = {"source_kind": "core", "source_id": "srd", "kind": "monster", "id": "goblin-warrior"}
+    cross["patches"] = [
+        {"patch_id": "p1", "contribution_id": "shared-cid", "target_ref": base_ref, "operations": [{"op": "set", "field": "hp", "value": 12}]},
+        {"patch_id": "p2", "contribution_id": "within-cid", "target_ref": base_ref, "operations": [{"op": "set", "field": "hp", "value": 12}]},
+        {"patch_id": "p3", "contribution_id": "within-cid", "target_ref": base_ref, "operations": [{"op": "set", "field": "hp", "value": 13}]},
+    ]
+    dup_errs = [e for e in check_plan_shape(cross) if e["code"] == "contribution_id_duplicate"]
+    assert any("also used by a custom kind" in e["message"] for e in dup_errs)
+    assert any("within patches" in e["message"] for e in dup_errs)
