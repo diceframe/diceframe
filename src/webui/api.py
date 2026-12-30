@@ -1558,6 +1558,9 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
         cover_data: str = "",
         cover_filename: str = "",
         supported_locales: list[str] | None = None,
+        *,
+        license: str = "",
+        license_text: str = "",
     ) -> dict[str, Any]:
         return plugins.export_content_pack(
             self._plugin_export_dependencies,
@@ -1567,6 +1570,7 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
             adventure_ids, lorebook_ids, adventure_refs,
             cover_data=cover_data, cover_filename=cover_filename,
             supported_locales=supported_locales,
+            license=license, license_text=license_text,
         )
 
     def package_content_map(

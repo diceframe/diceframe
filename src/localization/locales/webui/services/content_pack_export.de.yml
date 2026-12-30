@@ -1,4 +1,10 @@
 "de":
+  license_id_invalid: "Die Lizenzkennung darf kein Platzhalter sein, höchstens 120 Zeichen lang sein und keine spitzen Klammern oder Steuerzeichen enthalten"
+  license_notice_declared: "Vom Paketautor angegebene Lizenz: %{license}."
+  license_notice_full_terms: "Für die öffentliche Veröffentlichung ersetzen Sie diese Datei durch den vollständigen Lizenztext und Ihre Namensnennung oder übergeben Sie beim Export license_text."
+  license_notice_scope: "Diese Datei dokumentiert die in plugin.json eingetragene Lizenzkennung; das Exportwerkzeug erhebt keinen Urheberrechtsanspruch und überträgt keine Rechte."
+  license_required: "Für den Export eines Quellcode-Repositorys ist eine explizite Lizenzkennung (z. B. CC-BY-4.0 oder MIT) erforderlich; es wird keine Standardlizenz eingesetzt"
+  license_text_invalid: "license_text muss nicht-leerer UTF-8-Text von bis zu 256 KB sein und darf keine ungefüllten Platzhalter wie <name> enthalten"
   readme_content: "## Inhalt"
   readme_world: "- Weltvorlage mit Weltbucheinträgen"
   readme_rule: "- Regeln"

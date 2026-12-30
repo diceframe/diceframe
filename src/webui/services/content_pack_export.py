@@ -30,23 +30,53 @@ _COVER_MAGIC = {
     ".jpg": b"\xff\xd8\xff",
     ".jpeg": b"\xff\xd8\xff",
 }
-# 仓库格式（flat）导出必须自带 LICENSE：索引的自动检查会拒收没有许可证的仓库。
-# 默认给同人内容最常用的 CC BY-NC 4.0；作者替换这个文件即可换许可。
-DEFAULT_LICENSE_ID = "CC-BY-NC-4.0"
-DEFAULT_LICENSE_URL = "https://creativecommons.org/licenses/by-nc/4.0/"
+# 仓库格式（flat）导出必须带 LICENSE 与 manifest.license 供索引检查，但许可证必须由作者显式指定。
+# 工具不默认盖 CC BY-NC，也不生成带占位版权行的许可声明；license_text 仅原样采用作者提供的文本。
+MAX_LICENSE_TEXT_BYTES = 256 * 1024
+MAX_LICENSE_ID_CHARS = 120
 
 
-def _default_license_text(name: str) -> str:
-    return (
-        f"{name}\n\n"
-        "Copyright (c) 2026 <你的名字>\n\n"
-        "本内容包采用 Creative Commons Attribution-NonCommercial 4.0 International\n"
-        "（CC BY-NC 4.0）许可：允许转载、改编，必须署名，不得用于商业用途。\n\n"
-        "This work is licensed under the Creative Commons\n"
-        "Attribution-NonCommercial 4.0 International License.\n"
-        f"To view a copy of this license, visit {DEFAULT_LICENSE_URL}\n\n"
-        "（换用别的许可请整体替换本文件；索引只要求仓库里存在 LICENSE 或 LICENSE.md。）\n"
-    )
+def _resolve_export_license(
+    license_value: Any,
+    license_text: Any,
+    *,
+    flat: bool,
+    language: str,
+) -> tuple[str, bytes, dict[str, Any] | None]:
+    license_id = str(license_value or "").strip()
+    text = str(license_text or "")
+    lang = language or None
+    if (
+        len(license_id) > MAX_LICENSE_ID_CHARS
+        or any(ord(ch) < 32 for ch in license_id)
+        or "<" in license_id
+        or ">" in license_id
+        or license_id.lower() in {"todo", "tbd", "placeholder"}
+    ):
+        return "", b"", {"ok": False, "error": t(f"{_NS}.license_id_invalid", lang), "error_code": "content_pack_export_license_id_invalid"}
+    text_bytes = text.encode("utf-8")
+    lowered_text = text.lower()
+    if text and (
+        not text.strip()
+        or len(text_bytes) > MAX_LICENSE_TEXT_BYTES
+        or "<你的名字>" in text
+        or "<name>" in lowered_text
+        or "<your name>" in lowered_text
+    ):
+        return "", b"", {"ok": False, "error": t(f"{_NS}.license_text_invalid", lang), "error_code": "content_pack_export_license_text_invalid"}
+    if flat and not license_id:
+        return "", b"", {"ok": False, "error": t(f"{_NS}.license_required", lang), "error_code": "content_pack_export_license_required"}
+    return license_id, text_bytes, None
+
+
+def _declared_license_notice(license_id: str, language: str) -> bytes:
+    lang = language or None
+    lines = [
+        t(f"{_NS}.license_notice_declared", lang, license=license_id),
+        t(f"{_NS}.license_notice_scope", lang),
+        t(f"{_NS}.license_notice_full_terms", lang),
+    ]
+    return ("\n\n".join(lines) + "\n").encode("utf-8")
 
 # 内容语言 ≠ 引擎可运行语言：引擎只有 zh-CN/en/ja/de/ru 的语义支持，
 # 但内容可以用任何语言写。这里按 BCP-47 宽松校验，只用来给商店标注与筛选。
@@ -172,6 +202,9 @@ def export_content_pack(
     cover_data: str = "",
     cover_filename: str = "",
     supported_locales: list[str] | None = None,
+    *,
+    license: str = "",
+    license_text: str = "",
 ) -> dict[str, Any]:
     """把应用内的世界/角色卡/规则导出成一个内容包 .dfplugin。
 
@@ -215,6 +248,9 @@ def export_content_pack(
     exported_world_id = _export_resource_id(world_id, "world") if world_id else ""
     world_default_rule = exported_rule_id
     pack_locale = normalize_language(language or "zh-CN")
+    license_id, license_text_bytes, license_error = _resolve_export_license(license, license_text, flat=flat, language=language)
+    if license_error is not None:
+        return license_error
     world: dict[str, Any] | None = None
     if world_id:
         lorebook = dependencies.lorebook
@@ -456,11 +492,10 @@ def export_content_pack(
     if cover_relative:
         # 封面路径写进 manifest；安装后由本机接口读取（不经过任何第三方）。
         manifest["cover"] = cover_relative
+    if license_id:
+        manifest["license"] = license_id
     if flat:
-        # 仓库格式（推到 GitHub 当源码仓库）必须带 LICENSE：索引的自动检查会拒收
-        # 没有许可证的仓库。默认给一份可替换的同人常用许可，作者改文件即可换掉。
-        manifest["license"] = DEFAULT_LICENSE_ID
-        files["LICENSE"] = _default_license_text(name)
+        files["LICENSE"] = license_text_bytes or _declared_license_notice(license_id, pack_locale)
     files["plugin.json"] = json.dumps(manifest, ensure_ascii=False, indent=2)
     files["config.schema.json"] = json.dumps(_default_config_schema(name), ensure_ascii=False, indent=2)
     files["README.md"] = _default_readme(

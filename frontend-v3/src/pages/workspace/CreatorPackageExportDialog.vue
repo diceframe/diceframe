@@ -40,6 +40,7 @@ const includePortraits = ref(true)
 const includeSceneImages = ref(true)
 const includeMap = ref(true)
 const supportedLocales = ref<string[]>([locale.value])
+const license = ref('')
 
 const worlds = ref<Array<Record<string, unknown>>>([])
 const rules = ref<Array<Record<string, unknown>>>([])
@@ -134,9 +135,13 @@ async function runExport() {
     errorText.value = t('creatorExportResourceRequired')
     return
   }
+  const isSource = format.value === 'source'
+  if (isSource && !license.value.trim()) {
+    errorText.value = t('creatorExportLicenseRequired')
+    return
+  }
   busy.value = true
   try {
-    const isSource = format.value === 'source'
     const ver = version.value.trim() || '0.1.0'
     const resp = await catalogApi.exportPluginPackage({
       plugin_id: id,
@@ -155,6 +160,7 @@ async function runExport() {
       flat: isSource,
       language: exportLanguage.value,
       supported_locales: supportedLocales.value,
+      license: license.value.trim(),
     })
     const blob = await resp.blob()
     const fileName = isSource ? `${id}-${ver}-src.zip` : `${id}-${ver}.dfplugin`
@@ -175,6 +181,7 @@ watch(() => props.open, (isOpen) => {
     errorText.value = ''
     exportLanguage.value = locale.value
     supportedLocales.value = [locale.value]
+    license.value = ''
     void loadResources()
   }
 }, { immediate: true })
@@ -311,6 +318,15 @@ watch(() => props.open, (isOpen) => {
             <option value="source">{{ t('creatorExportFormatSource') }}</option>
           </DfSelect>
         </div>
+
+        <template v-if="format === 'source'">
+          <DfField for-id="creator-export-license" :label="t('creatorExportLicenseLabel')" class="space-y-1">
+            <template #default="{ id }">
+              <DfInput :id="id" v-model="license" placeholder="CC-BY-4.0" />
+            </template>
+          </DfField>
+          <p class="-mt-2 text-[11px] text-[var(--text-secondary)]">{{ t('creatorExportLicenseSourceHint') }}</p>
+        </template>
 
         <div class="flex flex-wrap items-center gap-4 text-[11.5px]">
           <label class="inline-flex items-center gap-2"><DfSwitch v-model="includePortraits" /><span>{{ t('includeContentPackPortraits') }}</span></label>
