@@ -37,6 +37,7 @@ from .clockwork_devices import clockwork_function_options
 from .heroic_windows import legacy_check_window_decision, legacy_reroll_surface
 from .chain_familiar import familiar_attack_row
 from .granted_actions import granted_action_rows
+from .triggered_attacks import granted_attack_rows, prepare_rampage_entry
 from .primitives import (
     OPPORTUNITY_ATTACK_DECISION,
     SAVE_ACTION_MAX_TARGETS,
@@ -497,6 +498,7 @@ class CombatAvailabilityMixin:
         cleave_row = self._cleave_row(instance, actor, combat, version)
         if cleave_row:
             actions.append(cleave_row)
+        actions.extend(granted_attack_rows(self, instance, combat, actor, version))
         has_action = (
             action_pool_available(economy, "action", "attack")
             or int(economy.get("attacks_remaining", 0) or 0) > 0
@@ -561,14 +563,14 @@ class CombatAvailabilityMixin:
                 action_id = str(declaration.get("id") or "")
                 if not action_id or kind not in {
                     "multiattack", "save_action", "form_change", "grant_move",
-                    "convert_action", "swallow", "teleport",
+                    "convert_action", "swallow", "teleport", "rampage",
                 }:
                     continue
                 if actor.get("can_attack") is False and kind == "multiattack":
                     continue
                 if not action_available_in_form(declaration, actor.get("form")):
                     continue
-                if kind in {"save_action", "convert_action", "teleport"} and not self._action_usage(actor, action_id)["available"]:
+                if kind in {"save_action", "convert_action", "teleport", "rampage"} and not self._action_usage(actor, action_id)["available"]:
                     continue
                 # S0-MM9A：成本是声明的一部分，按动作/附赠动作各自门禁；主动作已花后
                 # 附赠动作仍必须可见，附赠动作耗尽后则隐藏。
@@ -615,6 +617,11 @@ class CombatAvailabilityMixin:
                     **({"cost": action_cost} if action_cost != "action" else {}),
                 }
                 if kind == "swallow": fill_swallow_entry(combat, actor, declaration, entry)
+                if kind == "rampage":
+                    if not prepare_rampage_entry(
+                        entry, declaration, combat, actor, self.catalog.conditions,
+                    ):
+                        continue
                 if kind == "grant_move":
                     # 位移动作不是"换个目标"：界面要知道走多远、扣多少、引不引发借机攻击。
                     granted = move_grant_distance(

@@ -460,6 +460,9 @@ DECLARED_INTENT_TYPES: frozenset[str] = frozenset({
     # S0-MM22: a stat block teleport action (blink dog / marilith / balor /
     # nalfeshnee) spends a pool and lands by the shared teleport plan.
     "teleport",
+    # S0-MM23: Rampage, the bonus action armed by damaging a Bloodied creature
+    # (half-Speed movement + one named free attack).
+    "rampage",
     "disengage",
     "dodge",
     # The GM declines a requested encounter. Registered together with the

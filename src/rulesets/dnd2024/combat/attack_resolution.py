@@ -52,6 +52,7 @@ from .spellcasting_intent import (
     spellcasting_slot_level,
 )
 from .weapon_masteries import nick_active
+from .triggered_attacks import wants_granted_attack
 
 
 def _apply_damage_events(
@@ -1236,6 +1237,7 @@ class CombatAttackResolutionMixin:
             and light_extra_attack_source(intent) == "light"
             and nick_active(self.features, self._feature_character(actor), weapon)
         )
+        granted_free = wants_granted_attack(intent)
         events: list[dict[str, Any]] = [
             # 提前终止先于消耗支付落账：预约的是"发起攻击检定"这一事实，
             # 命中与否、动作是否还能支付都不影响它（借机攻击同样触发）。
@@ -1251,7 +1253,7 @@ class CombatAttackResolutionMixin:
                 nick_extra=nick_here,
                 verb="attack" if from_attack_action else "",
                 attack_action=not multiattack,
-                free=bool(nick_here or intent.get("cleave_from")),
+                free=bool(nick_here or intent.get("cleave_from") or granted_free),
                 cleave_extra=bool(intent.get("cleave_from")),
                 weapon=weapon,
                 # Multiattack 的第一次攻击为"这一次动作"开一张总额度，后续
@@ -1259,6 +1261,13 @@ class CombatAttackResolutionMixin:
                 attacks_per_action=attacks_in_action,
             )] if spend_attack_action else []),
         ]
+        if granted_free and spend_attack_action:
+            events.append({
+                "type": "dnd2024.attack.grant_used",
+                "actor_id": actor_id,
+                "attack_id": str(weapon.get("id") or ""),
+                "target_id": target_id,
+            })
         if attack_usage_event is not None:
             events.append(attack_usage_event)
         events.extend(self._attack_declaration_events(

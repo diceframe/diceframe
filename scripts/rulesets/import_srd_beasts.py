@@ -152,6 +152,11 @@ _RIDER_SIZE_GATE_RE = re.compile(
     r"(?:it |the target )?has the (?P<condition>" + _CONDITION_ALT + r") condition"
     r"(?: \(escape DC (?P<escape>\d+)\))?",
 )
+#: S0-MM23：命中后可再做一次的尾随免费攻击（Allosaurus Claws -> Bite）。
+_FREE_ATTACK_RE = re.compile(
+    r"\band (?:the [a-z' -]+? )?can make (?:one|1) "
+    r"(?P<attack>[A-Z][A-Za-z' -]*?) attack against it\b",
+)
 _RIDER_ON_HIT_RE = re.compile(
     # 主语可有可无："..., and the target has the Prone condition."（多数）
     # 与 "...elemental and has the Prone condition."（Air Elemental 的 Whirlwind）
@@ -840,6 +845,13 @@ def parse_riders(desc: str) -> list[dict]:
             }
             _default_stand_up_duration(rider)
             riders.append(rider)
+        free_attack = _FREE_ATTACK_RE.search(desc)
+        if free_attack is not None:
+            riders.append({
+                "kind": "free_attack",
+                "attack": free_attack.group("attack").strip(),
+                "max_target_size": gated.group("size").lower(),
+            })
         return _with_grapple_links(riders, desc)
     saved = _RIDER_SAVE_RE.search(desc)
     if saved is not None:
@@ -1041,6 +1053,27 @@ def _attack_usage_limits(action: dict) -> dict | None:
     return None
 
 
+def _resolve_free_attack_riders(attacks: list[dict]) -> None:
+    """Resolve a ``free_attack`` rider's printed attack name to a profile id."""
+
+    for attack in attacks:
+        riders = attack.get("riders")
+        if not isinstance(riders, list):
+            continue
+        resolved: list[dict] = []
+        for rider in riders:
+            if not isinstance(rider, dict) or str(rider.get("kind") or "") != "free_attack":
+                resolved.append(rider)
+                continue
+            attack_id = _resolve_attack_id(attacks, str(rider.get("attack") or ""))
+            if attack_id is None:
+                continue
+            rider = {key: value for key, value in rider.items() if key != "attack"}
+            rider["attack_id"] = attack_id
+            resolved.append(rider)
+        attack["riders"] = resolved
+
+
 def map_attacks(actions: list[dict]) -> list[dict]:
     """Only the plain single-target weapon attacks survive.
 
@@ -1110,6 +1143,7 @@ def map_attacks(actions: list[dict]) -> list[dict]:
             fallback = parse_prose_attack(action, 0)
             if fallback is not None:
                 attacks.append(fallback)
+    _resolve_free_attack_riders(attacks)
     return attacks
 
 
@@ -2373,6 +2407,7 @@ def map_actions(
     convert_actions: list[dict] = []
     swallow_actions: list[dict] = []
     teleport_actions: list[dict] = []
+    rampage_actions: list[dict] = []
     primary_spellcasting = next(
         (
             parsed
@@ -2415,6 +2450,12 @@ def map_actions(
             teleport_action["id"] = f"teleport-{len(teleport_actions)}"
             teleport_actions.append(teleport_action)
             by_index[index] = teleport_action
+            continue
+        rampage_action = parse_rampage_action(action, attacks)
+        if rampage_action is not None:
+            rampage_action["id"] = f"rampage-{len(rampage_actions)}"
+            rampage_actions.append(rampage_action)
+            by_index[index] = rampage_action
             continue
         if action_type == "BONUS_ACTION":
             # 形态优先：Shape-Shift 的正文里没有豁免，不会被误判成存档动作，
@@ -3536,6 +3577,13 @@ def _claimed_rider_gap(name: str, desc: str, riders: list[dict], *, exclude: int
     precondition = _SAVE_TARGET_CONDITION_RE.search(body)
     if precondition is not None:
         body = body[:precondition.start()] + body[precondition.end():]
+    if _FREE_ATTACK_RE.search(body) and not any(
+        isinstance(rider, dict)
+        and str(rider.get("kind") or "") == "free_attack"
+        and rider.get("attack_id")
+        for rider in riders
+    ):
+        return f"{name} (rider)"
     if _ATTACH_START_RE.search(body) or re.search(
         r"\battaches to (?:the target|it)\b", body, re.IGNORECASE,
     ):
@@ -3594,6 +3642,9 @@ def _has_engine_fallbacks(riders: list[dict]) -> bool:
 
     for rider in riders:
         if "save" in rider or rider.get("kind") in {"push", "grapple", "attach"} or "push" in rider:
+            return True
+        kind = str(rider.get("kind") or "")
+        if kind == "free_attack" and rider.get("attack_id"):
             return True
         # S0-MM14：v2 效果项结果行（龙息的两阶段链/条件效果）。有轮数或
         # 按回合计数的时长、或有"受伤结束"都说明结束条件已落地。
@@ -3937,6 +3988,35 @@ def parse_teleport_action(action: dict) -> dict | None:
     return row
 
 
+_RAMPAGE_TEXT_RE = re.compile(
+    r"^Immediately after dealing damage to a creature that (?:was|is) already Bloodied, "
+    r"(?:the [A-Za-z' -]+? )?(?:can move|moves) up to half its Speed, and "
+    r"it (?:makes|can make) (?:one|1) (?P<attack>[A-Z][A-Za-z' -]*?) attack\.$"
+)
+
+
+def parse_rampage_action(action: dict, attacks: list[dict]) -> dict | None:
+    """S0-MM23: ``Immediately after dealing damage … Bloodied …`` + half move + attack."""
+
+    if str(action.get("action_type") or "ACTION").upper() != "BONUS_ACTION":
+        return None
+    text = " ".join(str(action.get("desc") or "").split())
+    match = _RAMPAGE_TEXT_RE.fullmatch(text)
+    if match is None:
+        return None
+    attack_id = _resolve_attack_id(attacks, match.group("attack"))
+    if attack_id is None:
+        return None
+    return {
+        "id": "rampage-0",
+        "name": str(action.get("name") or "Rampage"),
+        "kind": "rampage",
+        "cost": "bonus_action",
+        "attack_id": attack_id,
+        "description": text,
+    }
+
+
 def parse_move_grant(action: dict) -> dict | None:
     """``moves up to its Speed without provoking …`` 作为一个 ``grant_move``。
 
@@ -4134,6 +4214,8 @@ def unmapped(record: dict) -> list[str]:
                 if parse_convert_action(action) is not None:
                     continue
                 if parse_teleport_action(action) is not None:
+                    continue
+                if parse_rampage_action(action, attacks) is not None:
                     continue
                 if not bonus_action_maps_to_save(action):
                     dropped.append(f"{name} (Bonus Action: {_bonus_action_shape(desc)})")

@@ -412,7 +412,19 @@ def test_s0mm7_only_admits_cr5_creatures_that_need_nothing_new(catalog) -> None:
     )
     assert allosaurus_claws["riders"] == [
         {"kind": "prone", "max_target_size": "large", "duration": "until_stand"},
+        {"kind": "free_attack", "max_target_size": "large", "attack_id": "bite-0"},
     ]
+    # S0-MM23：Giant Hyena / Gnoll Warrior 的 Rampage（伤害到已 Bloodied 目标
+    # 后的附赠动作：半速移动 + 一次指定攻击）落成 rampage 动作后清掉缺口。
+    for monster_id, attack_id in (("giant-hyena", "bite-0"), ("gnoll-warrior", "rend-0")):
+        assert monster_id not in catalog.incomplete()
+        rampage = next(
+            action for action in by_id[monster_id]["actions"]
+            if action["id"] == "rampage-0"
+        )
+        assert rampage["kind"] == "rampage"
+        assert rampage["cost"] == "bonus_action"
+        assert rampage["attack_id"] == attack_id
     minotaur_gore = next(
         attack for attack in by_id["minotaur-of-baphomet"]["attacks"]
         if attack["id"] == "gore-0"

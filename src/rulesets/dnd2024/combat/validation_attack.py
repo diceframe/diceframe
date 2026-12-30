@@ -35,6 +35,7 @@ from .primitives import (
 )
 from .attack_budget import spend_attack_budget, starts_new_attack_budget
 from .attachments import attack_blocked_by_attachment
+from .triggered_attacks import validate_granted_attack
 from .swallows import swallow_blocked_attack, swallow_total_cover_row
 from .check_modes import effective_speed, marked_target_id
 from .obscurement import zone_speed_halved
@@ -648,6 +649,7 @@ class CombatValidationAttackMixin:
         self._validate_two_handed(actor, intent, weapon, hands=swap_hands)
         self._validate_light_extra_attack(combat, actor, intent, weapon)
         self._validate_cleave(combat, actor, intent, weapon)
+        validate_granted_attack(combat, actor, intent, weapon)
         self._validate_loading(combat, actor, intent, weapon)
         self._validate_lucky_spend(instance, intent, actor)
         self._validate_sacred_weapon(intent, actor, weapon, combat)

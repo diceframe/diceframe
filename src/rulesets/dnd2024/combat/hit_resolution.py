@@ -40,6 +40,7 @@ from .action_adapter import (
     spell_formula_node,
 )
 from .attachments import apply_statblock_riders
+from .triggered_attacks import damage_bloodied_trigger_events
 from .reaction_spells import attack_is_ranged
 from .primitives import (
     SAVAGE_ATTACKER_DECISION,
@@ -1121,6 +1122,8 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
             events=events,
         )
         events.extend(save_events)
+        events.extend(damage_bloodied_trigger_events(
+            self, instance, combat, attacker_id, target, damage_event, events))
         if damage_event.get(SPECIES_REACTION_HANDLED_KEY):
             for event in events:
                 if (
