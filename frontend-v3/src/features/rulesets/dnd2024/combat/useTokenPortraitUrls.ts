@@ -1,5 +1,6 @@
 import { onBeforeUnmount, ref, watch } from 'vue'
-import { apiBlob } from '@/api/client'
+import { apiBlob, getCurrentGameKey } from '@/api/client'
+import { gamePortraitAssetPath } from '@/api/sceneImages'
 import type { CharacterPortrait } from '@/api/types'
 import { builtinPortraits, resolveBuiltinPortrait } from '@/utils/portraits'
 import type { BattleToken } from './battleView'
@@ -19,7 +20,8 @@ function builtinPortraitUrl(portrait?: CharacterPortrait | null): string {
  * plugin assets are fetched as blobs and revoked once a newer token set no
  * longer references them.
  */
-export function useTokenPortraitUrls(tokens: () => BattleToken[]) {
+export function useTokenPortraitUrls(tokens: () => BattleToken[], gameKey?: () => string) {
+  const resolveGameKey = gameKey ?? (() => getCurrentGameKey())
   const portraitUrls = ref<Record<string, string>>({})
   const ownedBlobUrls = new Set<string>()
   let portraitLoadSeq = 0
@@ -59,16 +61,9 @@ export function useTokenPortraitUrls(tokens: () => BattleToken[]) {
         if (url) next[token.id] = url
         continue
       }
-      let request: Promise<string> | null = null
-      if (portrait.kind === 'upload' && portrait.asset_id) {
-        request = blobUrl(`/avatars/${encodeURIComponent(portrait.asset_id)}`)
-      } else if (portrait.kind === 'generated' && portrait.asset_id) {
-        request = blobUrl(`/generated-images/${encodeURIComponent(portrait.asset_id)}`)
-      } else if (portrait.kind === 'plugin' && portrait.plugin_id && portrait.path) {
-        const clean = portrait.path.split('/').filter(Boolean).map(encodeURIComponent).join('/')
-        request = blobUrl(`/plugins/assets/${encodeURIComponent(portrait.plugin_id)}/${clean}`)
-      }
-      if (!request) continue
+      const path = gamePortraitAssetPath(resolveGameKey(), portrait)
+      if (!path) continue
+      const request = blobUrl(path)
       asyncLoads.push(request.then((url) => {
         if (seq !== portraitLoadSeq) {
           if (url.startsWith('blob:')) URL.revokeObjectURL(url)
@@ -88,7 +83,7 @@ export function useTokenPortraitUrls(tokens: () => BattleToken[]) {
   }
 
   watch(
-    () => tokens().map(tok => `${tok.id}:${tok.portrait?.kind || ''}:${tok.portrait?.id || tok.portrait?.asset_id || tok.portrait?.path || ''}`).join('|'),
+    () => `${resolveGameKey()}|${tokens().map(tok => `${tok.id}:${tok.portrait?.kind || ''}:${tok.portrait?.id || tok.portrait?.asset_id || tok.portrait?.path || ''}`).join('|')}`,
     () => { void resolvePortraitUrls(tokens()) },
     { immediate: true },
   )

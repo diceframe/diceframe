@@ -71,6 +71,49 @@ from tools.df_import.plan_schema import (
 )
 
 
+def _packaged_portrait_ids(raw: dict[str, Any]) -> set[str]:
+    """Return valid packaged ``portrait`` asset ids declared in ``media.assets``."""
+
+    media = raw.get("media")
+    assets = media.get("assets") if isinstance(media, dict) else None
+    ids: set[str] = set()
+    for asset in assets or []:
+        if not isinstance(asset, dict):
+            continue
+        if asset.get("handling") != "packaged" or asset.get("role") != "portrait":
+            continue
+        asset_id = str(asset.get("asset_id") or "")
+        if PACKAGED_ASSET_ID_RE.fullmatch(asset_id):
+            ids.add(asset_id)
+    return ids
+
+
+def _check_portrait_ref(
+    entry: dict[str, Any],
+    path: str,
+    packaged_portrait_ids: set[str],
+    issues: list[dict[str, str]],
+) -> None:
+    if "portrait" not in entry:
+        return
+    value = entry.get("portrait")
+    if not isinstance(value, str) or not PACKAGED_ASSET_ID_RE.fullmatch(value):
+        issues.append(issue(
+            "plan_field_invalid", "blocker", f"{path}.portrait",
+            "book entry portrait must be a packaged portrait asset_id",
+            expected="^[a-z0-9][a-z0-9_-]{0,63}$", actual=repr(value),
+            fix="use a packaged portrait asset_id from media.assets",
+        ))
+        return
+    if value not in packaged_portrait_ids:
+        issues.append(issue(
+            "plan_reference_unresolved", "blocker", f"{path}.portrait",
+            "book entry portrait does not resolve to a packaged portrait media asset",
+            actual=value,
+            fix="set media.assets entry handling='packaged' and role='portrait' with this asset_id",
+        ))
+
+
 def check_plan(raw: Any) -> list[dict[str, str]]:
     """Return every structural / internal-consistency issue found in ``raw``."""
 
@@ -82,6 +125,7 @@ def check_plan(raw: Any) -> list[dict[str, str]]:
         ))
         return issues
     _check_keys(raw, _TOP_KEYS, "$", issues)
+    packaged_portrait_ids = _packaged_portrait_ids(raw)
 
     version = raw.get("plan_version")
     if isinstance(version, bool) or not isinstance(version, int) or version != PLAN_VERSION:
@@ -277,6 +321,7 @@ def check_plan(raw: Any) -> list[dict[str, str]]:
                         "plan_field_invalid", "blocker", f"{path}.keywords",
                         "keywords must be an array of strings",
                     ))
+                _check_portrait_ref(entry, path, packaged_portrait_ids, issues)
 
     adventure = _obj(raw.get("adventure"), "adventure", issues, required=True)
     node_ids: set[str] = set()

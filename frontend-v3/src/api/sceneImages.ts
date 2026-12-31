@@ -1,6 +1,6 @@
 import { api, apiBlob } from '@/api/client'
 import { fileToRawBase64 } from '@/lib/browser'
-import type { SceneImageRef } from '@/api/types'
+import type { CharacterPortrait, SceneImageRef } from '@/api/types'
 
 export const MAX_SCENE_IMAGE_BYTES = 8 * 1024 * 1024
 export const SCENE_IMAGE_ACCEPT = 'image/jpeg,image/png,image/webp'
@@ -117,6 +117,34 @@ export async function resolveSceneImageUrl(reference: SceneImageRef | null | und
   }
 }
 
+/**
+ * Portrait image fetch path. With a gameKey, local upload/generated art is read
+ * through the game-scoped routes that share seats (and P2P guests) can access;
+ * global `/avatars` / `/generated-images` routes reject share seats with 401.
+ * Plugin refs stay for pre-materialization previews only (owner previews).
+ */
+export function gamePortraitAssetPath(
+  gameKey: string,
+  portrait: CharacterPortrait | null | undefined,
+): string {
+  if (!portrait || !portrait.kind) return ''
+  const game = gameKey.trim() ? `/games/${encodeURIComponent(gameKey.trim())}` : ''
+  if (portrait.kind === 'upload' && portrait.asset_id) {
+    return game
+      ? `${game}/avatars/${encodeURIComponent(portrait.asset_id)}`
+      : `/avatars/${encodeURIComponent(portrait.asset_id)}`
+  }
+  if (portrait.kind === 'generated' && portrait.asset_id) {
+    return game
+      ? `${game}/generated-images/${encodeURIComponent(portrait.asset_id)}`
+      : `/generated-images/${encodeURIComponent(portrait.asset_id)}`
+  }
+  if (portrait.kind === 'plugin' && portrait.plugin_id && portrait.path) {
+    return `/plugins/assets/${encodeURIComponent(portrait.plugin_id)}/${encodeAssetPath(portrait.path)}`
+  }
+  return ''
+}
+
 export async function resolveGameSceneImageUrl(
   gameKey: string,
   fallbackRuleId = '',
@@ -135,7 +163,10 @@ export async function resolveGameSceneImageUrl(
     const pendingKey = `${gameKey}\u0000${signature}`
     const pending = gameScenePending.get(pendingKey)
     if (pending) return pending
-    const request = resolveSceneImageUrl(overviewReference, fallbackRuleId)
+    // A persisted game scene image is always served by its game-scoped route so
+    // share seats never hit global /scene-images or /generated-images (401).
+    const request = apiBlob(`/games/${encodeURIComponent(gameKey)}/scene-image`)
+      .then(async (res) => URL.createObjectURL(await res.blob()))
       .then((url) => {
         const prev = gameSceneCache.get(gameKey)
         if (prev && prev.url !== url) revokeSceneImageUrl(prev.url)

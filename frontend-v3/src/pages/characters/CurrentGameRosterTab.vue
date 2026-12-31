@@ -18,6 +18,7 @@ import DfInput from '@/components/ui/DfInput.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfTextarea from '@/components/ui/DfTextarea.vue'
 import PortraitPickerModal from './PortraitPickerModal.vue'
+import PortraitImage from '@/components/PortraitImage.vue'
 import RoleplayProfileEditor, { type RoleplayProfile } from '@/components/common/RoleplayProfileEditor.vue'
 import PersonaProfileEditor from '@/pages/characters/PersonaProfileEditor.vue'
 import { personaProfileOf, personaProfilePayload, type PersonaProfileFields } from '@/pages/characters/personaProfile'
@@ -325,7 +326,7 @@ async function saveNpcVoice() {
       <article v-for="p in players" :key="p.user_id" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-4 flex flex-col justify-between gap-3">
         <div class="flex items-start gap-3">
           <div class="h-11 w-11 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] overflow-hidden grid place-items-center shrink-0">
-            <img v-if="p.character_sheet?.portrait?.url" :src="p.character_sheet.portrait.url" :alt="p.character_name" class="h-full w-full object-cover" />
+            <PortraitImage v-if="p.character_sheet?.portrait?.kind" :portrait="p.character_sheet.portrait" :game-key="props.gameKey" :name="p.character_name" :size="44" />
             <User v-else class="h-5 w-5 text-[var(--text-muted)]" />
           </div>
           <div class="min-w-0 flex-1 space-y-1">
@@ -364,7 +365,7 @@ async function saveNpcVoice() {
         <article v-for="(npc, i) in npcs" :key="npcIdOf(npc) || i" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-3.5 flex flex-col justify-between gap-2.5">
           <div class="flex items-start gap-2.5">
             <div class="h-10 w-10 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] overflow-hidden grid place-items-center shrink-0">
-              <img v-if="(npc.portrait as CharacterPortrait | undefined)?.url" :src="(npc.portrait as CharacterPortrait).url" :alt="npcNameOf(npc)" class="h-full w-full object-cover" />
+              <PortraitImage v-if="(npc.portrait as CharacterPortrait | undefined)?.kind" :portrait="(npc.portrait as CharacterPortrait)" :game-key="props.gameKey" :name="npcNameOf(npc)" :size="40" />
               <User v-else class="h-4 w-4 text-[var(--text-muted)]" />
             </div>
             <div class="min-w-0 flex-1 space-y-0.5">
@@ -389,7 +390,7 @@ async function saveNpcVoice() {
       <div v-if="editingPlayer" class="space-y-3 text-xs">
         <div class="flex items-center gap-3">
           <div class="h-12 w-12 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] overflow-hidden grid place-items-center shrink-0">
-            <img v-if="editingPlayer.portrait?.url" :src="editingPlayer.portrait.url" :alt="editingPlayer.character_name" class="h-full w-full object-cover" />
+            <PortraitImage v-if="editingPlayer.portrait?.kind" :portrait="editingPlayer.portrait" :game-key="props.gameKey" :name="editingPlayer.character_name" :size="48" />
             <User v-else class="h-5 w-5 text-[var(--text-muted)]" />
           </div>
           <DfButton size="xs" variant="outline" @click="playerPortraitPicking = true">

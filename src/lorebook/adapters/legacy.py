@@ -25,6 +25,21 @@ def from_legacy_entries(payload: dict[str, Any] | list[dict[str, Any]]) -> Loreb
     entries = []
     for row in rows:
         row = row if isinstance(row, dict) else {}
+        dice_extensions = {
+            k: row[k]
+            for k in ("type", "tier", "unreliable", "connected_to", "visible_to", "triggers_recursive", "visibility")
+            if k in row
+        }
+        # Canonical lorebook rows persist ``extensions`` rather than a top-level
+        # ``portrait`` column; keep a declared portrait dict there so module
+        # book imports do not silently drop entry art.
+        portrait = row.get("portrait")
+        if not isinstance(portrait, dict):
+            raw_ext = row.get("extensions") if isinstance(row.get("extensions"), dict) else {}
+            raw_dice = raw_ext.get("diceframe") if isinstance(raw_ext.get("diceframe"), dict) else {}
+            portrait = raw_dice.get("portrait")
+        if isinstance(portrait, dict):
+            dice_extensions["portrait"] = dict(portrait)
         entries.append(LoreEntryDraft(
             name=str(row.get("name", "") or ""), content=str(row.get("content", "") or ""),
             keys=_strings(row.get("keywords", row.get("keys", []))),
@@ -42,7 +57,7 @@ def from_legacy_entries(payload: dict[str, Any] | list[dict[str, Any]]) -> Loreb
             visible_to=_visible_to(row),
             connected_to=_strings(row.get("connected_to", [])),
             triggers_recursive=_strings(row.get("triggers_recursive", [])),
-            extensions={"diceframe": {k: row[k] for k in ("type", "tier", "unreliable", "connected_to", "visible_to", "triggers_recursive", "visibility") if k in row}},
+            extensions={"diceframe": dice_extensions},
             external_id=str(row.get("id", "") or ""),
         ))
     return LorebookDraft(name=str((payload or {}).get("name", "Legacy Lorebook") if isinstance(payload, dict) else "Legacy Lorebook"), entries=entries, source={"kind": "diceframe_legacy"})

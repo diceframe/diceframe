@@ -50,6 +50,11 @@ from src.engine import module_hooks
 from src.engine.modules import economy_state, progression_state, room_access, ruleset_runtime, skill_growth
 from src.engine.player_control import claim_seat, is_human_controlled
 from src.content_modules.projection import ContentProjectionService, entries_for_world
+from src.plugin_host.portrait_refs import (
+    lorebook_entry_portrait,
+    stored_npc_portrait,
+    validated_plugin_portrait,
+)
 from src.commands.economy_effects import pending_decision_notice
 from src.commands.state_items import grant_classified_item
 from src.rulesets.contracts import GameDetailProjectionRuntime, PlayerJoinRuntime
@@ -228,6 +233,9 @@ class CharacterAssetDependencies:
     # GAL P8：立绘资产边界校验（与 avatar_file 同语义）。缺省 None 时立绘
     # 引用一律拒绝（fail closed），不猜文件是否存在。
     standing_portrait_file: Callable[[str], Path | None] | None = None
+    # Materializes a declared plugin image reference into a local ``upload``
+    # avatar. Default None keeps plugin references fail-closed at write edges.
+    materialize_plugin_portrait: Callable[[str, str], dict[str, Any] | None] | None = None
 
 
 @dataclass(frozen=True)
@@ -709,7 +717,7 @@ def list_characters(
                     "status": lore_status,
                     "relation": entry.get("relation", ""),
                     "content": entry.get("content", ""),
-                    "portrait": entry.get("portrait"),
+                    "portrait": lorebook_entry_portrait(entry),
                 }
     npcs = list(npcs_by_name.values())
     rule_attrs_total = _get_rule_attrs_total(dependencies, inst)
@@ -1176,6 +1184,13 @@ def validate_character_portrait(
         if not asset_id or dependencies.generated_image_file(asset_id) is None:
             raise ValueError(t("webui.services.characters.generated_avatar_missing"))
         return {"kind": "generated", "asset_id": asset_id}
+    if kind == "plugin":
+        materialized = validated_plugin_portrait(
+            dependencies.materialize_plugin_portrait, portrait,
+        )
+        if materialized is None:
+            raise ValueError(t("webui.services.characters.avatar_type_invalid"))
+        return materialized
     raise ValueError(t("webui.services.characters.avatar_type_invalid"))
 
 
@@ -1301,7 +1316,7 @@ def _resolve_npc_for_update(
             )
         else:
             entry = dependencies.assets.lorebook.get_entry(npc_key)
-        if entry and ("world_id" not in entry or entry.get("world_id") == inst.world_id) and entry.get("type") == "npc":
+        if entry and (not entry.get("world_id") or entry.get("world_id") == inst.world_id) and entry.get("type") == "npc":
             world_data = dependencies.assets.load_world_template(
                 inst.world_id,
                 str(getattr(inst, "language", "") or ""),
@@ -1313,6 +1328,13 @@ def _resolve_npc_for_update(
                 "character_name": name,
                 "tier": entry.get("tier", ""),
             }
+            portrait = stored_npc_portrait(
+                lorebook_entry_portrait(entry),
+                materializer=dependencies.assets.materialize_plugin_portrait,
+                validate=lambda value: validate_character_portrait(dependencies.assets, value),
+            )
+            if portrait is not None:
+                npc["portrait"] = portrait
             inst.npcs[npc_key] = npc
     if npc is None:
         return None

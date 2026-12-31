@@ -1754,7 +1754,8 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
     ) -> dict[str, Any]:
         return await map_scene_conversion.convert_map_background_to_scene(
             self._tactical_scene_ops_dependencies, self.resolve_map_background_file,
-            game_key, viewer, intent=intent, broadcast=self._write_broadcast(broadcast))
+            game_key, viewer, intent=intent, broadcast=self._write_broadcast(broadcast),
+            resolve_background_asset=self.resolve_map_background_asset_ref)
 
     def foundry_import_preview(
         self, game_key: str, viewer: Viewer, scene: Any, *, source_version: Any,
@@ -3098,6 +3099,11 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
 
     def resolve_map_background_file(self, selection: Any) -> Path | None:
         return self._map_backgrounds.resolve_file(selection)
+
+    def resolve_map_background_asset_ref(
+        self, selection: Any,
+    ) -> tuple[dict[str, str], Path | None] | None:
+        return self._map_backgrounds.resolve_scene_asset_ref(selection)
 
     # ---- 剧情日志 ----
 

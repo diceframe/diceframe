@@ -232,6 +232,7 @@ async def api_tactical_scene_quick_battle(request: web.Request) -> web.Response:
         viewer,
         name=str(body.get("name") or ""),
         resolve_background_file=getattr(api, "resolve_map_background_file", None),
+        resolve_background_asset=getattr(api, "resolve_map_background_asset_ref", None),
         broadcast=pool.broadcast if pool is not None else None,
     )
     return web.json_response(result, status=_status(result))

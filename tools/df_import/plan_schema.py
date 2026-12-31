@@ -99,7 +99,10 @@ _TEMPLATE_KEYS = ("world_name", "language", "description", "world_setting", "sta
 _BOOK_KEYS = ("id", "name", "entries")
 
 
-_BOOK_ENTRY_KEYS = ("id", "name", "type", "tier", "keywords", "content", "visibility", "source_pages")
+_BOOK_ENTRY_KEYS = (
+    "id", "name", "type", "tier", "keywords", "content", "visibility",
+    "source_pages", "portrait",
+)
 
 
 _ADVENTURE_KEYS = (
