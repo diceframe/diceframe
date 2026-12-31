@@ -29,6 +29,13 @@ from src.adventures import (
     is_builtin_adventure_directory,
 )
 from src.adventures.progress import ending_node_id
+from src.adventures.reveals import (
+    handout_entity_id,
+    project_handout_reveals,
+    reveal_visible_to,
+    stored_reveals,
+    validate_handout_image_path,
+)
 from src.adventures.scene_context import project_scene_objectives
 from src.adventures.graph_v2 import (
     ADVENTURE_GRAPH_FORMAT_V2,
@@ -938,6 +945,7 @@ def game_adventure_projection(
     *,
     viewer_is_gm: bool,
     viewer_uid: str = "",
+    game_key: str = "",
 ) -> dict[str, Any]:
     """Return only the bound v2 graph that this viewer may inspect.
 
@@ -1079,6 +1087,12 @@ def game_adventure_projection(
         projection['progress']['selected_choices'] = {node_id: choice for node_id, choice in selected.items() if node_id in visible_choices and choice in visible_choices[node_id]} if isinstance(selected, dict) else {}
         requests = progress.get('choice_requests', [])
         projection['progress']['choice_requests'] = [dict(row) for row in requests[:256] if isinstance(row, dict) and set(row) == {'node_id', 'choice_id', 'actor_uid'} and row['node_id'] in active_nodes and row['choice_id'] in visible_choices.get(row['node_id'], set()) and (viewer_is_gm or row['actor_uid'] == viewer_uid)] if isinstance(requests, list) else []
+    public_key = game_key or (
+        "|".join(str(part) for part in instance.game_key)
+        if isinstance(getattr(instance, "game_key", None), tuple)
+        else str(getattr(instance, "game_key", "") or "")
+    )
+    handout_entities = (bundle.entities or {}).get("handout", {})
     return {
         "ok": True,
         "adventure": {
@@ -1086,6 +1100,63 @@ def game_adventure_projection(
             "available": True,
             "format": bundle.manifest.format,
             "projection": projection,
+            "reveals": project_handout_reveals(
+                stored_reveals(instance), handout_entities,
+                viewer_is_gm=viewer_is_gm, viewer_uid=viewer_uid,
+                game_key=public_key,
+            ),
             "scene_objectives": project_scene_objectives(graph, progress, viewer_is_gm=viewer_is_gm),
         },
     }
+
+
+def game_reveal_image(
+    dependencies: AdventureDependencies,
+    instance: Any,
+    *,
+    viewer_is_gm: bool,
+    viewer_uid: str,
+    viewer_is_member: bool,
+    ref: str,
+) -> Path | None:
+    """Resolve a revealed handout image for an authorized viewer only.
+
+    Every failure (non-member, unrevealed, wrong audience, missing image,
+    traversal path, changed package) returns ``None`` so the route answers a
+    uniform 404 without disclosing whether the handout exists.
+    """
+    if instance is None or not (viewer_is_member or viewer_is_gm):
+        return None
+    if not isinstance(ref, str) or not ref.startswith("handout:") or len(ref) > 140:
+        return None
+    record = stored_reveals(instance).get(ref)
+    if (
+        not isinstance(record, dict)
+        or record.get("kind") != "handout"
+        or record.get("ref") != ref
+    ):
+        return None
+    if not reveal_visible_to(record, is_gm=viewer_is_gm, uid=viewer_uid):
+        return None
+    binding = dict(getattr(instance, "adventure_binding", {}) or {})
+    if not binding.get("adventure_id"):
+        return None
+    try:
+        locale = str(getattr(instance, "language", "") or "")
+        resolution = _resolve_binding_resolution(dependencies, binding, locale)
+        expected = resolution.binding(str(getattr(instance, "world_id", "") or ""))
+        if not binding_matches(binding, expected):
+            return None
+        bundle = resolution.bundle
+        entities = (bundle.entities or {}).get("handout", {})
+        entity = entities.get(handout_entity_id(ref)) if isinstance(entities, dict) else None
+        if not isinstance(entity, dict) or entity.get("image") is None:
+            return None
+        relative = validate_handout_image_path(entity["image"])
+        root = Path(bundle.root).resolve()
+        target = (root / relative).resolve()
+        if not target.is_relative_to(root) or not target.is_file():
+            return None
+    except (ValueError, OSError):
+        return None
+    return target

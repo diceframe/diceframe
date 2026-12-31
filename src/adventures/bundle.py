@@ -31,6 +31,7 @@ _LOCALE_FIELDS = {
     "npc": frozenset({"name", "description", "summary"}),
     "map_location": frozenset({"name", "description"}),
     "encounter_catalog": frozenset({"name", "labels"}),
+    "handout": frozenset({"name", "description"}),
 }
 
 

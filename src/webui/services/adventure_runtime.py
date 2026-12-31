@@ -21,7 +21,7 @@ advance_adventure_world    §6.8      逻辑时间推进后（进程 due_at 结�
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
@@ -42,6 +42,11 @@ from src.adventures.progress import (
     new_progress,
     validate_choice_state,
 )
+from src.adventures.reveals import (
+    handout_entity_id,
+    record_reveal,
+    validate_handout_image_path,
+)
 from src.adventures.scene_templates import (
     build_materialized_scene_document,
     lookup_node_scene_template,
@@ -49,7 +54,9 @@ from src.adventures.scene_templates import (
     stable_portable_scene_id,
 )
 from src.compat.foundry.import_plan import sanitize_scene_document
-from src.engine.modules import adventure_runtime_state, economy_state, tactical_scene
+from src.engine.modules import (
+    adventure_runtime_state, economy_state, progression_state, tactical_scene,
+)
 
 logger = logging.getLogger("trpg")
 
@@ -355,13 +362,48 @@ def complete_adventure_node(
     before_scenes = tactical_scene.snapshot(instance)
     activated: list[str] = []
     try:
+        # reveal 目标先核验存在性与载荷合法性，失败在任何副作用之前终止。
+        fact_reveal_ops: list[dict[str, Any]] = []
+        bundle = getattr(resolution, "bundle", resolution)
+        handout_entities = (
+            (bundle.entities or {}).get("handout", {})
+            if bundle is not None and isinstance(getattr(bundle, "entities", None), Mapping)
+            else {}
+        )
+        if intents["reveal_intents"]:
+            from src.engine.world.read import world_facts
+
+            facts = world_facts(getattr(instance, "world_state", None))
+            for reveal in intents["reveal_intents"]:
+                if reveal["kind"] == "handout":
+                    entity = handout_entities.get(handout_entity_id(reveal["ref"]))
+                    if not isinstance(entity, Mapping):
+                        raise OutcomeError(
+                            f"handout reveal target is missing: {reveal['ref']}"
+                        )
+                    if entity.get("image") is not None:
+                        try:
+                            validate_handout_image_path(entity["image"])
+                        except ValueError as exc:
+                            raise OutcomeError(str(exc)) from exc
+                else:
+                    fact = facts.get(reveal["ref"])
+                    if not isinstance(fact, Mapping) or "value" not in fact:
+                        raise OutcomeError(
+                            f"fact reveal target does not exist: {reveal['ref']}"
+                        )
+                    fact_reveal_ops.append({
+                        "op": "set_fact", "key": reveal["ref"],
+                        "value": deepcopy(fact["value"]), "visibility": "public",
+                    })
         # ② 节点完成的后果先落世界（§6.4/§6.7）：gate 评估必须看到本次完成的
         #    效果——"开锁 → 门开了 → 进入下一间"是同一时刻的因果顺序。
         world_summary: dict[str, Any] | None = None
-        if intents["world_ops"]:
+        world_ops = [*intents["world_ops"], *fact_reveal_ops]
+        if world_ops:
             from src.engine.world_state import apply_world_ops
 
-            world_summary = apply_world_ops(instance, intents["world_ops"])
+            world_summary = apply_world_ops(instance, world_ops)
         # ③ 进度推进（含 gate 评估 → 开放合法后继）
         activated = complete_node(
             progress, graph, wanted, instance=instance, rules_evaluator=evaluator,
@@ -372,6 +414,24 @@ def complete_adventure_node(
         activated.extend(_apply_progress_events(
             progress, graph, intents["progress_events"],
         ))
+        if intents["reveal_intents"]:
+            reveals_map = progress.get("reveals")
+            if reveals_map is None:
+                reveals_map = {}
+                progress["reveals"] = reveals_map
+            if not isinstance(reveals_map, dict):
+                raise AdventureRuntimeError("adventure progress reveals slot is corrupt")
+            round_number = progression_state.peek_round_value(instance)
+            source_ref = (
+                f"adventure:{bundle.manifest.adventure_id}"
+                if bundle is not None and getattr(bundle, "manifest", None) is not None
+                else ""
+            )
+            for reveal in intents["reveal_intents"]:
+                record_reveal(
+                    reveals_map, reveal, round_number=round_number,
+                    node_id=wanted, source_ref=source_ref,
+                )
         # ⑤ 奖励 intent 走既有权威出口
         queued_rewards = (
             dependencies.queue_reward_intents(instance, intents["reward_intents"])

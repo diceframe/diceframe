@@ -64,6 +64,25 @@ async def api_game_adventure_projection(request: web.Request) -> web.Response:
     )
 
 
+async def api_game_adventure_reveal_image(request: web.Request) -> web.Response:
+    """Serve one revealed handout image only to a seat/GM with reveal access."""
+
+    api = _get_api(request)
+    game_key = request.match_info["game_key"]
+    instance = api.get_game_instance(game_key)
+    viewer = viewer_for(request, instance) if instance is not None else None
+    path = (
+        api.game_adventure_reveal_image(game_key, viewer, str(request.query.get("ref") or ""))
+        if viewer is not None else None
+    )
+    if path is None:
+        return web.json_response(
+            {"error": t("webui.errors.game_not_found"), "error_code": "game_not_found"},
+            status=404,
+        )
+    return web.FileResponse(path)
+
+
 async def api_gameplay_view(request: web.Request) -> web.Response:
     """Serve an explicitly registered gameplay owner projection."""
 
