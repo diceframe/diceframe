@@ -1,12 +1,17 @@
-# DiceFrame v5.1.1
+# DiceFrame v5.1.2
 
-DiceFrame 5.1.1 新增扫码传存档和整机换机。5.1 系列带来移动端全面整修、跨设备加密接力同步与 Android 客户端同步更新，同时新增外部 AI 接入（CLI / Skill / 无状态 MCP）、自定义社区内容商店、内容包 WASM 沙箱与局内视图、聊天核心卡片渲染升级、大量 D&D 2024 规则补全，以及进阶 CoC 7e 独立运行时与通用调查系统。旧存档、角色卡、配置与插件继续兼容；升级前请先备份 `data/` 目录。
+DiceFrame 5.1.2 修复 Windows 桌面端生成换机码与整机备份的 HTTP 500 问题，并改进局域网扫码传存档的连通性与双端状态反馈；同时延续 5.1 系列的扫码传存档/整机换机、移动端全面整修、跨设备加密接力同步与 Android 客户端同步更新，以及外部 AI 接入（CLI / Skill / 无状态 MCP）、自定义社区内容商店、内容包 WASM 沙箱与局内视图、聊天核心卡片渲染升级、大量 D&D 2024 规则补全和进阶 CoC 7e 独立运行时与通用调查系统。旧存档、角色卡、配置与插件继续兼容；升级前请先备份 `data/` 目录。
 
 ## 中文
 
+### 5.1.2 修复与改进
+
+- **修复 Windows 桌面端生成换机码 / 导出整机备份报 HTTP 500**：整机备份与恢复边界现已排除桌面启动器与 WebView2 运行目录（`data/_launcher/`）、本机宿主凭证（`access_token.txt` / `.android_local_owner_token`）及系统缩略图文件（`Thumbs.db` / `.DS_Store`）；对 `.db` 文件先校验 SQLite 文件头并对路径进行 URI 编码后再热备，底层 I/O 异常统一返回结构化错误提示（#1599）。
+- **改进局域网扫码传输连通性与双端反馈**：当主服务已监听局域网端口（如 Windows 桌面版 / Docker 默认 `0.0.0.0:18000`）时，扫码传输改为直接复用主端口进行一次性局域网加密领取（`DFQR2`，并向下兼容 `DFQR1`），避免随机临时端口被 Windows 防火墙拦截；补齐发送端与接收端的醒目成功/失败提示，并移除 Android 原生扫码时的空白预览框（#1599）。
+
 ### 5.1.1 新增扫码传存档与整机换机
 
-两台设备都升级到 5.1.1 并连接同一局域网后，打开「设置 → 跨端接力同步」。Android 请先进入本机模式。
+两台设备都升级到 5.1.2 并连接同一局域网后，打开「设置 → 跨端接力同步」。Android 请先进入本机模式。
 
 - **接着玩同一场战役**。在「存档接力」里选择战役，点「生成存档码」。另一台设备点「扫码接收存档」，核对战役、轮次和长期记忆后再导入。两边进度有分叉时，默认另存为副本，保留两份进度。
 - **换一台设备**。在「整机备份 / 换机」里，旧设备点「生成换机码」，新设备点「扫码接收整机备份」。核对清单并确认恢复后重启。默认不迁移 AI 配置和密钥，如需一并迁移，请设置备份口令。
@@ -50,17 +55,22 @@ DiceFrame 5.1.1 新增扫码传存档和整机换机。5.1 系列带来移动端
 - **回合结算、导入器、冒险与规则契约修复**：收敛活跃规则查找、单人掷骰推迟、GM 审稿重载、世界书识别、新手冒险与 CoC 7e / D&D 2024 规则运行权威视图对齐（#1588 / #1589 / #1590 / #1591）。
 
 ### 升级说明
-- 提供 Windows 安装包、Windows 便携版、源码包、托管 Docker 更新包，以及标注 `5.1.1` 与 `latest` 的 Docker 镜像。
+- 提供 Windows 安装包、Windows 便携版、源码包、托管 Docker 更新包，以及标注 `5.1.2` 与 `latest` 的 Docker 镜像。
 - **Android 正式版 APK** 将由 `diceframe/diceframe-android` 基于本标签同步构建发布，支持保留本地存档与配置的原地覆盖升级。
 - 升级前请先停止服务并备份 `data/` 目录；旧存档、角色卡、配置与插件均保持兼容。
 
 ## English
 
-DiceFrame 5.1.1 adds QR save transfers and device migration. The 5.1 series delivers a full mobile UX overhaul, encrypted cross-device handoff sync, and a synced Android client release, alongside external AI access (CLI / Skill / stateless MCP), opt-in community content stores, a WASM sandbox & in-game views content-pack ecosystem, upgraded bot bridge card/sheet renderers, extensive D&D 2024 rules expansions, and the independent CoC 7e runtime with a generic investigation system. Existing saves, characters, settings, and plugins remain compatible; please back up `data/` before upgrading.
+DiceFrame 5.1.2 fixes an HTTP 500 error when generating whole-device migration QR codes or exporting full backups on Windows desktop, and improves LAN QR transfer connectivity and feedback on both devices. It builds on the 5.1 series with QR save transfers and device migration, a full mobile UX overhaul, encrypted cross-device handoff sync, and a synced Android client release, alongside external AI access (CLI / Skill / stateless MCP), opt-in community content stores, a WASM sandbox & in-game views content-pack ecosystem, upgraded bot bridge card/sheet renderers, extensive D&D 2024 rules expansions, and the independent CoC 7e runtime with a generic investigation system. Existing saves, characters, settings, and plugins remain compatible; please back up `data/` before upgrading.
+
+### Fixed & Improved in 5.1.2
+
+- **Fixed Windows desktop HTTP 500 on migration QR / full backup export**: excluded the desktop launcher & WebView2 runtime directory (`data/_launcher/`), host-local tokens (`access_token.txt` / `.android_local_owner_token`), and OS metadata (`Thumbs.db` / `.DS_Store`) from full backup export and restore pruning; verified SQLite headers and URI-encoded paths before hot-copying `.db` files; wrapped I/O failures as structured errors (#1599).
+- **Improved LAN QR transfer reliability & dual-device feedback**: when the main server already listens on LAN (such as Windows desktop or Docker on `0.0.0.0:18000`), QR transfers now reuse that port via a LAN-only, one-shot encrypted claim endpoint (`DFQR2`, keeping `DFQR1` compatibility), avoiding Windows Firewall blocks on ephemeral ports; added clear alert/toast feedback on both sender and receiver and removed the blank video placeholder during native Android scanning (#1599).
 
 ### New in 5.1.1 — QR save transfers and device migration
 
-Update both devices to 5.1.1, connect them to the same local network and open Settings → Cross-Device Handoff. On Android, start in local mode.
+Update both devices to 5.1.2, connect them to the same local network and open Settings → Cross-Device Handoff. On Android, start in local mode.
 
 - **Continue a campaign.** Choose a campaign and select “Share save by QR”. On the other device, select “Scan to receive save” and review the campaign, round and memory count before importing. If progress has diverged, the app selects a separate copy by default so you can keep both versions.
 - **Move to a new device.** Open “Full Backup & Migrate”. Choose “Share backup by QR” on the old device and “Scan to receive backup” on the new one. Review the contents, confirm the restore and restart. AI settings and secrets are excluded by default. Set a backup passphrase to include them.
@@ -104,14 +114,14 @@ Update both devices to 5.1.1, connect them to the same local network and open Se
 - **Round, importer, adventure & ruleset contract fixes**: aligned active rule lookup, solo roll deferral, GM review reload, lorebook detection, starter adventure fixes, and CoC 7e / D&D 2024 LLM authority views (#1588 / #1589 / #1590 / #1591).
 
 ### Upgrade Notes
-- Published as Windows installer, Windows portable zip, source package, managed Docker update package, and Docker images tagged `5.1.1` and `latest`.
+- Published as Windows installer, Windows portable zip, source package, managed Docker update package, and Docker images tagged `5.1.2` and `latest`.
 - **Android stable APK** is synced and published from this tag via `diceframe/diceframe-android` with in-place upgrade support preserving local saves and settings.
 - Stop the server and back up your `data/` directory before upgrading; existing saves, characters, settings, and plugins remain compatible.
 
 ## Downloads
 
-- **Windows 安装包 / installer**（按当前用户安装，不需要管理员权限） · `DiceFrame-v5.1.1-windows-setup.exe`
-- **Windows 便携版 / portable**（解压后运行 `DiceFrame.exe`，也可覆盖旧目录升级） · `DiceFrame-v5.1.1-windows-portable.zip`
-- **托管 Docker 更新包 / managed Docker update**（在 Docker 部署中执行版本内更新） · `DiceFrame-v5.1.1-docker-update-linux-amd64.zip`
-- **源码包 / source package**（从源码运行或自行构建） · `DiceFrame-v5.1.1-windows.zip`
+- **Windows 安装包 / installer**（按当前用户安装，不需要管理员权限） · `DiceFrame-v5.1.2-windows-setup.exe`
+- **Windows 便携版 / portable**（解压后运行 `DiceFrame.exe`，也可覆盖旧目录升级） · `DiceFrame-v5.1.2-windows-portable.zip`
+- **托管 Docker 更新包 / managed Docker update**（在 Docker 部署中执行版本内更新） · `DiceFrame-v5.1.2-docker-update-linux-amd64.zip`
+- **源码包 / source package**（从源码运行或自行构建） · `DiceFrame-v5.1.2-windows.zip`
 - **校验和 / checksums** · `SHA256SUMS`
