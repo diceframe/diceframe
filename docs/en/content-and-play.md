@@ -83,6 +83,8 @@ After switching to module mode, choose a package before checking its required ru
 
 Open the **adventure workbench** from **Content → Content library** to create an original adventure, generate an AI draft, import a native package, import a script/external module, or organize existing text. Saved games pin the adventure's identity, version and digest. Updates, disable and uninstall are blocked when they would break those bindings; inspect the affected saves instead of deleting package files.
 
+Follow the [authoring and packaging tutorial](https://diceframe.com/en/docs/guide#make-your-first-adventure) to make and start your first local adventure. When you are ready to share, download the adventure as a `.dfadventure.zip` or bundle it with supporting resources in an installable `.dfplugin`.
+
 ## Import a content pack from a module PDF (AI assistant + import wizard)
 
 If you have a D&D 2024 module PDF with a text layer and want a ready-to-play content pack, open **Content → Content packs → Import from module PDF** (the same entry is available from the adventure page in the library):
