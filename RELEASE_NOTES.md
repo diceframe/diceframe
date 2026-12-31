@@ -1,15 +1,10 @@
 # DiceFrame v5.1.2
 
-DiceFrame 5.1.2 修复 Windows 桌面端生成换机码与整机备份的 HTTP 500 问题，并改进局域网扫码传存档的连通性与双端状态反馈；同时延续 5.1 系列的扫码传存档/整机换机、移动端全面整修、跨设备加密接力同步与 Android 客户端同步更新，以及外部 AI 接入（CLI / Skill / 无状态 MCP）、自定义社区内容商店、内容包 WASM 沙箱与局内视图、聊天核心卡片渲染升级、大量 D&D 2024 规则补全和进阶 CoC 7e 独立运行时与通用调查系统。旧存档、角色卡、配置与插件继续兼容；升级前请先备份 `data/` 目录。
+DiceFrame 5.1.2 新增扫码传存档和整机换机。5.1 系列带来移动端全面整修、跨设备加密接力同步与 Android 客户端同步更新，同时新增外部 AI 接入（CLI / Skill / 无状态 MCP）、自定义社区内容商店、内容包 WASM 沙箱与局内视图、聊天核心卡片渲染升级、大量 D&D 2024 规则补全，以及进阶 CoC 7e 独立运行时与通用调查系统。旧存档、角色卡、配置与插件继续兼容；升级前请先备份 `data/` 目录。
 
 ## 中文
 
-### 5.1.2 修复与改进
-
-- **修复 Windows 桌面端生成换机码 / 导出整机备份报 HTTP 500**：整机备份与恢复边界现已排除桌面启动器与 WebView2 运行目录（`data/_launcher/`）、本机宿主凭证（`access_token.txt` / `.android_local_owner_token`）及系统缩略图文件（`Thumbs.db` / `.DS_Store`）；对 `.db` 文件先校验 SQLite 文件头并对路径进行 URI 编码后再热备，底层 I/O 异常统一返回结构化错误提示（#1599）。
-- **改进局域网扫码传输连通性与双端反馈**：当主服务已监听局域网端口（如 Windows 桌面版 / Docker 默认 `0.0.0.0:18000`）时，扫码传输改为直接复用主端口进行一次性局域网加密领取（`DFQR2`，并向下兼容 `DFQR1`），避免随机临时端口被 Windows 防火墙拦截；补齐发送端与接收端的醒目成功/失败提示，并移除 Android 原生扫码时的空白预览框（#1599）。
-
-### 5.1.1 新增扫码传存档与整机换机
+### 5.1.2 新增扫码传存档与整机换机
 
 两台设备都升级到 5.1.2 并连接同一局域网后，打开「设置 → 跨端接力同步」。Android 请先进入本机模式。
 
@@ -61,14 +56,9 @@ DiceFrame 5.1.2 修复 Windows 桌面端生成换机码与整机备份的 HTTP 5
 
 ## English
 
-DiceFrame 5.1.2 fixes an HTTP 500 error when generating whole-device migration QR codes or exporting full backups on Windows desktop, and improves LAN QR transfer connectivity and feedback on both devices. It builds on the 5.1 series with QR save transfers and device migration, a full mobile UX overhaul, encrypted cross-device handoff sync, and a synced Android client release, alongside external AI access (CLI / Skill / stateless MCP), opt-in community content stores, a WASM sandbox & in-game views content-pack ecosystem, upgraded bot bridge card/sheet renderers, extensive D&D 2024 rules expansions, and the independent CoC 7e runtime with a generic investigation system. Existing saves, characters, settings, and plugins remain compatible; please back up `data/` before upgrading.
+DiceFrame 5.1.2 adds QR save transfers and device migration. The 5.1 series delivers a full mobile UX overhaul, encrypted cross-device handoff sync, and a synced Android client release, alongside external AI access (CLI / Skill / stateless MCP), opt-in community content stores, a WASM sandbox & in-game views content-pack ecosystem, upgraded bot bridge card/sheet renderers, extensive D&D 2024 rules expansions, and the independent CoC 7e runtime with a generic investigation system. Existing saves, characters, settings, and plugins remain compatible; please back up `data/` before upgrading.
 
-### Fixed & Improved in 5.1.2
-
-- **Fixed Windows desktop HTTP 500 on migration QR / full backup export**: excluded the desktop launcher & WebView2 runtime directory (`data/_launcher/`), host-local tokens (`access_token.txt` / `.android_local_owner_token`), and OS metadata (`Thumbs.db` / `.DS_Store`) from full backup export and restore pruning; verified SQLite headers and URI-encoded paths before hot-copying `.db` files; wrapped I/O failures as structured errors (#1599).
-- **Improved LAN QR transfer reliability & dual-device feedback**: when the main server already listens on LAN (such as Windows desktop or Docker on `0.0.0.0:18000`), QR transfers now reuse that port via a LAN-only, one-shot encrypted claim endpoint (`DFQR2`, keeping `DFQR1` compatibility), avoiding Windows Firewall blocks on ephemeral ports; added clear alert/toast feedback on both sender and receiver and removed the blank video placeholder during native Android scanning (#1599).
-
-### New in 5.1.1 — QR save transfers and device migration
+### New in 5.1.2 — QR save transfers and device migration
 
 Update both devices to 5.1.2, connect them to the same local network and open Settings → Cross-Device Handoff. On Android, start in local mode.
 
