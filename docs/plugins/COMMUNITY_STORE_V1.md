@@ -72,8 +72,10 @@ Each subscription has a local identifier. The host continues to allocate one ins
 
 Implementation and tests · 实现与测试
 
+To publish a catalog, use the [DiceFrame Bazaar template](https://github.com/diceframe/diceframe-bazaar). 发布目录可使用 [DiceFrame Bazaar 模板](https://github.com/diceframe/diceframe-bazaar)。
+
 - [Catalog and package policy](../../src/plugin_host/store_catalog.py)
-- [Store generator](../../scripts/build_content_store.py)
+- [Reference catalog generator used by the DiceFrame test suite](../../scripts/build_content_store.py)
 - [Thumbnail policy](../../src/plugin_host/store_covers.py)
 - [Service](../../src/webui/services/content_stores.py)
 - [Integration tests](../../tests/test_content_stores.py)
