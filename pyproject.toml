@@ -56,6 +56,8 @@ files = [
     "tools/df_import/plan_check_v2.py",
     "tools/df_import/plan_schema.py",
     "tools/df_import/plan_v2.py",
+    "tools/df_import/v2_build.py",
+    "tools/df_import/v2_doctor.py",
     "tools/df_import/product_harness.py",
     "tools/df_import/report.py",
     "tools/df_import/revision.py",

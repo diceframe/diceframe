@@ -33,6 +33,12 @@ def combat_engine(runtime: Any, instance: Any, language: str) -> Any:
     return runtime._combat_engine(instance, EncounterAccess.sandbox(), language)  # noqa: SLF001
 
 
+def story_combat_engine(runtime: Any, instance: Any, access: Any, language: str) -> Any:
+    """Return the runtime combat engine bound to a story ``EncounterAccess``."""
+
+    return runtime._combat_engine(instance, access, language)  # noqa: SLF001
+
+
 def _adventure_resolver(api: Any) -> Any:
     return api._adventure_resolver  # noqa: SLF001 - composition wiring
 
@@ -40,5 +46,6 @@ def _adventure_resolver(api: Any) -> Any:
 __all__ = [
     "attach_adventure_resolver",
     "combat_engine",
+    "story_combat_engine",
     "resolve_plugin_adventure",
 ]
