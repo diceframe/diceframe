@@ -53,3 +53,9 @@ All paths below are relative to `base_path`. The DiceFrame backend contacts the 
 每个实例的管理员共用本实例在本店的身份。首次创建或配对须明确同意。配对码与长期凭据都应视为隐私数据。收藏同步单独开启，不上传原有本机书签。在线收藏按店方快照展示，刷新时拉取，写入失败不自动覆盖。关闭同步后恢复原有本机书签。移除订阅仅忘记本机连接，清除店方数据应先调用删除身份接口。
 
 Invalid payloads return 400, invalid credentials or pairing codes 401, withdrawn packages or unavailable features 404, conflicting writes or capacity limits 409 and rate limits 429. A failed request must never imply that remote data was deleted. Consent, origin isolation, pairing, conflicts, deletion and fallback are exercised in the [integration suite](../../tests/test_store_interactions.py).
+
+## Deployment tools · 部署工具
+
+Use the [DiceFrame Bazaar template](https://github.com/diceframe/diceframe-bazaar) to deploy an interactive store. The DiceFrame test suite exercises the [reference service](../../scripts/serve_content_store.py).
+
+可用 [DiceFrame Bazaar 模板](https://github.com/diceframe/diceframe-bazaar)架设互动集市。DiceFrame 测试套件继续使用[参考服务](../../scripts/serve_content_store.py)。

@@ -1,4 +1,7 @@
-"""Serve one content store behind a same-origin HTTPS reverse proxy."""
+"""Reference interactive service used by DiceFrame integration tests.
+
+For an independent deployment, use https://github.com/diceframe/diceframe-bazaar.
+"""
 from __future__ import annotations
 
 import argparse
