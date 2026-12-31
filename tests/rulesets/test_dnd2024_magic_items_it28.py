@@ -270,10 +270,10 @@ def test_layer_counts_move_exactly_for_two_new_deterministic_items(bundle) -> No
     magic = [i for i in items if i.get("rarity") != "none"]
     scoped = [i for i in magic if str(i.get("srd_scope") or "").startswith("srd-5.2.1:")]
     tiers = {t: sum(1 for i in items if i["automation_level"] == t) for t in ("deterministic", "guided", "reference")}
-    assert len(items) == 371
-    assert len(magic) == 256
-    assert len(scoped) == 256
-    assert tiers == {"deterministic": 172, "guided": 95, "reference": 104}
+    assert len(items) == 372
+    assert len(magic) == 257
+    assert len(scoped) == 257
+    assert tiers == {"deterministic": 174, "guided": 94, "reference": 104}
 
 
 # --------------------------------------------------------------------------
