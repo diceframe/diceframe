@@ -17,10 +17,6 @@
 
 界面语言与顶栏语言切换器同步，保存在当前浏览器；菜单与编辑区分别成框并在视口内独立滚动，移动端可将目录收起在搜索框下方。**系统 → 对局对话日志**页也采用独立视图展示游戏日志、对话日志与处理日志。
 
-## OpenAI GPT-6.2
-
-在共享服务商中使用 OpenAI 格式，地址填 `https://api.openai.com/v1`，选择 `gpt-6.2-astra` 或 `gpt-6.2-sol`。连接测试、叙事与原生工具调用会自动使用 Responses API。Temperature 可留空或设为 1，其他显式采样值会报错。DF 随每次请求发送所需上下文，并设置 `store: false`。
-
 ## 服务商与检定模型
 
 先保存共享服务商，再为各项能力选择服务商引用与模型，不提供能力级直填
@@ -111,3 +107,14 @@ Chat 请求只根据明确的 API 拒绝协商兼容参数：`max_tokens` 可以
 也不能公开秘密或覆盖冒险当前场景。支持的协议与修复行为以安装版本的
 `prompts/check_planner_zh.md`、`src/llm/protocol.py`、`src/commands/protocol_repair.py`
 为准。战役的文风指令放在世界风格设置，检定模型通过独立检定路由配置。
+
+<details>
+<summary>特定模型协议说明：OpenAI 官方 Responses API（GPT-6.2）</summary>
+
+在共享服务商中使用 OpenAI 格式、官方地址 `https://api.openai.com/v1` 且选择 `gpt-6.2-astra` 或 `gpt-6.2-sol` 时：
+
+- 连接测试、流式叙事与原生工具调用会自动切换至 `/v1/responses`（第三方中转与其余模型仍走原路径）。
+- `Temperature` 可留空或设为 `1`，设置其他显式采样覆盖值会直接报错。
+- DiceFrame 每次请求均随包发送所需上下文，并显式设置 `store: false`，不在 OpenAI 服务端留存会话状态。
+
+</details>
