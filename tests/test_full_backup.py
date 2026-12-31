@@ -754,3 +754,141 @@ async def test_cancelled_restore_request_keeps_guard_until_runtime_refresh(tmp_p
         assert await asyncio.to_thread(finished.wait, 5)
     assert not is_restore_in_progress(tmp_path)
     refresh.assert_awaited_once()
+
+
+def test_export_and_restore_exclude_launcher_host_tokens_and_os_metadata(tmp_path: Path) -> None:
+    """Windows desktop `_launcher` WebView2 files, host tokens, and Thumbs.db must never break backup or be wiped."""
+    src_dir = tmp_path / "src_launcher"
+    dst_dir = tmp_path / "dst_launcher"
+    src_conn = _seed_data_dir(src_dir)
+    dst_conn = _seed_data_dir(dst_dir)
+    try:
+        for base, marker in ((src_dir, "src"), (dst_dir, "dst")):
+            wv = base / "_launcher" / "webview2-profile" / "EBWebView" / "Default"
+            wv.mkdir(parents=True, exist_ok=True)
+            (wv / "LOCK").write_bytes(b"locked-by-webview2")
+            (wv / "cache.db").write_bytes(b"not-a-sqlite-header")
+            (base / "_launcher" / "instance.json").write_text(f'{{"key":"{marker}-key"}}', encoding="utf-8")
+            (base / "access_token.txt").write_text(f"{marker}-token", encoding="utf-8")
+            (base / ".android_local_owner_token").write_text(f"{marker}-android-token", encoding="utf-8")
+            (base / "scene-images" / "Thumbs.db").write_bytes(b"\xd0\xcf\x11\xe0non-sqlite-ole2")
+            (base / "scene-images" / ".DS_Store").write_bytes(b"mac-meta")
+
+        payload, _, _ = FullBackupService(src_dir).export_full_backup(include_secrets=False)
+        with zipfile.ZipFile(io.BytesIO(payload), "r") as zf:
+            names = set(zf.namelist())
+
+        assert not any(n.startswith("data/_launcher/") for n in names)
+        assert "data/access_token.txt" not in names
+        assert "data/.android_local_owner_token" not in names
+        assert "data/scene-images/Thumbs.db" not in names
+        assert "data/scene-images/.DS_Store" not in names
+
+        # Restoring onto destination must preserve destination's own _launcher directory and local host tokens.
+        res = FullBackupService(dst_dir).restore_full_backup(payload, restore_secrets=False)
+        assert res["ok"] is True
+        assert (dst_dir / "_launcher" / "instance.json").read_text(encoding="utf-8") == '{"key":"dst-key"}'
+        assert (dst_dir / "_launcher" / "webview2-profile" / "EBWebView" / "Default" / "LOCK").is_file()
+        assert (dst_dir / "access_token.txt").read_text(encoding="utf-8") == "dst-token"
+        assert (dst_dir / ".android_local_owner_token").read_text(encoding="utf-8") == "dst-android-token"
+    finally:
+        src_conn.close()
+        dst_conn.close()
+
+
+def test_export_handles_non_sqlite_db_and_hash_in_sqlite_path(tmp_path: Path) -> None:
+    """Non-SQLite `.db` files and SQLite paths containing `#` must export and restore cleanly."""
+    src_dir = tmp_path / "src_db_edge"
+    dst_dir = tmp_path / "dst_db_edge"
+    src_conn = _seed_data_dir(src_dir)
+    dst_conn = _seed_data_dir(dst_dir)
+    special_conn = None
+    try:
+        (src_dir / "plugins" / "custom").mkdir(parents=True, exist_ok=True)
+        (src_dir / "plugins" / "custom" / "index.db").write_bytes(b"custom-binary-index-v1")
+
+        special_dir = src_dir / "saves" / "web#slot#1"
+        special_dir.mkdir(parents=True, exist_ok=True)
+        special_conn = sqlite3.connect(str(special_dir / "extra.db"))
+        special_conn.execute("CREATE TABLE notes (k TEXT PRIMARY KEY)")
+        special_conn.execute("INSERT INTO notes (k) VALUES ('ok')")
+        special_conn.commit()
+
+        payload, _, _ = FullBackupService(src_dir).export_full_backup(include_secrets=False)
+        res = FullBackupService(dst_dir).restore_full_backup(payload, restore_secrets=False)
+        assert res["ok"] is True
+        assert (dst_dir / "plugins" / "custom" / "index.db").read_bytes() == b"custom-binary-index-v1"
+        check_conn = sqlite3.connect(str(dst_dir / "saves" / "web#slot#1" / "extra.db"))
+        try:
+            assert check_conn.execute("SELECT k FROM notes").fetchall() == [("ok",)]
+        finally:
+            check_conn.close()
+    finally:
+        if special_conn is not None:
+            special_conn.close()
+        src_conn.close()
+        dst_conn.close()
+
+
+@pytest.mark.asyncio
+async def test_qr_share_backup_succeeds_with_launcher_dir_and_wraps_io_errors(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """QR backup offer ignores `_launcher` (even unreadable files) and surfaces read failures as HandoffError JSON."""
+    from src.webui import handoff_qr
+
+    data_dir = tmp_path / "qr_backup_data"
+    conn = _seed_data_dir(data_dir)
+    (data_dir / "_launcher" / "webview2-profile").mkdir(parents=True, exist_ok=True)
+    locked = data_dir / "_launcher" / "webview2-profile" / "LOCK"
+    locked.write_bytes(b"x")
+
+    @web.middleware
+    async def auth_mw(request: web.Request, handler):
+        request[ACCESS_PASSWORD_CONFIGURED_KEY] = True
+        request["owner_authenticated"] = True
+        return await handler(request)
+
+    app = web.Application(middlewares=[auth_mw])
+    register_handoff(app, data_dir=data_dir)
+
+    async def fake_share(self, kind: str, payload: bytes, selected: str = "") -> dict:
+        return {
+            "id": "offer-1",
+            "code": f"DFQR1:{kind}:192.168.1.2:40000:{'a' * 32}:{'b' * 43}",
+            "host": "192.168.1.2",
+            "addresses": ["192.168.1.2"],
+            "ttl": 300,
+            "size": len(payload),
+        }
+
+    monkeypatch.setattr(handoff_qr.QrTransfer, "share", fake_share)
+
+    try:
+        async with TestClient(TestServer(app)) as client:
+            headers = {"X-TRPG-Confirm": "true"}
+            ok_resp = await client.post(
+                "/api/sync/handoff/qr/share",
+                json={"kind": "backup", "include_secrets": False},
+                headers=headers,
+            )
+            assert ok_resp.status == 200
+            ok_body = await ok_resp.json()
+            assert ok_body["code"].startswith("DFQR1:backup:")
+
+            def deny_sha256(_path: Path) -> str:
+                raise PermissionError("file locked by another process")
+
+            monkeypatch.setattr(full_backup_mod, "_sha256_file", deny_sha256)
+            err_resp = await client.post(
+                "/api/sync/handoff/qr/share",
+                json={"kind": "backup", "include_secrets": False},
+                headers=headers,
+            )
+            assert err_resp.status == 500
+            err_body = await err_resp.json()
+            assert err_body["ok"] is False
+            assert err_body["error_code"] == "BACKUP_EXPORT_FAILED"
+    finally:
+        conn.close()

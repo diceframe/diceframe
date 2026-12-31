@@ -52,6 +52,7 @@ MAX_PRE_RESTORE_BACKUPS = 3
 _MANIFEST_NAME = "backup_manifest.json"
 _PAYLOAD_PREFIX = "data/"
 _SQLITE_SIDECAR_SUFFIXES = ("-wal", "-shm", "-journal")
+_SQLITE_HEADER_MAGIC = b"SQLite format 3\x00"
 
 #: Top-level files that contain API keys, passwords, or host credentials.
 SENSITIVE_TOP_LEVEL_FILES = frozenset({
@@ -62,6 +63,7 @@ SENSITIVE_TOP_LEVEL_FILES = frozenset({
 
 #: Top-level directories that are always ephemeral, host-specific, or re-downloadable caches.
 EXCLUDED_TOP_LEVEL_DIRS = frozenset({
+    "_launcher",
     "_updater",
     "_marketplace",
     "_package_plugin_validation",
@@ -87,6 +89,15 @@ EXCLUDED_TOP_LEVEL_FILES = frozenset({
     "server_identity.json",
     "sessions.json",
     "server_console.log",
+    "access_token.txt",
+    ".android_local_owner_token",
+})
+
+#: OS-generated metadata basenames excluded at any depth.
+EXCLUDED_BASENAMES = frozenset({
+    "thumbs.db",
+    ".ds_store",
+    "desktop.ini",
 })
 
 #: File suffixes that are transient SQLite sidecars, logs, or temporary files.
@@ -127,10 +138,22 @@ def _sqlite_sidecar_paths(db_path: Path) -> tuple[Path, ...]:
     return tuple(db_path.with_name(f"{db_path.name}{sfx}") for sfx in _SQLITE_SIDECAR_SUFFIXES)
 
 
+def _is_sqlite_file(path: Path) -> bool:
+    try:
+        with path.open("rb") as fh:
+            return fh.read(len(_SQLITE_HEADER_MAGIC)) == _SQLITE_HEADER_MAGIC
+    except OSError:
+        return False
+
+
+def _sqlite_ro_uri(path: Path) -> str:
+    return f"{path.resolve().as_uri()}?mode=ro"
+
+
 def _sqlite_hot_copy(src: Path, dst: Path) -> None:
     """Copy a live SQLite database atomically using SQLite's online backup API."""
     dst.parent.mkdir(parents=True, exist_ok=True)
-    src_conn = sqlite3.connect(f"file:{src}?mode=ro", uri=True, timeout=30.0)
+    src_conn = sqlite3.connect(_sqlite_ro_uri(src), uri=True, timeout=30.0)
     try:
         dst_conn = sqlite3.connect(str(dst), timeout=30.0)
         try:
@@ -143,7 +166,7 @@ def _sqlite_hot_copy(src: Path, dst: Path) -> None:
 
 
 def _sqlite_verify_integrity(db_path: Path) -> None:
-    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=15.0)
+    conn = sqlite3.connect(_sqlite_ro_uri(db_path), uri=True, timeout=15.0)
     try:
         row = conn.execute("PRAGMA quick_check").fetchone()
         if not row or str(row[0]).lower() != "ok":
@@ -168,7 +191,7 @@ def _json_verify_integrity(json_path: Path, rel_posix: str) -> None:
 def _sqlite_restore_live(src_staged: Path, dst_live: Path) -> None:
     """Restore a staged SQLite DB into a possibly open destination DB without file-lock failures."""
     dst_live.parent.mkdir(parents=True, exist_ok=True)
-    src_conn = sqlite3.connect(f"file:{src_staged}?mode=ro", uri=True, timeout=30.0)
+    src_conn = sqlite3.connect(_sqlite_ro_uri(src_staged), uri=True, timeout=30.0)
     try:
         dst_conn = sqlite3.connect(str(dst_live), timeout=30.0)
         try:
@@ -212,6 +235,8 @@ def _is_excluded_rel_path(rel_posix: str) -> bool:
     if top in EXCLUDED_TOP_LEVEL_DIRS or any(top.startswith(pfx) for pfx in EXCLUDED_TOP_LEVEL_DIR_PREFIXES):
         return True
     if len(parts) == 1 and top in EXCLUDED_TOP_LEVEL_FILES:
+        return True
+    if parts[-1].lower() in EXCLUDED_BASENAMES:
         return True
     lower = rel_posix.lower()
     if any(lower.endswith(sfx) for sfx in EXCLUDED_FILE_SUFFIXES):
@@ -334,20 +359,34 @@ class FullBackupService:
             tmp_dir = Path(tmp_dir_str)
             with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
                 for rel_posix, src_path in sources:
-                    if rel_posix.lower().endswith(".db"):
-                        staged_db = tmp_dir / rel_posix
-                        _sqlite_hot_copy(src_path, staged_db)
-                        read_path = staged_db
-                    else:
-                        read_path = src_path
+                    try:
+                        if rel_posix.lower().endswith(".db") and _is_sqlite_file(src_path):
+                            staged_db = tmp_dir / rel_posix
+                            _sqlite_hot_copy(src_path, staged_db)
+                            read_path = staged_db
+                        else:
+                            read_path = src_path
 
-                    size = read_path.stat().st_size
+                        size = read_path.stat().st_size
+                        if total_bytes + size > MAX_FULL_BACKUP_BYTES:
+                            raise HandoffError("BACKUP_TOO_LARGE", "Full backup exceeds 256 MB size limit", status=413)
+
+                        digest = _sha256_file(read_path)
+                        zf.write(read_path, arcname=f"{_PAYLOAD_PREFIX}{rel_posix}")
+                    except HandoffError:
+                        raise
+                    except FileNotFoundError:
+                        logger.debug("Skipping transient file removed during backup scan: %s", rel_posix)
+                        continue
+                    except (OSError, sqlite3.Error) as exc:
+                        logger.warning("Full backup failed while packaging %s: %s", rel_posix, exc)
+                        raise HandoffError(
+                            "BACKUP_EXPORT_FAILED",
+                            f"Failed to read {rel_posix} for full backup: {exc}",
+                            status=500,
+                        ) from exc
+
                     total_bytes += size
-                    if total_bytes > MAX_FULL_BACKUP_BYTES:
-                        raise HandoffError("BACKUP_TOO_LARGE", "Full backup exceeds 256 MB size limit", status=413)
-
-                    digest = _sha256_file(read_path)
-                    zf.write(read_path, arcname=f"{_PAYLOAD_PREFIX}{rel_posix}")
                     manifest_files.append({"path": rel_posix, "size": size, "sha256": digest})
                     categories[_classify_category(rel_posix)] += 1
 
@@ -654,7 +693,7 @@ class FullBackupService:
                     staged_target.parent.mkdir(parents=True, exist_ok=True)
                     staged_target.write_bytes(zf.read(info.filename))
                     lower_rel = rel.lower()
-                    if lower_rel.endswith(".db"):
+                    if lower_rel.endswith(".db") and _is_sqlite_file(staged_target):
                         _sqlite_verify_integrity(staged_target)
                     elif lower_rel.endswith(".json"):
                         _json_verify_integrity(staged_target, rel)
@@ -693,7 +732,7 @@ class FullBackupService:
                         if not entry.existed:
                             entry.created_dirs = _missing_parent_dirs(self._data_dir, entry.dst)
                         touched.append(entry)
-                        if entry.is_db:
+                        if entry.is_db and _is_sqlite_file(staged_path):
                             _sqlite_restore_live(staged_path, entry.dst)
                         else:
                             self._write_file_atomic(staged_path, entry.dst)
