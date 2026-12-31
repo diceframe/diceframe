@@ -1,11 +1,21 @@
-# DiceFrame v5.1.0
+# DiceFrame v5.1.1
 
-DiceFrame 5.1.0 带来移动端全面整修、跨设备加密接力同步与 Android 客户端同步更新，同时新增外部 AI 接入（CLI / Skill / 无状态 MCP）、自定义社区内容商店、内容包 WASM 沙箱与局内视图、聊天核心卡片渲染升级、大量 D&D 2024 规则补全，以及进阶 CoC 7e 独立运行时与通用调查系统。旧存档、角色卡、配置与插件继续兼容；升级前请先备份 `data/` 目录。
+DiceFrame 5.1.1 新增扫码传存档和整机换机。5.1 系列带来移动端全面整修、跨设备加密接力同步与 Android 客户端同步更新，同时新增外部 AI 接入（CLI / Skill / 无状态 MCP）、自定义社区内容商店、内容包 WASM 沙箱与局内视图、聊天核心卡片渲染升级、大量 D&D 2024 规则补全，以及进阶 CoC 7e 独立运行时与通用调查系统。旧存档、角色卡、配置与插件继续兼容；升级前请先备份 `data/` 目录。
 
 ## 中文
 
+### 5.1.1 新增扫码传存档与整机换机
+
+两台设备都升级到 5.1.1 并连接同一局域网后，打开「设置 → 跨端接力同步」。Android 请先进入本机模式。
+
+- **接着玩同一场战役**。在「存档接力」里选择战役，点「生成存档码」。另一台设备点「扫码接收存档」，核对战役、轮次和长期记忆后再导入。两边进度有分叉时，默认另存为副本，保留两份进度。
+- **换一台设备**。在「整机备份 / 换机」里，旧设备点「生成换机码」，新设备点「扫码接收整机备份」。核对清单并确认恢复后重启。默认不迁移 AI 配置和密钥，如需一并迁移，请设置备份口令。
+- 二维码只能领取一次，5 分钟后失效。文件通过局域网加密直传，请只向可信设备展示二维码。无法直连时，仍可导出文件后手动导入。
+
+## 5.1 系列更新回顾
+
 ### 移动端体验、跨设备同步与 Android 同步更新
-- **Android 客户端同步更新**：稳定版标签将自动构建并发布 `diceframe-android` 正式版 APK（支持保留本地存档与配置的原地覆盖升级）；设置页「应用更新」委托原生 APK 更新，并支持摇一摇掷骰；关于页下载入口统一指向 `diceframe.com/#download`（#1495 / #1496 / #1498 / #1517）。
+- **Android 客户端同步更新**：基于稳定版标签构建并发布 `diceframe-android` 正式版 APK（支持保留本地存档与配置的原地覆盖升级）；设置页「应用更新」委托原生 APK 更新，并支持摇一摇掷骰；关于页下载入口统一指向 `diceframe.com/#download`（#1495 / #1496 / #1498 / #1517）。
 - **跨设备接力同步**：新增局间存档对比与加密 WebDAV 中继，恢复为事务性操作并带写锁保护（#1493 / #1510）。
 - **移动端全面整修**：优化外壳、游玩页、各页面与城镇的布局、触屏手势、安全区适配与重型工作台降级；自由文本规则不再触发 `available-actions` 409；各页面与设置卡片重复的刷新按钮收归至顶栏（#1494 / #1497 / #1499）。
 
@@ -40,16 +50,26 @@ DiceFrame 5.1.0 带来移动端全面整修、跨设备加密接力同步与 And
 - **回合结算、导入器、冒险与规则契约修复**：收敛活跃规则查找、单人掷骰推迟、GM 审稿重载、世界书识别、新手冒险与 CoC 7e / D&D 2024 规则运行权威视图对齐（#1588 / #1589 / #1590 / #1591）。
 
 ### 升级说明
-- 提供 Windows 安装包、Windows 便携版、源码包、托管 Docker 更新包，以及标注 `5.1.0` 与 `latest` 的 Docker 镜像。
+- 提供 Windows 安装包、Windows 便携版、源码包、托管 Docker 更新包，以及标注 `5.1.1` 与 `latest` 的 Docker 镜像。
 - **Android 正式版 APK** 将由 `diceframe/diceframe-android` 基于本标签同步构建发布，支持保留本地存档与配置的原地覆盖升级。
 - 升级前请先停止服务并备份 `data/` 目录；旧存档、角色卡、配置与插件均保持兼容。
 
 ## English
 
-DiceFrame 5.1.0 delivers a full mobile UX overhaul, encrypted cross-device handoff sync, and a synced Android client release, alongside external AI access (CLI / Skill / stateless MCP), opt-in community content stores, a WASM sandbox & in-game views content-pack ecosystem, upgraded bot bridge card/sheet renderers, extensive D&D 2024 rules expansions, and the independent CoC 7e runtime with a generic investigation system. Existing saves, characters, settings, and plugins remain compatible; please back up `data/` before upgrading.
+DiceFrame 5.1.1 adds QR save transfers and device migration. The 5.1 series delivers a full mobile UX overhaul, encrypted cross-device handoff sync, and a synced Android client release, alongside external AI access (CLI / Skill / stateless MCP), opt-in community content stores, a WASM sandbox & in-game views content-pack ecosystem, upgraded bot bridge card/sheet renderers, extensive D&D 2024 rules expansions, and the independent CoC 7e runtime with a generic investigation system. Existing saves, characters, settings, and plugins remain compatible; please back up `data/` before upgrading.
+
+### New in 5.1.1 — QR save transfers and device migration
+
+Update both devices to 5.1.1, connect them to the same local network and open Settings → Cross-Device Handoff. On Android, start in local mode.
+
+- **Continue a campaign.** Choose a campaign and select “Share save by QR”. On the other device, select “Scan to receive save” and review the campaign, round and memory count before importing. If progress has diverged, the app selects a separate copy by default so you can keep both versions.
+- **Move to a new device.** Open “Full Backup & Migrate”. Choose “Share backup by QR” on the old device and “Scan to receive backup” on the new one. Review the contents, confirm the restore and restart. AI settings and secrets are excluded by default. Set a backup passphrase to include them.
+- Each code works once and expires after five minutes. Files travel directly over the local network with encryption. Show the code only to trusted devices. If a direct connection is unavailable, you can still transfer the file manually.
+
+## Highlights from the 5.1 series
 
 ### Mobile UX, Cross-Device Sync, and Synced Android Release
-- **Synced Android release**: stable tags automatically build and publish the signed `diceframe-android` APK (supporting in-place upgrades while preserving local saves and settings); Settings delegates app updates to the native APK updater with shake-to-roll dice; About page downloads now point to `diceframe.com/#download` (#1495 / #1496 / #1498 / #1517).
+- **Synced Android release**: each stable version ships with a signed `diceframe-android` APK (supporting in-place upgrades while preserving local saves and settings); Settings delegates app updates to the native APK updater with shake-to-roll dice; About page downloads now point to `diceframe.com/#download` (#1495 / #1496 / #1498 / #1517).
 - **Cross-device handoff sync**: save comparison between devices and an encrypted WebDAV relay with transactional, write-locked restore (#1493 / #1510).
 - **Mobile overhaul**: refined layout, touch gestures, safe areas, and graceful workbench degradation across the shell, Play view, pages, and Town; eliminated `available-actions` 409s on free-text rules and moved redundant refresh buttons into the top bar (#1494 / #1497 / #1499).
 
@@ -84,14 +104,14 @@ DiceFrame 5.1.0 delivers a full mobile UX overhaul, encrypted cross-device hando
 - **Round, importer, adventure & ruleset contract fixes**: aligned active rule lookup, solo roll deferral, GM review reload, lorebook detection, starter adventure fixes, and CoC 7e / D&D 2024 LLM authority views (#1588 / #1589 / #1590 / #1591).
 
 ### Upgrade Notes
-- Published as Windows installer, Windows portable zip, source package, managed Docker update package, and Docker images tagged `5.1.0` and `latest`.
+- Published as Windows installer, Windows portable zip, source package, managed Docker update package, and Docker images tagged `5.1.1` and `latest`.
 - **Android stable APK** is synced and published from this tag via `diceframe/diceframe-android` with in-place upgrade support preserving local saves and settings.
 - Stop the server and back up your `data/` directory before upgrading; existing saves, characters, settings, and plugins remain compatible.
 
 ## Downloads
 
-- **Windows 安装包 / installer**（按当前用户安装，不需要管理员权限） · `DiceFrame-v5.1.0-windows-setup.exe`
-- **Windows 便携版 / portable**（解压后运行 `DiceFrame.exe`，也可覆盖旧目录升级） · `DiceFrame-v5.1.0-windows-portable.zip`
-- **托管 Docker 更新包 / managed Docker update**（在 Docker 部署中执行版本内更新） · `DiceFrame-v5.1.0-docker-update-linux-amd64.zip`
-- **源码包 / source package**（从源码运行或自行构建） · `DiceFrame-v5.1.0-windows.zip`
+- **Windows 安装包 / installer**（按当前用户安装，不需要管理员权限） · `DiceFrame-v5.1.1-windows-setup.exe`
+- **Windows 便携版 / portable**（解压后运行 `DiceFrame.exe`，也可覆盖旧目录升级） · `DiceFrame-v5.1.1-windows-portable.zip`
+- **托管 Docker 更新包 / managed Docker update**（在 Docker 部署中执行版本内更新） · `DiceFrame-v5.1.1-docker-update-linux-amd64.zip`
+- **源码包 / source package**（从源码运行或自行构建） · `DiceFrame-v5.1.1-windows.zip`
 - **校验和 / checksums** · `SHA256SUMS`
