@@ -12,10 +12,13 @@ import asyncio
 import hashlib
 import inspect
 import json
+import os
+import threading
+from contextlib import contextmanager, nullcontext
 from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Awaitable, Callable
+from typing import Any, Awaitable, Callable, Iterator
 
 
 MAX_PROBE_BYTES = 256 * 1024
@@ -84,6 +87,7 @@ class RuntimeProbeLedger:
     def __init__(self, path: Path | None = None) -> None:
         self.path = Path(path) if path is not None else None
         self._receipts: dict[str, tuple[str, dict[str, Any]]] = {}
+        self._lock = threading.RLock()
         if self.path is not None and self.path.exists():
             try:
                 raw = json.loads(self.path.read_text(encoding="utf-8"))
@@ -101,27 +105,42 @@ class RuntimeProbeLedger:
             except (OSError, ValueError, json.JSONDecodeError) as exc:
                 raise RuntimeProbeError("runtime probe ledger is invalid") from exc
 
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        """Serialize a ``lookup -> transport -> record`` receipt cycle.
+
+        The lock is re-entrant because the client holds it across the whole
+        cycle while ``lookup``/``record`` take it again.
+        """
+
+        with self._lock:
+            yield
+
     def lookup(self, request: RuntimeProbeRequest) -> dict[str, Any] | None:
-        digest = _digest(request.to_dict())
-        previous = self._receipts.get(request.request_id)
-        if previous is None:
-            return None
-        if previous[0] != digest:
-            raise RuntimeProbeError("request_id was reused with a different payload")
-        return deepcopy(previous[1])
+        with self._lock:
+            digest = _digest(request.to_dict())
+            previous = self._receipts.get(request.request_id)
+            if previous is None:
+                return None
+            if previous[0] != digest:
+                raise RuntimeProbeError("request_id was reused with a different payload")
+            return deepcopy(previous[1])
 
     def record(self, request: RuntimeProbeRequest, response: dict[str, Any]) -> None:
-        self._receipts[request.request_id] = (_digest(request.to_dict()), deepcopy(response))
-        if len(self._receipts) > 256:
-            oldest = next(iter(self._receipts))
-            self._receipts.pop(oldest, None)
-        if self.path is not None:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            temp = self.path.with_suffix(self.path.suffix + ".tmp")
-            temp.write_text(json.dumps({
-                key: [digest, response] for key, (digest, response) in self._receipts.items()
-            }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-            temp.replace(self.path)
+        with self._lock:
+            self._receipts[request.request_id] = (_digest(request.to_dict()), deepcopy(response))
+            if len(self._receipts) > 256:
+                oldest = next(iter(self._receipts))
+                self._receipts.pop(oldest, None)
+            if self.path is not None:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                temp = self.path.with_name(
+                    f"{self.path.name}.{os.getpid()}.{threading.get_ident()}.tmp"
+                )
+                temp.write_text(json.dumps({
+                    key: [digest, response] for key, (digest, response) in self._receipts.items()
+                }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+                temp.replace(self.path)
 
 
 class RuntimeProbeClient:
@@ -140,34 +159,37 @@ class RuntimeProbeClient:
 
     async def call(
         self, raw_request: Any, *, live_state: Any = None,
-        receipt_request: Any = None,
+        receipt_request: Any = None, receipt: bool = True,
     ) -> dict[str, Any]:
         request = normalize_probe_request(raw_request)
         ledger_request = normalize_probe_request(receipt_request) if receipt_request is not None else request
         if ledger_request.request_id != request.request_id:
             raise RuntimeProbeError("runtime receipt request identity mismatch")
-        cached = self.ledger.lookup(ledger_request)
-        if cached is not None:
-            return cached
-        request_payload = request.to_dict()
-        before = deepcopy(live_state)
-        try:
-            result = self.transport(request_payload)
-            if inspect.isawaitable(result):
-                result = await asyncio.wait_for(result, timeout=self.timeout_seconds)
-        except asyncio.TimeoutError as exc:
-            raise RuntimeProbeError("runtime probe timed out") from exc
-        except RuntimeProbeError:
-            raise
-        except Exception as exc:
-            raise RuntimeProbeError("runtime probe transport failed") from exc
-        if not isinstance(result, dict) or result.get("request_id") != request.request_id:
-            raise RuntimeProbeError("runtime probe response identity mismatch")
-        response = deepcopy(result)
-        if live_state != before:
-            raise RuntimeProbeError("runtime probe mutated live state")
-        self.ledger.record(ledger_request, response)
-        return response
+        with self.ledger.transaction() if receipt else nullcontext():
+            if receipt:
+                cached = self.ledger.lookup(ledger_request)
+                if cached is not None:
+                    return cached
+            request_payload = request.to_dict()
+            before = deepcopy(live_state)
+            try:
+                result = self.transport(request_payload)
+                if inspect.isawaitable(result):
+                    result = await asyncio.wait_for(result, timeout=self.timeout_seconds)
+            except asyncio.TimeoutError as exc:
+                raise RuntimeProbeError("runtime probe timed out") from exc
+            except RuntimeProbeError:
+                raise
+            except Exception as exc:
+                raise RuntimeProbeError("runtime probe transport failed") from exc
+            if not isinstance(result, dict) or result.get("request_id") != request.request_id:
+                raise RuntimeProbeError("runtime probe response identity mismatch")
+            response = deepcopy(result)
+            if live_state != before:
+                raise RuntimeProbeError("runtime probe mutated live state")
+            if receipt:
+                self.ledger.record(ledger_request, response)
+            return response
 
     def call_sync(
         self, raw_request: Any, *, live_state: Any = None,
@@ -185,24 +207,25 @@ class RuntimeProbeClient:
         ledger_request = normalize_probe_request(receipt_request) if receipt_request is not None else request
         if ledger_request.request_id != request.request_id:
             raise RuntimeProbeError("runtime receipt request identity mismatch")
-        if receipt:
-            cached = self.ledger.lookup(ledger_request)
-            if cached is not None:
-                return cached
-        before = deepcopy(live_state)
-        try:
-            result = self.transport(request.to_dict())
-            if inspect.isawaitable(result):
-                raise RuntimeProbeError("async transport requires RuntimeProbeClient.call")
-        except RuntimeProbeError:
-            raise
-        except Exception as exc:
-            raise RuntimeProbeError("runtime probe transport failed") from exc
-        if not isinstance(result, dict) or result.get("request_id") != request.request_id:
-            raise RuntimeProbeError("runtime probe response identity mismatch")
-        if live_state != before:
-            raise RuntimeProbeError("runtime probe mutated live state")
-        response = deepcopy(result)
-        if receipt:
-            self.ledger.record(ledger_request, response)
-        return response
+        with self.ledger.transaction() if receipt else nullcontext():
+            if receipt:
+                cached = self.ledger.lookup(ledger_request)
+                if cached is not None:
+                    return cached
+            before = deepcopy(live_state)
+            try:
+                result = self.transport(request.to_dict())
+                if inspect.isawaitable(result):
+                    raise RuntimeProbeError("async transport requires RuntimeProbeClient.call")
+            except RuntimeProbeError:
+                raise
+            except Exception as exc:
+                raise RuntimeProbeError("runtime probe transport failed") from exc
+            if not isinstance(result, dict) or result.get("request_id") != request.request_id:
+                raise RuntimeProbeError("runtime probe response identity mismatch")
+            if live_state != before:
+                raise RuntimeProbeError("runtime probe mutated live state")
+            response = deepcopy(result)
+            if receipt:
+                self.ledger.record(ledger_request, response)
+            return response
