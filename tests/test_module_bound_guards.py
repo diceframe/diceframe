@@ -150,6 +150,34 @@ def test_malformed_display_field_never_breaks_reads_or_save_protection(tmp_path:
         assert_module_action_allowed(deps, "castle-module", "uninstall")
 
 
+@pytest.mark.parametrize("source_kind", ["user", "builtin"])
+def test_missing_source_id_keeps_module_protected(tmp_path: Path, source_kind: str) -> None:
+    from src.engine.game_instance import GameInstance, GameRegistry
+    from src.engine.persistence import scan_save_metadata
+
+    host, registry = _make_module(tmp_path)
+    binding = {"adventure_id": "plugin:castle-quest", "source_kind": source_kind}
+    game = GameInstance(game_key=("web", "active", "bot"))
+    game.adventure_binding = binding
+    deps = _Deps(host, registry, [game])
+    saves = GameRegistry(tmp_path / "saves")
+    path = saves.save_dir / "web,paused,bot"
+    path.mkdir(parents=True)
+    state = path / "state.json"
+    state.write_text(json.dumps({"adventure_binding": binding}), encoding="utf-8")
+    deps.list_save_metadata = lambda: scan_save_metadata(saves)
+    assert [row["game_key"] for row in module_bound_games(deps, "castle-module")] == [
+        "web|active|bot", "web|paused|bot",
+    ]
+    with pytest.raises(ModuleInUse):
+        assert_module_action_allowed(deps, "castle-module", "uninstall")
+
+    # An explicit empty ID is valid for both user and builtin sources.
+    binding["source_id"] = ""
+    state.write_text(json.dumps({"adventure_binding": binding}), encoding="utf-8")
+    assert module_bound_games(deps, "castle-module") == []
+
+
 def test_source_aware_binding_only_blocks_its_own_module(tmp_path: Path) -> None:
     """Same adventure id in two modules must not over-block the other source."""
 
@@ -184,11 +212,27 @@ def test_source_aware_binding_only_blocks_its_own_module(tmp_path: Path) -> None
     ]
     assert module_bound_games(deps, "tower-module") == []
 
+    # Neither a local game nor a persisted builtin save belongs to either plugin.
+    bound.adventure_binding.update(source_kind="user", source_id="")
+    deps.list_save_metadata = lambda: [{
+        "game_key": "web|builtin|bot", "adventure_id": "plugin:castle-quest",
+        "source_kind": "builtin", "source_id": "", "metadata_readable": True,
+    }]
+    for module_id in ("castle-module", "tower-module"):
+        assert module_usages(deps, module_id)["total_games"] == 0
+        assert_module_action_allowed(deps, module_id, "uninstall")
+
     # Legacy saves have no source proof, so both candidates remain blocked.
     bound.adventure_binding.pop("source_kind")
     bound.adventure_binding.pop("source_id")
-    assert module_bound_games(deps, "castle-module")
-    assert module_bound_games(deps, "tower-module")
+    deps.list_save_metadata = lambda: [{
+        "game_key": "web|incomplete|bot", "adventure_id": "plugin:castle-quest",
+        "source_kind": "plugin", "metadata_readable": True,
+    }]
+    for module_id in ("castle-module", "tower-module"):
+        assert [row["game_key"] for row in module_bound_games(deps, module_id)] == [
+            "web|incomplete|bot", "web|source-aware|bot",
+        ]
 
 
 # ---- LIFE-02：使用索引 ----

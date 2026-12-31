@@ -19,6 +19,7 @@ from src.adventures.resolver import (
     AdventureSourceConflict,
     binding_matches,
     binding_source,
+    binding_uses_source,
     is_source_aware_binding,
 )
 from src.adventures import (
@@ -138,7 +139,7 @@ def list_adventures(
         bundle = resolution.bundle
         status, reasons = _compatibility(bundle, runtime, world_id, rule_id)
         adventure = bundle.adventure
-        usages = _bound_games(dependencies, bundle.manifest.adventure_id)
+        usages = _bound_games(dependencies, resolution)
         builtin = resolution.source_kind == "builtin" or _is_builtin_bundle(
             dependencies, bundle,
         )
@@ -229,16 +230,19 @@ def _source_conflicts(
 
 def _bound_games(
     dependencies: AdventureDependencies,
-    adventure_id: str,
+    resolution: AdventureResolution,
     *,
     fail_closed: bool = False,
 ) -> list[str]:
+    def matches(binding: dict[str, Any]) -> bool:
+        if str(binding.get("adventure_id") or "") != resolution.adventure_id:
+            return False
+        return binding_uses_source(binding, resolution.source_kind, resolution.source_id)
+
     bound: list[str] = []
     seen: set[str] = set()
     for instance in dependencies.list_instances():
-        if str(
-            (getattr(instance, "adventure_binding", {}) or {}).get("adventure_id") or ""
-        ) != adventure_id:
+        if not matches(getattr(instance, "adventure_binding", {}) or {}):
             continue
         key = "|".join(instance.game_key)
         if key not in seen:
@@ -261,7 +265,7 @@ def _bound_games(
                 raise PermissionError(
                     "a persisted save has unreadable metadata; refusing destructive operation"
                 )
-            if str(entry.get("adventure_id") or "") != adventure_id:
+            if not matches(entry):
                 continue
             key = str(entry.get("game_key") or "")
             if key and key not in seen:
@@ -405,7 +409,7 @@ def adventure_detail(
 ) -> dict[str, Any]:
     resolution = _resolve_with_source(dependencies, adventure_id, language)
     bundle = resolution.bundle
-    usages = _bound_games(dependencies, bundle.manifest.adventure_id)
+    usages = _bound_games(dependencies, resolution)
     builtin = _is_builtin_bundle(dependencies, bundle)
     return {
         "ok": True,
@@ -737,10 +741,9 @@ def update_adventure(
 ) -> dict[str, Any]:
     # Ownership is validated before any staging or filesystem change: builtin
     # and plugin packages may only be edited after an explicit Copy/Fork.
-    current = _writable_user_package(
-        dependencies, adventure_id, language,
-    ).bundle
-    usages = _bound_games(dependencies, current.manifest.adventure_id, fail_closed=True)
+    resolution = _writable_user_package(dependencies, adventure_id, language)
+    current = resolution.bundle
+    usages = _bound_games(dependencies, resolution, fail_closed=True)
     if usages:
         raise PermissionError("adventure is bound to a save and cannot be edited")
     files = body.get("files")
@@ -777,8 +780,9 @@ def delete_adventure(
 ) -> dict[str, Any]:
     # Ownership is validated before ``rmtree``; a plugin package must never be
     # deleted by an adventure-management call.
-    bundle = _writable_user_package(dependencies, adventure_id).bundle
-    usages = _bound_games(dependencies, bundle.manifest.adventure_id, fail_closed=True)
+    resolution = _writable_user_package(dependencies, adventure_id)
+    bundle = resolution.bundle
+    usages = _bound_games(dependencies, resolution, fail_closed=True)
     if usages:
         raise PermissionError("adventure is bound to a save and cannot be deleted")
     shutil.rmtree(bundle.root)

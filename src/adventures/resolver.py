@@ -45,6 +45,7 @@ from src.adventures.bundle import (
     LoadedAdventureBundle,
 )
 from src.adventures.registry import (
+    SOURCE_KINDS,
     AdventureSource,
     AdventureSourceConflict,
     AdventureSourceRegistry,
@@ -101,6 +102,17 @@ def binding_source(binding: Mapping[str, Any] | None) -> tuple[str, str]:
 
 def is_source_aware_binding(binding: Mapping[str, Any] | None) -> bool:
     return bool(binding_source(binding)[0])
+
+
+def binding_uses_source(
+    binding: Mapping[str, Any], source_kind: str, source_id: str,
+) -> bool:
+    """For a matching adventure id, protect all candidates if the origin is unknown."""
+
+    kind, owner = binding_source(binding)
+    if not source_kind or kind not in SOURCE_KINDS or (kind == "plugin" and not owner):
+        return True
+    return (kind, owner) == (source_kind, source_id)
 
 
 def binding_matches(
@@ -317,5 +329,6 @@ __all__ = [
     "AdventureSourceConflict",
     "binding_matches",
     "binding_source",
+    "binding_uses_source",
     "is_source_aware_binding",
 ]
