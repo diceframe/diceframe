@@ -25,6 +25,7 @@ const backendUnsupported = ref(false)
 const initialLoadComplete = ref(false)
 
 const catalog = ref<HandoffCatalogEntry[]>([])
+const qrAvailable = ref(false)
 const catalogLoading = ref(false)
 const catalogLoaded = ref(false)
 const catalogError = ref('')
@@ -53,6 +54,7 @@ async function loadCatalog(): Promise<boolean> {
   try {
     const res = await handoffApi.catalog()
     catalog.value = res.games || []
+    qrAvailable.value = res.qr_transfer === true
     catalogLoaded.value = true
     backendUnsupported.value = false
     return true
@@ -116,13 +118,14 @@ onMounted(async () => {
 
     <template v-else>
       <div data-guide-target="handoff-tabs">
-        <DfTabs v-model="activeTab" :items="tabItems" />
+        <DfTabs v-model="activeTab" :items="tabItems" class="grid grid-cols-2 sm:inline-flex" />
       </div>
 
       <!-- Keep all channel panels mounted with v-show so unsaved WebDAV drafts and LAN comparison state survive tab switches. -->
       <div v-show="activeTab === 'files'" data-guide-target="handoff-panel-files">
         <HandoffFilesPanel
           :catalog="catalog"
+          :qr-available="qrAvailable"
           :loading="catalogLoading"
           :loaded="catalogLoaded"
           :error="catalogError"
@@ -147,7 +150,7 @@ onMounted(async () => {
       </div>
 
       <div v-show="activeTab === 'backup'" data-guide-target="handoff-panel-backup">
-        <HandoffBackupPanel @reload-catalog="loadCatalog" />
+        <HandoffBackupPanel :qr-available="qrAvailable" @reload-catalog="loadCatalog" />
       </div>
     </template>
   </div>

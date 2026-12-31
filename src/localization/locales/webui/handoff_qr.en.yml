@@ -1,0 +1,7 @@
+"en":
+  invalid: "Invalid QR code or wrong transfer type. Scan from the matching receive panel."
+  network: "No LAN address available. Connect to Wi-Fi or Ethernet and retry."
+  unreachable: "Could not retrieve the file. Check the local network and firewall, then generate a new code."
+  busy: "Another transfer is in progress. Try again later."
+  owner: "Open on this device or sign in as the owner."
+  large: "This archive exceeds the transfer limit. Remove unused assets and retry."

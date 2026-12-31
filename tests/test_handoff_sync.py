@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import io
 import json
@@ -496,3 +497,105 @@ async def test_delete_missing_peer_returns_snake_case_error_code(tmp_path: Path)
             assert body["error_code"] == "handoff_peer_not_found"
     finally:
         host.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["game", "backup"])
+async def test_qr_handoff_owner_one_use_and_preview_before_import(tmp_path, monkeypatch, kind):
+    from aiohttp.test_utils import TestClient
+    from src.webui import handoff_qr
+    from src.webui.services.full_backup import FullBackupService
+
+    monkeypatch.setattr(handoff_qr, "lan_addresses", lambda: ["127.0.0.1"])
+    monkeypatch.setattr(handoff_qr, "is_lan", lambda host: host == "127.0.0.1")
+    pc = _FakeHost(tmp_path, "pc", "pc_owner")
+    phone = _FakeHost(tmp_path, "phone", "phone_owner")
+    headers = {"Authorization": "Bearer master-secret", "X-TRPG-Confirm": "true"}
+    prefix = "/api/sync/handoff/qr/"
+    try:
+        key = pc.create_game("Lighthouse", 12)
+        options = {"kind": kind, "sync_id": key} if kind == "game" else {
+            "kind": kind, "include_secrets": True, "passphrase": "fixture-password",
+        }
+        async with TestClient(TestServer(pc.make_http_app())) as sender, TestClient(
+            TestServer(phone.make_http_app())
+        ) as receiver:
+            for endpoint in ("share", "receive", "cancel", "status"):
+                for partial in ({"X-TRPG-Confirm": "true"}, {"Authorization": headers["Authorization"]}):
+                    assert (await sender.post(prefix + endpoint, json=options, headers=partial)).status == 403
+            if kind == "backup":
+                denied = await sender.post(prefix + "share", json={**options, "passphrase": ""}, headers=headers)
+                assert denied.status == 400
+            share = await sender.post(prefix + "share", json=options, headers=headers)
+            assert share.status == 200
+            offer = await share.json()
+            assert "fixture-password" not in offer["code"] and "master-secret" not in offer["code"]
+            assert share.headers["Cache-Control"] == "no-store"
+            request = {"kind": kind, "code": offer["code"]}
+            mismatch = {**request, "kind": "backup" if kind == "game" else "game"}
+            assert (await receiver.post(prefix + "receive", json=mismatch, headers=headers)).status == 400
+            received = await receiver.post(prefix + "receive", json=request, headers=headers)
+            assert received.status == 200
+            assert received.headers["Cache-Control"] == "no-store"
+            payload = await received.read()
+            assert not phone.games
+            if kind == "game":
+                assert "Lighthouse" in received.headers["X-Handoff-Preview"]
+                imported = await phone.service.import_handoff_package(payload, owner_uid=phone.owner_uid)
+                assert phone.games[imported["game_key"]].round_number == 12
+                phone.games[imported["game_key"]].round_number = 17
+                pc.games[key].round_number = 14
+                updated, _ = pc.service.export_handoff_package(key)
+                with pytest.raises(HandoffError, match="diverged"):
+                    await phone.service.import_handoff_package(updated)
+                await phone.service.import_handoff_package(updated, strategy="copy")
+                assert sorted(g.round_number for g in phone.games.values()) == [14, 17]
+            else:
+                backup = FullBackupService(phone.data_dir)
+                assert backup.inspect_full_backup(payload)["needs_passphrase"]
+                assert backup.inspect_full_backup(payload, passphrase="fixture-password")["backup"]["include_secrets"]
+            assert (await receiver.post(prefix + "receive", json=request, headers=headers)).status >= 400
+            second = await (await sender.post(prefix + "share", json=options, headers=headers)).json()
+            await sender.post(prefix + "cancel", json={"id": second["id"]}, headers=headers)
+            cancelled = {**request, "code": second["code"]}
+            assert (await receiver.post(prefix + "receive", json=cancelled, headers=headers)).status >= 400
+    finally:
+        pc.close()
+        phone.close()
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1", "localhost", "169.254.169.254", "8.8.8.8", "192.168.1.1/path", "::1"])
+def test_qr_rejects_non_lan_destinations(host):
+    from src.webui.handoff_qr import parse_code
+
+    with pytest.raises(HandoffError):
+        parse_code(f"DFQR1:game:{host}:43210:{'x'*32}:{'y'*43}", "game")
+
+
+@pytest.mark.asyncio
+async def test_qr_rejects_wrong_ticket_and_key_and_expires(monkeypatch):
+    from src.webui import handoff_qr
+
+    monkeypatch.setattr(handoff_qr, "lan_addresses", lambda: ["127.0.0.1"])
+    monkeypatch.setattr(handoff_qr, "is_lan", lambda host: host == "127.0.0.1")
+    sender = handoff_qr.QrTransfer()
+    receiver = handoff_qr.QrTransfer()
+    try:
+        first = await sender.share("game", b"private save")
+        _, _, ticket, key = handoff_qr.parse_code(first["code"], "game")
+        with pytest.raises(HandoffError):
+            await receiver.receive(first["code"].replace(ticket, "x" * 32), "game", 1024)
+        assert sender.state == "waiting"
+        with pytest.raises(HandoffError) as wrong:
+            await receiver.receive(first["code"].replace(key, "x" * 43), "game", 1024)
+        assert wrong.value.code == "HANDOFF_DECRYPT_FAILED"
+        await asyncio.sleep(0.05)
+        assert sender.state == "failed"
+        monkeypatch.setattr(handoff_qr, "_TTL", 0.02)
+        second = await sender.share("backup", b"private backup")
+        await asyncio.sleep(0.05)
+        assert sender.state == "expired"
+        with pytest.raises(HandoffError):
+            await receiver.receive(second["code"], "backup", 1024)
+    finally:
+        sender.close()
