@@ -766,13 +766,28 @@
           "attack_bonus": 2,
           "damage": [
             {
-              "dice": "1d4",
+              "dice": "1",
               "type": "bludgeoning"
             }
           ],
           "range": 5,
           "long_range": 5,
-          "description": "Melee Attack Roll: +2, reach 5 ft. 1 Bludgeoning damage, or 2 (1d4) Bludgeoning damage if the goat moved 20+ feet straight toward the target immediately before the hit."
+          "description": "Melee Attack Roll: +2, reach 5 ft. 1 Bludgeoning damage, or 2 (1d4) Bludgeoning damage if the goat moved 20+ feet straight toward the target immediately before the hit.",
+          "riders": [
+            {
+              "kind": "replace_damage",
+              "damage": [
+                {
+                  "dice": "1d4",
+                  "type": "bludgeoning"
+                }
+              ],
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 20
+              }
+            }
+          ]
         }
       ],
       "actions": [],
@@ -4744,6 +4759,20 @@
           "description": "Melee Attack Roll: +5, reach 5 ft. 6 (1d6 + 3) Bludgeoning damage. If the target is a Large or smaller creature and the goat moved 20+ feet straight toward it immediately before the hit, the target takes an extra 5 (2d4) Bludgeoning damage and has the Prone condition.",
           "riders": [
             {
+              "kind": "extra_damage",
+              "damage": [
+                {
+                  "dice": "2d4",
+                  "type": "bludgeoning"
+                }
+              ],
+              "max_target_size": "large",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 20
+              }
+            },
+            {
               "kind": "prone",
               "max_target_size": "large",
               "duration": "until_stand",
@@ -4805,7 +4834,22 @@
           ],
           "range": 5,
           "long_range": 5,
-          "description": "Melee Attack Roll: +4, reach 5 ft. 9 (2d6 + 2) Bludgeoning damage, or 11 (2d8 + 2) Bludgeoning damage if the seahorse moved 20+ feet straight toward the target immediately before the hit."
+          "description": "Melee Attack Roll: +4, reach 5 ft. 9 (2d6 + 2) Bludgeoning damage, or 11 (2d8 + 2) Bludgeoning damage if the seahorse moved 20+ feet straight toward the target immediately before the hit.",
+          "riders": [
+            {
+              "kind": "replace_damage",
+              "damage": [
+                {
+                  "dice": "2d8+2",
+                  "type": "bludgeoning"
+                }
+              ],
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 20
+              }
+            }
+          ]
         }
       ],
       "actions": [],
@@ -6184,6 +6228,20 @@
           "description": "Melee Attack Roll: +6, reach 5 ft. 9 (2d4 + 4) Bludgeoning damage. If the target is a Large or smaller creature and the horse moved 20+ feet straight toward it immediately before the hit, the target takes an extra 5 (2d4) Bludgeoning damage and has the Prone condition.",
           "riders": [
             {
+              "kind": "extra_damage",
+              "damage": [
+                {
+                  "dice": "2d4",
+                  "type": "bludgeoning"
+                }
+              ],
+              "max_target_size": "large",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 20
+              }
+            },
+            {
               "kind": "prone",
               "max_target_size": "large",
               "duration": "until_stand",
@@ -6570,6 +6628,20 @@
           "description": "Melee Attack Roll: +3, reach 5 ft. 4 (1d6 + 1) Piercing damage. If the target is a Medium or smaller creature and the boar moved 20+ feet straight toward it immediately before the hit, the target takes an extra 3 (1d6) Piercing damage and has the Prone condition.",
           "riders": [
             {
+              "kind": "extra_damage",
+              "damage": [
+                {
+                  "dice": "1d6",
+                  "type": "piercing"
+                }
+              ],
+              "max_target_size": "medium",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 20
+              }
+            },
+            {
               "kind": "prone",
               "max_target_size": "medium",
               "duration": "until_stand",
@@ -6853,6 +6925,20 @@
           "long_range": 5,
           "description": "Melee Attack Roll: +5, reach 5 ft. 6 (1d6 + 3) Bludgeoning damage. If the target is a Large or smaller creature and the elk moved 20+ feet straight toward it immediately before the hit, the target takes an extra 3 (1d6) Bludgeoning damage and has the Prone condition.",
           "riders": [
+            {
+              "kind": "extra_damage",
+              "damage": [
+                {
+                  "dice": "1d6",
+                  "type": "bludgeoning"
+                }
+              ],
+              "max_target_size": "large",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 20
+              }
+            },
             {
               "kind": "prone",
               "max_target_size": "large",
@@ -14882,6 +14968,20 @@
           "description": "Melee Attack Roll: +5, reach 5 ft. 10 (2d6 + 3) Piercing damage. If the target is a Large or smaller creature and the boar moved 20+ feet straight toward it immediately before the hit, the target takes an extra 7 (2d6) Piercing damage and has the Prone condition.",
           "riders": [
             {
+              "kind": "extra_damage",
+              "damage": [
+                {
+                  "dice": "2d6",
+                  "type": "piercing"
+                }
+              ],
+              "max_target_size": "large",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 20
+              }
+            },
+            {
               "kind": "prone",
               "max_target_size": "large",
               "duration": "until_stand",
@@ -15083,6 +15183,20 @@
           "long_range": 10,
           "description": "Melee Attack Roll: +6, reach 10 ft. 11 (2d6 + 4) Bludgeoning damage plus 5 (2d4) Radiant damage. If the target is a Huge or smaller creature and the elk moved 20+ feet straight toward it immediately before the hit, the target takes an extra 5 (2d4) Bludgeoning damage and has the Prone condition.",
           "riders": [
+            {
+              "kind": "extra_damage",
+              "damage": [
+                {
+                  "dice": "2d4",
+                  "type": "bludgeoning"
+                }
+              ],
+              "max_target_size": "huge",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 20
+              }
+            },
             {
               "kind": "prone",
               "max_target_size": "huge",
@@ -15630,6 +15744,20 @@
           "long_range": 5,
           "description": "Melee Attack Roll: +6, reach 5 ft. 11 (2d6 + 4) Piercing damage. If the target is a Large or smaller creature and the skeleton moved 20+ feet straight toward it immediately before the hit, the target takes an extra 9 (2d8) Piercing damage and has the Prone condition.",
           "riders": [
+            {
+              "kind": "extra_damage",
+              "damage": [
+                {
+                  "dice": "2d8",
+                  "type": "piercing"
+                }
+              ],
+              "max_target_size": "large",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 20
+              }
+            },
             {
               "kind": "prone",
               "max_target_size": "large",
@@ -16217,6 +16345,20 @@
           "long_range": 5,
           "description": "Melee Attack Roll: +7, reach 5 ft. 14 (2d8 + 5) Piercing damage. If target is a Large or smaller creature and the rhinoceros moved 20+ feet straight toward it immediately before the hit, the target takes an extra 9 (2d8) Piercing damage and has the Prone condition.",
           "riders": [
+            {
+              "kind": "extra_damage",
+              "damage": [
+                {
+                  "dice": "2d8",
+                  "type": "piercing"
+                }
+              ],
+              "max_target_size": "large",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 20
+              }
+            },
             {
               "kind": "prone",
               "max_target_size": "large",
@@ -20620,6 +20762,20 @@
           "description": "Melee Attack Roll: +6, reach 5 ft. 18 (4d6 + 4) Piercing damage. If the target is a Large or smaller creature and the minotaur moved 10+ feet straight toward it immediately before the hit, the target takes an extra 10 (3d6) Piercing damage and has the Prone condition.",
           "riders": [
             {
+              "kind": "extra_damage",
+              "damage": [
+                {
+                  "dice": "3d6",
+                  "type": "piercing"
+                }
+              ],
+              "max_target_size": "large",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 10
+              }
+            },
+            {
               "kind": "prone",
               "max_target_size": "large",
               "duration": "until_stand",
@@ -21960,6 +22116,20 @@
           "description": "Melee Attack Roll: +5, reach 5 ft. 10 (2d6 + 3) Piercing damage. If the target is a Medium or smaller creature and the wereboar moved 20+ feet straight toward it immediately before the hit, the target takes an extra 7 (2d6) Piercing damage and has the Prone condition.",
           "riders": [
             {
+              "kind": "extra_damage",
+              "damage": [
+                {
+                  "dice": "2d6",
+                  "type": "piercing"
+                }
+              ],
+              "max_target_size": "medium",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 20
+              }
+            },
+            {
               "kind": "prone",
               "max_target_size": "medium",
               "duration": "until_stand",
@@ -23028,7 +23198,22 @@
           "description": "Melee Attack Roll: +9, reach 5 ft. 19 (2d12 + 6) Piercing damage. If the target is Huge or smaller and the triceratops moved 20+ feet straight toward it immediately before the hit, the target takes an extra 9 (2d8) Piercing damage and has the Prone condition.",
           "riders": [
             {
+              "kind": "extra_damage",
+              "damage": [
+                {
+                  "dice": "2d8",
+                  "type": "piercing"
+                }
+              ],
+              "max_target_size": "huge",
+              "requires_move": {
+                "kind": "straight_toward",
+                "min_feet": 20
+              }
+            },
+            {
               "kind": "prone",
+              "max_target_size": "huge",
               "duration": "until_stand",
               "requires_move": {
                 "kind": "straight_toward",

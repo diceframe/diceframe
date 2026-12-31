@@ -135,17 +135,31 @@ _DESC_SECOND_PART_RE = re.compile(
     r"Radiant|Lightning|Thunder|Psychic|Force)\s+damage",
     re.IGNORECASE,
 )
+#: S0-MM26：条件替代伤害——"9 (2d6 + 2) Bludgeoning damage, or 11 (2d8 + 2)
+#: Bludgeoning damage if the seahorse moved 20+ feet straight toward the target
+#: immediately before the hit." 前提成立时用后面那组骰替换主伤害（不是加骰）。
+#: 只认「moved N+ feet straight toward」这个前提；Bloodied / Advantage 的
+#: ``or … if`` 是别的谓词，不匹配也不半解析。
+_MOVED_REPLACE_DAMAGE_RE = re.compile(
+    r",?\s*(?:\u2014|-)?\s*or\s+\d+\s*\((?P<count>\d+)d(?P<sides>\d+)"
+    r"(?:\s*\+\s*(?P<bonus>\d+))?\)\s*(?P<type>[A-Z][a-z]+)\s+damage\s+"
+    r"if the \w+ moved (?P<moved_feet>\d+)\+ feet straight toward the target\s+"
+    r"immediately before the hit\.",
+)
 # 附带效果的三种可解析句式。不做"读完整段散文"的自然语言解析：只认这三条
 # 明确的形状，其余一律不猜（未解析的部分在执行报告里按数量登记）。
 #: 体型门。中间允许一段移动前提（"and the elk moved 20+ feet straight toward it
 #: immediately before the hit"）与一次额外伤害（"takes an extra 3 (1d6) ...
 #: damage and"）。S0-MM25（GAP-28）：移动前提不再跨过就扔——捕获其中的 N，
 #: 落成本句每个 rider 的 ``requires_move``（"这次有没有生效"由运行期事实
-#: economy.move_run 判定）；额外伤害仍只跨过，由 ``second_damage_part`` 单独读。
+#: economy.move_run 判定）。S0-MM26：冠词可省（Triceratops 印的是 "If the
+#: target is Huge or smaller"），额外伤害也捕获并落成 ``extra_damage`` rider
+#: （与 prone 同门：体型门 + 移动门）。
 _RIDER_SIZE_GATE_RE = re.compile(
-    r"If (?:the target is|target is) an? (?P<size>Tiny|Small|Medium|Large|Huge) or smaller creature"
+    r"If (?:the target is|target is) (?:an? )?(?P<size>Tiny|Small|Medium|Large|Huge) or smaller(?: creature)?"
     r"(?:(?:\s+and the \w+ moved (?P<moved_feet>\d+)\+ feet straight toward it[^,]*)?,?\s*"
-    r"(?:the target takes an extra [^.]*?damage and\s*)?)?"
+    r"(?:the target takes an extra (?P<extra_value>\d+) \((?P<extra_count>\d+)d(?P<extra_sides>\d+)"
+    r"(?:\s*\+\s*(?P<extra_bonus>\d+))?\) (?P<extra_type>[A-Z][a-z]+) damage and\s*)?)?"
     # 带额外伤害的那句省掉主语："...damage and has the Prone condition."
     # GAP-105：另有 "...before the hit, the target has the Prone condition."
     # 这种补回主语的写法（elephant / gorgon / mammoth / warhorse-skeleton）。
@@ -833,6 +847,20 @@ def parse_riders(desc: str) -> list[dict]:
         condition = gated.group("condition").lower()
         escape = gated.group("escape")
         before = len(riders)
+        # S0-MM26：同句的「takes an extra X (dice) Type damage」与 prone 共享
+        # 体型门 + 移动门，按原文顺序放在 rider 列表最前（拼骰时判门加骰）。
+        extra_type = gated.group("extra_type")
+        if extra_type:
+            extra_dice = (
+                f"{int(gated.group('extra_count'))}d{int(gated.group('extra_sides'))}"
+            )
+            if gated.group("extra_bonus"):
+                extra_dice += f"+{int(gated.group('extra_bonus'))}"
+            riders.append({
+                "kind": "extra_damage",
+                "damage": [{"dice": extra_dice, "type": extra_type.lower()}],
+                "max_target_size": gated.group("size").lower(),
+            })
         if condition == "grappled" and escape:
             riders.append({
                 "kind": "grapple", "escape_dc": int(escape),
@@ -926,6 +954,37 @@ def parse_riders(desc: str) -> list[dict]:
     return _with_grapple_links(riders, desc)
 
 
+def moved_replace_damage_rider(desc: str) -> dict | None:
+    """S0-MM26：条件替代伤害（"or 11 (2d8 + 2) … damage if … moved 20+ feet"）。
+
+    产出 ``replace_damage`` rider；前提成立时替换主伤害骰，不成立仍用基础伤害。
+    """
+
+    match = _MOVED_REPLACE_DAMAGE_RE.search(desc)
+    if match is None:
+        return None
+    dice = f"{int(match.group('count'))}d{int(match.group('sides'))}"
+    if match.group("bonus"):
+        dice += f"+{int(match.group('bonus'))}"
+    return {
+        "kind": "replace_damage",
+        "damage": [{"dice": dice, "type": match.group("type").lower()}],
+        "requires_move": {
+            "kind": "straight_toward", "min_feet": int(match.group("moved_feet")),
+        },
+    }
+
+
+def _attack_riders_from_prose(desc: str) -> list[dict]:
+    """S0-MM26：攻击 rider 列表 = 原有句式 + 条件替代伤害（replace_damage）。"""
+
+    riders = parse_riders(desc)
+    replacement = moved_replace_damage_rider(desc)
+    if replacement is not None:
+        riders.append(replacement)
+    return riders
+
+
 def second_damage_part(desc: str) -> dict | None:
     """The "plus 1d6 Fire" half of an attack, when the prose states one.
 
@@ -964,6 +1023,11 @@ def parse_prose_attack(action: dict, index: int) -> dict | None:
     # "1 Piercing damage plus 3 (1d6) Poison damage"，从整条里找骰式会把第二段
     # 的骰子当主伤害——那不是"少读一段"，是把 1 点读成了 1d6。
     primary_text = tail.split(" plus ")[0]
+    moved_replace = _MOVED_REPLACE_DAMAGE_RE.search(description)
+    if moved_replace is not None:
+        # S0-MM26：条件替代骰不是基础伤害（goat 印的是 flat 1，条件 1d4）——
+        # 主伤害只读「or … if」之前那一段，否则会把条件骰当主骰。
+        primary_text = description[head.end():moved_replace.start()]
     dice = _DESC_DICE_RE.search(primary_text)
     if dice is not None:
         formula = f"{int(dice.group('count'))}d{int(dice.group('sides'))}"
@@ -1021,7 +1085,7 @@ def parse_prose_attack(action: dict, index: int) -> dict | None:
     _put_text(profile, "description", description)
     if extra_ranged is not None:
         profile["ranged"] = extra_ranged
-    riders = parse_riders(description)
+    riders = _attack_riders_from_prose(description)
     if riders:
         profile["riders"] = riders
     limits = _attack_usage_limits(action)
@@ -1139,7 +1203,7 @@ def map_attacks(actions: list[dict]) -> list[dict]:
             _put_text(profile, "description", description)
             if feed_ranged is not None:
                 profile["ranged"] = feed_ranged
-            riders = parse_riders(description)
+            riders = _attack_riders_from_prose(description)
             if riders:
                 profile["riders"] = riders
             limits = _attack_usage_limits(action)

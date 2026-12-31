@@ -210,10 +210,18 @@ def _boar_fight(*, enemy_cell=(1, 5), player_cell=(6, 5)):
 def test_importer_attaches_the_move_precondition_to_the_riders_it_gates() -> None:
     attacks = _attacks(("Gore", BOAR_GORE), ("Ram", ELK_RAM))
     gore = next(attack for attack in attacks if attack["id"] == "gore-0")
-    assert gore["riders"] == [{
-        "kind": "prone", "max_target_size": "medium", "duration": "until_stand",
-        "requires_move": {"kind": "straight_toward", "min_feet": 20},
-    }]
+    assert gore["riders"] == [
+        {
+            "kind": "extra_damage",
+            "damage": [{"dice": "1d6", "type": "piercing"}],
+            "max_target_size": "medium",
+            "requires_move": {"kind": "straight_toward", "min_feet": 20},
+        },
+        {
+            "kind": "prone", "max_target_size": "medium", "duration": "until_stand",
+            "requires_move": {"kind": "straight_toward", "min_feet": 20},
+        },
+    ]
     ram = next(attack for attack in attacks if attack["id"] == "ram-0")
     assert ram["riders"][0]["requires_move"] == {
         "kind": "straight_toward", "min_feet": 20,
@@ -400,10 +408,11 @@ def test_a_fifteen_foot_run_leaves_the_target_standing() -> None:
 
     events = _attack(engine, instance, BOAR, "gore-0", [10, 4])
     assert not _prone_applied(events)
+    # S0-MM26：boar 同一句现在落两条 rider（额外伤害 + 击倒），两条同门被拒。
     assert _skipped(events) == [{
         "type": "dnd2024.rider.skipped", "target_id": "player:gm",
         "source_actor_id": BOAR, "kind": "rider", "reason": MOVE_GATE_REASON,
-    }]
+    }] * 2
     assert _combat(instance)["economy"]["action"] == 0
 
 
@@ -413,7 +422,9 @@ def test_a_run_that_is_not_aimed_at_the_target_does_not_count() -> None:
     _move(engine, instance, BOAR, (5, 5))
     events = _attack(engine, instance, BOAR, "gore-0", [10, 4])
     assert not _prone_applied(events)
-    assert [row["reason"] for row in _skipped(events)] == [MOVE_GATE_REASON]
+    assert [row["reason"] for row in _skipped(events)] == [
+        MOVE_GATE_REASON, MOVE_GATE_REASON,
+    ]
 
 
 def test_two_straight_moves_in_the_same_direction_add_up() -> None:
@@ -442,7 +453,9 @@ def test_a_change_of_direction_starts_a_fresh_run() -> None:
 
     events = _attack(engine, instance, BOAR, "gore-0", [10, 4])
     assert not _prone_applied(events)
-    assert [row["reason"] for row in _skipped(events)] == [MOVE_GATE_REASON]
+    assert [row["reason"] for row in _skipped(events)] == [
+        MOVE_GATE_REASON, MOVE_GATE_REASON,
+    ]
 
 
 def test_a_diagonal_charge_lands_on_the_ray_diagonal_to_the_target() -> None:

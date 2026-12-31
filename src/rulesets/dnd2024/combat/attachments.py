@@ -24,6 +24,7 @@ from typing import Any
 
 from .action_adapter import formula_node_from_dice_formula, roll_damage_node
 from .check_modes import apply_damage_roll_penalty, condition_flags, damage_roll_penalty
+from .conditional_damage import CONDITIONAL_DAMAGE_KINDS, conditional_damage_refusal
 from .effect_items import ORDER_RIDER, normalize_rider
 from .move_requirements import move_requirement_refusal
 from .primitives import CombatIntentError
@@ -328,6 +329,17 @@ def apply_statblock_riders(
             applied.extend(free_attack_rider_events(
                 attacker_id, target, raw, combat=combat, granted=granted,
             ))
+        elif kind in CONDITIONAL_DAMAGE_KINDS:
+            # S0-MM26：条件伤害（额外 / 替代主伤害骰）已在命中拼骰时判门并计入；
+            # 这里只补前提不成立的回执。移动门在循环顶部已经跳过并发过 skip，
+            # 走到这里剩下的拒绝只有体型门。
+            refusal = conditional_damage_refusal(combat, attacker_id, target, raw)
+            if refusal is not None:
+                applied.append({
+                    "type": "dnd2024.rider.skipped", "target_id": target_id,
+                    "source_actor_id": attacker_id, "kind": "rider",
+                    "reason": refusal,
+                })
         elif (pair := normalize_rider(raw)) is not None:
             applied.extend(engine._apply_effect_items(
                 instance, combat, attacker_id, target, [pair], rng,
