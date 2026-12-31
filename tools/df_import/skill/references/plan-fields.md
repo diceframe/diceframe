@@ -161,7 +161,7 @@
 
 ## 6. `catalogs`
 
-`{"monsters": [], "encounters": [], "npcs": []}`。每条记录会被 build 自动加上 `source_ref: module:<plugin_id>`；Plan 中不要写 `source_ref`。
+`{"monsters": [], "encounters": [], "npcs": [], "items": []}`（`items` 可省略，normalize 补 `[]`）。每条记录会被 build 自动加上 `source_ref: module:<plugin_id>`；Plan 中不要写 `source_ref`。物品目录（`catalogs.items`）与世界书 lore 条目（`world.book.entries`）是两套不同产物：前者落 `packs/dnd2024/items.json` 供规则物品目录消费，后者落 lorebook 供叙事检索，不要混写。
 
 怪物 / NPC 记录有两种形态：**完整记录**（自带 `name`/`hp`/`abilities`/`attacks` 等）与**目录变体**（`base` + 可选 `overrides`，只写差量）。记录一旦出现 `base` 或 `overrides` 就按变体形状校验，不能再混写 `hp`/`attacks` 等完整字段（混写按 `plan_unknown_field` 拒绝）。
 
@@ -226,6 +226,22 @@
 条目 `overrides` 只影响该条目的 `count` 份实例（同 `ref` 多条条目各自保存解析结果，不互相覆盖），不写回目录、不影响其它条目/遭遇；合并结果失败时 doctor 报 `catalog_contract_invalid` 并指向 `encounter <id> enemies[i].overrides.<field>`。
 
 `type: encounter` 的节点用 `encounter_ref: encounter_profile:<encounter_id>` 指向它。`verification.smoke_encounters` 只列本表里的 `encounter_id`。
+
+### 6.4 物品目录 `catalogs.items[]`（`kind: item`）
+
+轻量规则物品目录：落盘为 `packs/dnd2024/items.json`（记录 `kind: "item"`），只在 `items` 非空时生成该文件；`catalogs` 仍通过 `manifest.ruleset_catalogs` 声明同一 `packs/dnd2024` 目录，目录加载器自动按 `kind` 分发到 `validate_item_record` 校验。它**不是** lorebook 条目，不写 `type`/`tier`/`keywords`/`visibility`（那些属于 `world.book.entries`）。
+
+| 键 | 必填 | 规则 |
+|---|---|---|
+| `item_id` | 是 | `^[a-z0-9][a-z0-9_.-]{0,63}$`，本目录 `item` 内唯一（跨 kind 不冲突） |
+| `name` | 是 | 非空字符串（≤200 字符） |
+| `category` | 是 | `equipment` / `consumable` / `treasure` / `tool` / `key_item` |
+| `description` | 否 | 字符串（默认 `""`） |
+| `ruleset_item_ref` | 否 | 可选规则集物品映射，格式 `item:<id>`（如 `item:longsword`）；省略或空时不落键；存在性由消费侧规则目录把关（映射到不存在的规则物品不会被伪造出来） |
+| `value_gp` | 否（可空） | 单位 gp 的标称价值元数据：非负有限整数或小数（上限 1,000,000,000）；省略或 `null` 时不落键；负数、布尔值（`true`/`false`）、NaN/Infinity、字符串、超过上限一律拒绝。本字段只是标称价值，不在 catalog 校验层自动结算货币或折算价格 |
+| `source_pages` | 否 | 来源页码（仅 Plan 记录，不进目录） |
+
+模组的 `item_reward` 通过 `ref` 引用物品（`item:<item_id>`）；`value_gp` 进入背包价值位由后续奖励结算（T07 PR-3）透传。
 
 ## 7. `media`
 

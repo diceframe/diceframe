@@ -70,7 +70,9 @@ GROWTH_KINDS = ("class", "subclass", "class_feature", "feat", "species", "backgr
 # second field list.
 ITEM_RECORD_KEYS = frozenset({
     "item_id", "name", "source_ref", "category", "description", "ruleset_item_ref",
+    "value_gp",
 })
+_MAX_ITEM_VALUE_GP = 1_000_000_000
 ENCOUNTER_PROFILE_KEYS = frozenset({
     "encounter_id", "name", "source_ref", "difficulty", "enemies", "description",
 })
@@ -444,12 +446,14 @@ ITEM_CATEGORIES = ("equipment", "consumable", "treasure", "tool", "key_item")
 def validate_item_record(record: Any) -> dict[str, Any]:
     """Validate one module item record.
 
-    v1 只承载身份 / 类别 / 描述；装备与数量的 mechanics 归 character/economy
-    侧（母方案 §189：不能同一 item 数量两边 authoritative）。
+    v1 只承载身份 / 类别 / 描述与可空标称价值 ``value_gp``；装备与数量的
+    mechanics 归 character/economy 侧（母方案 §189：不能同一 item 数量两边
+    authoritative）。``value_gp`` 是单位 gp 的标称价值元数据（非负有限数，
+    可空或缺省），不参与本层定价或货币结算；未声明时不落键，保持旧形状。
 
-    ``ruleset_item_ref`` 是本切片唯一新增的字段：它把 content-pack 物品**映射**
-    到规则集物品身份，本身不携带任何机械。存在性不在这里校验（contracts 层
-    没有 bundle 上下文），由消费侧 fail closed。
+    ``ruleset_item_ref`` 把 content-pack 物品**映射**到规则集物品身份，本身
+    不携带任何机械。存在性不在这里校验（contracts 层没有 bundle 上下文），
+    由消费侧 fail closed。
     """
 
     if not isinstance(record, dict):
@@ -486,6 +490,17 @@ def validate_item_record(record: Any) -> dict[str, Any]:
             )
     else:
         ruleset_item_ref = ""
+    value_gp = record.get("value_gp")
+    if value_gp is not None and (
+        isinstance(value_gp, bool)
+        or not isinstance(value_gp, (int, float))
+        or not 0 <= value_gp <= _MAX_ITEM_VALUE_GP
+    ):
+        # Bounds check also rejects NaN / +/-inf without float conversion.
+        raise CatalogContractError(
+            f"value_gp must be a non-negative finite number <= {_MAX_ITEM_VALUE_GP}",
+            code="catalog_contract_invalid",
+        )
     validated = {
         "item_id": item_id,
         "name": _required_text(record.get("name"), "item name"),
@@ -496,6 +511,8 @@ def validate_item_record(record: Any) -> dict[str, Any]:
     if ruleset_item_ref:
         # 未声明时不落键：既有记录形状不变，旧内容与旧断言零影响。
         validated["ruleset_item_ref"] = ruleset_item_ref
+    if value_gp is not None:
+        validated["value_gp"] = value_gp
     return validated
 
 

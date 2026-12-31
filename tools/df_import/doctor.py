@@ -468,7 +468,7 @@ def _check_provenance(plan: dict[str, Any], issues: list[dict[str, str]]) -> boo
             )
     raw_catalogs = plan.get("catalogs")
     catalogs: dict[str, Any] = raw_catalogs if isinstance(raw_catalogs, dict) else {}
-    for field in ("monsters", "encounters", "npcs"):
+    for field in ("monsters", "encounters", "npcs", "items"):
         for index, record in enumerate(catalogs.get(field) or []):
             if isinstance(record, dict) and not record.get("source_pages"):
                 missing += 1
