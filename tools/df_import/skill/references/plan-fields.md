@@ -88,6 +88,8 @@
 
 至少 1 条 `visibility: "gm"` 条目，否则 `doctor` 报 `lorebook_not_bound`。
 
+构建时，带 `world.book` 的世界模板写成 `world_schema_version: 3` + `primary_lorebook_ref: "module:<plugin_id>:lorebook:<book_id>"`（不再含 `starter_lorebook`）；正常建团（不传任何私有 `book_bindings`）会据此物化 Book 并把它绑定到本局，smoke 的 `book_binding` 步骤同时验证世界绑定与本局绑定。`doctor` 会校验这两项：模板不是 v3 / 残留 `starter_lorebook` 报 `world_template_missing`，`primary_lorebook_ref` 不是上述模块引用报 `lorebook_not_bound`。
+
 ## 5. `adventure`
 
 | 键 | 必填 | 默认 | 说明 |

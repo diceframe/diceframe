@@ -152,6 +152,7 @@ def test_doctor_full_smoke_settles_two_combats_with_fixed_world(tmp_path) -> Non
     assert steps["load_adventure"]["nodes"] == 4
     assert steps["book_binding"]["ok"] is True
     assert steps["book_binding"]["world_bound"] is True
+    assert steps["book_binding"]["game_bound"] is True
 
     combat = {record["preset_id"]: record for record in smoke["combat"]}
     assert set(combat) == {"cellar_rats", "dock_crabs"}
