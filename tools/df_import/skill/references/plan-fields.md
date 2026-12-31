@@ -296,3 +296,81 @@
 - `source.files[].sha256` 若写必须 64 位小写十六进制。
 - 所有 ID / ref 必须 ASCII；显示名可用原文语言。
 - `world.template` 的 `world_name` / `description` 与 `module.name` 会进零剧透报告，绝不能含剧情秘密（`report_contains_spoiler` 会用 Plan 中的节点名/描述、目标/里程碑、怪物/NPC/遭遇、Book 条目等生成 token 扫描）。
+
+## 13. Plan v2（`profile: "tactical"`）补充字段契约
+
+仅当顶层声明 `runtime: "core:dnd2024"`、`profile: "tactical"`、`plan_version: 2`（且 `module.runtime` 若写必须同为 `core:dnd2024`）时适用。Plan v1 仍用 `plan_version: 1` 与上述 v1 字段，**不会自动升级**。v2 顶层键闭集在 v1 11 键基础上增加 `runtime`、`profile`；所有闭集外键一律 `plan_unknown_field` blocker。
+
+v2 在 `adventure` 下增加 4 个**编译专用 Plan 键**（`plan-check` 校验，编译后从 `adventure.json` 图实体摘除，绝不写进图 JSON）：
+
+### 13.1 `adventure.milestone_advancement[]`
+
+| 键 | 必填 | 说明 |
+|---|---|---|
+| `milestone_id` | 是 | 必须存在于 `adventure.milestones[].id`；同一列表内唯一 |
+| `target_level` | 是 | 非 bool 整数 `1..20`；列表长度上限 256 |
+
+编译为 bundle 的 `advancement_table` 实体（键名同为 `milestone_id`、`target_level`），由 D&D 里程碑升级 hook 消费。
+
+### 13.2 `adventure.scenes[]`
+
+| 键 | 必填 | 说明 |
+|---|---|---|
+| `scene_id` | 是 | 小写 ASCII slug（`ID_RE` 且 ≤120 字符），列表内唯一；节点用 `scene_ref: "scene:<scene_id>"` 引用 |
+| `name` | 是 | 非空显示名 |
+| `asset_id` | 是 | 必须指向 `media.assets` 中 `handling: "packaged"` 且 `role: "scene_image"` 的地图资产 |
+| `tokens` | 否（默认 `[]`） | token 数组，上限 512；元素闭集见下 |
+| `walls` | 否（默认 `[]`） | 墙数组，上限 2048；元素闭集见下 |
+
+`tokens[]` 元素键闭集（不含 `name`）：
+
+| 键 | 必填 | 说明 |
+|---|---|---|
+| `token_id` | 是 | 同一 `scene` 内唯一的 slug（≤120 字符） |
+| `x` / `y` | 是 | 有限数值（非 bool）坐标 |
+| `npc_ref` | 否 | 形如 `"npc:<npc_id>"`，必须解析到 `adventure.npc_entities` |
+| `disposition` | 否 | 非 bool 整数（FVTT 倾向值） |
+| `hidden` | 否 | bool |
+
+`walls[]` 元素键闭集：
+
+| 键 | 必填 | 说明 |
+|---|---|---|
+| `wall_id` | 是 | 同一 `scene` 内唯一的 slug（≤120 字符） |
+| `x0` / `y0` / `x1` / `y1` | 是 | 有限数值端点坐标 |
+| `door` / `door_state` | 否 | 整数 `0..2`（`door` 默认 `0`） |
+
+### 13.3 `adventure.npc_entities[]`
+
+| 键 | 必填 | 说明 |
+|---|---|---|
+| `npc_id` | 是 | 小写 slug（≤120 字符），列表内唯一；节点用 `npc_refs: ["npc:<npc_id>"]` 引用 |
+| `name` | 是 | 非空名称 |
+| `description` | 否 | 字符串描述；NPC 扮演与知识边界长文放 `world.book.entries`，由 lorebook 检索注入 |
+
+只允许上述 3 键（`role`、`statblock_id` 等无 bundle 实体消费者的键一律拒绝）。`scenes` 与 `npc_entities` 各不超过 256 条。
+
+### 13.4 `adventure.handouts[]`
+
+| 键 | 必填 | 说明 |
+|---|---|---|
+| `handout_id` | 是 | 小写 slug（≤120 字符），列表内唯一；reveal 用 `ref: "handout:<handout_id>"` 引用 |
+| `name` | 是 | 非空名称 |
+| `description` | 否 | 字符串描述 |
+| `asset_id` | 否 | 若写必须解析到 `media.assets` 中 `handling: "packaged"` 且 `role: "handout_image"` 的资产（`handout_image` 是 v2 专属媒体角色，v1 仍只接受 `scene_image`/`portrait`） |
+
+`handouts` 不超过 256 条。`media.assets` 中 `handout_image` 同样要求 `kind` 合法、路径在 `media/` 下且后缀为 PNG/JPEG/WebP。
+
+### 13.5 节点 `gm_notes`、`on_complete` 与图严格度
+
+- 节点闭集 = v1 `_NODE_KEYS` + `gm_notes`；`gm_notes` 为可选字符串（≤4096 字符），进入 bundle 图节点。
+- 节点 `scene_ref` 必须形如 `"scene:<scene_id>"` 且解析到 `adventure.scenes`；`npc_refs` 为 `"npc:<npc_id>"` 数组（≤16 项）且全部解析到 `adventure.npc_entities`。
+- `nodes[].on_complete` 走 `src.adventures.outcomes.validate_outcome` 全 5 类校验并归一化，每节点 ≤16 条：
+  - `world_op`（必须有非空 `op.op` 名称）；
+  - `item_reward`：**只认 `ref`**（写 `item_ref` 别名是未知字段 blocker）；`ref` 写 `"item:<item_id>"`（或 `source` 为 `module:<plugin_id>` 的 ContentRef dict），`<item_id>` 必须在 `catalogs.items` 中；`quantity` 可选整数 `1..999`；
+  - `currency_reward`：`amount` 整数 `1..10000000`；
+  - `progress_event`：`kind` 为 `node_completed` / `objective_completed` / `milestone_reached`，`id` 非空且分别存在于图 `nodes` / `objectives` / `milestones`；
+  - `reveal`：`kind` 为 `handout`（`ref: "handout:<id>"` 须声明于 `handouts`）或 `fact`（`ref` 须来自 `world_seed.facts` 或某节点 `world_op` 的 `set_fact`）；`audience` 默认 `"party"` 或 1..16 个去重 uid 字符串。
+- `world` 与 `world.template`、`world.book`（含非空 `entries`）在 tactical profile 下必填；`world.world_id` 非空；`source.files` 与 `source.sections` 非空；`adventure.milestones` 至少 1 条。
+- 非 `ending` 且非 `reference` 节点不得是无出边叶子（否则报 `plan_leaf_node_forbidden`；`reference` 叶子允许）；`start_node_ids` 必须至少可达一个 `ending`（否则报 `plan_ending_unreachable`）。
+- 静态检查零 blocker 时会投影 `graph_v2_from_plan` 并跑真实 `validate_graph_v2` 预演（失败报 `plan_graph_v2_invalid`）：例如 `choice_mode: "exclusive"` 的每条 transition 必须有唯一 `choice_id` 与 1..256 字符 `choice_label`，非 `exclusive` 不得带 `choice_id`/`choice_label`，`ending` 不能有 transitions 或 `node_completed` outcome，`public` 节点不能挂 `gm` 章节、`public` objective/milestone 不能引用 `gm` 节点。`source_pages` 保留在归一化 Plan 供 provenance 使用，但不进入 bundle 图实体。

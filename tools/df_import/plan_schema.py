@@ -197,6 +197,34 @@ _OPEN_QUESTION_KEYS = ("id", "blocking", "what", "handling")
 _VERIFICATION_KEYS = ("smoke_encounters", "expected_ending", "expected_terminal_nodes")
 
 
+# ---- Plan v2 (D&D tactical profile) -----------------------------------------
+# Additive v2 contract: every constant above keeps its Plan v1 meaning unchanged.
+PLAN_VERSION_V2 = 2
+TACTICAL_PROFILE_ID = "tactical"
+TACTICAL_RUNTIME_ID = "core:dnd2024"
+HANDOUT_MEDIA_ROLE = "handout_image"
+MEDIA_PACKAGE_ROLES_V2 = tuple(MEDIA_PACKAGE_ROLES) + (HANDOUT_MEDIA_ROLE,)
+
+TOP_KEYS_V2 = tuple(sorted(set(_TOP_KEYS) | {"runtime", "profile"}))
+ADVENTURE_COMPILE_ONLY_KEYS = (
+    "milestone_advancement", "scenes", "npc_entities", "handouts",
+)
+ADVENTURE_KEYS_V2 = tuple(sorted(set(_ADVENTURE_KEYS) | set(ADVENTURE_COMPILE_ONLY_KEYS)))
+NODE_KEYS_V2 = tuple(sorted(set(_NODE_KEYS) | {"gm_notes"}))
+
+_MILESTONE_ADVANCEMENT_KEYS = ("milestone_id", "target_level")
+_SCENE_PLAN_KEYS = ("scene_id", "name", "asset_id", "tokens", "walls")
+_SCENE_TOKEN_KEYS = ("token_id", "x", "y", "npc_ref", "disposition", "hidden")
+_SCENE_WALL_KEYS = ("wall_id", "x0", "y0", "x1", "y1", "door", "door_state")
+_NPC_ENTITY_PLAN_KEYS = ("npc_id", "name", "description")
+_HANDOUT_PLAN_KEYS = ("handout_id", "name", "description", "asset_id")
+
+MAX_MILESTONE_ADVANCEMENT = 256
+MAX_SCENE_TOKENS = 512
+MAX_SCENE_WALLS = 2048
+MAX_SCENE_PLAN_RECORDS = 256
+
+
 class PlanError(ValueError):
     """Raised when a plan is unreadable or fails a blocking check."""
 

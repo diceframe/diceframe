@@ -25,6 +25,9 @@ from src.rulesets.dnd2024.import_adapter import (
     PLAN_VERSIONS,
     PROFILE_ID,
     RUNTIME_ID,
+    TACTICAL_PLAN_VERSIONS,
+    TACTICAL_PROFILE_ID,
+    Dnd2024ImportAdapter,
     Dnd2024LegacyImportAdapter,
 )
 from tools.df_import import cli
@@ -45,19 +48,23 @@ def _missing_runtime(plan) -> None:
 
 
 def _unknown_profile(plan) -> None:
-    plan["profile"] = "tactical"
+    # "tactical" is a real registered profile now; use an unregistered id here.
+    plan["profile"] = "unknown-profile"
 
 
 def _unsupported_version(plan) -> None:
     plan["plan_version"] = 2
 
 
-def test_dnd2024_package_registers_legacy_profile() -> None:
+def test_dnd2024_package_registers_legacy_and_tactical_profiles() -> None:
     descriptors = list_import_descriptors(RUNTIME_ID)
     assert [
         (item.runtime, item.profile, item.status, item.plan_versions)
         for item in descriptors
-    ] == [(RUNTIME_ID, PROFILE_ID, "legacy", PLAN_VERSIONS)]
+    ] == [
+        (RUNTIME_ID, PROFILE_ID, "legacy", PLAN_VERSIONS),
+        (RUNTIME_ID, TACTICAL_PROFILE_ID, "current", TACTICAL_PLAN_VERSIONS),
+    ]
     identity, adapter = resolve_plan_adapter(
         {"plan_version": 1, "module": {"runtime": RUNTIME_ID}}, DEFAULT_REGISTRY,
     )
@@ -68,7 +75,7 @@ def test_dnd2024_package_registers_legacy_profile() -> None:
 def test_dispatch_resolves_legacy_identity_for_v1_plan() -> None:
     identity, adapter = resolve_import_adapter(sample_plan())
     assert identity == PlanIdentity(RUNTIME_ID, PROFILE_ID, 1)
-    assert isinstance(adapter, Dnd2024LegacyImportAdapter)
+    assert isinstance(adapter, Dnd2024ImportAdapter)
     assert adapter.runtime == RUNTIME_ID
 
 
