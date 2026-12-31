@@ -39,7 +39,7 @@ Start here when developing or using DiceFrame. The source in the checked-out rev
 | Plugin development | [Plugin development](https://diceframe.com/en/docs/plugin-dev) | [插件开发](https://diceframe.com/docs/plugin-dev) |
 | Content Pack V2 format, localization and migration | [Content Pack V2](https://diceframe.com/en/docs/content-pack-v2) | [Content Pack V2](https://diceframe.com/docs/content-pack-v2) |
 | Plugin index and review | [Plugin registry](https://diceframe.com/en/docs/plugin-registry) | [插件索引与审核](https://diceframe.com/docs/plugin-registry) |
-| Community stores | [Open a community store](https://diceframe.com/en/docs/community-store) | [开设第三方商店](https://diceframe.com/docs/community-store) |
+| Community stores | [Open a community store](https://diceframe.com/en/docs/community-store) | [社区集市架设指南](https://diceframe.com/docs/community-store) |
 | Bot Bridge core | [Bot Bridge Core](https://diceframe.com/en/docs/bot-bridge) | [Bot Bridge 核心](https://diceframe.com/docs/bot-bridge) |
 | Publishing voice presets (advanced) | [Voice presets](https://diceframe.com/en/docs/voice-pack-publishing) | [发布音色预设](https://diceframe.com/docs/voice-pack-publishing) |
 
