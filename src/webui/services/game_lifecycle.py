@@ -24,6 +24,7 @@ from src.engine import module_hooks
 from src.engine import game_preferences
 from src.game_preferences import UNSET, validate_preferences
 from src.content.gm_style import normalize_gm_style_override
+from src.lorebook.module_books import primary_module_book_ref
 from src.rulesets.contracts import LiveAdvancementPolicyRuntime
 
 from src.webui.services._common import (
@@ -122,6 +123,29 @@ def _materialize_module_book_binding(
     except Exception:
         logger.warning("开局按需物化模块资料册失败: %s", ref.canonical(), exc_info=True)
         return False
+
+
+def _default_module_book_bindings(
+    dependencies: Any,
+    world_id: str,
+    language: str,
+) -> list[dict[str, Any]] | None:
+    """Derive the primary module Book a v3 World template declares.
+
+    Normal game creation accepts no private ``book_bindings``: a World template
+    shipped by a content module points at its primary Book (world schema v3),
+    and the creation transaction materializes and binds that Book through the
+    same path as an explicit selection.
+    """
+
+    loader = getattr(dependencies, "load_world_template", None)
+    if not callable(loader):
+        return None
+    template = loader(world_id, language)
+    ref = primary_module_book_ref(template)
+    if ref is None:
+        return None
+    return [{"ref": ref, "role": "runtime", "order": 110}]
 
 
 def _bind_module_book_to_world(store: Any, book_id: str, world_id: str) -> str:
@@ -242,6 +266,17 @@ async def create_game(
         return {"ok": False, "error": t("webui.services.game_lifecycle.world_id_invalid"), "error_code": "game_lifecycle_world_id_invalid"}
     if source_world_id and not _is_safe_world_id(source_world_id):
         return error_payload(f"{_NS}.source_world_id_invalid", code="invalid_world_id")
+    if book_bindings is None and not blank_lorebook:
+        try:
+            book_bindings = _default_module_book_bindings(
+                dependencies, world_id, language,
+            )
+        except ValueError as exc:
+            return {
+                "ok": False,
+                "error_code": "WORLD_PRIMARY_BOOK_INVALID",
+                "error": str(exc),
+            }
     normalized_book_bindings: list[dict[str, Any]] = []
     if book_bindings is not None:
         if not isinstance(book_bindings, list):

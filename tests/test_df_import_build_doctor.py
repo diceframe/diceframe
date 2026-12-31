@@ -107,7 +107,9 @@ def test_build_writes_expected_tree_and_forced_defaults(tmp_path) -> None:
     assert world["id"] == "demo_isle" and world["world_id"] == "demo_isle"
     assert world["world_name"] == "Demo Isle"
     assert world["default_rule"] == "dnd2024_srd"
-    assert world["starter_lorebook"] == []
+    assert world["world_schema_version"] == 3
+    assert world["primary_lorebook_ref"] == "module:demo-isle-ch1:lorebook:gm-notes"
+    assert "starter_lorebook" not in world
 
     book = _read(build_dir / "content/lorebooks/gm-notes.json")
     assert book["id"] == "gm-notes"
@@ -359,6 +361,22 @@ def test_doctor_reports_plan_blockers_first(tmp_path) -> None:
                 lambda payload: payload.update({"entries": []}),
             ),
             "lorebook_not_bound",
+        ),
+        (
+            lambda build_dir: _patch(
+                build_dir / "content/worlds/demo_isle.json",
+                lambda payload: payload.update(
+                    {"primary_lorebook_ref": "module:demo-isle-ch1:lorebook:other"},
+                ),
+            ),
+            "lorebook_not_bound",
+        ),
+        (
+            lambda build_dir: _patch(
+                build_dir / "content/worlds/demo_isle.json",
+                lambda payload: payload.update({"starter_lorebook": []}),
+            ),
+            "world_template_missing",
         ),
         (
             lambda build_dir: _patch(

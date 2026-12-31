@@ -35,9 +35,9 @@
 
 | code | 级别 | 查什么 / 典型修法 |
 |---|---|---|
-| `world_template_missing` | blocker | 插件未声明 `contributes.world_templates`，或 `content/worlds/<world_id>.json` 缺失，或模板的 `id`/`world_id`/`language` 与 Plan 不一致。检查 `world.world_id`、`world.template`，重新 `build`。 |
+| `world_template_missing` | blocker | 插件未声明 `contributes.world_templates`，或 `content/worlds/<world_id>.json` 缺失，或模板的 `id`/`world_id`/`language` 与 Plan 不一致；或 `world.book` 非空时模板不是 `world_schema_version: 3`（仍带 `starter_lorebook`）。检查 `world.world_id`、`world.template`，重新 `build`，不要手工改模板。 |
 | `world_id_mismatch` | blocker | `world_policy: fixed` 但 adventure manifest 的 `recommended_world_id`、`adventure.json` 的 `recommended_world_id` 或世界绑定与 Plan `world.world_id` 不一致；或 `create_game`/`binding` 步骤传 `world_id` 失败。统一到同一个 slug 并重新 `build`。 |
-| `lorebook_not_bound` | blocker | `world.book.entries` 非空但插件未声明 `contributes.lorebooks`；Book 文件缺失/条目数与 Plan 不符/没有至少 1 条 `visibility: "gm"`；或装配 smoke 的 `book_binding` 步骤失败（物化或绑定失败）。补 GM 条目、检查 `world.book` 的 `id/name`，重新 `build`。 |
+| `lorebook_not_bound` | blocker | `world.book.entries` 非空但插件未声明 `contributes.lorebooks`；Book 文件缺失/条目数与 Plan 不符/没有至少 1 条 `visibility: "gm"`；世界模板的 `primary_lorebook_ref` 不是 `module:<plugin_id>:lorebook:<book_id>`；或装配 smoke 的 `book_binding` 步骤失败（物化/世界绑定/本局绑定失败）。补 GM 条目、检查 `world.book` 的 `id/name`，重新 `build`。 |
 
 ## 4. `doctor`：图结构、gate 与模拟
 
