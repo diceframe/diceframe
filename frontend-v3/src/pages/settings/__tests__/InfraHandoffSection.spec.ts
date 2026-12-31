@@ -136,18 +136,21 @@ describe('InfraHandoffSection', () => {
   })
 
   it('scans an Android save without importing until confirmed, keeping a copy on divergence', async () => {
+    const pinia = createPinia()
+    const toastSuccess = vi.spyOn(useToastStore(pinia), 'success')
     const file = new File(['save'], 'save.dfhandoff.zip')
-    nativeScan.mockResolvedValueOnce({ ok: true, data: { raw: 'DFQR1:game:fixture' } })
+    nativeScan.mockResolvedValueOnce({ ok: true, data: { raw: 'DFQR2:game:http:192.168.1.10:18000:fixture' } })
     apiMocks.receiveQr.mockResolvedValueOnce({
       file, preview: { world_name: 'Incoming save', round_number: 12, memory_count: 4 },
     })
     apiMocks.importPackage.mockRejectedValueOnce(new ApiError('Conflict', 409, 'HANDOFF_CONFLICT'))
-    const wrapper = mount(InfraHandoffSection, { global: { plugins: [createPinia(), i18n] } })
+    const wrapper = mount(InfraHandoffSection, { global: { plugins: [pinia, i18n] } })
     await flushPromises()
     await wrapper.findAll('button').find(b => b.text() === 'Scan to receive save')!.trigger('click')
     await flushPromises()
     expect(nativeScan).toHaveBeenCalledWith('scanQrCode', expect.anything(), expect.anything())
-    expect(apiMocks.receiveQr).toHaveBeenCalledWith('game', 'DFQR1:game:fixture', expect.anything())
+    expect(apiMocks.receiveQr).toHaveBeenCalledWith('game', 'DFQR2:game:http:192.168.1.10:18000:fixture', expect.anything())
+    expect(toastSuccess).toHaveBeenCalled()
     expect(wrapper.text()).toContain('Incoming save')
     expect(apiMocks.importPackage).not.toHaveBeenCalled()
     const submit = wrapper.findAll('button').find(b => b.text() === 'Import now')!
@@ -158,6 +161,18 @@ describe('InfraHandoffSection', () => {
     await submit.trigger('click')
     await flushPromises()
     expect(apiMocks.importPackage).toHaveBeenLastCalledWith(file, 'copy')
+  })
+
+  it('surfaces QR receive failures with a toast alert instead of silently resetting', async () => {
+    const pinia = createPinia()
+    const toastError = vi.spyOn(useToastStore(pinia), 'error')
+    nativeScan.mockResolvedValueOnce({ ok: true, data: { raw: 'DFQR2:game:http:192.168.1.10:18000:fixture' } })
+    apiMocks.receiveQr.mockRejectedValueOnce(new ApiError('Could not fetch the file.', 410, 'HANDOFF_QR_UNREACHABLE'))
+    const wrapper = mount(InfraHandoffSection, { global: { plugins: [pinia, i18n] } })
+    await flushPromises()
+    await wrapper.findAll('button').find(b => b.text() === 'Scan to receive save')!.trigger('click')
+    await flushPromises()
+    expect(toastError).toHaveBeenCalledWith('Could not fetch the file.')
   })
 
   it('only inspects a scanned whole-device backup and respects cancellation', async () => {

@@ -356,6 +356,7 @@ async def _serve(loop: asyncio.AbstractEventLoop) -> bool:
         started, failures = await start_listeners(runner, LISTENER_PLAN, TRANSPORT)
         if not started:
             raise OSError(failures[0] if failures else "没有可用的监听地址")
+        app["runtime_control"]["listeners"] = tuple(started)
         await _align_internal_api(started)
         ready_urls = _started_webui_urls(started)
         auto_opened = maybe_open_webui_browser(ready_urls)

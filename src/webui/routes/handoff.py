@@ -17,7 +17,7 @@ from aiohttp import web
 from src.webui.cors import parse_cors_origins
 from src.webui.first_run_setup import is_strict_loopback_request
 from src.webui.handoff_common import DFHE1_MAGIC, HandoffError
-from src.webui.handoff_qr import QrTransfer, failure
+from src.webui.handoff_qr import QrTransfer, failure, is_lan, lan_addresses
 from src.webui.restore_admission import RESTORE_DATA_DIR_KEY, acquire_restore_guard, complete_restore
 from src.webui.routes._common import _get_api, _require_confirmed_request
 from src.webui.routes.auth import ACCESS_PASSWORD_CONFIGURED_KEY
@@ -444,6 +444,68 @@ async def _close_qr(app: web.Application) -> None:
     app[_QR_KEY].close()
 
 
+def _resolve_http_qr_endpoint(request: web.Request, target_host: str) -> tuple[str, int] | None:
+    """Return ``(scheme, port)`` when the main aiohttp server already listens on ``target_host``.
+
+    Reusing the main port avoids Windows Firewall blocking ephemeral random TCP ports.
+    Loopback-only hosts (such as Android local mode) return ``None`` and fall back to DFQR1.
+    """
+    runtime_control = request.app.get("runtime_control")
+    listeners = runtime_control.get("listeners") if isinstance(runtime_control, dict) else None
+    if not listeners:
+        return None
+    wildcards = {"", "*", "0.0.0.0", "::"}
+    candidates: list[tuple[bool, str, int]] = []
+    for item in listeners:
+        bind_host = str(getattr(item, "host", "") or "").strip()
+        port = int(getattr(item, "port", 0) or 0)
+        tls = bool(getattr(item, "tls", False))
+        if not 1 <= port <= 65535:
+            continue
+        if bind_host in wildcards or (target_host and bind_host == target_host):
+            candidates.append((tls, "https" if tls else "http", port))
+    if not candidates:
+        return None
+    # Prefer plain HTTP listener on LAN when both HTTP and HTTPS exist (payload is already DFHE1-encrypted).
+    candidates.sort(key=lambda row: row[0])
+    _, scheme, port = candidates[0]
+    return scheme, port
+
+
+async def api_handoff_qr_claim(request: web.Request) -> web.StreamResponse:
+    """One-shot LAN encrypted payload claim on the main server port (no login session required)."""
+    peer = request.transport.get_extra_info("peername") if request.transport is not None else None
+    peer_ip = str(peer[0]) if isinstance(peer, (tuple, list)) and peer else ""
+    if not peer_ip or not is_lan(peer_ip):
+        return _handoff_error_response(failure("invalid", 403))
+    transfer = request.app[_QR_KEY]
+    try:
+        body = await _read_json_body(request)
+        offer_id, data = transfer.claim_http(str(body.get("ticket") or ""))
+    except HandoffError as exc:
+        return _handoff_error_response(exc)
+
+    resp = web.StreamResponse(
+        status=200,
+        headers={
+            "Content-Type": "application/octet-stream",
+            "Content-Length": str(len(data)),
+            "Cache-Control": "no-store",
+        },
+    )
+    ok = False
+    try:
+        await resp.prepare(request)
+        view = memoryview(data)
+        for offset in range(0, len(view), 65536):
+            await resp.write(view[offset:offset + 65536])
+        await resp.write_eof()
+        ok = True
+    finally:
+        transfer.finish_http(offer_id, ok)
+    return resp
+
+
 async def api_handoff_qr(request: web.Request) -> web.Response:
     for denied in (_owner_denied(request), _require_confirmed_request(request)):
         if denied is not None:
@@ -495,7 +557,10 @@ async def api_handoff_qr(request: web.Request) -> web.Response:
                 )
             if len(payload) > limit:
                 raise failure("large", 413)
-            result = await transfer.share(kind, payload, str(body.get("host") or ""))
+            selected_host = str(body.get("host") or "")
+            target_host = selected_host or next(iter(await asyncio.to_thread(lan_addresses)), "")
+            http_endpoint = _resolve_http_qr_endpoint(request, target_host)
+            result = await transfer.share(kind, payload, selected_host, http_endpoint=http_endpoint)
             return web.json_response(result, headers=headers)
     except HandoffError as exc:
         return _handoff_error_response(exc)
@@ -508,6 +573,7 @@ def register_handoff(app: web.Application, *, data_dir: Path) -> None:
     app[_HANDOFF_HOLDER_KEY] = {}
     app[_QR_KEY] = QrTransfer()
     app.on_cleanup.append(_close_qr)
+    app.router.add_post("/api/sync/handoff/qr/claim", api_handoff_qr_claim)
     app.router.add_post("/api/sync/handoff/qr/{action:share|receive|status|cancel}", api_handoff_qr)
     app.router.add_get("/api/sync/handoff/catalog", api_handoff_catalog)
     app.router.add_get("/api/sync/handoff/packages/{sync_id}", api_handoff_export)

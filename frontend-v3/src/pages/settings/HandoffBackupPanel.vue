@@ -69,7 +69,7 @@ async function exportBackup() {
   }
 }
 
-function onFilePicked(file: File | null) {
+function onFilePicked(file: File | null, fromQr = false) {
   restorePassphrase.value = ''
   backupFile.value = file
   preview.value = null
@@ -77,11 +77,11 @@ function onFilePicked(file: File | null) {
   restoreSecrets.value = false
   restoredDone.value = null
   if (file) {
-    void inspectSelectedFile()
+    void inspectSelectedFile(fromQr)
   }
 }
 
-async function inspectSelectedFile() {
+async function inspectSelectedFile(notifySuccess = false) {
   const file = backupFile.value
   if (!file) return
   inspecting.value = true
@@ -90,10 +90,12 @@ async function inspectSelectedFile() {
     if (res.needs_passphrase) {
       needsPassphrase.value = true
       preview.value = null
+      if (notifySuccess) toast.info(t('handoffBackupDecryptLabel'))
       return
     }
     needsPassphrase.value = false
     preview.value = res.backup || null
+    if (notifySuccess && preview.value) toast.success(t('handoffBackupPreviewTitle'))
   } catch (err) {
     preview.value = null
     toast.error(errorMessage(err))
@@ -152,7 +154,7 @@ async function triggerRestart() {
 
 <template>
   <div class="space-y-4">
-    <HandoffQrDialog v-if="qrAvailable" ref="qr" kind="backup" @received="onFilePicked" />
+    <HandoffQrDialog v-if="qrAvailable" ref="qr" kind="backup" @received="file => onFilePicked(file, true)" />
     <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-4 sm:p-5 space-y-4">
       <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
@@ -207,7 +209,7 @@ async function triggerRestart() {
           variant="primary"
           :loading="inspecting"
           :disabled="!restorePassphrase.trim()"
-          @click="inspectSelectedFile"
+          @click="inspectSelectedFile()"
         >
           <KeyRound class="h-3.5 w-3.5" />
           <span>{{ t('handoffBackupDecryptAction') }}</span>

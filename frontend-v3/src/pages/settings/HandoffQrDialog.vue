@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { CheckCircle2, Clock3, LoaderCircle, RefreshCw, ScanLine } from 'lucide-vue-next'
 import DfQrCode from '@/components/common/DfQrCode.vue'
+import DfAlert from '@/components/ui/DfAlert.vue'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import DfFilePicker from '@/components/ui/DfFilePicker.vue'
@@ -14,7 +15,7 @@ import { formatRuntimeBytes } from './settingsFormat'
 const props = defineProps<{ kind: QrShareOptions['kind'] }>()
 const emit = defineEmits<{ received: [file: File, preview: QrPreview | null] }>()
 const { t } = useAppLocale()
-const { mode, offer, state, remaining, video, busy, error, close, share, renew, scan, scanImage } =
+const { mode, offer, state, remaining, video, busy, error, nativeAndroidScan, close, share, renew, scan, scanImage } =
   useHandoffQr(props.kind, (file, preview) => emit('received', file, preview))
 const label = ref('')
 const detail = ref('')
@@ -33,6 +34,9 @@ defineExpose({ send, scan })
 <template>
   <DfModal :open="!!mode" :title="title" width="max-w-sm" @close="close">
     <div class="space-y-4 text-center text-sm text-[var(--text-secondary)]">
+      <DfAlert v-if="error" variant="danger" class="text-left" role="alert">
+        {{ error }}
+      </DfAlert>
       <div v-if="busy || state === 'sending' && mode === 'send'" class="flex items-center justify-center gap-2 py-6" role="status">
         <LoaderCircle class="size-5 animate-spin text-[var(--accent-strong)]" />
         {{ mode === 'send' && busy ? t('handoffQrPreparing') : t('handoffQrMoving') }}
@@ -61,14 +65,16 @@ defineExpose({ send, scan })
       </template>
       <template v-else-if="offer">
         <CheckCircle2 v-if="state === 'sent'" class="size-10 mx-auto text-[var(--accent-strong)]" />
-        <p role="status">{{ state === 'sent' ? t('handoffQrSent') : t('handoffQrExpired') }}</p>
+        <DfAlert v-if="state === 'failed'" variant="danger" class="text-left" role="alert">
+          {{ t('handoffQrExpired') }}
+        </DfAlert>
+        <p v-else role="status">{{ state === 'sent' ? t('handoffQrSent') : t('handoffQrExpired') }}</p>
       </template>
       <template v-else-if="mode === 'scan'">
-        <video v-show="!error" ref="video" muted playsinline class="w-full aspect-square rounded-xl bg-[var(--bg-canvas)] object-contain" />
+        <video v-if="!nativeAndroidScan" v-show="!error" ref="video" muted playsinline class="w-full aspect-square rounded-xl bg-[var(--bg-canvas)] object-contain" />
         <p class="text-xs leading-relaxed">{{ t('handoffQrScanHint') }}</p>
         <DfFilePicker accept="image/*" :button-label="t('handoffQrImage')" :placeholder="t('handoffQrImageHint')" @update:file="scanImage" />
       </template>
-      <p v-if="error" role="alert" class="text-sm break-words">{{ error }}</p>
     </div>
     <template #footer>
       <DfButton size="sm" @click="close">{{ state === 'waiting' && mode === 'send' ? t('cancel') : t('close') }}</DfButton>
