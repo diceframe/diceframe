@@ -407,9 +407,12 @@ def test_cli_smoke_command_writes_output(tmp_path, capsys, monkeypatch) -> None:
         seen.update({"plan": plan, "build": build_dir, "work_root": run_dir})
         return {"ok": True, "assembly": {"ok": True, "steps": []}, "combat": [], "errors": []}
 
-    from src.rulesets.dnd2024.import_adapter import Dnd2024LegacyImportAdapter
+    from src.content_modules.import_profiles import DEFAULT_REGISTRY, resolve_plan_adapter
 
-    monkeypatch.setattr(Dnd2024LegacyImportAdapter, "smoke", fake_smoke)
+    _identity, adapter = resolve_plan_adapter(
+        {"plan_version": 1, "module": {"runtime": "core:dnd2024"}}, DEFAULT_REGISTRY,
+    )
+    monkeypatch.setattr(type(adapter), "smoke", fake_smoke)
     code, payload = _run_json(capsys, ["smoke", str(run_dir), "--out", str(run_dir / "smoke.json")])
     assert code == 0
     assert payload["ok"] is True

@@ -51,10 +51,13 @@ async def _wait_job(client: TestClient, job_id: str, timeout: float = 20) -> dic
 
 
 def _patch_doctor(monkeypatch, fake) -> None:
-    from src.rulesets.dnd2024.import_adapter import Dnd2024LegacyImportAdapter
+    from src.content_modules.import_profiles import DEFAULT_REGISTRY, resolve_plan_adapter
 
+    _identity, adapter = resolve_plan_adapter(
+        {"plan_version": 1, "module": {"runtime": "core:dnd2024"}}, DEFAULT_REGISTRY,
+    )
     monkeypatch.setattr(
-        Dnd2024LegacyImportAdapter,
+        type(adapter),
         "doctor",
         lambda self, plan, build_dir, **kwargs: fake(plan, build_dir, **kwargs),
     )
