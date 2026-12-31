@@ -14,7 +14,7 @@
 | `plan_field_invalid` | blocker（个别 warning） | 字段类型、范围、必填、枚举、上限不符合契约。按 `path`/`expected` 改；常见：`description` >4096、`hp`/`armor_class`/`speed`/`abilities`/`attacks` 越界、`damage` 不匹配 `NdM[+K]`、`difficulty` 不在枚举、`enemies[].ref` 不是 `monster:<id>`、`where` 不在枚举、节点 `type` 非法、`chapter_id` 未声明、`smoke_encounters`/`expected_terminal_nodes` 引用不存在；`ability_rules` 触发器/效果/字段未启用或行形状非法（消息给出精确到 `ability_rules[i].<field>` 的原因）；变体 `base` 缺失/类型错/跨 kind/非白名单来源；`overrides` 出现未知键、身份/名称/描述/来源/运行时字段、`null` 或非对象（路径精确到 `.overrides.<field>`）。`type != encounter` 的节点写了 `encounter_ref` 只报 warning，删掉即可。 |
 | `plan_id_rule_invalid` | blocker | ID 含非法字符（必须 ASCII slug，见字段表正则）。把 `plugin_id`/节点/条目/记录 id 改成小写 ASCII。 |
 | `plan_duplicate_id` | blocker | 同一命名空间 ID 重复（节点、章节、Book 条目、目标/里程碑、seed fact key、怪物/NPC/遭遇、媒体 asset、degradation/decision/open_question）。重命名其一。 |
-| `plan_reference_unresolved` | blocker | 引用了不存在的对象：`transitions[].to`、`start_node_ids`、`node.chapter_id`、`objectives/milestones.node_ids`、`progress_event` 的目标、`encounter_ref`、遭遇 `enemies[].ref`、`smoke_encounters`、`expected_terminal_nodes`。补齐声明或修正拼写。 |
+| `plan_reference_unresolved` | blocker | 引用了不存在的对象：`transitions[].to`、`start_node_ids`、`node.chapter_id`、`objectives/milestones.node_ids`、`progress_event` 的目标、`encounter_ref`、遭遇 `enemies[].ref`、`smoke_encounters`、`expected_terminal_nodes`；也包括 Plan v1 不支持的 `scene_ref`、`npc_refs` 与 `item_reward`/`ref`（分别缺场景记录、通用 NPC 记录和物品目录）。补齐声明、删掉不支持的字段或修正拼写。 |
 | `plan_source_pages_missing` | warning | 节点没写 `source_pages`。补上来源页码（便于溯源与人工抽检）。 |
 | `open_question_blocking` | blocker | `open_questions[]` 中有 `blocking: true`。解决该问题后改为 `false` 并写 `handling`，或删除该条。 |
 
@@ -23,7 +23,10 @@
 | code | 级别 | 查什么 / 典型修法 |
 |---|---|---|
 | `package_invalid` | blocker | 构建目录缺 `plugin.json`；`validate_content_module.py` 拒绝（manifest/权限/路径/大小/非 JSON 等）；`AdventureBundleLoader.load` 或 `validate_graph_v2` 拒绝。用 `plan-check` 修完 Plan 后**重新 `build`**（不要手改生成的 JSON）；确认 `path` 指向的字段。 |
-| `runtime_requirement_wrong` | blocker | Plan 使用了遭遇、`rules.*` gate 或 `item_reward`，但 adventure manifest 的 `required_runtime.id` 不是 `core:dnd2024`。重新 `build`（build 强制写 `core:dnd2024`），并检查是否手改了生成物。 |
+| `runtime_requirement_wrong` | blocker | 生成物使用了遭遇、`rules.*` gate 或 `item_reward`，但 adventure manifest 的 `required_runtime.id` 不是 `core:dnd2024`。从 Plan 重新 `build`（build 强制写 `core:dnd2024`），不要手改生成物。 |
+| `scene_ref_unresolved` | blocker | 构建物中某节点的 `scene_ref` 没有指向包内场景记录。Plan v1 不打包场景；从 Plan 删除 `scene_ref` 后重新 `build`。 |
+| `npc_refs_unresolved` | blocker | 构建物中某节点的 `npc_refs` 有条目没有指向包内通用 `npc` 记录。Plan v1 不打包通用 NPC 记录；从 Plan 删除 `npc_refs` 后重新 `build`。 |
+| `item_reward_unresolved` | blocker | 构建物中 `item_reward.ref` 无法由真实 D&D 奖励解析器解析到物品。Plan v1 无物品目录；从 Plan 删除 `item_reward` 后重新 `build`。 |
 | `reference_policy_present` | blocker | 生成物任意 JSON 里出现 `reference_policy` 键。删掉 Plan 里的相关内容并重新 `build`；导入器不产出此键。 |
 | `media_in_package` | blocker | 插件目录里出现非 `.json` 文件。把媒体/源文移出 build（只留 `run_dir/media/`），重新 `build`。 |
 | `catalog_contract_invalid` | blocker | 目录记录未通过 `load_catalog_dir` / `DndContentCatalog` 契约校验（含 `ability_rules` 加载期校验、变体 `base` 解析/环/链深与合并后整卡校验、遭遇 `enemies[].overrides` 合并校验）；或插件 manifest id、目录名与 Plan 的 `plugin_id` 不一致；或记录 `source_ref` 不是 `module:<plugin_id>`；或构建后记录与 Plan catalogs 不一致。按 `message` 中的 `monster <id> overrides.<field>` / `encounter <id> enemies[i].overrides.<field>` 定位，修 Plan 的 `catalogs.*` 后重新 `build`。 |
@@ -49,7 +52,7 @@
 | `gate_not_discriminating` | blocker | 某条 transition 的 gate 定义非法（未知类型/字段、超过 8 条、缺 `id`/`key`），或条件在“满足/不满足”两种模拟状态下结果相同（永远真或永远假）；`rules.*` gate 无法被真实求值也算。常见根因：用同节点 `on_complete` 的 `objective_status`/`milestone` 做本节点 gate，或把 `value` 写成不可能是真实值的常量。改成 `on_complete.world_op: set_fact` + `world.fact_equals`。 |
 | `terminal_missing` | blocker | 图中没有可达的收束节点，或 `expected_terminal_nodes` 列出的节点不存在/不可达。补终点或修正 `verification.expected_terminal_nodes`。 |
 | `ending_unexpected` | blocker | `verification.expected_ending=false` / `source_policy.invent_endings=false` 时出现 `ending` 类型节点。把节点改为 `scene` 等普通终点，或仅在原文确有结局时才允许 ending 并同步 `expected_ending`。 |
-| `chapter_progress_sim_failed` | blocker | 纯逻辑模拟失败：`world_seed` 被世界状态拒绝、`on_complete` 的 `world_op`/`item_reward` 非法、`progress_event` 目标非法、`complete_node` 抛错、模拟被状态上限截断，或走不到预期终点。按 `path` 修正种子/outcome，常见是 `world_seed.facts[].key` 非字符串或 `value` 结构非法、op 类型不支持。 |
+| `chapter_progress_sim_failed` | blocker | 纯逻辑模拟失败：`world_seed` 被世界状态拒绝、`on_complete` 的 `world_op` 非法、`progress_event` 目标非法、`complete_node` 抛错、模拟被状态上限截断，或走不到预期终点。按 `path` 修正种子/outcome，常见是 `world_seed.facts[].key` 非字符串或 `value` 结构非法、op 类型不支持。 |
 | `terminal_residual_active` | warning | 到达收束节点时仍有并行 optional/常驻参考节点处于 active（已知引擎语义）。确认这些节点确实是可选/常驻的；不需要消除，可留作已知 warning。 |
 
 ## 5. `doctor`：可见性、预算与溯源
