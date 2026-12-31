@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Download, KeyRound, RotateCcw, Shield, Upload } from 'lucide-vue-next'
+import { QrCode, ScanLine, Download, KeyRound, RotateCcw, Shield, Upload } from 'lucide-vue-next'
 import DfAlert from '@/components/ui/DfAlert.vue'
 import DfBadge from '@/components/ui/DfBadge.vue'
 import DfButton from '@/components/ui/DfButton.vue'
@@ -8,6 +8,7 @@ import DfField from '@/components/ui/DfField.vue'
 import DfFilePicker from '@/components/ui/DfFilePicker.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
+import HandoffQrDialog from './HandoffQrDialog.vue'
 import { handoffApi, systemApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import type { FullBackupSummary } from '@/api/modules/handoff'
@@ -16,12 +17,15 @@ import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 import { formatRuntimeBytes } from './settingsFormat'
 
+defineProps<{ qrAvailable: boolean }>()
+
 const emit = defineEmits<{
   reloadCatalog: []
 }>()
 
 const { t } = useAppLocale()
 const toast = useToastStore()
+const qr = ref<InstanceType<typeof HandoffQrDialog> | null>(null)
 
 // ---- Export state ----
 const includeSecrets = ref(false)
@@ -66,6 +70,7 @@ async function exportBackup() {
 }
 
 function onFilePicked(file: File | null) {
+  restorePassphrase.value = ''
   backupFile.value = file
   preview.value = null
   needsPassphrase.value = false
@@ -147,55 +152,19 @@ async function triggerRestart() {
 
 <template>
   <div class="space-y-4">
-    <!-- Export Full Backup -->
-    <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-5 space-y-4">
-      <div>
-        <h3 class="text-sm font-semibold text-[var(--text-primary)]">{{ t('handoffBackupExportTitle') }}</h3>
-        <p class="text-xs text-[var(--text-muted)] mt-0.5">{{ t('handoffBackupExportDesc') }}</p>
-      </div>
-
-      <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/50 p-3.5 space-y-3">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)]">
-            <Shield class="h-4 w-4 text-[var(--accent-strong)]" />
-            <span>{{ t('handoffBackupIncludeSecretsLabel') }}</span>
-          </div>
-          <DfSwitch v-model="includeSecrets" :label="t('handoffBackupIncludeSecretsToggle')" />
+    <HandoffQrDialog v-if="qrAvailable" ref="qr" kind="backup" @received="onFilePicked" />
+    <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-4 sm:p-5 space-y-4">
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h3 class="text-sm font-semibold text-[var(--text-primary)]">{{ t('handoffBackupRestoreTitle') }}</h3>
+          <p class="text-xs text-[var(--text-muted)] mt-1 leading-relaxed">{{ t('handoffBackupRestoreDesc') }}</p>
         </div>
-        <p class="text-xs text-[var(--text-muted)]">{{ t('handoffBackupIncludeSecretsHint') }}</p>
-
-        <DfField
-          :label="includeSecrets ? t('handoffBackupPassphraseRequiredLabel') : t('handoffBackupPassphraseOptionalLabel')"
-          :required="includeSecrets"
-          :hint="t('handoffBackupPassphraseHint')"
-        >
-          <DfInput
-            v-model="exportPassphrase"
-            type="password"
-            :placeholder="t('handoffBackupPassphrasePlaceholder')"
-          />
-        </DfField>
-      </div>
-
-      <div class="flex justify-end">
-        <DfButton
-          size="sm"
-          variant="primary"
-          :loading="exporting"
-          :disabled="exportBlockedByPassphrase"
-          @click="exportBackup"
-        >
-          <Download class="h-3.5 w-3.5" />
-          <span>{{ t('handoffBackupExportAction') }}</span>
+        <DfButton v-if="preview" size="sm" variant="outline" :disabled="restoring" @click="onFilePicked(null)">
+          {{ t('cancel') }}
         </DfButton>
-      </div>
-    </section>
-
-    <!-- Restore Full Backup -->
-    <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-5 space-y-4">
-      <div>
-        <h3 class="text-sm font-semibold text-[var(--text-primary)]">{{ t('handoffBackupRestoreTitle') }}</h3>
-        <p class="text-xs text-[var(--text-muted)] mt-0.5">{{ t('handoffBackupRestoreDesc') }}</p>
+        <DfButton v-else-if="qrAvailable" size="sm" variant="primary" class="w-full sm:w-auto" :disabled="inspecting || restoring" @click="qr?.scan()">
+          <ScanLine class="size-4" />{{ t('handoffQrReceiveBackup') }}
+        </DfButton>
       </div>
 
       <DfAlert v-if="restoredDone" variant="success" :title="t('handoffBackupRestoredTitle')">
@@ -214,6 +183,7 @@ async function triggerRestart() {
       </DfAlert>
 
       <DfFilePicker
+        v-if="!preview"
         :file="backupFile"
         :disabled="inspecting || restoring"
         :button-label="t('handoffBackupPickAction')"
@@ -278,11 +248,64 @@ async function triggerRestart() {
         </div>
 
         <div class="flex justify-end pt-1">
-          <DfButton size="sm" variant="danger" :loading="restoring" @click="runRestore">
+          <DfButton size="sm" variant="danger" class="w-full sm:w-auto" :loading="restoring" @click="runRestore">
             <Upload class="h-3.5 w-3.5" />
             <span>{{ t('handoffBackupRestoreAction') }}</span>
           </DfButton>
         </div>
+      </div>
+    </section>
+
+    <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-4 sm:p-5 space-y-4">
+      <div>
+        <h3 class="text-sm font-semibold text-[var(--text-primary)]">{{ t('handoffBackupExportTitle') }}</h3>
+        <p class="text-xs text-[var(--text-muted)] mt-0.5">{{ t('handoffBackupExportDesc') }}</p>
+      </div>
+
+      <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/50 p-3.5 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)]">
+            <Shield class="h-4 w-4 text-[var(--accent-strong)]" />
+            <span>{{ t('handoffBackupIncludeSecretsLabel') }}</span>
+          </div>
+          <DfSwitch v-model="includeSecrets" :label="t('handoffBackupIncludeSecretsToggle')" />
+        </div>
+        <p class="text-xs text-[var(--text-muted)]">{{ t('handoffBackupIncludeSecretsHint') }}</p>
+
+        <DfField
+          :label="includeSecrets ? t('handoffBackupPassphraseRequiredLabel') : t('handoffBackupPassphraseOptionalLabel')"
+          :required="includeSecrets"
+          :hint="t('handoffBackupPassphraseHint')"
+        >
+          <DfInput
+            v-model="exportPassphrase"
+            type="password"
+            :placeholder="t('handoffBackupPassphrasePlaceholder')"
+          />
+        </DfField>
+      </div>
+
+      <div class="flex flex-wrap justify-end gap-2">
+        <DfButton
+          v-if="qrAvailable"
+          size="sm" variant="primary"
+          :disabled="exportBlockedByPassphrase || exporting || restoring"
+          @click="qr?.send({
+            kind: 'backup', include_secrets: includeSecrets, passphrase: exportPassphrase.trim() || undefined,
+          }, includeSecrets ? t('handoffBackupContainsSecrets') : t('handoffTabBackup'))"
+        >
+          <QrCode class="size-4" />{{ t('handoffQrSendBackup') }}
+        </DfButton>
+        <DfButton
+          size="sm"
+          variant="default"
+          :loading="exporting"
+          :disabled="exportBlockedByPassphrase"
+          @click="exportBackup"
+        >
+          <Download class="h-3.5 w-3.5" />
+          <span>{{ t('handoffBackupExportAction') }}</span>
+        </DfButton>
       </div>
     </section>
   </div>

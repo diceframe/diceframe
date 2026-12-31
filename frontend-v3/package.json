@@ -28,6 +28,7 @@
     "clsx": "^2.1.1",
     "dompurify": "^3.4.13",
     "grid-engine": "^2.55.1",
+    "jsqr": "^1.4.0",
     "lucide-vue-next": "^1.0.0",
     "marked": "^18.0.9",
     "phaser": "^4.2.1",

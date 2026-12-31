@@ -1,6 +1,6 @@
 import { api, apiBlob } from '../client'
 
-export type HandoffStrategy = 'fast_forward' | 'overwrite' | 'keep_both'
+export type HandoffStrategy = 'fast_forward' | 'overwrite' | 'copy'
 
 export type HandoffCompareStatus =
   | 'up_to_date'
@@ -28,6 +28,7 @@ export interface HandoffCatalogResponse {
   schema_version: number
   server_instance_id: string
   install_id: string
+  qr_transfer?: boolean
   games: HandoffCatalogEntry[]
 }
 
@@ -64,6 +65,7 @@ export interface HandoffImportResult {
   game_key?: string
   backup_file?: string
   round_number?: number
+  memory_count?: number
   memories_restored?: number
 }
 
@@ -111,7 +113,44 @@ export interface FullBackupRestoreResponse {
   backup?: FullBackupSummary
 }
 
+export type QrShareOptions =
+  | { kind: 'game'; sync_id: string }
+  | { kind: 'backup'; include_secrets: boolean; passphrase?: string }
+
+export interface QrOffer {
+  id: string
+  code: string
+  host: string
+  addresses: string[]
+  size: number
+  ttl: number
+}
+
+export type QrState = 'waiting' | 'sending' | 'sent' | 'closed' | 'expired' | 'failed'
+export type QrPreview = Pick<HandoffCatalogEntry, 'world_name' | 'round_number' | 'memory_count'>
+
 export const handoffApi = {
+  shareQr: (options: QrShareOptions, host?: string) =>
+    api<QrOffer>('/sync/handoff/qr/share', {
+      method: 'POST', body: JSON.stringify({ ...options, host }),
+    }),
+
+  qrStatus: (id: string, cancel = false) =>
+    api<{ state: QrState }>(cancel ? '/sync/handoff/qr/cancel' : '/sync/handoff/qr/status', {
+      method: 'POST', body: JSON.stringify({ id }), keepalive: cancel, timeoutMs: 6000,
+    }),
+
+  receiveQr: async (kind: QrShareOptions['kind'], code: string, signal: AbortSignal) => {
+    const res = await apiBlob('/sync/handoff/qr/receive', {
+      method: 'POST', body: JSON.stringify({ kind, code }), signal,
+    })
+    const name = kind === 'game' ? 'DiceFrame.dfhandoff.zip'
+      : res.headers.get('X-Backup-Encrypted') === 'true' ? 'DiceFrame.dfbackup.enc' : 'DiceFrame.dfbackup.zip'
+    const header = res.headers.get('X-Handoff-Preview')
+    const preview: QrPreview | null = header ? JSON.parse(decodeURIComponent(header)) : null
+    return { file: new File([await res.blob()], name), preview }
+  },
+
   catalog: () => api<HandoffCatalogResponse>('/sync/handoff/catalog'),
 
   exportPackage: (syncId: string) =>

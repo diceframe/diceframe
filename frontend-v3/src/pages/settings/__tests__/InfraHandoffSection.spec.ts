@@ -11,6 +11,9 @@ enableAutoUnmount(afterEach)
 
 const apiMocks = vi.hoisted(() => ({
   catalog: vi.fn(),
+  shareQr: vi.fn(),
+  receiveQr: vi.fn(),
+  qrStatus: vi.fn(),
   exportPackage: vi.fn(),
   importPackage: vi.fn(),
   listPeers: vi.fn(),
@@ -27,6 +30,13 @@ const apiMocks = vi.hoisted(() => ({
   exportFullBackup: vi.fn(),
   inspectFullBackup: vi.fn(),
   restoreFullBackup: vi.fn(),
+}))
+
+const nativeScan = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/androidHostBridge', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/androidHostBridge')>(),
+  getAndroidHostTransport: () => 'message',
+  callAndroidHost: nativeScan,
 }))
 
 const systemMocks = vi.hoisted(() => ({
@@ -50,6 +60,7 @@ function resetDefaultMocks() {
   apiMocks.catalog.mockResolvedValue({
     ok: true,
     schema_version: 1,
+    qr_transfer: true,
     server_instance_id: 'srv-local',
     install_id: 'inst-1',
     games: [
@@ -122,6 +133,58 @@ describe('InfraHandoffSection', () => {
     i18n.global.locale.value = 'en'
     setActivePinia(createPinia())
     resetDefaultMocks()
+  })
+
+  it('scans an Android save without importing until confirmed, keeping a copy on divergence', async () => {
+    const file = new File(['save'], 'save.dfhandoff.zip')
+    nativeScan.mockResolvedValueOnce({ ok: true, data: { raw: 'DFQR1:game:fixture' } })
+    apiMocks.receiveQr.mockResolvedValueOnce({
+      file, preview: { world_name: 'Incoming save', round_number: 12, memory_count: 4 },
+    })
+    apiMocks.importPackage.mockRejectedValueOnce(new ApiError('Conflict', 409, 'HANDOFF_CONFLICT'))
+    const wrapper = mount(InfraHandoffSection, { global: { plugins: [createPinia(), i18n] } })
+    await flushPromises()
+    await wrapper.findAll('button').find(b => b.text() === 'Scan to receive save')!.trigger('click')
+    await flushPromises()
+    expect(nativeScan).toHaveBeenCalledWith('scanQrCode', expect.anything(), expect.anything())
+    expect(apiMocks.receiveQr).toHaveBeenCalledWith('game', 'DFQR1:game:fixture', expect.anything())
+    expect(wrapper.text()).toContain('Incoming save')
+    expect(apiMocks.importPackage).not.toHaveBeenCalled()
+    const submit = wrapper.findAll('button').find(b => b.text() === 'Import now')!
+    await submit.trigger('click')
+    await flushPromises()
+    expect(apiMocks.importPackage).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).toContain('Progress has diverged')
+    await submit.trigger('click')
+    await flushPromises()
+    expect(apiMocks.importPackage).toHaveBeenLastCalledWith(file, 'copy')
+  })
+
+  it('only inspects a scanned whole-device backup and respects cancellation', async () => {
+    const pinia = createPinia()
+    const confirm = vi.spyOn(useToastStore(pinia), 'confirm').mockResolvedValue(false)
+    const file = new File(['backup'], 'test.dfbackup.zip')
+    nativeScan.mockResolvedValueOnce({ ok: true, data: { raw: 'DFQR1:backup:fixture' } })
+    apiMocks.receiveQr.mockResolvedValueOnce({ file, preview: null })
+    const wrapper = mount(InfraHandoffSection, { global: { plugins: [pinia, i18n] } })
+    await flushPromises()
+    await wrapper.findAll('[role="tab"]').find(tab => tab.text().includes('Full Backup'))!.trigger('click')
+    await wrapper.findAll('button').find(b => b.text() === 'Scan to receive backup')!.trigger('click')
+    await flushPromises()
+    expect(apiMocks.inspectFullBackup).toHaveBeenCalledWith(file, '')
+    expect(apiMocks.restoreFullBackup).not.toHaveBeenCalled()
+    await wrapper.findAll('button').find(b => b.text() === 'Restore to this device')!.trigger('click')
+    await flushPromises()
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ danger: true }))
+    expect(apiMocks.restoreFullBackup).not.toHaveBeenCalled()
+  })
+
+  it('hides QR actions on older servers without the transfer capability', async () => {
+    apiMocks.catalog.mockResolvedValueOnce({ games: [] })
+    const wrapper = mount(InfraHandoffSection, { global: { plugins: [createPinia(), i18n] } })
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('Scan to receive')
+    expect(wrapper.findComponent({ name: 'DfFilePicker' }).exists()).toBe(true)
   })
 
   it('exports a local campaign handoff package through downloadResponse', async () => {

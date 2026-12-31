@@ -7,13 +7,17 @@ routes additionally require the ``X-TRPG-Confirm: true`` CSRF confirmation heade
 from __future__ import annotations
 
 import asyncio
+import json
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from aiohttp import web
 
 from src.webui.cors import parse_cors_origins
-from src.webui.handoff_common import HandoffError
+from src.webui.first_run_setup import is_strict_loopback_request
+from src.webui.handoff_common import DFHE1_MAGIC, HandoffError
+from src.webui.handoff_qr import QrTransfer, failure
 from src.webui.restore_admission import RESTORE_DATA_DIR_KEY, acquire_restore_guard, complete_restore
 from src.webui.routes._common import _get_api, _require_confirmed_request
 from src.webui.routes.auth import ACCESS_PASSWORD_CONFIGURED_KEY
@@ -26,6 +30,7 @@ from src.webui.services.handoff_sync import (
     MAX_HANDOFF_BYTES,
     HandoffDependencies,
     HandoffSyncService,
+    parse_handoff_zip,
 )
 
 
@@ -123,7 +128,9 @@ async def api_handoff_catalog(request: web.Request) -> web.Response:
     if denied := _owner_denied(request):
         return denied
     try:
-        return web.json_response(_get_service(request).build_local_catalog(), headers={"Cache-Control": "no-store"})
+        catalog = _get_service(request).build_local_catalog()
+        catalog["qr_transfer"] = bool(request.get("owner_authenticated") or is_strict_loopback_request(request))
+        return web.json_response(catalog, headers={"Cache-Control": "no-store"})
     except HandoffError as exc:
         return _handoff_error_response(exc)
 
@@ -394,6 +401,11 @@ async def api_handoff_backup_restore(request: web.Request) -> web.Response:
 
         async def restore_and_refresh() -> dict[str, Any]:
             with acquire_restore_guard(data_dir):
+                transfer = request.app.get(_QR_KEY)
+                if transfer is not None:
+                    if transfer.lock.locked() or transfer.state == "sending":
+                        raise failure("busy", 409)
+                    transfer.close()
                 result = await asyncio.to_thread(
                     service.restore_full_backup,
                     raw_bytes,
@@ -425,11 +437,78 @@ async def api_handoff_backup_restore(request: web.Request) -> web.Response:
     return web.json_response(result, headers={"Cache-Control": "no-store"})
 
 
+_QR_KEY = web.AppKey("handoff_qr", QrTransfer)
+
+
+async def _close_qr(app: web.Application) -> None:
+    app[_QR_KEY].close()
+
+
+async def api_handoff_qr(request: web.Request) -> web.Response:
+    for denied in (_owner_denied(request), _require_confirmed_request(request)):
+        if denied is not None:
+            return denied
+    transfer = request.app[_QR_KEY]
+    headers = {"Cache-Control": "no-store"}
+    try:
+        if not request.get("owner_authenticated") and not is_strict_loopback_request(request):
+            raise failure("owner", 403)
+        action = request.match_info["action"]
+        body = await _read_json_body(request)
+        if action in ("status", "cancel"):
+            current = bool(transfer.offer_id and body.get("id") == transfer.offer_id)
+            if current and action == "cancel" and transfer.state == "waiting":
+                transfer.close()
+            return web.json_response({"state": transfer.state if current else "closed"}, headers=headers)
+
+        kind = body.get("kind")
+        if kind not in ("game", "backup"):
+            raise failure("invalid")
+        limit = MAX_HANDOFF_BYTES if kind == "game" else MAX_FULL_BACKUP_BYTES
+        if action == "receive":
+            payload = await transfer.receive(str(body.get("code") or ""), kind, limit)
+            if kind == "game":
+                manifest, _, memories = await asyncio.to_thread(parse_handoff_zip, payload)
+                preview = {
+                    "world_name": str(manifest.get("world_name") or "")[:120],
+                    "round_number": manifest.get("round_number", 0),
+                    "memory_count": len(memories),
+                }
+                if not isinstance(preview["round_number"], int):
+                    raise failure("invalid")
+                headers["X-Handoff-Preview"] = quote(json.dumps(preview, ensure_ascii=False))
+            elif payload.startswith(DFHE1_MAGIC):
+                headers["X-Backup-Encrypted"] = "true"
+            return web.Response(body=payload, content_type="application/octet-stream", headers=headers)
+
+        if transfer.lock.locked() or transfer.state == "sending":
+            raise failure("busy", 409)
+        async with transfer.lock:
+            if kind == "game":
+                payload, _ = _get_service(request).export_handoff_package(str(body.get("sync_id") or ""))
+            else:
+                backup = FullBackupService(request.app[HANDOFF_DATA_DIR_KEY])
+                payload, _, _ = await asyncio.to_thread(
+                    backup.export_full_backup,
+                    include_secrets=body.get("include_secrets") is True,
+                    passphrase=str(body.get("passphrase") or "").strip(),
+                )
+            if len(payload) > limit:
+                raise failure("large", 413)
+            result = await transfer.share(kind, payload, str(body.get("host") or ""))
+            return web.json_response(result, headers=headers)
+    except HandoffError as exc:
+        return _handoff_error_response(exc)
+
+
 def register_handoff(app: web.Application, *, data_dir: Path) -> None:
     resolved_data_dir = Path(data_dir)
     app[HANDOFF_DATA_DIR_KEY] = resolved_data_dir
     app[RESTORE_DATA_DIR_KEY] = resolved_data_dir
     app[_HANDOFF_HOLDER_KEY] = {}
+    app[_QR_KEY] = QrTransfer()
+    app.on_cleanup.append(_close_qr)
+    app.router.add_post("/api/sync/handoff/qr/{action:share|receive|status|cancel}", api_handoff_qr)
     app.router.add_get("/api/sync/handoff/catalog", api_handoff_catalog)
     app.router.add_get("/api/sync/handoff/packages/{sync_id}", api_handoff_export)
     app.router.add_post("/api/sync/handoff/packages/import", api_handoff_import)

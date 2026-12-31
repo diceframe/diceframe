@@ -119,6 +119,8 @@ def parse_handoff_zip(payload: bytes) -> tuple[dict[str, Any], bytes, list[dict[
     try:
         with zipfile.ZipFile(io.BytesIO(payload), "r") as zf:
             names = set(zf.namelist())
+            if sum(entry.file_size for entry in zf.infolist()) > MAX_HANDOFF_BYTES:
+                raise HandoffError("HANDOFF_TOO_LARGE", "Handoff package exceeds size limit", status=413)
             for name in names:
                 if "\\" in name or ".." in name or name.startswith("/"):
                     raise HandoffError("HANDOFF_INVALID_ARCHIVE", "Unsafe path in handoff archive", status=400)

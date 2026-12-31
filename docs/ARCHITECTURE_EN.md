@@ -5417,6 +5417,14 @@ QR is only transport / UX. Final authority remains in access control and the pai
 
 ---
 
+## 38.6 QR save transfer and device migration
+
+The owner routes under `/api/sync/handoff/qr/*` in `src/webui/routes/handoff.py` require explicit confirmation and authenticated owner access or a direct local session on a passwordless instance. The catalog advertises `qr_transfer`. Android uses the native `scanQrCode` bridge. Browsers load jsQR on demand to decode camera frames or screenshots locally.
+
+`src/webui/handoff_qr.py` opens a temporary TCP port on a selected private IPv4 address for one in-memory snapshot. The QR expires after five minutes or a single claim. The ticket and encryption secret are independent. Only the ticket, DFHE1 ciphertext and protocol control data cross the temporary connection. This creates no paired device or owner token. Show codes only to trusted devices. Use file transfer if client isolation, container networking or firewall rules block direct connections.
+
+Receipt stages a file for review. Only after confirmation does the existing handoff import or guarded full restore write data. Backups containing credentials still require a separate passphrase.
+
 # 39. Generated Images / Scene Media
 
 ## 39.1 Separate Assets From Game State
