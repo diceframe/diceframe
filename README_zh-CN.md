@@ -72,21 +72,23 @@ python web_server.py
 
 ## 文档
 
+推荐直接访问官网在线文档站：[diceframe.com/docs/guide](https://diceframe.com/docs/guide)（[English](https://diceframe.com/en/docs/guide)），或按主题直达：
+
 | 内容 | 中文 | English |
 |------|------|---------|
-| 内容与游玩 | [内容与游玩](docs/zh/content-and-play.md) | [Content and play](docs/en/content-and-play.md) |
-| AI 设置 | [AI 与界面设置](docs/zh/ai-settings.md) | [AI and interface settings](docs/en/ai-settings.md) |
-| 冒险作者示例 | [灯火港湾](plugins/examples/starter-adventure/README_zh-CN.md) | [Lantern Harbor](plugins/examples/starter-adventure/README.md) |
-| 翻译维护 | [翻译维护](docs/zh/translations.md) | [Translation policy](docs/en/translations.md) |
-| 用户手册 | [用户手册](https://github.com/diceframe/diceframe-content/blob/main/docs/zh/guide.md) | [User guide](https://github.com/diceframe/diceframe-content/blob/main/docs/en/guide.md) |
-| Docker 部署 | [Docker 部署](https://github.com/diceframe/diceframe-content/blob/main/docs/zh/deploy.md) | [Docker deployment](https://github.com/diceframe/diceframe-content/blob/main/docs/en/deploy.md) |
-| 独立 WebUI | [独立部署 WebUI](https://diceframe.com/docs?doc=standalone) | [Standalone WebUI](https://diceframe.com/en/docs?doc=standalone) |
-| 应用更新 | [应用更新](docs/zh/updates.md) | [Application updates](docs/en/updates.md) |
+| 用户手册 | [用户手册](https://diceframe.com/docs/guide) | [User guide](https://diceframe.com/en/docs/guide) |
+| 安装与隐私 | [安装指南](docs/zh/install.md) | [Installation](docs/en/install.md) |
+| 内容、世界书与游玩 | [内容、角色与游玩](docs/zh/content-and-play.md) | [Content and play](docs/en/content-and-play.md) |
+| AI 与界面设置 | [AI 与界面设置](docs/zh/ai-settings.md) | [AI and interface settings](docs/en/ai-settings.md) |
+| 语音功能（内置 Kokoro / ASR） | [语音功能](https://diceframe.com/docs/voice) | [Voice features](https://diceframe.com/en/docs/voice) |
 | 规则与骰子 | [规则与骰子](docs/zh/rules-and-dice.md) | [Rules and dice](docs/en/rules-and-dice.md) |
+| 剧情计划与结团 | [剧情计划与结团](docs/zh/run-story-and-finale.md) | [Story plans and finales](docs/en/run-story-and-finale.md) |
+| Docker 部署 | [Docker 部署](https://diceframe.com/docs/docker) | [Docker deployment](https://diceframe.com/en/docs/docker) |
+| 独立部署 WebUI | [独立部署 WebUI](https://diceframe.com/docs/standalone) | [Standalone WebUI](https://diceframe.com/en/docs/standalone) |
+| 应用更新 | [应用更新](docs/zh/updates.md) | [Application updates](docs/en/updates.md) |
+| 插件、商店与群聊 | [插件开发](https://diceframe.com/docs/plugin-dev) · [索引与审核](https://diceframe.com/docs/plugin-registry) · [社区商店](https://diceframe.com/docs/community-store) | [Plugin development](https://diceframe.com/en/docs/plugin-dev) · [Registry](https://diceframe.com/en/docs/plugin-registry) · [Community store](https://diceframe.com/en/docs/community-store) |
 | 玩家直连（实验性） | [玩家直连](docs/zh/direct-connect.md) | [Player Direct Connect](docs/en/direct-connect.md) |
-| 插件开发 | [插件开发](https://github.com/diceframe/diceframe-content/blob/main/docs/zh/plugin-development.md) | [Plugin development](https://github.com/diceframe/diceframe-content/blob/main/docs/en/plugin-development.md) |
-| 插件索引与审核 | [插件索引与审核](https://github.com/diceframe/diceframe-content/blob/main/docs/zh/plugin-registry.md) | [Plugin registry](https://github.com/diceframe/diceframe-content/blob/main/docs/en/plugin-registry.md) |
-| Bot Bridge 核心 | [Bot Bridge 核心](https://github.com/diceframe/diceframe-content/blob/main/docs/zh/bot-bridge-core.md) | [Bot Bridge Core](https://github.com/diceframe/diceframe-content/blob/main/docs/en/bot-bridge-core.md) |
+| 翻译维护 | [翻译维护](docs/zh/translations.md) | [Translation policy](docs/en/translations.md) |
 
 ## 致谢
 

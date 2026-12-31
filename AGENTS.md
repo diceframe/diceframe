@@ -43,5 +43,10 @@
 - Orchestrator 负责组合与委托，feature/domain module 负责实现；存量肥大文件是渐进治理对象，不是新代码继续堆积的先例。
 - 新 provider / ruleset / plugin / transport 实现优先通过 capability / adapter / registry / public contract 扩展，避免在 generic path 增加具体实现分支。
 - 新 route 不得新增 `api._*` / `registry._*` 等私有成员穿透；新 service 优先使用显式依赖，不把完整 `WebAPI` 当 service locator。
-- `docs/internal/` 只存放维护者内部资料（施工计划、设计草案、未发布工作文档）：不得从玩家文档、网站或 `diceframe-content` 链接或引用，也不得当作对外契约；对外事实来源仍是 `docs/` 根下的架构、工程规则、ADR 与内容/插件契约。
+- `docs/internal/` 只存放维护者内部资料（施工计划、设计草案、未发布工作文档）：不得从玩家文档、网站、`diceframe-content` 或新增代码注释中链接或引用，也不得当作对外契约；对外事实来源仍是 `docs/` 根下的架构、工程规则、ADR 与内容/插件契约。
+- **跨仓文档卫生与防腐烂红线**：
+  - 本仓库面向用户的版本绑定文档**只允许**放在 `docs/{zh,en}/<kebab-case>.md`，必须保持中英 1:1 对齐，并同步登记在 `docs/README.md` 与 `src/webui/assistant_knowledge.py`；禁止再新建 `docs/user/`、`docs/archive/` 或根目录用户指南（如 `*_USER_GUIDE_*.md`）。
+  - 小功能、配置说明与故障排查优先并入对应主题文档（如 `content-and-play.md`、`ai-settings.md`），不要为单个小改动新开十余行的碎文档。
+  - 官网与文档链接统一使用规范路由 `https://diceframe.com/docs/<id>`（英文 `/en/docs/<id>`），禁止新增旧版 `?doc=` 查询参数链接。
+  - 跨仓新增文档引用时遵循固定合入顺序：`diceframe-content`（先合正文与 `docs/manifest.json`）→ `diceframe-site`（登记 `src/docs/documents.ts`）→ `diceframe`（软件/主仓再加链接）。提交文档改动前必跑 `pytest tests/test_docs_hygiene.py tests/test_assistant_knowledge.py`。
 - 提交前检查最终 changed-file list，确认没有其它任务、其它测试或 AI 工作区残留串入当前 PR。

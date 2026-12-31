@@ -18,6 +18,21 @@ const { locale, t } = useAppLocale()
 const store = useSettingsStore()
 const toast = useToastStore()
 
+const officialWebsiteHref = computed(() => (
+  locale.value.startsWith('zh')
+    ? 'https://diceframe.com'
+    : 'https://diceframe.com/en'
+))
+const officialDocsHref = computed(() => (
+  locale.value.startsWith('zh')
+    ? 'https://diceframe.com/docs/guide'
+    : 'https://diceframe.com/en/docs/guide'
+))
+const officialDocsLabel = computed(() => (
+  locale.value.startsWith('zh')
+    ? 'diceframe.com/docs/guide'
+    : 'diceframe.com/en/docs/guide'
+))
 const officialDownloadsHref = computed(() => (
   locale.value.startsWith('zh')
     ? 'https://diceframe.com/#download'
@@ -104,13 +119,13 @@ onMounted(() => { void loadRuntimeLogs() })
 
       <!-- All 8 Original About Links Preserved -->
       <nav class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-        <a href="https://diceframe.com" target="_blank" rel="noopener" class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 py-2 hover:border-[var(--accent-border)] transition-colors">
+        <a :href="officialWebsiteHref" target="_blank" rel="noopener" data-testid="about-official-website" class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 py-2 hover:border-[var(--accent-border)] transition-colors">
           <span class="block text-[10.5px] text-[var(--text-muted)]">{{ t('officialWebsite') }}</span>
           <strong class="block text-xs text-[var(--text-primary)] truncate">diceframe.com</strong>
         </a>
-        <a href="https://diceframe.com/docs?doc=guide" target="_blank" rel="noopener" class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 py-2 hover:border-[var(--accent-border)] transition-colors">
+        <a :href="officialDocsHref" target="_blank" rel="noopener" data-testid="about-official-docs" class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 py-2 hover:border-[var(--accent-border)] transition-colors">
           <span class="block text-[10.5px] text-[var(--text-muted)]">{{ t('guideDocs') }}</span>
-          <strong class="block text-xs text-[var(--text-primary)] truncate">diceframe.com/docs</strong>
+          <strong class="block text-xs text-[var(--text-primary)] truncate">{{ officialDocsLabel }}</strong>
         </a>
         <a href="https://github.com/diceframe/diceframe" target="_blank" rel="noopener" class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 py-2 hover:border-[var(--accent-border)] transition-colors">
           <span class="block text-[10.5px] text-[var(--text-muted)]">{{ t('projectAddress') }}</span>

@@ -36,8 +36,6 @@ It brings the Web UI, character sheets, lorebooks, dice checks, state changes, c
    - **Step 3 (Preferences & launch)**: set game language, difficulty, narrative perspective, story mode, GM tone, advancement mode, and header scene image, then start **Play**.
 4. Submit actions in natural language. If an action triggers a check, the system adjudicates via structured tool calling and rolls once automatically; GM narration then streams from the fixed result.
 
-For worlds, lorebooks, module imports, invitations, spells and the DF Agent, read [Content, characters and play](content-and-play.md).
-
 More player-facing help is in the [DiceFrame user guide](https://github.com/diceframe/diceframe-content/blob/main/docs/en/guide.md).
 
 ## Find the right workspace
@@ -238,3 +236,21 @@ be reopened from the pending entry. The GM workspace retains management tools
 without a duplicate roll panel.
 
 Lorebook operation history supports reviewing and recovering supported changes. Recovery is owner-private and validates its plan before applying it. It does not replace an upgrade backup: preserve the complete `data/` directory before changing program versions.
+
+## Lorebook import and matching details
+
+Lorebooks supply prompt knowledge and never replace current authoritative facts owned by `WorldState`.
+
+- **Preview-first import**: SillyTavern, Character Card, and native `lorebook_v3` imports follow *choose file → detect format → preview warnings → choose binding scope → confirm*. Unknown extensions are preserved as data, unsupported fields are never silently executed, and SillyTavern message-based timed effects warn about their difference from DiceFrame's authoritative turn ticks.
+- **Safe regex subset**: External cards use JavaScript regexes while DiceFrame executes Python regexes, so only the safely mappable subset runs. Patterns that cannot be mapped safely warn during preview and are preserved verbatim without being rewritten or executed.
+- **Embedded character lorebooks**: Importing `.json` / `.png` / `.zip` character cards can also import embedded lorebooks through the same canonical pipeline, preferring the canonical character UID, then the current world, or leaving the book unbound when neither exists.
+- **Editor defaults**: Entries created under **Content → Lorebook** (`/lorebook`) default to `priority` 100, `order` 100, `prompt_slot` `world_background`, and semantic mode `hybrid` (`off` / `hybrid` / `vector_only`, with entry settings overriding book defaults). Imported entries keep their source defaults. Player views never expose hidden entry names, counts, or rejection reasons; GMs can inspect the live dry-run activation trace.
+
+## Module and adventure troubleshooting
+
+- **Import or install blocked**: Run **Preview install impact** under **Content → Content Packs → Import Local Module** and resolve every blocking diagnostic (invalid `.dfplugin`, unsupported app version, missing ruleset runtime, or incompatible adventure format). Never rename or manually extract files to bypass preview validation.
+- **Missing module or adventure digest mismatch**: Saves pin the exact adventure ID, version, and content digest. Use **Open Module Library** from the adventure panel to install the matching version and refresh; DiceFrame never silently downgrades or substitutes an approximate version.
+- **D&D 2014 / 2024 mismatch**: `core:dnd2024`, `coc7:advanced`, and `core:legacy` are distinct runtimes and are never silently treated as compatible or auto-converted. Match the declared `required_runtime`.
+- **Cannot update, disable, or uninstall a pack**: Active save bindings protect referenced packs. Inspect **Saves using this pack** in the module detail view instead of deleting files on disk.
+- **Players cannot see hidden nodes**: Expected server-side projection removes GM-only nodes, objectives, and links to hidden nodes. Do not leak GM notes via screenshots or direct file copies.
+- **Reporting issues**: Include module ID, version, DiceFrame version, ruleset runtime, preview blocker codes, and whether bound saves exist; never upload GM secrets, private saves, access tokens, or copyrighted source material publicly.
