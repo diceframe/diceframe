@@ -43,6 +43,10 @@ class RulesetCapabilities:
     character_builder: CharacterBuilderMode = "legacy"
     character_lifecycle: CharacterLifecycleMode = "legacy"
     authoritative_intents: bool = False
+    # Opt-in for the optional ``project_intent_result`` RPC on remote runtimes.
+    # Undeclared runtimes never expose raw intent/automation payloads to
+    # non-GM viewers; the host returns only a minimal safe envelope instead.
+    intent_result_projection: bool = False
     deterministic_combat: bool = False
     versioned_state: bool = False
     session_zero: bool = False

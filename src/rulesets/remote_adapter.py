@@ -40,6 +40,21 @@ def _without_entropy(payload: dict[str, Any]) -> dict[str, Any]:
     return strip_entropy(payload)
 
 
+def _safe_non_gm_result(result: dict[str, Any]) -> dict[str, Any]:
+    """Minimal viewer envelope for runtimes without result projection.
+
+    Raw apply results may carry GM-only state, so an undeclared runtime cannot
+    be trusted to shape what a player sees.  Only the application outcome
+    survives; richer public feedback requires ``intent_result_projection``.
+    """
+
+    return {
+        key: deepcopy(result[key])
+        for key in ("ok", "applied", "replayed")
+        if key in result
+    }
+
+
 def _game_scope(instance: Any) -> str:
     """收据请求身份里的服务器权威游戏/Run 隔离段（P1-03；复审 P1-01 收紧）。
 
@@ -426,6 +441,41 @@ class RemoteRulesetRuntimeAdapter:
             {"instance": self._instance_dto(instance), "intent": intent, "rng": self._dto(rng, "rng")},
             receipt=False,
         )
+
+    def project_intent_result(
+        self, instance: Any, result: dict[str, Any], viewer_id: str, viewer_is_gm: bool,
+    ) -> dict[str, Any]:
+        """Project an intent/automation payload for one viewer.
+
+        ``apply_event_batch`` results and automation batches can contain
+        GM-only world truth, so a non-GM viewer must never receive them raw.
+        Runtimes that declare ``capabilities.intent_result_projection`` shape
+        their own public projection over an explicit RPC (read-only, never
+        receipted); undeclared runtimes fail closed to the minimal envelope for
+        non-GMs, while GM viewers keep the full payload.
+        """
+
+        if not isinstance(result, dict):
+            raise RuntimeProbeError("remote intent result must be an object")
+        if self.capabilities.intent_result_projection:
+            projected = self._call(
+                "project_intent_result",
+                {
+                    "instance": self._instance_dto(instance),
+                    "result": deepcopy(result),
+                    "viewer_id": viewer_id,
+                    "viewer_is_gm": viewer_is_gm,
+                },
+                receipt=False,
+            )
+            if not isinstance(projected, dict):
+                raise RuntimeProbeError(
+                    "remote project_intent_result result must be an object"
+                )
+            return deepcopy(projected)
+        if viewer_is_gm:
+            return deepcopy(result)
+        return _safe_non_gm_result(result)
 
     def resolve_narrative_checks(
         self,
