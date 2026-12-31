@@ -131,17 +131,17 @@ def test_neutral_module_imports_only_stdlib_and_names_no_ruleset() -> None:
     assert "rulesets" not in source.lower()
 
 
-def test_fresh_registry_and_default_registry_start_empty() -> None:
+def test_fresh_registry_starts_empty_and_default_registry_fails_closed_on_unknown() -> None:
     fresh = ImportProfileRegistry()
     assert fresh.runtimes() == ()
     assert fresh.descriptors() == ()
-    assert DEFAULT_REGISTRY.runtimes() == ()
-    assert list_import_descriptors() == ()
+    assert list_import_descriptors("test:unknown") == ()
     with pytest.raises(ImportProfileError) as caught:
         fresh.resolve(PlanIdentity("test:demo", "legacy", 1))
     assert caught.value.code == "runtime_not_registered"
-    with pytest.raises(ImportProfileError):
-        resolve_import_profile(PlanIdentity("test:demo", "legacy", 1))
+    with pytest.raises(ImportProfileError) as caught:
+        resolve_import_profile(PlanIdentity("test:unknown", "legacy", 1))
+    assert caught.value.code == "runtime_not_registered"
 
 
 def test_register_and_discover_profiles_by_runtime() -> None:

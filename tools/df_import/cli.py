@@ -36,18 +36,17 @@ if str(ROOT) not in sys.path:
 from scripts.package_plugin import make_zip  # noqa: E402
 from scripts.validate_content_module import validate_module, validate_package_archive  # noqa: E402
 
-from tools.df_import.build import build  # noqa: E402
+from src.content_modules.import_profiles import ImportProfileError  # noqa: E402
+
 from tools.df_import.catalog_lookup import lookup as catalog_lookup  # noqa: E402
-from tools.df_import.doctor import doctor, package_digest  # noqa: E402
+from tools.df_import.dispatch import resolve_import_adapter, validated_plan  # noqa: E402
+from tools.df_import.doctor import package_digest  # noqa: E402
 from tools.df_import.extract import extract  # noqa: E402
 from tools.df_import.plan import (  # noqa: E402
     PlanError,
     blocker_issues,
-    check_plan,
     load_plan,
-    normalize_plan,
     plan_digest,
-    require_valid_plan,
 )
 from tools.df_import.report import (  # noqa: E402
     artifact_entry,
@@ -57,7 +56,6 @@ from tools.df_import.report import (  # noqa: E402
     write_json,
 )
 from tools.df_import.revision import collect_existing_ids, revise_plan  # noqa: E402
-from tools.df_import.smoke import run_smoke  # noqa: E402
 
 
 def _print(payload: Any) -> None:
@@ -88,11 +86,12 @@ def cmd_extract(args: argparse.Namespace) -> int:
 
 def cmd_plan_check(args: argparse.Namespace) -> int:
     raw = load_plan(args.plan)
-    issues = check_plan(raw)
+    _, adapter = resolve_import_adapter(raw)
+    issues = adapter.validate_plan(raw)
     blockers = blocker_issues(issues)
     normalized: dict[str, Any] | None = None
     if not blockers:
-        normalized = normalize_plan(raw)
+        normalized = adapter.normalize_plan(raw)
     summary: dict[str, Any] = {
         "ok": not blockers,
         "plan_digest": plan_digest(normalized) if normalized is not None else "",
@@ -110,7 +109,9 @@ def cmd_plan_check(args: argparse.Namespace) -> int:
 def cmd_revise(args: argparse.Namespace) -> int:
     run_path = Path(args.run_dir)
     plan_path = Path(args.plan) if args.plan else run_path / "plan.json"
-    plan = require_valid_plan(load_plan(plan_path))
+    raw = load_plan(plan_path)
+    _, adapter = resolve_import_adapter(raw)
+    plan = validated_plan(raw, adapter)
     existing_plugins, existing_worlds = collect_existing_ids(run_path)
     previous_plugin_id = str(plan["module"]["plugin_id"])
     previous_world_id = str((plan.get("world") or {}).get("world_id") or "")
@@ -151,15 +152,18 @@ def cmd_catalog_lookup(args: argparse.Namespace) -> int:
 
 
 def cmd_build(args: argparse.Namespace) -> int:
-    plan = require_valid_plan(load_plan(args.plan))
-    result = build(plan, args.out)
+    raw = load_plan(args.plan)
+    _, adapter = resolve_import_adapter(raw)
+    plan = validated_plan(raw, adapter)
+    result = adapter.build(plan, args.out)
     _print(result)
     return 0 if result.get("ok") else 1
 
 
 def cmd_doctor(args: argparse.Namespace) -> int:
     run_path, build_path, raw = _resolve_run(args.run_dir, args.build_dir)
-    result = doctor(
+    _, adapter = resolve_import_adapter(raw)
+    result = adapter.doctor(
         raw,
         build_path,
         work_root=run_path,
@@ -203,8 +207,9 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
 def cmd_smoke(args: argparse.Namespace) -> int:
     run_path, build_path, raw = _resolve_run(args.run_dir, args.build_dir)
-    plan = require_valid_plan(raw)
-    result = run_smoke(plan, build_path, run_path)
+    _, adapter = resolve_import_adapter(raw)
+    plan = validated_plan(raw, adapter)
+    result = adapter.smoke(plan, build_path, run_path)
     if args.out:
         write_json(args.out, result)
     _print(result)
@@ -277,7 +282,8 @@ def cmd_package(args: argparse.Namespace) -> int:
 
 def cmd_report(args: argparse.Namespace) -> int:
     run_path, build_path, raw = _resolve_run(args.run_dir, args.build_dir)
-    plan = require_valid_plan(raw)
+    _, adapter = resolve_import_adapter(raw)
+    plan = validated_plan(raw, adapter)
     doctor_path = Path(args.doctor) if args.doctor else run_path / "doctor_report.json"
     doctor_report = _load_json(doctor_path)
     if not isinstance(doctor_report, dict):
@@ -453,6 +459,14 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return int(args.handler(args))
+    except ImportProfileError as exc:
+        _print({
+            "ok": False,
+            "error": exc.code,
+            "message": exc.message,
+            "issues": [exc.to_issue()],
+        })
+        return 1
     except PlanError as exc:
         _print({"ok": False, "error": "plan_invalid", "message": str(exc)})
         return 1

@@ -50,6 +50,16 @@ async def _wait_job(client: TestClient, job_id: str, timeout: float = 20) -> dic
     raise AssertionError(f"job {job_id} did not finish in time")
 
 
+def _patch_doctor(monkeypatch, fake) -> None:
+    from src.rulesets.dnd2024.import_adapter import Dnd2024LegacyImportAdapter
+
+    monkeypatch.setattr(
+        Dnd2024LegacyImportAdapter,
+        "doctor",
+        lambda self, plan, build_dir, **kwargs: fake(plan, build_dir, **kwargs),
+    )
+
+
 def _fake_doctor(plan, build_dir, *, work_root=None, run_dir=None, run_smoke_checks=True):
     return {
         "ok": True,
@@ -113,7 +123,7 @@ def test_manager_reports_plan_blockers_without_building(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_http_importer_skill_upload_poll_and_package(tmp_path, monkeypatch) -> None:
-    monkeypatch.setattr(adventure_importer, "doctor", _fake_doctor)
+    _patch_doctor(monkeypatch, _fake_doctor)
     api = SimpleNamespace(data_dir=tmp_path / "data")
     async with TestClient(TestServer(_app(api))) as client:
         skill = await client.get("/api/importer/skill.zip")
@@ -234,7 +244,7 @@ def test_manager_hides_raw_exception_details_from_job_message(tmp_path, monkeypa
     def broken_doctor(*args, **kwargs):
         raise RuntimeError("cannot read C:/secret/plan.json")
 
-    monkeypatch.setattr(adventure_importer, "doctor", broken_doctor)
+    _patch_doctor(monkeypatch, broken_doctor)
     manager = AdventureImporterManager(tmp_path / "data")
     job = manager.submit(json.dumps(sample_plan()).encode("utf-8"))
     current = None
