@@ -1,9 +1,10 @@
-import { nextTick, onBeforeUnmount, ref, shallowRef } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { handoffApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import type { QrOffer, QrPreview, QrShareOptions, QrState } from '@/api/modules/handoff'
 import { callAndroidHost, getAndroidHostTransport } from '@/lib/androidHostBridge'
 import { useAppLocale } from '@/lib/i18n'
+import { useToastStore } from '@/stores/useToastStore'
 
 async function readQr(source: HTMLVideoElement | ImageBitmap) {
   const { default: jsQR } = await import('jsqr')
@@ -23,6 +24,8 @@ async function readQr(source: HTMLVideoElement | ImageBitmap) {
 
 export function useHandoffQr(kind: QrShareOptions['kind'], received: (file: File, preview: QrPreview | null) => void) {
   const { t } = useAppLocale()
+  const toast = useToastStore()
+  const nativeAndroidScan = computed(() => getAndroidHostTransport() === 'message')
   const mode = ref<'send' | 'scan' | null>(null)
   const offer = shallowRef<QrOffer>()
   const state = ref<QrState>('waiting')
@@ -75,6 +78,7 @@ export function useHandoffQr(kind: QrShareOptions['kind'], received: (file: File
       remaining.value = data.ttl
       const deadline = Date.now() + data.ttl * 1000
       async function poll() {
+        const prev = state.value
         try {
           const result = await handoffApi.qrStatus(data.id)
           if (generation !== run) return
@@ -85,11 +89,17 @@ export function useHandoffQr(kind: QrShareOptions['kind'], received: (file: File
         remaining.value = Math.max(0, Math.ceil((deadline - Date.now()) / 1000))
         if (Date.now() > deadline + 300000) state.value = 'failed'
         if (!remaining.value && state.value === 'waiting') state.value = 'expired'
+        if (prev !== 'sent' && state.value === 'sent') toast.success(t('handoffQrSent'))
+        else if (prev !== 'failed' && state.value === 'failed') toast.error(t('handoffQrExpired'))
         if (state.value === 'waiting' || state.value === 'sending') timer = setTimeout(poll, 1500)
       }
       timer = setTimeout(poll, 1500)
     } catch (err) {
-      if (run === generation) error.value = errorMessage(err)
+      if (run === generation) {
+        const msg = errorMessage(err)
+        error.value = msg
+        toast.error(msg)
+      }
     } finally {
       if (run === generation) busy.value = false
     }
@@ -98,8 +108,11 @@ export function useHandoffQr(kind: QrShareOptions['kind'], received: (file: File
   async function receive(code: string, run: number) {
     if (run !== generation) return
     stopCamera()
-    if (!code.startsWith('DFQR1:' + kind + ':') || code.length > 160) {
-      error.value = t('handoffQrInvalid')
+    const validPrefix = code.startsWith('DFQR1:' + kind + ':') || code.startsWith('DFQR2:' + kind + ':')
+    if (!validPrefix || code.length > 180) {
+      const msg = t('handoffQrInvalid')
+      error.value = msg
+      toast.error(msg)
       return
     }
     error.value = ''
@@ -111,7 +124,11 @@ export function useHandoffQr(kind: QrShareOptions['kind'], received: (file: File
       close()
       received(result.file, result.preview)
     } catch (err) {
-      if (run === generation) error.value = errorMessage(err)
+      if (run === generation) {
+        const msg = errorMessage(err)
+        error.value = msg
+        toast.error(msg)
+      }
     } finally {
       if (run === generation) busy.value = false
     }
@@ -128,7 +145,11 @@ export function useHandoffQr(kind: QrShareOptions['kind'], received: (file: File
       try { code = await readQr(image) } finally { image.close() }
       await receive(code, run)
     } catch {
-      if (run === generation) error.value = t('handoffQrInvalid')
+      if (run === generation) {
+        const msg = t('handoffQrInvalid')
+        error.value = msg
+        toast.error(msg)
+      }
     } finally {
       if (run === generation) busy.value = false
     }
@@ -146,7 +167,11 @@ export function useHandoffQr(kind: QrShareOptions['kind'], received: (file: File
         }, { timeoutMs: 300000 })
         if (run !== generation) return
         if (result.data?.cancelled) return close()
-        if (result.ok && result.data?.raw) return receive(result.data.raw, run)
+        if (result.ok && result.data?.raw) return await receive(result.data.raw, run)
+        const msg = result.error || t('handoffQrCamera')
+        error.value = msg
+        toast.error(msg)
+        return
       }
       const media = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
       await nextTick()
@@ -168,7 +193,9 @@ export function useHandoffQr(kind: QrShareOptions['kind'], received: (file: File
     } catch {
       if (run !== generation) return
       stopCamera()
-      error.value = t('handoffQrCamera')
+      const msg = t('handoffQrCamera')
+      error.value = msg
+      toast.error(msg)
     }
   }
 
@@ -176,5 +203,5 @@ export function useHandoffQr(kind: QrShareOptions['kind'], received: (file: File
     if (options) void share(options, host ? String(host) : offer.value?.host)
   }
 
-  return { mode, offer, state, remaining, video, busy, error, close, share, renew, scan, scanImage }
+  return { mode, offer, state, remaining, video, busy, error, nativeAndroidScan, close, share, renew, scan, scanImage }
 }

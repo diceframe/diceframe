@@ -44,6 +44,9 @@ function selectFile(file: File | null, summary: QrPreview | null = null) {
   preview.value = summary
   conflict.value = false
   importStrategy.value = 'fast_forward'
+  if (file && summary) {
+    toast.success(t('handoffQrReview'))
+  }
 }
 
 const importStrategyOptions = computed(() => [

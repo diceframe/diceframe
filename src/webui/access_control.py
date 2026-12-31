@@ -283,6 +283,10 @@ class WebAccessControl:
         # 本身（一次性 + 短 TTL）与 abuse_guard 的 login 级限流上。
         if request.method == "POST" and request.path == "/api/pairing/claim":
             return await handler(request)
+        # 局域网扫码接力领取：接收端设备此刻没有发送端登录会话，安全性落在一次性
+        # 32 位 ticket、仅限局域网 peer IP 与端到端 AES-256-GCM 密文上。
+        if request.method == "POST" and request.path == "/api/sync/handoff/qr/claim":
+            return await handler(request)
         if request.method == "GET" and request.path.startswith(
             (
                 "/api/town/custom-sprites/",

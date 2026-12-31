@@ -599,3 +599,70 @@ async def test_qr_rejects_wrong_ticket_and_key_and_expires(monkeypatch):
             await receiver.receive(second["code"], "backup", 1024)
     finally:
         sender.close()
+
+
+@pytest.mark.asyncio
+async def test_qr_handoff_reuses_main_http_port_with_dfqr2_claim(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """When the main aiohttp server listens on LAN, QR share emits DFQR2 on that port and claims once."""
+    from aiohttp.test_utils import TestClient
+    from types import SimpleNamespace
+    from src.webui import handoff_qr
+    from src.webui.routes.handoff import is_lan as _unused  # noqa: F401
+    import src.webui.routes.handoff as handoff_routes
+
+    monkeypatch.setattr(handoff_qr, "lan_addresses", lambda: ["127.0.0.1"])
+    monkeypatch.setattr(handoff_qr, "is_lan", lambda host: host == "127.0.0.1")
+    monkeypatch.setattr(handoff_routes, "lan_addresses", lambda: ["127.0.0.1"])
+    monkeypatch.setattr(handoff_routes, "is_lan", lambda host: host == "127.0.0.1")
+
+    pc = _FakeHost(tmp_path, "pc_http", "pc_owner")
+    phone = _FakeHost(tmp_path, "phone_http", "phone_owner")
+    headers = {"Authorization": "Bearer master-secret", "X-TRPG-Confirm": "true"}
+    try:
+        key = pc.create_game("Innsmouth Port", 8)
+        pc_app = pc.make_http_app()
+        pc_app["runtime_control"] = {"listeners": ()}
+        async with TestServer(pc_app) as pc_server, TestClient(pc_server) as sender, TestClient(
+            TestServer(phone.make_http_app())
+        ) as receiver:
+            pc_app["runtime_control"]["listeners"] = (
+                SimpleNamespace(host="0.0.0.0", port=pc_server.port, tls=False),
+            )
+            share_resp = await sender.post(
+                "/api/sync/handoff/qr/share",
+                json={"kind": "game", "sync_id": key},
+                headers=headers,
+            )
+            assert share_resp.status == 200
+            offer = await share_resp.json()
+            assert offer["code"].startswith(f"DFQR2:game:http:127.0.0.1:{pc_server.port}:")
+
+            # Wrong ticket on claim endpoint is rejected with 403 and leaves offer waiting.
+            bad_claim = await sender.post("/api/sync/handoff/qr/claim", json={"ticket": "x" * 32})
+            assert bad_claim.status == 403
+
+            # Receiver fetches encrypted payload over main HTTP port without owner credentials.
+            recv_resp = await receiver.post(
+                "/api/sync/handoff/qr/receive",
+                json={"kind": "game", "code": offer["code"]},
+                headers=headers,
+            )
+            assert recv_resp.status == 200
+            assert "Innsmouth" in recv_resp.headers["X-Handoff-Preview"]
+
+            # Sender transitions cleanly to "sent" and rejects any replay claim.
+            status_resp = await sender.post(
+                "/api/sync/handoff/qr/status",
+                json={"id": offer["id"]},
+                headers=headers,
+            )
+            assert (await status_resp.json())["state"] == "sent"
+            replay = await receiver.post(
+                "/api/sync/handoff/qr/receive",
+                json={"kind": "game", "code": offer["code"]},
+                headers=headers,
+            )
+            assert replay.status == 410
+    finally:
+        pc.close()
+        phone.close()
