@@ -417,7 +417,7 @@ async def test_malformed_module_primary_ref_rejected_before_creation(web_api) ->
     )
 
     assert result["ok"] is False
-    assert result["error_code"] == "WORLD_PRIMARY_BOOK_INVALID"
+    assert result["error_code"] == "world_primary_book_invalid"
     assert "primary_lorebook_ref" in str(result["error"])
     assert api.list_games()["total"] == 0
     assert lorebook.get_lorebook(BOOK_ID) is None

@@ -274,7 +274,7 @@ async def create_game(
         except ValueError as exc:
             return {
                 "ok": False,
-                "error_code": "WORLD_PRIMARY_BOOK_INVALID",
+                "error_code": "world_primary_book_invalid",
                 "error": str(exc),
             }
     normalized_book_bindings: list[dict[str, Any]] = []
