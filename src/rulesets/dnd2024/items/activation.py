@@ -17,9 +17,11 @@ logger = logging.getLogger(__name__)
 POTION_ITEM_TYPE = "potion"
 ACTIVATION_COSTS = frozenset({"action", "bonus_action"})
 #: 单效果物品的目标轴：``self`` 只对自己，``ally`` 只能给队友；``creature``
-#: （IT-28 起）只对 ``save`` 效果开放，供 Wand of Paralysis 这类指定一只可见
-#: 生物的豁免射线使用，射程写在效果的 ``range_ft`` 并由战斗校验强制。
-ACTIVATION_TARGETS = frozenset({"self", "ally", "creature"})
+#: （IT-28 起）与 ``area``（IT-34 起）只对 ``save`` 效果开放：前者供 Wand of
+#: Paralysis 这类指定一只可见生物的豁免射线，射程写在 ``range_ft``；后者是从
+#: 使用者发出的区域（``shape`` / ``size_ft`` / ``include_self``），几何与校验
+#: 复用法术的 ``area_placement``/``apex``，目标由几何枚举而不是点名。
+ACTIVATION_TARGETS = frozenset({"self", "ally", "creature", "area"})
 _ACTIVATION_KEYS = frozenset({
     "cost", "target", "effect", "charge_cost", "spells", "cast_fixed",
     "deactivate",
@@ -54,6 +56,7 @@ _EFFECT_KEYS = frozenset({
     "condition", "conditions", "ends_on", "while_worn", "ability", "score",
     "state", "bright_light_radius", "dim_light_beyond",
     "dc", "repeat_save", "damage", "damage_type", "damage_on_success", "range_ft",
+    "shape", "size_ft", "include_self",
 })
 #: 每个 mode 的**载荷键闭集**。``resistance`` 是唯一的两键 mode：抗什么与抗
 #: 多久必须一起给——只给一个，读的一方就得替数据编一个默认值，而"默认抗 1 小时"
@@ -1172,7 +1175,9 @@ def validate_activation_declaration(
         raise ItemActivationError("activation.cast_fixed requires spells")
     target = declaration.get("target")
     if target not in ACTIVATION_TARGETS:
-        raise ItemActivationError("activation.target must be self, ally or creature")
+        raise ItemActivationError(
+            "activation.target must be self, ally, creature or area"
+        )
     if deactivate_raw is not None:
         # 重新显形的是自己：目标轴不是自己能决定的就不是这条规则。
         if target != "self":
@@ -1202,9 +1207,9 @@ def validate_activation_declaration(
             "activation.effect.mode must be healing, temp_hp, resistance, condition, "
             "set_ability, weapon_state, remove_condition or save"
         )
-    if target == "creature" and mode != "save":
+    if mode != "save" and target in {"creature", "area"}:
         raise ItemActivationError(
-            "activation.target creature is only allowed on a save effect"
+            f"activation.target {target} is only allowed on a save effect"
         )
     payload_keys = frozenset(set(effect) - {"mode"})
     unknown = sorted(payload_keys - _EFFECT_MODE_KEYS[mode])

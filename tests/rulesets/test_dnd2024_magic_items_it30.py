@@ -151,13 +151,13 @@ def test_counts_after_it30(bundle) -> None:
         i for i in items
         if str(i.get("source_ref") or "").startswith(("dmg-2024:", "phb-2024:"))
     ]
-    assert len(items) == 372
-    assert len(magic) == 257
-    assert len(scoped) == 257
+    assert len(items) == 373
+    assert len(magic) == 258
+    assert len(scoped) == 258
     tiers: dict[str, int] = {}
     for item in items:
         tiers[item["automation_level"]] = tiers.get(item["automation_level"], 0) + 1
-    assert tiers == {"deterministic": 174, "guided": 94, "reference": 104}
+    assert tiers == {"deterministic": 175, "guided": 94, "reference": 104}
     assert len(I0B_IDS) == 87
     assert SHIELD not in I0B_IDS and CLOAK not in I0B_IDS
 

@@ -410,21 +410,21 @@ def test_counts_and_srd_coverage_after_it33(bundle) -> None:
         i for i in items
         if str(i.get("source_ref") or "").startswith(("dmg-2024:", "phb-2024:"))
     ]
-    assert len(items) == 372
-    assert len(magic) == 257
-    assert len(scoped) == 257
+    assert len(items) == 373
+    assert len(magic) == 258
+    assert len(scoped) == 258
     tiers: dict[str, int] = {}
     for item in items:
         tier = str(item["automation_level"])
         tiers[tier] = tiers.get(tier, 0) + 1
-    assert tiers == {"deterministic": 174, "guided": 94, "reference": 104}
+    assert tiers == {"deterministic": 175, "guided": 94, "reference": 104}
     assert len(I0B_IDS) == 87
     assert ROBE_ID not in I0B_IDS
     covered = {
         int(str(i["srd_scope"]).rsplit(":", 1)[1])
         for i in items if ":magic-item:" in str(i.get("srd_scope") or "")
     }
-    assert len(covered) == 196
+    assert len(covered) == 197
     assert {71, 189} <= covered
 
 
