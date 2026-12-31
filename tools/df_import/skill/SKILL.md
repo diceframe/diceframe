@@ -169,4 +169,5 @@ python scripts/df_import.py report "$RUN"
 - `references/issue-codes.md`：`plan-check` / `doctor` 全部 issue 码与 CLI 错误返回 → 含义、路径、修法。
 - `references/reading-guide.md`：把分页文本读成 Plan 的方法（节点切分、gate、降级、Book、媒体、自检）。
 - `references/monster-abilities.md`：怪物能力 `ability_rules` 的启用矩阵（trigger / when / targets / effects / 载荷字段）、默认声明、变体与遭遇覆写规则、作者示例与降级政策。
-- `references/example-plan.json`：不涉版权的完整可跑合成 Plan（双遭遇、单 terminal）；拿不准字段时对照它。
+- `references/example-plan.json`：不涉版权的完整可跑合成 Plan v1（双遭遇、单 terminal）；拿不准字段时对照它。
+- `references/example-plan-tactical.json`：不涉版权的 tactical Plan v2 合成样例（`profile: "tactical"`、`plan_version: 2`，含 5 类 `on_complete`、升级表、战术场景、NPC、手牌与物品目录）；写 `profile: "tactical"` 时对照它。

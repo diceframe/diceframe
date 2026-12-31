@@ -508,32 +508,8 @@ async def create_game(
     # The gameplay package owns the progression contract; the lifecycle only
     # installs the declared capability and never branches on a concrete mode.
     progression_state.set_mode(instance, gameplay.progression_mode)
-    # FIX-04 §6.5/§6.6：v2 冒险在同一创建事务里初始化进度并原子物化世界种子；
-    # 失败即整体回滚（不留下 partial save / partial world）。
-    if callable(getattr(dependencies, "initialize_adventure_run", None)):
-        try:
-            dependencies.initialize_adventure_run(instance)
-        except Exception as exc:
-            transaction.rollback()
-            logger.exception("初始化冒险运行时失败，已回滚: %s", game_key)
-            return {
-                "ok": False,
-                "error_code": "ADVENTURE_RUNTIME_INIT_FAILED",
-                "error": t("webui.services.game_lifecycle.adventure_init_failed", exc=exc),
-            }
-    instance.set_scene_image(selected_scene_image)
-    instance.set_map_background(selected_map_background)
-    # 房间密码三态：字段缺失(None) 且 多人局 → 生成随机密码回显（安全默认，
-    # 防止 GM 以为设了密码实际开放）；显式空串 "" → 明确开放；非空 → 加密并校验长度。
-    instance.configure_session(
-        solo_mode=solo,
-        entry_point="web",
-        room_password=room_password or "",
-        narrative_perspective=normalized_narrative_perspective,
-    )
-    instance.set_gm_style_override(normalized_gm_style)
-    game_preferences.apply(instance, {key: defaults[key] for key in ('push_enabled', 'quick_actions_enabled', 'dice_reveal_mode', 'luck_timeout_seconds')})
-    game_preferences.apply(instance, {'player_roll_mode': player_roll_mode if solo else 'off'})
+    # Apply creation-requested advancement defaults before module initialization so a
+    # module-owned run_initialized hook can establish its own policy afterwards.
     if isinstance(runtime, LiveAdvancementPolicyRuntime):
         try:
             runtime.configure_live_advancement(
@@ -548,7 +524,33 @@ async def create_game(
                 "error_code": "INVALID_ADVANCEMENT_POLICY",
                 "error": str(exc),
             }
+    # FIX-04 §6.5/§6.6：v2 冒险在同一创建事务里初始化进度并原子物化世界种子；
+    # 失败即整体回滚（不留下 partial save / partial world）。
+    if callable(getattr(dependencies, "initialize_adventure_run", None)):
+        try:
+            dependencies.initialize_adventure_run(instance)
+        except Exception as exc:
+            transaction.rollback()
+            logger.exception("初始化冒险运行时失败，已回滚: %s", game_key)
+            return {
+                "ok": False,
+                "error_code": "ADVENTURE_RUNTIME_INIT_FAILED",
+                "error": t("webui.services.game_lifecycle.adventure_init_failed", exc=exc),
+            }
     transaction.advance(CreationPhase.INSTANCE_CONFIGURED)
+    instance.set_scene_image(selected_scene_image)
+    instance.set_map_background(selected_map_background)
+    # 房间密码三态：字段缺失(None) 且 多人局 → 生成随机密码回显（安全默认，
+    # 防止 GM 以为设了密码实际开放）；显式空串 "" → 明确开放；非空 → 加密并校验长度。
+    instance.configure_session(
+        solo_mode=solo,
+        entry_point="web",
+        room_password=room_password or "",
+        narrative_perspective=normalized_narrative_perspective,
+    )
+    instance.set_gm_style_override(normalized_gm_style)
+    game_preferences.apply(instance, {key: defaults[key] for key in ('push_enabled', 'quick_actions_enabled', 'dice_reveal_mode', 'luck_timeout_seconds')})
+    game_preferences.apply(instance, {'player_roll_mode': player_roll_mode if solo else 'off'})
 
     try:
         lorebook_binding_id = game_creation_phases.copy_lorebook_entries(

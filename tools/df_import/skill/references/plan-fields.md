@@ -301,6 +301,8 @@
 
 仅当顶层声明 `runtime: "core:dnd2024"`、`profile: "tactical"`、`plan_version: 2`（且 `module.runtime` 若写必须同为 `core:dnd2024`）时适用。Plan v1 仍用 `plan_version: 1` 与上述 v1 字段，**不会自动升级**。v2 顶层键闭集在 v1 11 键基础上增加 `runtime`、`profile`；所有闭集外键一律 `plan_unknown_field` blocker。
 
+完整可跑的合成 Plan v2 样例见 `references/example-plan-tactical.json`（通过 `plan-check` 零 issue，可由 `core:dnd2024` 的 `tactical` profile 直接编译）。
+
 v2 在 `adventure` 下增加 4 个**编译专用 Plan 键**（`plan-check` 校验，编译后从 `adventure.json` 图实体摘除，绝不写进图 JSON）：
 
 ### 13.1 `adventure.milestone_advancement[]`
