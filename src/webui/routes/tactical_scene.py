@@ -220,6 +220,24 @@ def _portable_scene_dependencies(api: Any) -> TacticalSceneOpDependencies:
     )
 
 
+async def api_tactical_scene_materialize(request: web.Request) -> web.Response:
+    """GM explicit materialization (and optional activation) of a ``scene_ref`` template."""
+
+    api = _get_api(request)
+    game_key = request.match_info["game_key"]
+    viewer = viewer_for(request, api.get_game_instance(game_key))
+    body = await _json_body(request)
+    pool = request.app.get("connection_pool")
+    result = await api.tactical_scene_materialize(
+        game_key,
+        viewer,
+        scene_ref=body.get("scene_ref"),
+        activate=body.get("activate", True),
+        broadcast=pool.broadcast if pool is not None else None,
+    )
+    return web.json_response(result, status=_status(result))
+
+
 async def api_tactical_scene_quick_battle(request: web.Request) -> web.Response:
     api = _get_api(request)
     game_key = request.match_info["game_key"]
@@ -302,6 +320,10 @@ def register_tactical_scene(app: web.Application) -> None:
     app.router.add_post(
         "/api/games/{game_key}/tactical-scenes/import/preview",
         api_tactical_scene_import_preview,
+    )
+    app.router.add_post(
+        "/api/games/{game_key}/tactical-scenes/materialize",
+        api_tactical_scene_materialize,
     )
     app.router.add_get("/api/games/{game_key}/tactical-scenes", api_game_tactical_scenes)
     app.router.add_get("/api/games/{game_key}/tactical-scenes/{scene_id}", api_game_tactical_scene)

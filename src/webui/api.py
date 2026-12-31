@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from src.engine.modules import adventure_runtime_state, economy_state, game_config
+from src.engine.modules import adventure_runtime_state, economy_state, game_config, tactical_scene
 from src.adventures.outcomes import OutcomeError
 from src.adventures.progress import ChoiceRequired, ProgressError
 from src.adventures.road_schedule import road_scenes_for_save
@@ -45,7 +45,7 @@ from src.webui.services import foundry_import as foundry_import_service
 from src.webui.services import tactical_scene_read as tactical_scene_read_service
 from src.webui.services import tactical_scene_ops as tactical_scene_ops_service
 from src.webui.services import tactical_scene_proposal as tactical_scene_proposal_service
-from src.webui.services import map_scene_conversion
+from src.webui.services import map_scene_conversion, portable_scene_import as portable_scene_import_service
 from src.webui.services.ui_actions import UiActionDependencies, dispatch_ui_action
 from src.webui.services import combat_extension as combat_extension_service
 from src.webui.services import adventure_rewards, adventure_runtime
@@ -1740,6 +1740,14 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
             broadcast=self._write_broadcast(broadcast),
         )
 
+    async def tactical_scene_materialize(
+        self, game_key: str, viewer: Viewer, *, scene_ref: str, activate: bool = True, broadcast: Any = None,
+    ) -> dict[str, Any]:
+        return await portable_scene_import_service.materialize_adventure_scene(
+            self._tactical_scene_ops_dependencies, self._adventure_runtime_dependencies.resolve_binding,
+            game_key, viewer, scene_ref=scene_ref, activate=activate, broadcast=self._write_broadcast(broadcast),
+        )
+
     async def propose_tactical_scene(self, game_key: str, viewer: Viewer, *, hint: str = "") -> dict[str, Any]:
         service = tactical_scene_proposal_service
         return await service.propose_tactical_scene(
@@ -2784,6 +2792,7 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
                     "world_state": deepcopy(instance.world_state),
                     "adventure_progress": deepcopy(adventure_runtime_state.progress(instance)),
                     "economy": deepcopy(economy_state.state(instance)),
+                    "tactical_scene": tactical_scene.snapshot(instance),
                 }
                 try:
                     try:
