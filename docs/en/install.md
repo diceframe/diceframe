@@ -1,146 +1,157 @@
-# Install DiceFrame
+# Installation and Privacy
 
 English | [简体中文](../zh/install.md) · [Documentation](../README.md)
 
-Choose an installation below, then follow [First game](content-and-play.md#first-game). Before upgrading, read [application updates](updates.md), including the [AI configuration contract](updates.md#ai-configuration-contract).
+Pick an installation method below, then follow [First game](content-and-play.md#first-game). Before upgrading an existing setup, read [application updates](updates.md) and the [AI configuration contract](updates.md#ai-configuration-contract).
 
-## Mobile App
+## Which option should I choose?
 
-On a 64-bit ARM device (`arm64-v8a`) running Android 8.0 or later, open the [stable Android release](https://github.com/diceframe/diceframe-android/releases/latest). Download the `.apk` file under **Assets** and install it.
+| Option | Best for | Highlights |
+| --- | --- | --- |
+| **Windows Installer / Portable** | Most Windows players (recommended) | Zero Python/Node setup, built-in desktop window, in-app one-click updates |
+| **Android App** | Offline mobile play or connecting to a home host | Runs locally on-device, connects to remote hosts, supports Cross-Device Handoff |
+| **Docker / NAS** | Always-on servers, Synology/NAS, Linux | Single-command deployment, persistent `data/` volume, managed in-app updates |
+| **From Source** | Developers, debugging, custom code changes | Requires Python 3.10+ and Node.js 20.19+ / 22.12+ |
 
-Use the built-in engine to host a game on your phone. To continue a game on your computer, keep DiceFrame running there, open the app’s Control Center and connect to the remote host using an address your phone can reach. Remote games stay on the server.
+---
 
-To keep playing after turning off your computer, check that both devices support **System → Settings → Cross-Device Handoff**. Transfer the latest save to your phone using an offline package, a direct LAN connection or WebDAV. Transfer it back before resuming on the computer to avoid conflicting changes.
+## Windows Installer & Portable (Recommended)
 
-For source code and Android-specific issues, see [diceframe-android](https://github.com/diceframe/diceframe-android).
+Download either package from [GitHub Releases](https://github.com/diceframe/diceframe/releases/latest):
 
-## Windows Portable
+- **Installer** (`DiceFrame-vX.Y.Z-windows-setup.exe`): installs for the current user under `%LOCALAPPDATA%\Programs\DiceFrame` with **no administrator rights**, creates Start menu and desktop shortcuts, and uninstalls via **Settings → Apps** (keeping saves and settings by default). On a fresh install it scans Desktop, Downloads, and Documents for an existing portable copy and can copy its `data/` folder without modifying the original.
+- **Portable** (`DiceFrame-vX.Y.Z-windows-portable.zip`): extract anywhere and run `DiceFrame.exe`; all data stays in the adjacent `data/` directory.
 
-Download the latest `DiceFrame-vX.Y.Z-windows-portable.zip` from [Releases](https://github.com/diceframe/diceframe/releases/latest), extract it, and run `DiceFrame.exe`. Open **System → Settings → Model API**, pick a built-in preset or add an AI provider with its name, API format, Base URL, API key, and model catalog, then open **System → Settings → Model Routing** to assign the main model, check planner, fallbacks, embedding, TTS, ASR, and image-generation roles.
+> **First-run notice**: The Windows installer is not code-signed yet. If SmartScreen shows "Windows protected your PC", select **More info → Run anyway**. Installer and portable builds run the exact same application and both support in-app updates, rollback, and frontend UI bundle hot updates under **System → Settings → About & Maintenance**.
 
-Windows x64 installer and portable releases, and official linux/amd64 Docker releases, include CPU inference for local embeddings. In the embedding card under **System → Settings → Model Routing**, select **DiceFrame local model** and click **Download and enable** (a **Custom model mirror / download URL** field is available when the default host is unreachable; every file is still verified against official SHA-256 hashes). DiceFrame tests inference before switching to the model.
+### First launch
 
-Local Kokoro speech weights (about 180 MB) and the sherpa-onnx runtime are not bundled in installers or images. Under **System → Settings → Model Routing** (or **System → Settings → Voice & Narration**), switch the TTS role to Local Offline Multi-Voice (Kokoro · On-Demand) and download the model first (custom mirror / GitHub Release base URLs are supported). If Runtime needed appears afterwards, select Install offline runtime. The button works in Windows installer, portable, and managed Docker builds, where the runtime is installed into the container runtime; source installs can instead run `pip install sherpa-onnx` in the matching Python environment as shown in the card. See [Optional voice features](https://github.com/diceframe/diceframe-content/blob/main/docs/en/voice.md) for the full steps. If the model cannot be downloaded directly, zip the official files (`model.int8.onnx`, `voices.bin`, `tokens.txt`, `lexicon-us-en.txt`, `lexicon-zh.txt`, and the whole `espeak-ng-data/` directory) and select **Install from local ZIP** on the local voice card. Files may sit at the archive root or under a single folder; the server verifies the pinned SHA-256 for every file before replacing the existing model atomically.
+1. Run `DiceFrame.exe`. DiceFrame opens in its own window via the system Microsoft Edge WebView2 runtime with automatic first-run login (closing the window stops DiceFrame; launcher logs go to `logs/launcher.log`).
+2. Open **System → Settings → Model API** to pick a built-in preset or add an AI provider (name, API format, Base URL, API key, and model catalog).
+3. Open **System → Settings → Model Routing** to assign the main model, independent check planner, fallbacks, embeddings, voice, and image generation.
 
-Windows portable builds can check for and apply updates (as well as frontend UI bundle hot updates) from **System → Settings → About & Maintenance**.
+<details>
+<summary>Advanced: always open in your default browser</summary>
 
-You can also download the installer, `DiceFrame-vX.Y.Z-windows-setup.exe`. It installs for the current user into `%LOCALAPPDATA%\Programs\DiceFrame` without administrator rights, creates Start menu and desktop shortcuts, and can be removed from **Settings → Apps** (saves and settings are kept by default). On a fresh install it looks for an existing portable copy on the desktop and in Downloads and Documents, and can copy that copy's `data` folder; the portable copy is left untouched. The installed and portable versions are the same program and update the same way; running a newer setup over the installation upgrades it too. The installer is not code-signed, so Windows may show "Windows protected your PC" the first time; choose **More info → Run anyway**.
+Without WebView2, the launcher automatically falls back to your default browser and keeps the console window. To always launch in your browser, run `DiceFrame.exe --browser`. Other players still join normally via invite links in a browser or the mobile app.
 
-`DiceFrame.exe` opens DiceFrame in its own window using the Microsoft Edge WebView2 runtime that ships with Windows 11 and nearly all Windows 10 installations. Once the window is open the console closes and launcher messages go to `logs/launcher.log`; on first launch the initial access password is filled in for you. Closing the window stops DiceFrame. Without WebView2 the launcher falls back to your default browser and keeps the console; run `DiceFrame.exe --browser` to always use the browser. Other players still join through links in a browser or the mobile app.
+</details>
+
+---
+
+## Android App
+
+Requires a 64-bit ARM (`arm64-v8a`) device running Android 8.0 or later:
+
+1. Download and install the `.apk` from [Android Releases](https://github.com/diceframe/diceframe-android/releases/latest) under **Assets**.
+2. **Offline local host**: run full campaigns directly on your phone with the built-in engine.
+3. **Connect to a remote host**: keep DiceFrame running on your PC or NAS, open Control Center on the phone, and enter a reachable server address (saves remain on the server).
+4. **Cross-Device Handoff**: when both devices support **System → Settings → Cross-Device Handoff**, transfer the latest save via offline package, direct LAN, or WebDAV—and transfer it back before resuming on desktop to avoid diverging progress.
+
+Source code and Android-specific issues live in [diceframe/diceframe-android](https://github.com/diceframe/diceframe-android).
+
+---
+
+## Docker / NAS
+
+Pull and start the official image:
+
+```bash
+docker pull ghcr.io/diceframe/diceframe:latest
+docker run -d --name diceframe -p 9876:9876 -v ./data:/app/data ghcr.io/diceframe/diceframe:latest
+```
+
+Open `http://localhost:9876`; runtime data persists under `./data/`.
+
+- **NAS users**: search `diceframe` in your container manager or pull `falconku/diceframe:latest` from [Docker Hub](https://hub.docker.com/r/falconku/diceframe).
+- **Compose updates**: when deployed via `docker-compose.yml`, run `docker compose pull && docker compose up -d` inside that deployment directory (do not run Compose commands against a container created with `docker run`).
+- **Preview tags**: `latest` tracks stable releases only; to test a preview release, pull its explicit tag from GitHub Releases (for example `ghcr.io/diceframe/diceframe:5.1.0-beta.1`).
+
+See [Docker deployment](https://diceframe.com/en/docs/docker) for ports, volumes, reverse proxies, and NapCat networking, and [application updates](updates.md#direct-docker-upgrades-and-retained-data) for managed updates and rollback.
+
+---
 
 ## From Source
 
-Requirements:
+Best for development, debugging, or modifying code. Requirements:
 
-- Python 3.10+
-- Node.js 20.19+ or 22.12+
-- An OpenAI-compatible Chat Completions API endpoint
+- **Python** 3.10+
+- **Node.js** 20.19+ or 22.12+
+- An OpenAI-compatible or Anthropic LLM endpoint (DeepSeek, SiliconFlow, OpenAI, Anthropic, Zhipu, Ollama, etc.)
 
-Clone the repository first, or extract a source release:
+### Quick start
 
 ```bash
 git clone https://github.com/diceframe/diceframe.git
-```
-
-From source (builds the default V3 frontend into `static-v3/`):
-
-```bash
 cd diceframe
 
+# 1. Build the default V3 frontend into static-v3/
 cd frontend-v3
-npm ci
-npm run build
+npm ci && npm run build
 cd ..
 
+# 2. Create a virtual environment and install Python dependencies (recommended)
+python -m venv .venv
+# Windows: .venv\Scripts\activate   |   Linux/macOS: source .venv/bin/activate
 pip install -r requirements.txt
+
+# 3. Start the server (default http://localhost:18000)
 python web_server.py
 ```
 
-Use a virtualenv for these dependencies: `py -3 -m venv .venv` then `.venv\Scripts\activate` on Windows, or `python3 -m venv .venv` then `source .venv/bin/activate` elsewhere. `web_ui.bat` prefers `.venv314` or `.venv` in the repository root and otherwise falls back to the interpreter the `py` launcher picks. Without a virtualenv the dependencies go into the global Python, and if that version has no matching wheels the first start can take several minutes.
+- **Windows helper script**: `web_ui.bat` automatically prefers `.venv314` / `.venv`, checks dependencies, and builds missing frontend assets before launching.
+- **Localhost first-run password**: opening `http://localhost:18000` locally (without proxy headers or `TRPG_ACCESS_TOKEN`) lets you set your own password directly on the login screen. Remote first access still uses `data/access_token.txt` or `TRPG_ACCESS_TOKEN`.
+- **Browser auto-open & `.env`**: standalone desktops auto-open the default browser (pass `--no-browser` or set `TRPG_NO_BROWSER=1` to disable; Docker/SSH/headless Linux skip auto-open). `.env` in the repo root is loaded automatically, with process environment variables taking precedence.
+- **TUN / Fake-IP proxy compatibility**: public HTTPS domains resolved to `198.18.0.0/15` (RFC 2544 Fake-IP under Clash/Mihomo TUN mode) are handled safely during remote checks.
 
-For local embeddings in a source install, run `python -m pip install --only-binary=:all: -r requirements-embedding.txt` in the server's virtual environment. `web_ui.bat` can install these components in a supported virtual environment. The source launcher currently checks CPython 3.11–3.14 on Windows x64, Linux x64/ARM64 with glibc 2.28+, and macOS 14+ ARM64.
+---
 
-Once ready, `web_server.py` prints a prominent ready-URL banner at the bottom of the terminal and automatically opens your default browser on standalone desktops (pass `--no-browser` or set `TRPG_NO_BROWSER=1` to disable; Docker, SSH, CI, and headless Linux skip auto-open). The default address is:
+## Optional Local Embeddings & Offline Voice
 
-```text
-http://localhost:18000
-```
+### Local embeddings
 
-- **First-run password setup on localhost**: When opening a fresh instance via `http://localhost:18000` (or `127.0.0.1` without proxy forwarding headers) and no `TRPG_ACCESS_TOKEN` is set, the login screen guides you to set your own access password immediately instead of looking up a random token. Remote first access still uses `data/access_token.txt` or `TRPG_ACCESS_TOKEN`.
-- **TUN / Fake-IP proxy compatibility**: Public HTTPS domains resolved to `198.18.0.0/15` (RFC 2544 Fake-IP under Clash/Mihomo TUN mode) are handled safely during remote update and mirror checks.
+- **Windows x64 (installer/portable) & official Docker linux/amd64**: ship with local CPU embedding inference. Under **System → Settings → Model Routing**, pick **DiceFrame local model** and click **Download and enable** (custom mirror URLs supported; every file is SHA-256 verified and inference is tested before switching).
+- **From source**: install into your virtual environment with `python -m pip install --only-binary=:all: -r requirements-embedding.txt` (checked on CPython 3.11–3.14 Windows x64, glibc 2.28+ Linux x64/ARM64, and macOS 14+ ARM64).
 
-On first launch, add the endpoint and model catalog under **System → Settings → Model API → AI Providers**, then assign the main model, check planner, fallbacks, and optional AI roles under **Model Routing**.
+### Built-in offline voice (Kokoro · 103 speakers)
 
-On Windows, `web_ui.bat` can start the Web UI. It checks Python runtime dependencies and automatically builds missing frontend assets before starting `web_server.py`.
+Weights (~180 MB) and the `sherpa-onnx` runtime are not bundled in installers or images; enable on demand:
 
-## Offline TTS runtime (optional)
+1. Under **System → Settings → Model Routing** (or **Voice & Narration**), switch TTS to **Local Offline Multi-Voice (Kokoro · On-Demand)**.
+2. Click **Download offline voice model** (supports custom mirror or GitHub Release base URLs with official SHA-256 verification).
+3. If the card shows **Runtime needed**, click **Install offline runtime**. A pinned `sherpa-onnx` wheel is installed into the isolated `data/runtime/tts/` directory (persisted in Docker volumes without touching system Python), probed, and switched atomically.
 
-Local Kokoro speech (`local-kokoro`) needs the optional sherpa-onnx runtime in addition to the model weights. Use **Install offline runtime** on the local voice card in **System → Settings → Model Routing** (or **Voice & Narration**): a pinned version is installed into `data/runtime/tts/` (`/app/data/runtime/tts` in Docker, inside the data volume, kept across updates), probed, and then switched in atomically. A failed attempt leaves the previous runtime untouched.
+See [Optional voice features](https://diceframe.com/en/docs/voice) for voice assignment, ASR input, and troubleshooting.
 
-- Only that dedicated directory is written; system Python, the bundled Python's `site-packages`, and existing dependencies are never modified.
-- PyPI must be reachable and the running Python needs a usable `pip`. The Windows portable package ships an embedded Python without `pip`, so the button explains the limitation; use Edge TTS, or a source/virtualenv deployment with `pip install sherpa-onnx==1.13.8`.
-- Verified wheels exist for CPython 3.10–3.13 on Windows, macOS and glibc Linux. Other platforms refuse automatic installation instead of building from source.
+<details>
+<summary>Offline ZIP install & runtime compatibility notes</summary>
 
-## Standalone Web Frontend
+- **Air-gapped ZIP import**: zip the official files (`model.int8.onnx`, `voices.bin`, `tokens.txt`, `lexicon-us-en.txt`, `lexicon-zh.txt`, and the full `espeak-ng-data/` directory at the archive root or in a single subfolder) and click **Install from local ZIP** on the local voice card. Every file's SHA-256 is verified before atomic replacement.
+- **Supported runtimes**: one-click runtime install ships verified wheels for CPython 3.10–3.13 on Windows, macOS, and glibc Linux. Because the Windows portable embedded Python omits `pip`, the button explains the limitation; use Edge TTS or a source virtualenv with `pip install sherpa-onnx==1.13.8`.
 
-If the browser frontend should always use HTTPS while the backend keeps running on a NAS, home machine, or server, build the WebUI separately and deploy it to Cloudflare Pages or another static host:
+</details>
 
-```bash
-cd frontend-v2
-npm ci
-npm run build:standalone
-```
+---
 
-See the [standalone WebUI deployment guide](https://diceframe.com/en/docs/standalone) for Cloudflare Pages settings, backend HTTPS, the CORS allowlist, security guidance, and troubleshooting. Packaged Windows builds, Docker, and the server-served WebUI keep using the default same-origin mode and need no standalone configuration.
+## Standalone Web Frontend (Optional)
 
-## Docker
+If you want to host the WebUI on a static HTTPS host such as Cloudflare Pages while keeping the backend on a home PC or NAS, follow the [Standalone WebUI deployment guide](https://diceframe.com/en/docs/standalone). Standard Windows, Docker, and source same-origin deployments need no extra setup.
 
-Run these commands from a cloned repository or extracted source release directory that contains `docker-compose.yml`:
+---
 
-```bash
-cp .env.example .env
-# edit .env as needed
-docker compose pull
-docker compose up -d
-```
+## Data Directory and Privacy
 
-Open:
+All runtime data is stored under `data/` by default:
 
-```text
-http://localhost:9876
-```
+| Path | Contents |
+| --- | --- |
+| `data/config.json` | Standard configuration (model routing, UI & gameplay defaults) |
+| `data/secrets.json` | API keys, tokens, and other sensitive credentials |
+| `data/access_token.txt` | Initial access password (to reset, write a new password to `data/reset_access_password.txt` and restart) |
+| `data/saves/` | Campaign saves and round logs |
+| `data/templates/` | Custom rules and world templates (preserved across upgrades) |
+| `data/plugin-packages/` | User-installed plugin source code (preserved across version switches) |
+| `data/plugins/` | Plugin runtime data |
+| `data/bot/cards/` | Chat-bot card image cache |
 
-Runtime data is stored in `data/`.
-
-For managed application updates, data retention and rollback, see [application updates](updates.md#direct-docker-upgrades-and-retained-data).
-
-The `latest` image always tracks stable releases. Preview images are published under their explicit version tags and never replace `latest`. To try one, copy the full preview version from GitHub Releases, for example:
-
-```bash
-docker pull ghcr.io/diceframe/diceframe:4.0.1-beta.1
-# Docker Hub: docker pull falconku/diceframe:4.0.1-beta.1
-```
-
-See the [Docker deployment guide](https://github.com/diceframe/diceframe-content/blob/main/docs/en/deploy.md) for ports, volumes, secrets, and NapCat networking.
-
-To update a Compose deployment:
-
-```bash
-cd /path/to/diceframe
-docker compose pull
-docker compose up -d
-```
-
-If the container was originally started with `docker run`, do not switch to Compose from an arbitrary directory. Recreate it with the original ports, volumes, and environment variables as described in the deployment guide. `no configuration file provided: not found` means the current directory has no Compose file.
-
-## Data And Privacy
-
-Runtime data is stored in:
-
-```text
-data/
-```
-
-This may include API keys, access tokens, saves, plugin data, logs, and private campaign content. Treat it as your own table notebook: back it up if you need it, and check it before sharing it with anyone.
-
-Custom worlds and rules are stored under `data/templates/`, so copying the complete `data/` directory also carries them to a new installation. User-installed plugin source code is stored under `data/plugin-packages/` and is preserved across application version switches.
+> **Privacy reminder**: Before backing up, migrating, or sharing troubleshooting logs, verify that no API keys, access tokens, private chat IDs, or personal saves are exposed.

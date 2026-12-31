@@ -6,9 +6,10 @@ This page explains how to update DiceFrame itself. Plugins are updated separatel
 
 ## Upgrading existing data
 
-Supported saves and Lorebook databases migrate automatically on load/startup. This integration preserves the modular main contracts; unknown or future variants fail closed. The current save schema is 48 and Lorebook schema is 12; beta.2 and older programs cannot read the upgraded saves. Managed Docker keeps version/data pairs and can restore the older pair; source and portable program rollback alone cannot restore migrated data. Back up the complete `data/`, including updater data snapshots, with the server stopped before upgrading.
-
-Legacy inline AI configuration is not automatically converted. Configure providers and role references in Settings. Some old player links require a fresh seat invitation. See [application updates](updates.md) for the complete upgrade and downgrade procedure.
+- **Automatic migration**: Supported saves (current schema 48) and Lorebook databases (current schema 12) migrate automatically on load/startup; unknown or future variants fail closed. `beta.2` and older builds cannot read upgraded saves.
+- **Rollback boundaries**: Managed Docker preserves version/data pairs and can restore the previous pair; source and portable program rollback alone does not revert migrated data. **Stop the server and back up the complete `data/` directory (including updater snapshots) before upgrading.**
+- **Manual steps**: Legacy inline AI endpoints/keys are not auto-converted—add providers and assign role references in Settings. Some older player invite links require a fresh seat invitation from the GM.
+- **Runtime compatibility**: Existing managed Docker setups with a compatible Python/system runtime can update directly in Settings (migrating on an independent copy with automatic rollback on failure); base-runtime upgrades still require pulling a new image.
 
 ## 4.0 version gates
 
@@ -52,11 +53,17 @@ Back up the complete mounted `data/` directory. **Do not exclude `data/_updater/
 
 Supported game saves migrate to schema 48 and Lorebook databases to schema 12; ambiguous or unsupported inputs are rejected. Source and Windows portable installations retain their existing update mechanisms and need a complete pre-upgrade backup for cross-format recovery. Legacy inline AI configuration is not guessed into providers; configure valid provider/role references when needed.
 
-Save migration 44→45 separates kernel game configuration, narration preferences and dice presentation preferences, and moves reward policy into economy storage; 45→46 establishes a reader fence for the new story, growth and finale write contracts without guessing historical plans, growth marks or reversals. Perspective, `None` versus empty prompt overrides, zero luck timeout, reward amounts and ledger entries retain their values. Migration operates on a copy; unsupported slot versions or mixed layouts reject without overwriting the source save. This storage schema number is not an application release version.
+<details>
+<summary>Save schema migration details (44 → 48)</summary>
 
-Migration 46→47 adds the one-use resource recovery authority and its reader fence. It does not invent recovery qualifications from historical narration or logs. Beta.2 and older programs cannot read upgraded saves; a downgrade needs the matching retained dataset or pre-upgrade backup. The startup world-identity upgrade also rebinds known legacy world and Book references while preserving display names and content; ambiguous, conflicting or unsupported future data stops the migration before publication.
+- **44 → 45**: Separates kernel config, narration preferences, and dice presentation preferences, and moves reward policy into economy storage. Perspective, prompt overrides, zero luck timeout, and ledger entries are preserved verbatim on a copy without overwriting the source save.
+- **45 → 46**: Establishes a reader fence for story plan, growth, and finale write contracts without inventing historical plans, marks, or reversals.
+- **46 → 47**: Adds one-use resource recovery authority with a reader fence and rebinds known legacy world/book references on startup (rejecting ambiguous or conflicting data before publishing).
+- **47 → 48**: Adds a reader fence for affection rollback snapshots without inventing historical affection scores for legacy saves.
 
-Migration 47→48 adds a reader fence for affection rollback snapshots. Older saves had no historical affection scores, so the migration leaves the slot absent and does not infer them.
+> The storage schema number (48) is independent from the application release version.
+
+</details>
 
 ## Windows Portable
 
