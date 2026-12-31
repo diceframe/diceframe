@@ -12,7 +12,7 @@
 |---|---|
 | `id` | 必填，snake_case（`^[a-z][a-z0-9_]{0,63}$`），同一 statblock 内唯一；事件来源码为 `trait:<id>` |
 | `name` / `text` | 自定义特性（无 `trait_id`）必填，`text` 非空且 ≤2000 字符；带 `trait_id` 时禁止写 `name`/`text`（展示走 `traits[]`） |
-| `trait_id` | 只能写迁移闭集 `pack_tactics` / `magic_resistance` / `flyby`，且合并后 statblock 的 `traits[]` 必须列出该 id；完整记录不开放 `traits[]`（写了按 `plan_unknown_field` 拒绝），所以 `trait_id` 行只能出现在变体/遭遇 `overrides` 内：离线只校验属于迁移闭集，由 `doctor` 按合并后的 `traits[]` 闭合（见 §4）。能用无 `trait_id` 的自定义规则表达时优先自定义规则 |
+| `trait_id` | 只能写迁移闭集 `pack_tactics` / `magic_resistance` / `flyby`，且 statblock 的 `traits[]` 必须列出该 id；完整记录可直接声明 `traits[]` 并在同卡 `ability_rules` 写 `trait_id`（离线即按本卡 `traits[]` 闭合校验），变体/遭遇 `overrides` 内未展开 `traits[]` 时离线只校验属于迁移闭集、由 `doctor` 按合并后的 `traits[]` 闭合（见 §4）。能用无 `trait_id` 的自定义规则表达时优先自定义规则 |
 | `trigger` | 必填，只能取本页启用触发器 |
 | `when` | 可选，按 trigger 的闭合对象；未知键或非法值加载期拒绝 |
 | `targets` | 可选，按 trigger 允许值；缺省取 trigger 默认目标（`passive` 禁止写 `targets`） |

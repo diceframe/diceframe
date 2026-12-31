@@ -16,7 +16,6 @@ from tools.df_import.plan_schema import (
     ID_RE,
     PACKAGED_ASSET_ID_RE,
     LOCALE_RE,
-    DAMAGE_RE,
     NODE_TYPES,
     VISIBILITIES,
     DEGRADATION_WHERE,
@@ -25,8 +24,6 @@ from tools.df_import.plan_schema import (
     MEDIA_PACKAGE_ROLES,
     MEDIA_IMAGE_SUFFIXES,
     DIFFICULTIES,
-    ABILITIES,
-    CREATURE_TYPES,
     OPTIONAL_RUNTIME_IDS,
     _TOP_KEYS,
     _MODULE_KEYS,
@@ -48,7 +45,6 @@ from tools.df_import.plan_schema import (
     _NPC_KEYS,
     _MONSTER_VARIANT_KEYS,
     _NPC_VARIANT_KEYS,
-    _ATTACK_KEYS,
     _ENCOUNTER_KEYS,
     _ENEMY_KEYS,
     _MEDIA_KEYS,
@@ -915,45 +911,29 @@ def _check_creature_record(
         if "overrides" in record:
             _check_overrides_value(record.get("overrides"), f"{path}.overrides", issues)
         return
-    _text(record.get("name"), f"{path}.name", issues, required=True)
-    _int_range(record.get("hp"), f"{path}.hp", 1, 10000, issues)
-    _int_range(record.get("armor_class"), f"{path}.armor_class", 1, 40, issues)
-    _int_range(record.get("speed", 30), f"{path}.speed", 0, 200, issues)
-    abilities = record.get("abilities")
-    if not isinstance(abilities, dict) or set(abilities) != set(ABILITIES):
-        issues.append(issue(
-            "plan_field_invalid", "blocker", f"{path}.abilities",
-            "abilities must declare exactly str/dex/con/int/wis/cha",
-            expected="|".join(ABILITIES), actual=repr(sorted(abilities) if isinstance(abilities, dict) else abilities),
-        ))
-    else:
-        for key in ABILITIES:
-            _int_range(abilities.get(key), f"{path}.abilities.{key}", 1, 30, issues)
-    if record.get("creature_type") is not None and record.get("creature_type") not in CREATURE_TYPES:
-        issues.append(issue(
-            "plan_field_invalid", "blocker", f"{path}.creature_type",
-            "creature_type is not a canonical type", expected="|".join(CREATURE_TYPES),
-            actual=repr(record.get("creature_type")),
-        ))
-    attacks = _list(record.get("attacks"), f"{path}.attacks", issues)
-    if not attacks:
-        issues.append(issue("plan_field_invalid", "blocker", f"{path}.attacks", "creature needs at least one attack"))
-    for index, attack in enumerate(attacks):
-        a_path = f"{path}.attacks[{index}]"
-        if not isinstance(attack, dict):
-            issues.append(issue("plan_field_invalid", "blocker", a_path, "attack must be an object"))
-            continue
-        _check_keys(attack, _ATTACK_KEYS, a_path, issues)
-        _text(attack.get("id"), f"{a_path}.id", issues, required=True)
-        _text(attack.get("name"), f"{a_path}.name", issues, required=True)
-        damage = _text(attack.get("damage"), f"{a_path}.damage", issues, required=True)
-        if damage and not DAMAGE_RE.fullmatch(damage):
+    # Full records delegate all stat-block and mechanics checks to the single
+    # content contract (statblock_schema + validate_enemy_profiles) instead of
+    # maintaining a second hand-written field/attack whitelist here.  Plan-only
+    # provenance (``source_pages``) never enters the catalog contract.
+    unknown_top = set(record) - set(allowed)
+    if record_id and ID_RE.fullmatch(record_id) and not unknown_top:
+        from src.rulesets.dnd2024.content.contracts import (
+            CatalogContractError,
+            validate_monster_profile,
+            validate_npc_statblock,
+        )
+
+        payload = {k: v for k, v in record.items() if k != "source_pages"}
+        try:
+            if id_field == "profile_id":
+                validate_monster_profile(payload, owner_source=owner_source)
+            else:
+                validate_npc_statblock(payload, owner_source=owner_source)
+        except CatalogContractError as exc:
             issues.append(issue(
-                "plan_field_invalid", "blocker", f"{a_path}.damage",
-                "damage must match NdM[+K]", expected="1d6+3", actual=damage,
+                "plan_field_invalid", "blocker", path, str(exc),
+                fix="use canonical stat block keys and shapes (references/plan-fields.md §6.1)",
             ))
-        _int_range(attack.get("attack_bonus"), f"{a_path}.attack_bonus", -20, 30, issues)
-        _int_range(attack.get("range"), f"{a_path}.range", 5, 600, issues)
     _check_ability_rules_value(record, path, issues, allow_migrated_traits=False)
 
 
