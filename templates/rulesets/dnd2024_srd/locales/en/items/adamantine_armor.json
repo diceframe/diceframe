@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "adamantine_armor"
+  },
+  "fields": {
+    "name": "Adamantine {base}",
+    "description": "Adamantine Armor: this suit of armor is reinforced with adamantine. While wearing it, any Critical Hit against you becomes a normal hit (damage dice are not doubled; a natural 20 still hits). It keeps the base armor's normal properties and training penalties. For Medium or Heavy armor other than Hide Armor; no attunement required."
+  }
+}
