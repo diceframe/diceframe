@@ -152,7 +152,8 @@ def cmd_catalog_lookup(args: argparse.Namespace) -> int:
 
 def cmd_build(args: argparse.Namespace) -> int:
     plan = require_valid_plan(load_plan(args.plan))
-    result = build(plan, args.out)
+    source_root = args.source_root or str(Path(args.plan).resolve().parent)
+    result = build(plan, args.out, source_root=source_root)
     _print(result)
     return 0 if result.get("ok") else 1
 
@@ -402,6 +403,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_build = sub.add_parser("build", help="build the plugin directory from a plan.json")
     p_build.add_argument("plan")
     p_build.add_argument("--out", required=True)
+    p_build.add_argument(
+        "--source-root", default="",
+        help="run directory containing media/ for packaged assets (default: plan file's directory)",
+    )
     p_build.set_defaults(handler=cmd_build)
 
     p_doctor = sub.add_parser("doctor", help="run the delivery gate on a run directory")

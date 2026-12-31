@@ -39,7 +39,7 @@ description: 用 `df-import` CLI 把一份外部冒险模组 PDF 导入为 dicef
 5. **预算**：单个节点 `description` 硬上限 4096 字符（超了直接 `plan-check` blocker），建议 ≤700 字符；`scene_context` 整块上限 4096 字符（所有 active 节点的名字+描述合计）。长资料进 `world.book`，不要堆进节点描述；常驻 GM 参考节点也算预算，保持简短。
 6. **固定世界**：`world_policy: fixed` 时，`world.world_id` 必须是稳定 ASCII slug；build 让它同时成为冒险的 `recommended_world_id` 和世界模板 id。开局必须选这个模板世界，否则绑定失败。
 7. **Book**：`world.book.entries` 每条的 `visibility` 默认 `gm`；只有原文明确允许玩家读的内容才给 `public`。条目 `content` 建议 150–500 字符，配 `keywords` 供检索；不要放整章长文。
-8. **包内只有 `.json`**：源图/媒体只留 `run_dir/media/`，`media` 段只做清单，不进包。包内不得出现可执行键或越界路径。
+8. **包内默认只有 `.json`**：源图/媒体默认只留 `run_dir/media/`，`media` 段只做清单，不进包。只有 `media.assets[]` 中 `handling: "packaged"` 且带 `role`（`scene_image` / `portrait`）的图片会被 `build` 复制进包（`assets/scenes/` 或 `assets/portraits/<asset_id>.<后缀>`）并声明到 `contributes`；其余媒体不进包。包内不得出现可执行键或越界路径。
 9. **目录只引用本包**：`encounter_profile.enemies[].ref` 写 `monster:<id>`，`<id>` 必须在 `catalogs.monsters` 里；不引用 SRD/core 怪物。怪物/NPC 特性优先用 `ability_rules` 声明（支持矩阵、行字段与示例见 `references/monster-abilities.md`，未启用的 trigger/效果/字段会被 `plan-check` 拒绝）；矩阵外确实表达不了的才写进 `description` 并登记 `degradations`（写清缺哪个 trigger/效果/GAP）。模组只改 base 的少量数值/攻击/特性时用 `base` + `overrides` 目录变体，单场微调用遭遇 `enemies[].overrides`，不要整卡复制。
 10. **`plan-check` / `validate_content_module` / `AdventureBundleLoader` 都不够**：它们只查形状/结构，不查可玩性、引用可解析、装配与战斗结算；只有 `doctor` 全过（`ok: true`）才算可交付。
 
