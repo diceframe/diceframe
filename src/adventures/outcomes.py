@@ -6,6 +6,7 @@ Adventure **不写 authority**（§26）：它只声明 *Outcome Proposal*；本
 \`\`\`text
 {"type": "world_op", ...}        → world ops（engine apply_world_ops 应用）
 {"type": "item_reward", ...}     → DNDMOD-03 reward intent（proposal 权威路径）
+{"type": "currency_reward", ...} → 规则中立 currency_grant reward intent（proposal 权威路径）
 {"type": "progress_event", ...}  → Adventure progress 事件（ADV2-06 进度模型）
 {"type": "reveal", ...}          → 手牌/世界事实公开记录（本局 progress 权威路径）
 \`\`\`
@@ -25,10 +26,14 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-OUTCOME_TYPES = ("world_op", "item_reward", "progress_event", "reveal")
+OUTCOME_TYPES = ("world_op", "item_reward", "currency_reward", "progress_event", "reveal")
 
 REVEAL_KINDS = ("handout", "fact")
 MAX_REVEAL_AUDIENCE_UIDS = 16
+MAX_ITEM_REWARD_QUANTITY = 999
+# Mirrors economy MAX_ECONOMY_AMOUNT without importing engine currency internals
+# into the rule-neutral adventure declaration layer.
+MAX_CURRENCY_REWARD_AMOUNT = 10_000_000
 
 _HANDOUT_REF_RE = re.compile(r"^handout:[a-z0-9][a-z0-9_.-]{0,119}$")
 _FACT_KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$")
@@ -62,14 +67,46 @@ def validate_outcome(raw: Any) -> dict[str, Any]:
             raise OutcomeError("world_op outcome requires an op payload")
         return {"type": outcome_type, "op": dict(op)}
     if outcome_type == "item_reward":
-        extra = sorted(set(raw) - {"type", "ref", "recipient_uid"})
+        extra = sorted(set(raw) - {"type", "ref", "quantity", "recipient_uid"})
         if extra:
             raise OutcomeError(f"item_reward outcome has unknown field: {extra[0]!r}")
         if not raw.get("ref"):
             raise OutcomeError("item_reward outcome requires ref")
-        return {
+        validated_reward: dict[str, Any] = {
             "type": outcome_type,
             "ref": raw.get("ref"),
+            "recipient_uid": str(raw.get("recipient_uid") or ""),
+        }
+        if "quantity" in raw:
+            quantity = raw["quantity"]
+            if (
+                isinstance(quantity, bool)
+                or not isinstance(quantity, int)
+                or not 1 <= quantity <= MAX_ITEM_REWARD_QUANTITY
+            ):
+                raise OutcomeError(
+                    f"item_reward quantity must be an integer in 1..{MAX_ITEM_REWARD_QUANTITY}"
+                )
+            validated_reward["quantity"] = quantity
+        return validated_reward
+    if outcome_type == "currency_reward":
+        extra = sorted(set(raw) - {"type", "amount", "recipient_uid"})
+        if extra:
+            raise OutcomeError(f"currency_reward outcome has unknown field: {extra[0]!r}")
+        amount = raw.get("amount")
+        if (
+            isinstance(amount, bool)
+            or not isinstance(amount, int)
+            or not 1 <= amount <= MAX_CURRENCY_REWARD_AMOUNT
+        ):
+            raise OutcomeError(
+                f"currency_reward amount must be a positive integer <= {MAX_CURRENCY_REWARD_AMOUNT}"
+            )
+        # Rule-neutral positive integer amount; the ruleset/settlement layer owns
+        # what currency unit this amount denotes (D&D: whole gold coins).
+        return {
+            "type": outcome_type,
+            "amount": amount,
             "recipient_uid": str(raw.get("recipient_uid") or ""),
         }
     if outcome_type == "reveal":
@@ -152,11 +189,20 @@ def outcomes_to_intents(
         elif outcome_type == "item_reward":
             if reward_converter is None:
                 raise OutcomeError("item_reward requires a reward converter")
-            reward_intents.append(reward_converter(
+            intent = dict(reward_converter(
                 outcome["ref"],
                 default_source,
                 outcome["recipient_uid"] or recipient_uid,
             ))
+            if "quantity" in outcome:
+                intent["quantity"] = outcome["quantity"]
+            reward_intents.append(intent)
+        elif outcome_type == "currency_reward":
+            reward_intents.append({
+                "kind": "currency_grant",
+                "amount": outcome["amount"],
+                "recipient_uid": outcome["recipient_uid"] or recipient_uid,
+            })
         elif outcome_type == "reveal":
             audience = outcome["audience"]
             reveal_intents.append({
@@ -178,6 +224,7 @@ def outcomes_to_intents(
 
 
 __all__ = [
+    "MAX_CURRENCY_REWARD_AMOUNT", "MAX_ITEM_REWARD_QUANTITY",
     "MAX_REVEAL_AUDIENCE_UIDS", "OUTCOME_TYPES", "REVEAL_KINDS",
     "OutcomeError", "outcomes_to_intents", "validate_outcome",
 ]

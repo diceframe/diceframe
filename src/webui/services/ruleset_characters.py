@@ -747,6 +747,29 @@ def _apply_gm_adjustment(
     return updated, summary
 
 
+def sync_settled_currency_to_canonical(sheet: dict[str, Any]) -> None:
+    """Mirror a settled economy currency balance into canonical equipment storage.
+
+    ``economy`` / ``character_utils.apply_currency_delta`` own the rule-neutral
+    ``currency.amount`` and ``gold`` projection; D&D canonical cards keep gold in
+    ``ruleset_character.equipment.coins_gp`` (used by weight and sheet rebuilds).
+    Non-canonical or non-D&D sheets are left untouched.
+    """
+
+    canonical = sheet.get("ruleset_character")
+    if not isinstance(canonical, dict):
+        return
+    equipment = canonical.get("equipment")
+    if not isinstance(equipment, dict) or "coins_gp" not in equipment:
+        return
+    raw_currency = sheet.get("currency")
+    currency: dict[str, Any] = raw_currency if isinstance(raw_currency, dict) else {}
+    amount = currency.get("amount", sheet.get("gold", 0))
+    if isinstance(amount, bool) or not isinstance(amount, (int, float)):
+        return
+    equipment["coins_gp"] = max(0, int(amount))
+
+
 def _sync_active_combat_actor(instance: Any, user_id: str, updated_sheet: dict[str, Any]) -> None:
     """Keep active combat actor HP mirror aligned when GM adjusts a live character."""
     try:

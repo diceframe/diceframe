@@ -350,8 +350,14 @@ def complete_adventure_node(
     )
     if intents["reward_intents"] and dependencies.queue_reward_intents is None:
         raise AdventureRuntimeError(
-            "item_reward outcome requires the authoritative reward sink"
+            "item_reward or currency_reward outcome requires the authoritative reward sink"
         )
+    if intents["reward_intents"]:
+        # Carry node provenance on each reward intent so proposal idempotency is
+        # scoped per source node (replays of the same completion deduplicate).
+        intents["reward_intents"] = [
+            {**intent, "source_node_id": wanted} for intent in intents["reward_intents"]
+        ]
 
     before_progress = deepcopy(progress)
     before_world = deepcopy(getattr(instance, "world_state", None))
@@ -432,7 +438,7 @@ def complete_adventure_node(
                     reveals_map, reveal, round_number=round_number,
                     node_id=wanted, source_ref=source_ref,
                 )
-        # ⑤ 奖励 intent 走既有权威出口
+        # ⑤ 奖励 intent 走既有权威出口（队列与席位校验由权威 sink 负责，失败整体回滚）
         queued_rewards = (
             dependencies.queue_reward_intents(instance, intents["reward_intents"])
             if intents["reward_intents"] and dependencies.queue_reward_intents

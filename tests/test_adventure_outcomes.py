@@ -32,8 +32,8 @@ def _catalog() -> object:
     return catalog_from_sources([("module:castle-module", {"item": {"castle_sigil": SIGIL}})])
 
 
-def test_outcome_vocabulary_is_the_declared_four() -> None:
-    assert set(OUTCOME_TYPES) == {"world_op", "item_reward", "progress_event", "reveal"}
+def test_outcome_vocabulary_is_the_declared_set() -> None:
+    assert set(OUTCOME_TYPES) == {"world_op", "item_reward", "currency_reward", "progress_event", "reveal"}
 
 
 def test_world_op_outcome_passes_payload_through() -> None:

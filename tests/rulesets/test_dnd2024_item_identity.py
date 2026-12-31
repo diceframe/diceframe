@@ -91,6 +91,8 @@ def test_reward_bridge_carries_identity_into_the_backpack(runtime) -> None:
     from src.webui.api import WebAPI
 
     instance = GameInstance(("test", "dnd2024-item", "bot"))
+    # 入队即要求接收者是本局席位（结算层 resolve_proposal 同样要求该席位存在）。
+    instance.players["p1"] = {"character_name": "P1", "character_sheet": {"inventory": []}}
     queued = WebAPI._queue_adventure_reward_intents(None, instance, [intent])
     assert queued and queued[0]["kind"] == "reward"
     proposal = next(
@@ -270,3 +272,98 @@ def test_display_name_is_never_consulted_after_identity_is_known(runtime, bundle
     equipped = sheet["equipment"][0]
     assert equipped["item_ref"] == "item:longsword"
     assert sheet["ruleset_character"]["equipment"]["item_refs"] == ["item:longsword"]
+
+
+# --------------------------------------------------------------------------
+# T07 PR-3：value_gp → unit_value 与 gp 货币结算同步 canonical coins_gp
+# --------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_value_gp_and_currency_reward_settle_into_canonical_coins_and_unit_value(runtime) -> None:
+    from src.adventures.outcomes import outcomes_to_intents
+    from src.webui.services import characters
+    from src.webui.services.adventure_rewards import queue_adventure_reward_intents
+
+    records = {
+        "dawn_blade": _module_item(value_gp=125),
+        "sun_idol": {"item_id": "sun_idol", "name": "Sun Idol", "category": "treasure", "value_gp": 50},
+        "plain_stone": {"item_id": "plain_stone", "name": "Plain Stone", "category": "treasure"},
+    }
+    assert validate_item_record(records["dawn_blade"])["value_gp"] == 125
+    catalog = _catalog(records)
+    sun_intent = reward_intent_from_ref(
+        catalog, "item:sun_idol", default_source=_MODULE, recipient_uid="p1",
+    )
+    assert sun_intent["unit_value"] == 50 and "item_ref" not in sun_intent
+    plain_intent = reward_intent_from_ref(
+        catalog, "item:plain_stone", default_source=_MODULE, recipient_uid="p1",
+    )
+    assert "unit_value" not in plain_intent
+
+    intents = outcomes_to_intents(
+        [
+            {"type": "item_reward", "ref": "item:dawn_blade", "quantity": 2},
+            {"type": "item_reward", "ref": "item:sun_idol"},
+            {"type": "item_reward", "ref": "item:plain_stone"},
+            {"type": "currency_reward", "amount": 60},
+        ],
+        reward_converter=lambda ref, source, recipient: reward_intent_from_ref(
+            catalog, ref, default_source=str(source or _MODULE), recipient_uid=recipient,
+        ),
+        default_source=_MODULE,
+        recipient_uid="p1",
+    )
+    scoped_intents = [
+        {**intent, "source_node_id": "node_loot"} for intent in intents["reward_intents"]
+    ]
+
+    instance = GameInstance(("test", "dnd2024-item", "reward-gold"), gm_uid="gm")
+    sheet = _sheet(runtime)
+    _strip_equipment(sheet)
+    start_coins = int(sheet["ruleset_character"]["equipment"]["coins_gp"])
+    instance.put_player("p1", {"character_name": "P1", "character_sheet": sheet})
+
+    queued = queue_adventure_reward_intents(instance, scoped_intents)
+    assert len(queued) == 1  # items + currency for the same recipient merge into one proposal
+    proposal = economy_state.state(instance)["proposals"][0]
+    assert proposal["amount"] == 60 and len(proposal["rewards"]) == 3
+
+    async def save_instance(_inst: GameInstance) -> None:
+        return None
+
+    deps = characters.CharacterDependencies(
+        games=characters.CharacterGameDependencies(
+            get_instance=lambda _key: instance,
+            parse_game_key=lambda key: tuple(key.split("|")),
+            save_instance=save_instance,
+        ),
+        rules=characters.CharacterRuleDependencies(
+            rules_dir=None, load_rule_by_id=lambda *_a: None,
+            load_rule_for_game=lambda _i: None, ruleset_registry=None,  # type: ignore[arg-type]
+        ),
+        assets=characters.CharacterAssetDependencies(
+            lorebook=None, load_world_template=lambda *_a: None,
+            avatar_file=lambda _r: None, generated_image_file=lambda _r: None,
+        ),
+        save_character_card=lambda card: card,
+    )
+    settled = await characters.resolve_payment(
+        deps, "test|dnd2024-item|reward-gold", proposal["id"], True, session_uid="gm",
+    )
+    assert settled["ok"] is True, settled
+
+    live = instance.get_character_sheet("p1")
+    expected_gold = start_coins + 60
+    assert live["gold"] == expected_gold
+    assert live["currency"]["amount"] == expected_gold
+    canonical = live["ruleset_character"]
+    assert canonical["equipment"]["coins_gp"] == expected_gold
+    # Re-projecting from canonical keeps the same balance (no stale overwrite).
+    assert runtime.project_legacy_character(canonical)["gold"] == expected_gold
+
+    rows = {row["name"]: row for row in live["inventory"]}
+    assert rows["Dawn Blade"]["qty"] == 2
+    assert rows["Dawn Blade"]["unit_value"] == 125
+    assert rows["Dawn Blade"]["item_ref"] == "item:longsword"
+    assert rows["Sun Idol"]["qty"] == 1 and rows["Sun Idol"]["unit_value"] == 50
+    assert rows["Plain Stone"]["qty"] == 1 and "unit_value" not in rows["Plain Stone"]

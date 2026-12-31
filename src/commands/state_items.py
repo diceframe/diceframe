@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import logging
+import math
 import re
 from typing import Any, Iterable
 
@@ -118,6 +119,21 @@ def append_unique_equipment(character_sheet: dict, item_name: str) -> None:
     equipment.append(entry)
 
 
+def _validated_unit_value(value: Any) -> int | float | None:
+    """Validate optional rule-neutral per-unit value metadata on a backpack row."""
+
+    if value is None:
+        return None
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+        or value < 0
+    ):
+        raise ValueError("unit_value must be a non-negative finite number")
+    return value
+
+
 def append_inventory_item(
     character_sheet: dict,
     item_name: str,
@@ -127,6 +143,7 @@ def append_inventory_item(
     qty: int = 1,
     item_ref: str = "",
     base_item_ref: str = "",
+    unit_value: int | float | None = None,
 ) -> None:
     """Append a new inventory row carrying its own instance identity.
 
@@ -134,12 +151,14 @@ def append_inventory_item(
     item definitions carry per-instance ruleset state, and merging two grants
     would collapse two state slots into one.  A single grant of ``qty=N`` is
     one stack instance that keeps ``qty``; display-level aggregation by name
-    (``item_counts``) is unaffected.
+    (``item_counts``) is unaffected.  ``unit_value`` is opaque metadata (omitted
+    from the row when not provided); this layer does not interpret its unit.
     """
 
     qty = max(1, int(qty or 1))
     item_ref = str(item_ref or "")
     base_item_ref = str(base_item_ref or "")
+    clean_value = _validated_unit_value(unit_value)
     ensure_item_instance_ids(character_sheet)
     inventory = character_sheet.setdefault("inventory", [])
     new_item = {
@@ -155,6 +174,8 @@ def append_inventory_item(
         new_item["item_ref"] = item_ref
     if base_item_ref:
         new_item["base_item_ref"] = base_item_ref
+    if clean_value is not None:
+        new_item["unit_value"] = clean_value
     inventory.append(new_item)
 
 
@@ -166,6 +187,7 @@ def add_owned_equipment_to_inventory(
     qty: int = 1,
     item_ref: str = "",
     base_item_ref: str = "",
+    unit_value: int | float | None = None,
 ) -> None:
     """Record an equipment item as owned but not currently equipped.
 
@@ -182,6 +204,7 @@ def add_owned_equipment_to_inventory(
         qty=qty,
         item_ref=item_ref,
         base_item_ref=base_item_ref,
+        unit_value=unit_value,
     )
 
 
@@ -212,6 +235,7 @@ def grant_classified_item(
     qty: int = 1,
     item_ref: str = "",
     base_item_ref: str = "",
+    unit_value: int | float | None = None,
 ) -> None:
     """Grant one already-classified item to a character sheet."""
     item_name = str(item_name or "").strip()
@@ -226,7 +250,7 @@ def grant_classified_item(
         # from silently replacing the weapon currently in hand.
         add_owned_equipment_to_inventory(
             character_sheet, item_name, qty=qty, item_ref=item_ref,
-            base_item_ref=base_item_ref,
+            base_item_ref=base_item_ref, unit_value=unit_value,
         )
     elif category in ("key_item", "quest", "clue", "credential", "artifact"):
         append_key_item(character_sheet, item_name, category=category)
@@ -237,12 +261,12 @@ def grant_classified_item(
     elif category == "pills":
         append_inventory_item(
             character_sheet, item_name, category="丹药", qty=qty, item_ref=item_ref,
-            base_item_ref=base_item_ref,
+            base_item_ref=base_item_ref, unit_value=unit_value,
         )
     else:
         append_inventory_item(
             character_sheet, item_name, qty=qty, item_ref=item_ref,
-            base_item_ref=base_item_ref,
+            base_item_ref=base_item_ref, unit_value=unit_value,
         )
 
 
