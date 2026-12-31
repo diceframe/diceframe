@@ -339,6 +339,18 @@ def _apply_planned_world_effects(
                 {**item, "status": "failed"}
                 for step in steps for item in step.get("failed") or []
             ])
+    # Gate 重估不只跟着时钟走：本回合的 state_mutations 与 server 侧
+    # world_legality 写入的 fact 都可能满足 gate。已推进过时再调一次是幂等
+    # no-op；没有时间推进（或推进失败已回滚）的回合靠这一次补齐。
+    if ctx._advance_adventure_world is not None:
+        before_sync_progress: dict[str, Any] = {}
+        try:
+            before_sync_progress = adventure_runtime_state.progress_snapshot(instance)
+            ctx._advance_adventure_world(instance)
+        except Exception as exc:
+            if before_sync_progress:
+                adventure_runtime_state.replace_progress(instance, before_sync_progress)
+            logger.warning("冒险门禁重估失败: %s", exc)
 
 
 async def _settle_player_roll(ctx: CheckPreparationContext, instance: GameInstance) -> list[dict]:

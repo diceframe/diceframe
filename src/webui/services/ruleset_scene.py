@@ -15,11 +15,11 @@ travel context handed in by the composition root.
 from __future__ import annotations
 
 import random
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from copy import deepcopy
 from typing import Any
 
-from src.engine.modules import ruleset_runtime
+from src.engine.modules import adventure_runtime_state, ruleset_runtime
 from src.engine.world_state import apply_ops_to_state, apply_world_ops
 from src.webui.services import ruleset_travel
 
@@ -82,11 +82,15 @@ def commit_scene_revision(
     request: Mapping[str, Any],
     rng: Any,
     travel: Mapping[str, Any] | None = None,
+    *,
+    advance_adventure_world: Callable[[Any], Any] | None = None,
 ) -> dict[str, Any]:
     """Resolve one revoke/replace and write it: world ops first, then the batch.
 
     The ops are dry-run before anything is written; a replay returns the prior
-    receipt without touching the world or the ledger again.
+    receipt without touching the world or the ledger again.  The replacement's
+    world ops can satisfy an Adventure gate, so the same commit re-evaluates
+    gates afterwards; a failure there rolls the world and progress back too.
     """
 
     resolved = runtime.resolve_scene_revision(
@@ -99,14 +103,21 @@ def commit_scene_revision(
         if isinstance(op, Mapping)
     ]
     before_world = deepcopy(getattr(instance, "world_state", None))
+    before_progress = adventure_runtime_state.progress_snapshot(instance)
     if ops:
         apply_ops_to_state(getattr(instance, "world_state", None), ops)
     try:
         if ops:
             apply_world_ops(instance, ops)
+        # Gate 回调放在事件批之前：它失败了只回滚世界与进度，不会留下
+        # 「账本记了替换、世界却被还原」的半程。
+        if ops and advance_adventure_world is not None:
+            advance_adventure_world(instance)
         applied = runtime.apply_event_batch(instance, resolved["event_batch"])
     except Exception:
         instance.world_state = before_world
+        if before_progress:
+            adventure_runtime_state.replace_progress(instance, before_progress)
         raise
     return {
         **resolved,
@@ -165,6 +176,7 @@ async def _scene_live(
     )
     result = commit_scene_revision(
         instance, runtime, action, request, _rng(), travel,
+        advance_adventure_world=dependencies.after_time_step,
     )
     await dependencies.save_instance(instance)
     return result
