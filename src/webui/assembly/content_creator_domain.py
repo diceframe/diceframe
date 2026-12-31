@@ -440,6 +440,9 @@ def assemble_content_creator_domain(
             load_runtime_for_game, instance, "adventure_reward_converter",
         ),
         queue_reward_intents=queue_rewards,
+        milestone_hook=lambda instance: rule_loading.adventure_runtime_adapter(
+            load_runtime_for_game, instance, "adventure_milestone_hook",
+        ),
         save_instance=deps.registry.save,
     )
 
