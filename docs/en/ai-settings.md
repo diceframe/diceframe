@@ -17,10 +17,6 @@ Open **System → Settings**, then choose a section in the sidebar:
 
 The interface language stays synchronized with the top-bar language switcher and is stored in the current browser. Sidebar navigation and the active editor scroll independently on desktop and fold cleanly on phones. **System → Dialogue Archive** provides dedicated views for game, dialogue, and processing logs.
 
-## OpenAI GPT-6.2
-
-Select the OpenAI format and `https://api.openai.com/v1` in the shared provider catalog, then select `gpt-6.2-astra` or `gpt-6.2-sol`. Connection tests, narration and native function calls automatically use the Responses API. Leave Temperature empty or set it to 1. Other explicit sampling overrides raise an error. DF supplies the context for each request and sets `store: false`.
-
 ## Providers and check planning
 
 Save providers in the shared directory, then assign each capability a provider
@@ -136,3 +132,14 @@ behavior live in `prompts/check_planner_en.md`, `src/llm/protocol.py` and
 `src/commands/protocol_repair.py`; installed code defines supported tags. Keep
 campaign instructions in world style settings and use the dedicated check route
 to change planner models.
+
+<details>
+<summary>Model-specific protocol note: Official OpenAI Responses API (GPT-6.2)</summary>
+
+When using the OpenAI format with the official endpoint `https://api.openai.com/v1` and selecting `gpt-6.2-astra` or `gpt-6.2-sol`:
+
+- Connection tests, streaming narration, and native function calls automatically route through `/v1/responses` (mirrors and other models continue using the standard path).
+- Leave `Temperature` empty or set it to `1`; other explicit sampling overrides raise an error.
+- DiceFrame supplies the required context on every request and explicitly sets `store: false` so no remote conversation state is retained.
+
+</details>
