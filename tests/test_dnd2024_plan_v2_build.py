@@ -6,7 +6,7 @@ import base64
 import copy
 import io
 import json
-import time
+import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -466,8 +466,7 @@ def test_doctor_v2_graph_rules_and_simulation_catch_missing_reveal(tmp_path: Pat
 
 
 @pytest.mark.integration
-def test_doctor_v2_full_smoke_and_web_importer_v2_job(tmp_path: Path, monkeypatch: Any) -> None:
-    from src.webui.services import adventure_importer as importer_module
+def test_doctor_v2_full_smoke(tmp_path: Path) -> None:
 
     plan = _rich_plan()
     build_dir, _ = _build_sample(tmp_path)
@@ -482,28 +481,35 @@ def test_doctor_v2_full_smoke_and_web_importer_v2_job(tmp_path: Path, monkeypatc
     details = report["smoke"]["v2"]["scene_details"]
     assert details and all(item.get("background_served") for item in details)
 
-    # Web-hosted importer path: same pipeline through AdventureImporterManager.
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_web_importer_v2_job(tmp_path: Path) -> None:
+    from aiohttp import FormData
+    from aiohttp.test_utils import TestClient, TestServer
+    from test_adventure_importer import _app, _wait_job
+
+    _write_source_media(tmp_path)
     data_dir = tmp_path / "webdata"
-    job_id = "b" * 32
-
-    class _FixedUuid:
-        hex = job_id
-
-    monkeypatch.setattr(importer_module.uuid, "uuid4", lambda: _FixedUuid())
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("plan.json", json.dumps(_rich_plan()))
+        for image in (tmp_path / "media").iterdir():
+            archive.write(image, f"media/{image.name}")
+    form = FormData()
+    form.add_field("plan", buf.getvalue(), filename="tactical.zip", content_type="application/zip")
+    async with TestClient(TestServer(_app(SimpleNamespace(data_dir=data_dir)))) as client:
+        response = await client.post("/api/importer/jobs", data=form, headers={"X-TRPG-Confirm": "true"})
+        assert response.status == 202, await response.text()
+        job_id = (await response.json())["job"]["job_id"]
+        current = await _wait_job(client, job_id, timeout=180)
+        assert current["status"] == "succeeded", current
+        assert current["issues"] == []
+        package = await client.get(f"/api/importer/jobs/{job_id}/package")
+        assert package.status == 200
+        with zipfile.ZipFile(io.BytesIO(await package.read())) as built:
+            assert any(name.endswith("/note_img.png") for name in built.namelist())
     job_dir = data_dir / "adventure_imports" / job_id
-    _write_source_media(job_dir)
-    manager = importer_module.AdventureImporterManager(data_dir)
-    submitted = manager.submit(json.dumps(plan).encode("utf-8"))
-    assert submitted["job_id"] == job_id
-    deadline = time.monotonic() + 180
-    current = manager.get(job_id) or {}
-    while current.get("status") in ("queued", "running") and time.monotonic() < deadline:
-        time.sleep(0.5)
-        current = manager.get(job_id) or {}
-    assert current.get("status") == "succeeded", current
-    assert current.get("issues") == []
-    pkg = manager.package_path(job_id)
-    assert pkg is not None and pkg.is_file()
     doctor_json = json.loads((job_dir / "doctor_report.json").read_text(encoding="utf-8"))
     assert doctor_json["ok"] is True
     assert (job_dir / "report.json").is_file()

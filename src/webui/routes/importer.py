@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from pathlib import Path
 
@@ -64,29 +65,34 @@ async def api_importer_job_create(request: web.Request) -> web.Response:
         return denied
     if request.content_type != "multipart/form-data":
         return _invalid("webui.routes.importer.multipart_required", "importer_multipart_required")
-    if request.content_length and request.content_length > MAX_PLAN_BYTES + 1024 * 1024:
+    if request.content_length and request.content_length > adventure_importer.MAX_ARCHIVE_BYTES + 1024 * 1024:
         return _invalid("webui.routes.importer.plan_too_large", "importer_plan_too_large", 413)
     try:
         reader = await request.multipart()
         payload = b""
         filename = ""
+        archive = False
         async for part in reader:
             if part.name not in {"plan", "file"}:
                 continue
+            if payload:
+                return _invalid("webui.routes.importer.plan_invalid", "importer_plan_invalid")
             filename = str(part.filename or "").strip()
+            archive = filename.lower().endswith(".zip")
+            limit = adventure_importer.MAX_ARCHIVE_BYTES if archive else MAX_PLAN_BYTES
             chunks: list[bytes] = []
             size = 0
             while chunk := await part.read_chunk():
                 size += len(chunk)
-                if size > MAX_PLAN_BYTES:
+                if size > limit:
                     return _invalid("webui.routes.importer.plan_too_large", "importer_plan_too_large", 413)
                 chunks.append(chunk)
             payload = b"".join(chunks)
         if not payload:
             return _invalid("webui.routes.importer.plan_missing", "importer_plan_missing")
-        if filename and not filename.lower().endswith(".json"):
+        if filename and not archive and not filename.lower().endswith(".json"):
             return _invalid("webui.routes.importer.plan_not_json", "importer_plan_not_json")
-        job = _manager(request).submit(payload)
+        job = await asyncio.to_thread(_manager(request).submit, payload, archive=archive)
     except adventure_importer.ImportQueueFullError:
         return _invalid("webui.routes.importer.queue_full", "importer_queue_full", 429)
     except ValueError as exc:
