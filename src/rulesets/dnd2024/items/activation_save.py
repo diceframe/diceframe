@@ -19,7 +19,12 @@ ACTIVATION_SAVE_MODES = frozenset({"save"})
 ACTIVATION_SAVE_DURATION_LIFETIME: dict[int, str] = {1: "1_minute", 60: "1_hour"}
 ACTIVATION_SAVE_DURATION_MINUTES = frozenset(ACTIVATION_SAVE_DURATION_LIFETIME)
 ACTIVATION_SAVE_REPEAT_AT = frozenset({"holder_turn_end", "holder_turn_start"})
-ACTIVATION_SAVE_DAMAGE_ON_SUCCESS = frozenset({"none", "full"})
+ACTIVATION_SAVE_DAMAGE_ON_SUCCESS = frozenset({"none", "full", "half"})
+#: IT-34: ``target: "area"`` 只收自源形状（矩形的锥与扁平的扩散）；投掷到某点
+#: 的球/柱/直线是另一轴（放置点 + 射程），留给后续片。
+ACTIVATION_SAVE_AREA_SHAPES = frozenset({"cone", "emanation"})
+ACTIVATION_SAVE_AREA_SIZE_MIN = 5
+ACTIVATION_SAVE_AREA_SIZE_MAX = 600
 ACTIVATION_SAVE_DC_MIN = 1
 ACTIVATION_SAVE_DC_MAX = 30
 ACTIVATION_SAVE_RANGE_MAX = 600
@@ -29,6 +34,7 @@ ACTIVATION_SAVE_RANGE_MAX = 600
 SAVE_EFFECT_KEYS = frozenset({
     "ability", "dc", "condition", "duration_minutes", "repeat_save",
     "damage", "damage_type", "damage_on_success", "range_ft",
+    "shape", "size_ft", "include_self",
 })
 
 
@@ -44,10 +50,11 @@ def validate_save_effect(
     """Validate and normalise a ``save`` activation effect (fail closed)."""
 
     damage_type_set = frozenset(damage_types)
-    if target not in {"self", "creature"}:
+    if target not in {"self", "creature", "area", "creatures"}:
         raise ItemActivationError(
-            "activation.effect.save requires target self or creature"
+            "activation.effect.save requires target self, creature, area or creatures"
         )
+    area_target = target == "area"
     ability = effect.get("ability")
     if not isinstance(ability, str) or ability not in ABILITY_IDS:
         raise ItemActivationError(
@@ -115,7 +122,7 @@ def validate_save_effect(
             or on_success not in ACTIVATION_SAVE_DAMAGE_ON_SUCCESS
         ):
             raise ItemActivationError(
-                "activation.effect.save.damage_on_success must be none or full"
+                "activation.effect.save.damage_on_success must be none, full or half"
             )
     else:
         if damage_type is not None or on_success is not None:
@@ -125,16 +132,45 @@ def validate_save_effect(
             )
 
     range_ft = effect.get("range_ft")
-    if target == "self":
+    if target == "self" or area_target:
         if range_ft is not None:
             raise ItemActivationError(
                 "activation.effect.save.range_ft is only allowed when "
-                "target is creature"
+                "target is creature or creatures"
             )
     elif not _is_int(range_ft) or not 1 <= range_ft <= ACTIVATION_SAVE_RANGE_MAX:
         raise ItemActivationError(
             f"activation.effect.save.range_ft must be an integer between "
             f"1 and {ACTIVATION_SAVE_RANGE_MAX}"
+        )
+
+    shape = effect.get("shape")
+    size_ft = effect.get("size_ft")
+    include_self = effect.get("include_self")
+    area_size_ft = 0
+    if area_target:
+        if not isinstance(shape, str) or shape not in ACTIVATION_SAVE_AREA_SHAPES:
+            raise ItemActivationError(
+                "activation.effect.save.shape must be cone or emanation"
+            )
+        if not isinstance(size_ft, int) or isinstance(size_ft, bool):
+            raise ItemActivationError(
+                "activation.effect.save.size_ft must be an integer between "
+                f"{ACTIVATION_SAVE_AREA_SIZE_MIN} and {ACTIVATION_SAVE_AREA_SIZE_MAX}"
+            )
+        if not ACTIVATION_SAVE_AREA_SIZE_MIN <= size_ft <= ACTIVATION_SAVE_AREA_SIZE_MAX:
+            raise ItemActivationError(
+                "activation.effect.save.size_ft must be an integer between "
+                f"{ACTIVATION_SAVE_AREA_SIZE_MIN} and {ACTIVATION_SAVE_AREA_SIZE_MAX}"
+            )
+        if not isinstance(include_self, bool):
+            raise ItemActivationError(
+                "activation.effect.save.include_self must be a boolean"
+            )
+        area_size_ft = size_ft
+    elif any(key in effect for key in ("shape", "size_ft", "include_self")):
+        raise ItemActivationError(
+            "activation.effect.save shape, size_ft and include_self require target area"
         )
 
     normalised: dict[str, Any] = {
@@ -152,6 +188,10 @@ def validate_save_effect(
             normalised["damage_on_success"] = on_success
     if range_ft is not None:
         normalised["range_ft"] = int(range_ft)
+    if area_target:
+        normalised["shape"] = shape
+        normalised["size_ft"] = area_size_ft
+        normalised["include_self"] = include_self
     return normalised
 
 

@@ -15,6 +15,7 @@ from types import SimpleNamespace
 import pytest
 from PIL import Image
 
+from src.localization.messages import t
 from src.plugin_host import PluginHost
 from src.plugin_host.requirements import parse_ruleset_requirements
 from src.plugin_host.runtime_protocol import PluginInvocationError, PluginProtocolError
@@ -157,9 +158,10 @@ async def test_marketplace_install_rejects_package_with_wrong_plugin_id(tmp_path
     host = PluginHost(tmp_path / "plugins", tmp_path / "data")
     host.marketplace = FakeMarketplace(package.read_bytes(), plugin_id="demo-plugin")
 
-    with pytest.raises(ValueError, match="ID 与商店索引不一致"):
+    with pytest.raises(ValueError) as error:
         await host.install_from_marketplace("demo-plugin")
 
+    assert str(error.value) == t("plugin_host.host.package_id_index_mismatch")
     assert not (tmp_path / "plugins" / "other-plugin").exists()
 
 
@@ -170,9 +172,10 @@ async def test_marketplace_install_rejects_package_with_wrong_version(tmp_path):
     host = PluginHost(tmp_path / "plugins", tmp_path / "data")
     host.marketplace = FakeMarketplace(package.read_bytes(), version="2")
 
-    with pytest.raises(ValueError, match="版本与商店索引不一致"):
+    with pytest.raises(ValueError) as error:
         await host.install_from_marketplace("demo-plugin")
 
+    assert str(error.value) == t("plugin_host.host.package_version_index_mismatch")
     assert not (tmp_path / "plugins" / "demo-plugin").exists()
 
 

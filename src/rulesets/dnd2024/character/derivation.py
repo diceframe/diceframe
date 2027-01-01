@@ -17,7 +17,11 @@ from src.rulesets.dnd2024.features.feat_provenance import (
     owned_feat_refs,
 )
 from src.rulesets.dnd2024.items.composition import entry_item_refs, resolve_item
-from src.rulesets.dnd2024.items.worn import item_grants_armor_proficiency
+from src.rulesets.dnd2024.items.worn import (
+    MAX_UNARMORED_BASE_AC,
+    MIN_UNARMORED_BASE_AC,
+    item_grants_armor_proficiency,
+)
 
 from .attunement import AttunementError as _AttunementError
 from .attunement import attunement_capacity as _attunement_capacity
@@ -180,6 +184,7 @@ def derive_armor_class_parts(
     extra_bonus = 0
     shield_equipped = False
     unarmored_item_ac = 0
+    unarmored_base_ac: int | None = None
     seen_unarmored_ac_refs: set[str] = set()
     bound = _bound_refs(attuned_refs)
     for raw_ref in equipped_item_refs:
@@ -230,6 +235,21 @@ def derive_armor_class_parts(
             and isinstance(item.get("worn"), list)
         ):
             canonical_key = _item_key(ref)
+            # IT-33：无甲基础 AC 替换（大法师长袍 15 + 敏捷）。只在未着护甲时
+            # 生效，所以先收集候选、在 ``best_armor is None`` 分支才取 max。
+            for row in item["worn"]:
+                if (
+                    not isinstance(row, Mapping)
+                    or row.get("mode") != "unarmored_base_ac"
+                ):
+                    continue
+                base_value = row.get("value")
+                if (
+                    isinstance(base_value, int) and not isinstance(base_value, bool)
+                    and MIN_UNARMORED_BASE_AC <= base_value <= MAX_UNARMORED_BASE_AC
+                ):
+                    if unarmored_base_ac is None or base_value > unarmored_base_ac:
+                        unarmored_base_ac = base_value
             if canonical_key in seen_unarmored_ac_refs:
                 continue
             item_unarmored_bonus = 0
@@ -251,6 +271,8 @@ def derive_armor_class_parts(
                 unarmored,
                 10 + dex_modifier + ability_modifier(int(abilities[str(ability)])),
             )
+        if unarmored_base_ac is not None:
+            unarmored = max(unarmored, unarmored_base_ac + dex_modifier)
     base = max(unarmored, best_armor if best_armor is not None else unarmored)
     unarmored_ac_bonus = 0
     if best_armor is not None:

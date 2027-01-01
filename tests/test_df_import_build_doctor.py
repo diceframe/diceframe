@@ -107,7 +107,9 @@ def test_build_writes_expected_tree_and_forced_defaults(tmp_path) -> None:
     assert world["id"] == "demo_isle" and world["world_id"] == "demo_isle"
     assert world["world_name"] == "Demo Isle"
     assert world["default_rule"] == "dnd2024_srd"
-    assert world["starter_lorebook"] == []
+    assert world["world_schema_version"] == 3
+    assert world["primary_lorebook_ref"] == "module:demo-isle-ch1:lorebook:gm-notes"
+    assert "starter_lorebook" not in world
 
     book = _read(build_dir / "content/lorebooks/gm-notes.json")
     assert book["id"] == "gm-notes"
@@ -303,6 +305,39 @@ def test_doctor_reports_plan_blockers_first(tmp_path) -> None:
 
 
 @pytest.mark.parametrize(
+    ("mutate", "expected_code"),
+    [
+        (
+            lambda graph: graph["nodes"][0].update({"scene_ref": "scene:harbor_dock"}),
+            "scene_ref_unresolved",
+        ),
+        (
+            lambda graph: graph["nodes"][0].update({"npc_refs": ["npc:innkeeper_vale"]}),
+            "npc_refs_unresolved",
+        ),
+        (
+            lambda graph: graph["nodes"][2]["on_complete"].append(
+                {"type": "item_reward", "ref": "item:silver_lantern"},
+            ),
+            "item_reward_unresolved",
+        ),
+    ],
+)
+def test_doctor_flags_built_runtime_references_without_packaged_targets(
+    tmp_path, mutate, expected_code: str,
+) -> None:
+    plan = sample_plan()
+    build_dir = build_sample(tmp_path, plan)
+    _patch(build_dir / "adventures/demo_ch1/adventure.json", mutate)
+
+    report = _without_smoke(plan, build_dir)
+
+    assert report["ok"] is False
+    assert expected_code in _codes(report)
+    assert report["checks"]["runtime_references"] is False
+
+
+@pytest.mark.parametrize(
     ("tamper", "expected_code"),
     [
         (lambda build_dir: (build_dir / "plugin.json").unlink(), "package_invalid"),
@@ -359,6 +394,22 @@ def test_doctor_reports_plan_blockers_first(tmp_path) -> None:
                 lambda payload: payload.update({"entries": []}),
             ),
             "lorebook_not_bound",
+        ),
+        (
+            lambda build_dir: _patch(
+                build_dir / "content/worlds/demo_isle.json",
+                lambda payload: payload.update(
+                    {"primary_lorebook_ref": "module:demo-isle-ch1:lorebook:other"},
+                ),
+            ),
+            "lorebook_not_bound",
+        ),
+        (
+            lambda build_dir: _patch(
+                build_dir / "content/worlds/demo_isle.json",
+                lambda payload: payload.update({"starter_lorebook": []}),
+            ),
+            "world_template_missing",
         ),
         (
             lambda build_dir: _patch(

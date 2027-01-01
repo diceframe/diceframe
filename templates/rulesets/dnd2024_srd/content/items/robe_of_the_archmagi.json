@@ -4,14 +4,21 @@
   "id": "robe_of_the_archmagi",
   "source_ref": "dmg-2024:treasure:robe-of-the-archmagi",
   "srd_scope": "srd-5.2.1:p240:magic-item:189",
-  "automation_level": "guided",
-  "guided_choice": "player: apply the 15 + Dexterity Armor Class when unarmored and Advantage on saves against spells by hand",
+  "automation_level": "deterministic",
   "item_type": "wondrous",
   "worn": [
     {
       "mode": "spell_bonus",
       "attack": 2,
       "dc": 2
+    },
+    {
+      "mode": "unarmored_base_ac",
+      "value": 15
+    },
+    {
+      "mode": "advantage",
+      "scope": "spell_save"
     }
   ],
   "rarity": "legendary",
