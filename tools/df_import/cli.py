@@ -60,6 +60,7 @@ from tools.df_import.extract import extract  # noqa: E402
 from tools.df_import.plan import (  # noqa: E402
     PlanError,
     blocker_issues,
+    check_plan,
     load_plan,
     plan_digest,
 )
