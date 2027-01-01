@@ -508,6 +508,17 @@ async def create_game(
     # The gameplay package owns the progression contract; the lifecycle only
     # installs the declared capability and never branches on a concrete mode.
     progression_state.set_mode(instance, gameplay.progression_mode)
+    # An adventure may define its own advancement policy during initialization.
+    if isinstance(runtime, LiveAdvancementPolicyRuntime):
+        try:
+            runtime.configure_live_advancement(instance, advancement_mode, advancement_authority)
+        except ValueError as exc:
+            transaction.rollback()
+            return {
+                "ok": False,
+                "error_code": "INVALID_ADVANCEMENT_POLICY",
+                "error": str(exc),
+            }
     # FIX-04 §6.5/§6.6：v2 冒险在同一创建事务里初始化进度并原子物化世界种子；
     # 失败即整体回滚（不留下 partial save / partial world）。
     if callable(getattr(dependencies, "initialize_adventure_run", None)):
@@ -534,20 +545,6 @@ async def create_game(
     instance.set_gm_style_override(normalized_gm_style)
     game_preferences.apply(instance, {key: defaults[key] for key in ('push_enabled', 'quick_actions_enabled', 'dice_reveal_mode', 'luck_timeout_seconds')})
     game_preferences.apply(instance, {'player_roll_mode': player_roll_mode if solo else 'off'})
-    if isinstance(runtime, LiveAdvancementPolicyRuntime):
-        try:
-            runtime.configure_live_advancement(
-                instance,
-                advancement_mode,
-                advancement_authority,
-            )
-        except ValueError as exc:
-            transaction.rollback()
-            return {
-                "ok": False,
-                "error_code": "INVALID_ADVANCEMENT_POLICY",
-                "error": str(exc),
-            }
     transaction.advance(CreationPhase.INSTANCE_CONFIGURED)
 
     try:

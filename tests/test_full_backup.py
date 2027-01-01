@@ -853,7 +853,14 @@ async def test_qr_share_backup_succeeds_with_launcher_dir_and_wraps_io_errors(
     app = web.Application(middlewares=[auth_mw])
     register_handoff(app, data_dir=data_dir)
 
-    async def fake_share(self, kind: str, payload: bytes, selected: str = "", *, http_endpoint=None) -> dict:
+    monkeypatch.delenv("TRPG_HANDOFF_LAN_URL", raising=False)
+    monkeypatch.setattr(handoff_qr, "lan_addresses", lambda: ["192.168.1.2"])
+
+    async def fake_share(
+        self, kind: str, payload: bytes, selected: str = "", *, http_endpoint=None, addresses=None,
+    ) -> dict:
+        assert addresses == ["192.168.1.2"]
+        assert selected == addresses[0]
         return {
             "id": "offer-1",
             "code": f"DFQR1:{kind}:192.168.1.2:40000:{'a' * 32}:{'b' * 43}",

@@ -272,10 +272,10 @@ def test_staff_stays_guided_and_layers_do_not_move(runtime, bundle) -> None:
     for item in items:
         tier = str(item.get("automation_level") or "")
         tiers[tier] = tiers.get(tier, 0) + 1
-    assert len(items) == 370
-    assert len(magic) == 255
-    assert len(scoped) == 255
-    assert tiers == {"deterministic": 171, "guided": 95, "reference": 104}
+    assert len(items) == 375
+    assert len(magic) == 260
+    assert len(scoped) == 260
+    assert tiers == {"deterministic": 177, "guided": 94, "reference": 104}
     staff = bundle.get("item", STAFF_ID)
     assert staff["automation_level"] == "guided"
     assert staff["guided_choice"] == EN_GUIDED

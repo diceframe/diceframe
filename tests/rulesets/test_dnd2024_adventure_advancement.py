@@ -118,6 +118,26 @@ def _load_bundle(resolver: AdventureResolver) -> Any:
     )
 
 
+@pytest.mark.asyncio
+async def test_create_game_uses_the_bound_adventure_advancement_policy(tmp_path: Path) -> None:
+    from tools.df_import.smoke import _make_api
+
+    _install(tmp_path / "templates", [{"milestone_id": "ms_act1", "target_level": 2}])
+    api, _host, lorebook = _make_api(tmp_path)
+    try:
+        sheet = _character(Dnd2024Runtime(), "Harbor Guide")
+        result = await api.create_game(
+            "custom_test", rule_id=RULE_ID, solo=True, players=[{**sheet, "character_name": "Harbor Guide"}],
+            custom_world=True, language="en", adventure_id=ADVENTURE_ID, adventure_source_kind="user",
+            advancement_mode="xp", advancement_authority="ai_gm",
+        )
+        assert result.get("ok"), result
+        policy = advancement_access.view(api.get_game_instance(result["game_key"]))
+        assert (policy["mode"], policy["authority"]) == ("milestone", "gm")
+    finally:
+        lorebook.close()
+
+
 def _deps(
     runtime: Dnd2024Runtime, resolver: AdventureResolver, **overrides: Any,
 ) -> adventure_runtime.AdventureRuntimeDependencies:

@@ -1399,10 +1399,17 @@ async def resume_authoritative_combat(
             await _dispatch_mechanics_events(
                 dependencies, instance, runtime, planned.get("batches") or [],
             )
-            return {"ok": True, "handled": True, "resumed": True,
-                    "automatic_event_batches": planned["result"]["automatic_event_batches"],
-                    "automatic_results": planned["result"]["automatic_results"]}
-        return {**planned, "handled": True, "resumed": False,
+            return {
+                "ok": True, "handled": True, "resumed": True,
+                **await _viewer_result(
+                    runtime, instance, planned["result"], seat_uid, False,
+                ),
+            }
+        public_plan = {
+            key: value for key, value in planned.items()
+            if key not in {"batches", "result"}
+        }
+        return {**public_plan, "handled": True, "resumed": False,
                 **({"error_code": planned.get("code")} if not planned.get("ok") else {})}
 
     resume_outcome = await ruleset_transactions.execute_automatic_resume_transaction(

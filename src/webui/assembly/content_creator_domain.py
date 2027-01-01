@@ -32,6 +32,7 @@ from src.webui.services import (
     adventures,
     character_cards,
     content_pack_maps,
+    creator_playtest,
     generation,
     knowledge,
     lorebook_usage,
@@ -261,6 +262,9 @@ def assemble_content_creator_domain(
             if deps.adventures_dir is not None
             and deps.adventures_dir.resolve() != builtin_adventures_dir
             else None
+        ),
+        explicit_source=lambda kind, source_id: creator_playtest.snapshot_source(
+            deps.data_dir, kind, source_id,
         ),
     )
     adventure_source_registry = adventure_resolver.registry

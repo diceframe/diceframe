@@ -3,15 +3,17 @@ import { computed, onBeforeUnmount, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   AlertTriangle, CheckCircle2, Copy, Download, FileJson, Loader2,
-  PackageCheck, RefreshCw, ShieldCheck, Sparkles, Upload,
+  Layers, PackageCheck, RefreshCw, ShieldCheck, Sparkles, Upload,
 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfFilePicker from '@/components/ui/DfFilePicker.vue'
+import DfTabs from '@/components/ui/DfTabs.vue'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
 import { errorMessage } from '@/api/client'
 import { copyToClipboard, downloadResponse } from '@/lib/browser'
 import { useAppLocale } from '@/lib/i18n'
 import { useModuleEnable } from './useModuleEnable'
+import ImportWorkbenchPanel from './ImportWorkbenchPanel.vue'
 import { useToastStore } from '@/stores/useToastStore'
 import { importerApi, modulesFeatureApi, type ImporterJob } from './api'
 
@@ -20,6 +22,11 @@ const { t } = useAppLocale()
 const toast = useToastStore()
 const enableModule = useModuleEnable()
 
+const pageMode = ref<'wizard' | 'workbench'>('wizard')
+const modeTabs = computed(() => [
+  { id: 'wizard', label: t('importWorkbenchModeWizard'), icon: FileJson },
+  { id: 'workbench', label: t('importWorkbenchModeWorkbench'), icon: Layers },
+])
 const skillBusy = ref(false)
 const promptCopied = ref(false)
 const planFile = ref<File | null>(null)
@@ -232,8 +239,10 @@ onBeforeUnmount(stopPolling)
       </DfButton>
     </template>
 
+    <DfTabs v-model="pageMode" :items="modeTabs" size="sm" />
+
     <!-- Step 1: applicability & privacy -->
-    <section class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-5 space-y-3 text-xs">
+    <section v-if="pageMode === 'wizard'" class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-5 space-y-3 text-xs">
       <h2 class="text-sm font-semibold text-[var(--text-primary)]">{{ t('importerGuideStep1Title') }}</h2>
       <ul class="space-y-1.5 pl-5 list-disc text-[var(--text-secondary)]">
         <li>{{ t('importerGuideSupport1') }}</li>
@@ -250,7 +259,7 @@ onBeforeUnmount(stopPolling)
     </section>
 
     <!-- Step 2: hand to external AI agent -->
-    <section class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-5 space-y-3 text-xs">
+    <section v-if="pageMode === 'wizard'" class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-5 space-y-3 text-xs">
       <h2 class="text-sm font-semibold text-[var(--text-primary)]">{{ t('importerGuideStep2Title') }}</h2>
       <p class="text-[var(--text-secondary)]">{{ t('importerGuideStep2Desc') }}</p>
       <div class="flex flex-wrap items-center gap-2.5">
@@ -274,7 +283,7 @@ onBeforeUnmount(stopPolling)
     </section>
 
     <!-- Step 3: upload plan.json and follow job -->
-    <section class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-5 space-y-3 text-xs">
+    <section v-if="pageMode === 'wizard'" class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-5 space-y-3 text-xs">
       <h2 class="text-sm font-semibold text-[var(--text-primary)]">{{ t('importerGuideStep3Title') }}</h2>
       <p class="text-[var(--text-secondary)]">{{ t('importerGuideStep3Desc') }}</p>
       <DfFilePicker :file="planFile" accept=".json,.zip,application/json,application/zip" @update:file="onPickPlan" />
@@ -391,5 +400,7 @@ onBeforeUnmount(stopPolling)
         </DfButton>
       </div>
     </section>
+
+    <ImportWorkbenchPanel v-else />
   </DfPageShell>
 </template>

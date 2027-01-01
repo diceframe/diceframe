@@ -18,7 +18,7 @@ export function itemTargetsFor<T extends { side?: string; is_dead?: boolean }>(
   item: { target?: string } | null | undefined,
 ): T[] {
   const living = (targets || []).filter(target => target.is_dead !== true)
-  return item?.target === 'creature' ? living : living.filter(target => target.side === 'party')
+  return item?.target === 'creature' || item?.target === 'creatures' ? living : living.filter(target => target.side === 'party')
 }
 
 export function itemDockRef(item: RulesetActivatableItem | null | undefined): string {
@@ -79,6 +79,7 @@ export function itemActivationPayload(input: {
   type: string
   actorId: string
   itemRef: string
+  targetIds?: string[]
   needsTarget: boolean
   targetId?: string | null
   spell?: string | null
@@ -95,6 +96,7 @@ export function itemActivationPayload(input: {
     actor_id: input.actorId,
     item_ref: input.itemRef,
   }
+  if (input.targetIds?.length) payload.target_ids = [...input.targetIds]
   if (input.spell) payload.spell = input.spell
   if (input.slotLevel) payload.slot_level = input.slotLevel
   if (input.needsTarget && input.targetId) payload.target_id = input.targetId
