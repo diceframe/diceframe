@@ -21,6 +21,7 @@ from src.webui.routes.game_query_routes import (
     api_gameplay_action,
     api_gameplay_slot,
     api_game_adventure_projection,
+    api_game_adventure_reveal_image,
     api_game_scene_image_file,
     api_game_scene_image_update,
     api_chars,
@@ -220,6 +221,7 @@ def register_games(app: web.Application) -> None:
     app.router.add_post("/api/games/{game_key}/gameplay-actions/{action}", api_gameplay_action)
     app.router.add_get("/api/games/{game_key}/gameplay-slots/{slot}", api_gameplay_slot)
     app.router.add_get("/api/games/{game_key}/adventure", api_game_adventure_projection)
+    app.router.add_get("/api/games/{game_key}/adventure-reveals/image", api_game_adventure_reveal_image)
     app.router.add_get("/api/games/{game_key}/scene-image", api_game_scene_image_file)
     app.router.add_get('/api/games/{game_key}/lorebooks', api_game_lorebooks)
     app.router.add_post(

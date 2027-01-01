@@ -1,12 +1,13 @@
 """Adventure outcome declarations → authority intents (ADV2-04, 母方案 §26/§120).
 
 Adventure **不写 authority**（§26）：它只声明 *Outcome Proposal*；本模块把
-声明转换为三类 intent，交由既有权威路径执行：
+声明转换为四类 intent，交由既有权威路径执行：
 
 \`\`\`text
 {"type": "world_op", ...}        → world ops（engine apply_world_ops 应用）
 {"type": "item_reward", ...}     → DNDMOD-03 reward intent（proposal 权威路径）
 {"type": "progress_event", ...}  → Adventure progress 事件（ADV2-06 进度模型）
+{"type": "reveal", ...}          → 手牌/世界事实公开记录（本局 progress 权威路径）
 \`\`\`
 
 边界：
@@ -20,10 +21,17 @@ Adventure **不写 authority**（§26）：它只声明 *Outcome Proposal*；本
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from typing import Any
 
-OUTCOME_TYPES = ("world_op", "item_reward", "progress_event")
+OUTCOME_TYPES = ("world_op", "item_reward", "progress_event", "reveal")
+
+REVEAL_KINDS = ("handout", "fact")
+MAX_REVEAL_AUDIENCE_UIDS = 16
+
+_HANDOUT_REF_RE = re.compile(r"^handout:[a-z0-9][a-z0-9_.-]{0,119}$")
+_FACT_KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$")
 
 # item_reward → reward intent 的转换器由调用方注入（D&D 实现在
 # src.rulesets.dnd2024.content.rewards；依赖方向 adventures ⇏ rulesets，
@@ -64,6 +72,29 @@ def validate_outcome(raw: Any) -> dict[str, Any]:
             "ref": raw.get("ref"),
             "recipient_uid": str(raw.get("recipient_uid") or ""),
         }
+    if outcome_type == "reveal":
+        extra = sorted(set(raw) - {"type", "kind", "ref", "audience"})
+        if extra:
+            raise OutcomeError(f"reveal outcome has unknown field: {extra[0]!r}")
+        kind = raw.get("kind")
+        if kind not in REVEAL_KINDS:
+            raise OutcomeError(f"reveal kind is invalid: {kind!r}")
+        ref = raw.get("ref")
+        if not isinstance(ref, str) or not ref:
+            raise OutcomeError("reveal outcome requires ref")
+        if kind == "handout" and not _HANDOUT_REF_RE.fullmatch(ref):
+            raise OutcomeError(f"handout reveal ref is invalid: {ref!r}")
+        if kind == "fact" and not _FACT_KEY_RE.fullmatch(ref):
+            raise OutcomeError(f"fact reveal ref is invalid: {ref!r}")
+        audience = _validate_reveal_audience(raw.get("audience", "party"))
+        if kind == "fact" and audience != "party":
+            raise OutcomeError("fact reveals require the party audience")
+        return {
+            "type": outcome_type,
+            "kind": kind,
+            "ref": ref,
+            "audience": audience,
+        }
     extra = sorted(set(raw) - {"type", "kind", "id"})
     if extra:
         raise OutcomeError(f"progress_event outcome has unknown field: {extra[0]!r}")
@@ -77,6 +108,25 @@ def validate_outcome(raw: Any) -> dict[str, Any]:
     }
 
 
+def _validate_reveal_audience(value: Any) -> Any:
+    if value == "party":
+        return "party"
+    if not isinstance(value, list):
+        raise OutcomeError(f"reveal audience is invalid: {value!r}")
+    uids: set[str] = set()
+    for item in value:
+        if not isinstance(item, str) or not item or item != item.strip() or len(item) > 64:
+            raise OutcomeError(f"reveal audience uid is invalid: {item!r}")
+        uids.add(item)
+    if not uids:
+        raise OutcomeError("reveal audience must not be empty")
+    if len(uids) > MAX_REVEAL_AUDIENCE_UIDS:
+        raise OutcomeError(
+            f"reveal audience exceeds {MAX_REVEAL_AUDIENCE_UIDS} uids"
+        )
+    return sorted(uids)
+
+
 def outcomes_to_intents(
     outcomes: list[dict[str, Any]] | None,
     *,
@@ -87,8 +137,8 @@ def outcomes_to_intents(
     """Convert outcome declarations into authority intents.
 
     Returns ``{"world_ops": [...], "reward_intents": [...],
-    "progress_events": [...]}``。world_ops 的完整校验在唯一写入口；
-    item_reward 经注入的 ``reward_converter(ref, default_source, recipient)``
+    "progress_events": [...], "reveal_intents": [...]}``。world_ops 的完整校验
+    在唯一写入口；item_reward 经注入的 ``reward_converter(ref, default_source, recipient)``
     转换（D&D 实现传入 DNDMOD-03 桥；converter 缺席时 fail closed——
     本模块不 import 具体 ruleset，保持 adventures 规则无关）。
     """
@@ -96,6 +146,7 @@ def outcomes_to_intents(
     world_ops: list[dict[str, Any]] = []
     reward_intents: list[dict[str, Any]] = []
     progress_events: list[dict[str, Any]] = []
+    reveal_intents: list[dict[str, Any]] = []
     for raw in outcomes or []:
         outcome = validate_outcome(raw)
         outcome_type = outcome["type"]
@@ -109,6 +160,13 @@ def outcomes_to_intents(
                 default_source,
                 outcome["recipient_uid"] or recipient_uid,
             ))
+        elif outcome_type == "reveal":
+            audience = outcome["audience"]
+            reveal_intents.append({
+                "kind": outcome["kind"],
+                "ref": outcome["ref"],
+                "audience": list(audience) if isinstance(audience, list) else audience,
+            })
         else:
             progress_events.append({
                 "kind": outcome["kind"],
@@ -118,7 +176,11 @@ def outcomes_to_intents(
         "world_ops": world_ops,
         "reward_intents": reward_intents,
         "progress_events": progress_events,
+        "reveal_intents": reveal_intents,
     }
 
 
-__all__ = ["OUTCOME_TYPES", "OutcomeError", "outcomes_to_intents", "validate_outcome"]
+__all__ = [
+    "MAX_REVEAL_AUDIENCE_UIDS", "OUTCOME_TYPES", "REVEAL_KINDS",
+    "OutcomeError", "outcomes_to_intents", "validate_outcome",
+]

@@ -1909,8 +1909,12 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
             return None
         self._sync_plugin_adventure_sources()
         return adventures.game_adventure_projection(
-            self._adventure_dependencies, instance, viewer_is_gm=viewer_is_gm, viewer_uid=viewer_uid,
+            self._adventure_dependencies, instance, viewer_is_gm=viewer_is_gm, viewer_uid=viewer_uid, game_key=game_key,
         )
+
+    def game_adventure_reveal_image(self, game_key: str, viewer: Any, ref: str) -> Path | None:
+        instance = self.get_game_instance(game_key)
+        return adventures.game_reveal_image(self._adventure_dependencies, instance, viewer_is_gm=viewer.is_gm, viewer_uid=viewer.uid, viewer_is_member=viewer.is_member, ref=ref) if instance is not None else None
 
     def get_game_instance(self, game_key: str):
         """Resolve a public game key without exposing registry/parser internals."""
