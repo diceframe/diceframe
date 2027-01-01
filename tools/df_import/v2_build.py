@@ -519,6 +519,11 @@ def build_v2(
             world_template["scene_image"] = scene_refs[0]
             if len(scene_refs) > 1:
                 world_template["scene_images"] = scene_refs
+        # R2-1：派生展示文本的出处（粗粒度 source_pages；裁决 2027-01-02）。
+        # 写入 v3 world 定义的保留 ``source`` 键（WorldDraft.source），不进 fields。
+        template_source_pages = template.get("source_pages")
+        if isinstance(template_source_pages, list) and template_source_pages:
+            world_template["source"] = {"source_pages": [int(p) for p in template_source_pages]}
         if isinstance(book, Mapping) and book.get("entries"):
             book_id = str(book.get("id") or "")
             portrait_paths = {
