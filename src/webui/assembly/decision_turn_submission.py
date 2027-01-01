@@ -126,7 +126,14 @@ async def recover_turn_control_transaction(
                 "recovery": {"status": "error", "code": code, "changed": False},
             }
         if not isinstance(repair_result, dict):
-            repair_result = {"status": "invalid_report", "changed": False}
+            return {
+                "ok": False,
+                "committed": False,
+                "changed": False,
+                "code": "invalid_recovery_report",
+                "error": "recovery repair callback returned a non-dict report",
+                "recovery": {"status": "invalid_report", "changed": False},
+            }
         recovery_report = {
             key: value for key, value in repair_result.items() if key != "changed"
         }

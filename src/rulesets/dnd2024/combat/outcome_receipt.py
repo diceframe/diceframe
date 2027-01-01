@@ -6,7 +6,31 @@ TurnContext views are **derived projections**: they are never persisted into
 ``instance.modules`` or character sheets. Historical receipt fields come
 exclusively from the stored event ledger batch (caller-supplied ``batch`` dicts
 are only used to locate ``batch_id``; their events are never trusted over the
-ledger). Live fields sit under ``state`` and always project current authority.
+ledger). ``runtime.decision_outcome`` returns a structured ``ok=False`` refusal
+with ``receipt_ref=None`` for a missing or unledgered ``batch_id`` — it never
+mints a dangling receipt reference from caller-supplied events. Live fields sit
+under ``state`` and always project current authority.
+
+Scope and continuation contract notes:
+- ``legal_choices`` (view) and ``state.legal_choices`` are the **B02 session
+  submission catalog** (managed enemy attacks plus five basic actions, capped at
+  24; spatial ``move`` and spells are not yet in that catalog — B04/C01 handoff),
+  marked by ``legal_choices_scope = "b02_session_catalog"``. They are not the
+  full engine ``available_intents`` list.
+- A ``plan`` passed to ``turn_context_projection`` is only eligible for
+  ``plan_status == "valid"`` when bound to the current ``turn_id`` and while the
+  current actor is in ``human`` control with an active controllable session
+  (optional ``controller_epoch`` is also verified when supplied). Old plans
+  never revive across round wrap-around or after ``restore_enemy_for_turn``.
+- ``complete`` and ``handoff_human`` always return ``remaining_steps == []``
+  (incoming steps are kept only in the audit-only ``unexecuted_plan_snapshot``).
+  ``replan_remaining`` ``remaining_steps`` contains only non-completed steps
+  passing current ``step_issue`` checks; only ``plan_status == "valid"`` means
+  "continue original plan without re-planning".
+- Receipt rebuild (``receipt_for_ref`` / ``build_outcome_receipt``) is a pure
+  read: optional ``replan_callback`` parameters are accepted solely for call
+  compatibility and are never invoked. ``replan_callback`` runs only inside
+  ``turn_context_projection`` for an authorised viewer.
 """
 
 from __future__ import annotations
@@ -29,8 +53,10 @@ from src.rulesets.dnd2024.combat.turn_control import (
 )
 
 RECEIPT_SCHEMA_VERSION = 1
+LEGAL_CHOICES_SCOPE = "b02_session_catalog"
 
 _CHECK_ATTACK = "attack"
+_SAVE_CHECK_KINDS = frozenset({"saving_throw"})
 _EV_CHECK = "check.resolved"
 _EV_RESOURCE = "resource.changed"
 _EV_COND_APPLIED = "condition.applied"
@@ -42,9 +68,40 @@ _EV_SUBMITTED = "intent.submitted"
 _EV_TURN_ADV = "dnd2024.turn.advanced"
 _HP_RESOURCE = "hp"
 
+# Explicit production spend / consumption / usage-ledger event types, verified
+# against their reducer emitters (suffix guessing missed `_spent` and `.used`).
+_SPEND_EVENT_TYPES = frozenset({
+    "dnd2024.attack.spent",
+    "dnd2024.action.spent",
+    "dnd2024.reaction.spent",
+    "dnd2024.spell.slot_spent",
+    "dnd2024.spell.font_slot_spent",
+    "dnd2024.feat_spell.free_cast_spent",
+    "dnd2024.free_cast.spent",
+    "dnd2024.action.used",
+    "dnd2024.feature.used",
+    "dnd2024.class_resource.spent",
+    "dnd2024.capability.used",
+    "dnd2024.ability_rule.used",
+    "dnd2024.wild_resurgence.used",
+    "dnd2024.metamagic.free_used",
+    "dnd2024.attack.grant_used",
+    "dnd2024.item.charge_spent",
+    "dnd2024.item.consumed",
+    "dnd2024.hit_die.spent",
+    "dnd2024.legendary_resistance.spent",
+    "dnd2024.heroic_inspiration.spent",
+    "dnd2024.bardic.consumed",
+    "dnd2024.trigger.consumed",
+})
+
 _SPENT_COPY_KEYS = (
-    "actor_id", "target_id", "resource", "resource_id", "amount",
-    "attacks_per_action", "weapon_ref", "slot_level", "item_ref", "item_id",
+    "actor_id", "target_id", "resource", "resource_id", "amount", "delta",
+    "attacks_per_action", "weapon_ref", "attack_id", "action_id",
+    "slot_level", "spell_ref", "spell_level", "free_slot_id", "feat_ref",
+    "holder_id", "die", "before_count", "after_count", "per_day",
+    "item_ref", "item_id", "instance_id", "capability_id", "feature_id",
+    "rule_id", "source", "reason", "usage_limits",
 )
 _POS_COPY_KEYS = ("distance", "target_cell", "movement_cost", "forced")
 
@@ -76,6 +133,10 @@ def _current_actor(engine: Any, combat: Mapping[str, Any]) -> str:
         return ""
 
 
+def _turn_id_of(scope: str, combat: Mapping[str, Any], current_actor: str) -> str:
+    return f"{scope}:{combat.get('round', 0)}:{combat.get('turn_index', 0)}:{current_actor}"
+
+
 def _extract_ledger_row(
     instance: Any, receipt_ref: str,
 ) -> tuple[int, Mapping[str, Any]] | None:
@@ -87,15 +148,56 @@ def _extract_ledger_row(
     return None
 
 
+def _segment_actor_from_events(events: Sequence[Mapping[str, Any]]) -> str:
+    """Resolve segment actor without mistaking a saver for the caster/actor."""
+
+    for ev in events:
+        if str(ev.get("type") or "") == _EV_SUBMITTED and ev.get("actor_id"):
+            return str(ev["actor_id"])
+    for ev in events:
+        if str(ev.get("type") or "") == _EV_TURN_ADV and ev.get("previous_actor_id"):
+            return str(ev["previous_actor_id"])
+    # Save checks name the saver in actor_id and the caster/source in
+    # source_actor_id; prefer source_actor_id when intent.submitted is absent.
+    for ev in events:
+        if str(ev.get("type") or "") != _EV_PENDING and ev.get("source_actor_id"):
+            return str(ev["source_actor_id"])
+    for ev in events:
+        if str(ev.get("type") or "") != _EV_PENDING and ev.get("actor_id"):
+            return str(ev["actor_id"])
+    return ""
+
+
+def _is_spend_event(ev_type: str, ev: Mapping[str, Any]) -> bool:
+    if ev_type in _SPEND_EVENT_TYPES:
+        return True
+    if ev_type == _EV_RESOURCE and str(ev.get("resource") or "") != _HP_RESOURCE:
+        # Negative non-HP resource delta = resource expenditure (positive
+        # temp_hp/resource deltas are grants, not spends).
+        try:
+            return int(ev.get("delta") or 0) < 0
+        except (TypeError, ValueError):
+            return False
+    return False
+
+
 def extract_batch_facts(
     batch: Mapping[str, Any], *,
     segment_index: int = 0,
+    ledger_index: int | None = None,
     decision_ref: str = "",
 ) -> dict[str, Any]:
-    """Pure historical extraction from a batch's real event list (no I/O)."""
+    """Pure historical extraction from a batch's real event list (no I/O).
+
+    ``ledger_index`` is the global row index in the event ledger (the legacy
+    ``segment_index`` key/param is retained as an alias, not a per-turn counter).
+    For ``saving_throw`` checks the real event's ``actor_id`` is the saver: both
+    ``checks[].target_id`` and ``segment.target_ids`` name that saver, while
+    ``checks[].actor_id`` and ``source_actor_id`` preserve raw event roles.
+    """
 
     events = [ev for ev in (batch.get("events") or []) if isinstance(ev, Mapping)]
-    actor_id = ""
+    actor_id = _segment_actor_from_events(events)
     intent_type = str(batch.get("intent_type") or "")
     targets: set[str] = set()
     checks: list[dict[str, Any]] = []
@@ -109,28 +211,24 @@ def extract_batch_facts(
 
     for ev in events:
         ev_type = str(ev.get("type") or "")
-        if ev_type == _EV_SUBMITTED:
-            if not actor_id and ev.get("actor_id"):
-                actor_id = str(ev["actor_id"])
-            if not intent_type and ev.get("intent_type"):
-                intent_type = str(ev["intent_type"])
-        if (
-            not actor_id
-            and ev.get("actor_id")
-            and ev_type not in {_EV_PENDING}
-        ):
-            actor_id = str(ev["actor_id"])
-        if ev_type == _EV_TURN_ADV and not actor_id and ev.get("previous_actor_id"):
-            actor_id = str(ev["previous_actor_id"])
+        if ev_type == _EV_SUBMITTED and not intent_type and ev.get("intent_type"):
+            intent_type = str(ev["intent_type"])
 
         if ev_type == _EV_CHECK:
-            tid = str(ev.get("target_id") or "")
+            kind_str = str(ev.get("kind") or "")
+            if kind_str in _SAVE_CHECK_KINDS:
+                tid = str(ev.get("actor_id") or ev.get("target_id") or "")
+                check_target: Any = tid or None
+            else:
+                tid = str(ev.get("target_id") or "")
+                check_target = ev.get("target_id")
             if tid:
                 targets.add(tid)
             checks.append({
-                "kind": str(ev.get("kind") or ""),
+                "kind": kind_str,
                 "actor_id": ev.get("actor_id"),
-                "target_id": ev.get("target_id"),
+                "target_id": check_target,
+                "source_actor_id": ev.get("source_actor_id"),
                 "natural": ev.get("natural"),
                 "modifier": ev.get("modifier"),
                 "total": ev.get("total"),
@@ -171,12 +269,6 @@ def extract_batch_facts(
                 "target_id": ev.get("target_id") or ev.get("actor_id"),
                 "condition": str(ev.get("condition") or ""),
             })
-        elif ev_type.endswith(".spent") or ev_type.endswith(".consumed"):
-            entry: dict[str, Any] = {"type": ev_type}
-            for key in _SPENT_COPY_KEYS:
-                if ev.get(key) is not None:
-                    entry[key] = deepcopy(ev[key])
-            spent.append(entry)
         elif ev_type == _EV_POS:
             row: dict[str, Any] = {"actor_id": ev.get("actor_id")}
             for key in _POS_COPY_KEYS:
@@ -197,6 +289,15 @@ def extract_batch_facts(
                 "actor_id": ev.get("actor_id"),
             })
 
+        if _is_spend_event(ev_type, ev):
+            entry: dict[str, Any] = {"type": ev_type}
+            for key in _SPENT_COPY_KEYS:
+                if ev.get(key) is not None:
+                    entry[key] = deepcopy(ev[key])
+            if entry.get("amount") is None:
+                entry["amount"] = 1
+            spent.append(entry)
+
     for check in checks:
         if check["kind"] == _CHECK_ATTACK:
             observations.append({
@@ -205,6 +306,16 @@ def extract_batch_facts(
                 "target_id": check["target_id"],
                 "hit": check["success"],
                 "critical": check["critical"],
+            })
+        elif check["kind"] in _SAVE_CHECK_KINDS:
+            observations.append({
+                "type": "save_observed",
+                "target_id": check["target_id"],
+                "source_actor_id": check.get("source_actor_id"),
+                "success": check["success"],
+                "natural": check["natural"],
+                "total": check["total"],
+                "target_number": check["target_number"],
             })
     for dmg in damage:
         observations.append({
@@ -222,11 +333,13 @@ def extract_batch_facts(
             })
 
     batch_id = str(batch.get("batch_id") or "")
+    ledger_pos = int(ledger_index) if ledger_index is not None else int(segment_index)
     return {
         "schema_version": RECEIPT_SCHEMA_VERSION,
         "receipt_ref": batch_id,
         "batch_id": batch_id,
-        "segment_index": int(segment_index),
+        "ledger_index": ledger_pos,
+        "segment_index": ledger_pos,
         "decision_ref": str(decision_ref or batch.get("intent_id") or ""),
         "intent_id": str(batch.get("intent_id") or ""),
         "intent_type": intent_type,
@@ -274,7 +387,11 @@ def _target_states_for(
     reaction_ids = _visible_reaction_actor_ids(facts)
     out: dict[str, dict[str, Any]] = {}
     for tid in sorted({str(t) for t in target_ids if t}):
-        view = engine._actor_view(instance, dict(combat), tid)
+        try:
+            view = engine._actor_view(instance, dict(combat), tid)
+        except (CombatIntentError, KeyError, TypeError, ValueError):
+            # Vanished or non-actor target reference: omit live state snapshot.
+            continue
         conds = dict(view.get("conditions") or {})
         flags = (
             condition_flags(registry, conds)
@@ -387,11 +504,19 @@ def _make_step_issue(
 def _plan_target_ids(plan: Mapping[str, Any]) -> list[str]:
     ids: list[str] = []
     for key in ("preferred_target", "target_id"):
-        if plan.get(key):
-            ids.append(str(plan[key]))
+        val = plan.get(key)
+        if isinstance(val, str) and val:
+            ids.append(val)
+        elif isinstance(val, Sequence) and not isinstance(val, (str, bytes, bytearray)):
+            ids.extend(v for v in val if isinstance(v, str) and v)
     for step in plan.get("remaining_steps") or []:
-        if isinstance(step, Mapping) and step.get("target_id"):
-            ids.append(str(step["target_id"]))
+        if isinstance(step, Mapping):
+            tid = step.get("target_id")
+            if isinstance(tid, str) and tid:
+                ids.append(tid)
+            tids = step.get("target_ids")
+            if isinstance(tids, Sequence) and not isinstance(tids, (str, bytes, bytearray)):
+                ids.extend(v for v in tids if isinstance(v, str) and v)
     return ids
 
 
@@ -414,6 +539,155 @@ def _recent_closed_segments(
     return out
 
 
+def _segment_actor_of(row: Mapping[str, Any]) -> str:
+    events = [ev for ev in (row.get("events") or []) if isinstance(ev, Mapping)]
+    return _segment_actor_from_events(events)
+
+
+def _ledger_rows(instance: Any) -> list[tuple[int, Mapping[str, Any]]]:
+    return [
+        (idx, row)
+        for idx, row in enumerate(ruleset_runtime.event_ledger(instance))
+        if isinstance(row, Mapping)
+    ]
+
+
+def _current_turn_segment_refs(
+    instance: Any, actor_ref: str, rows: Sequence[tuple[int, Mapping[str, Any]]],
+) -> list[str]:
+    """Batch refs of this actor's segments in the current live turn, from ledger.
+
+    Independent of the bounded (max 8, encounter-shared) ``recent_sessions``
+    archive, which can evict or lose older closed rows.
+    """
+
+    start_idx = 0
+    for pos in range(len(rows) - 1, -1, -1):
+        row = rows[pos][1]
+        evs = [ev for ev in (row.get("events") or []) if isinstance(ev, Mapping)]
+        if any(str(ev.get("type") or "") == _EV_TURN_ADV for ev in evs):
+            start_idx = pos + 1
+            break
+    refs: list[str] = []
+    for _idx, row in rows[start_idx:]:
+        if str(row.get("intent_type") or "") == "combat.start":
+            continue
+        if str(row.get("batch_id") or "") and _segment_actor_of(row) == actor_ref:
+            refs.append(str(row["batch_id"]))
+    return refs
+
+
+def _completed_records(
+    refs: Sequence[str],
+    rows_by_ref: Mapping[str, tuple[int, Mapping[str, Any]]],
+    *,
+    plan_actor: str,
+) -> list[dict[str, Any]]:
+    """Build completed segment descriptors; drop other actors' batches."""
+
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for ref in refs:
+        if ref in seen:
+            continue
+        found = rows_by_ref.get(ref)
+        if found is None:
+            continue
+        idx, row = found
+        seg_actor = _segment_actor_of(row)
+        if plan_actor and seg_actor and seg_actor != plan_actor:
+            continue
+        seen.add(ref)
+        facts = extract_batch_facts(row)
+        out.append({
+            "receipt_ref": ref,
+            "ledger_index": idx,
+            "intent_type": str(row.get("intent_type") or ""),
+            "intent_id": str(row.get("intent_id") or ""),
+            "actor_id": seg_actor,
+            "target_ids": list(facts["segment"]["target_ids"]),
+        })
+    return out
+
+
+def _default_completed_records(
+    instance: Any, actor_ref: str,
+    rows: Sequence[tuple[int, Mapping[str, Any]]],
+) -> list[dict[str, Any]]:
+    by_ref = {str(row.get("batch_id") or ""): (idx, row) for idx, row in rows}
+    refs = _current_turn_segment_refs(instance, actor_ref, rows) if actor_ref else []
+    if refs:
+        return _completed_records(refs, by_ref, plan_actor=actor_ref)
+    fallback_refs = [r["receipt_ref"] for r in _recent_closed_segments(instance, actor_ref)]
+    return _completed_records(fallback_refs, by_ref, plan_actor=actor_ref)
+
+
+def _control_snapshot(instance: Any, engine: Any) -> tuple[str | None, int | None, bool]:
+    ctx = bridge_controlled_actor_context(
+        instance, engine, viewer_is_authorized=True,
+    )
+    mode = ctx.get("controller_mode")
+    epoch = ctx.get("controller_epoch")
+    mode_val = str(mode) if isinstance(mode, str) else None
+    ep_val = int(epoch) if isinstance(epoch, int) and not isinstance(epoch, bool) else None
+    return mode_val, ep_val, bool(ctx.get("can_control"))
+
+
+def _plan_epoch_arg(plan: Mapping[str, Any]) -> int | None:
+    raw = plan.get("controller_epoch")
+    if raw is None:
+        return None
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        return raw
+    # Non-integer supplied epoch is never a match for a real integer epoch.
+    return -1
+
+
+def _evaluate_plan_cont(
+    *,
+    plan: Mapping[str, Any],
+    plan_actor: str,
+    current_actor: str,
+    stable: bool,
+    open_window: bool,
+    completed: Sequence[Mapping[str, Any]],
+    receipt: Mapping[str, Any],
+    target_states: Mapping[str, Mapping[str, Any]],
+    legal_choices: Sequence[Mapping[str, Any]],
+    version: int,
+    current_turn_id: str,
+    controller_mode: str | None,
+    current_epoch: int | None,
+    can_control: bool,
+    replan_callback: Callable[[dict[str, Any]], Any] | None,
+) -> dict[str, Any]:
+    raw_turn = plan.get("turn_id")
+    plan_turn = raw_turn if isinstance(raw_turn, str) and raw_turn else None
+    remaining_in = [
+        dict(step) for step in (plan.get("remaining_steps") or [])
+        if isinstance(step, Mapping)
+    ]
+    return evaluate_plan_continuation(
+        actor_ref=plan_actor,
+        current_actor_ref=current_actor,
+        stable_normal_point=stable,
+        open_window=open_window,
+        remaining_steps=remaining_in,
+        completed_segments=completed,
+        receipt=receipt,
+        step_issue=_make_step_issue(target_states, legal_choices),
+        legal_choices=legal_choices,
+        combat_revision=version,
+        replan_callback=replan_callback,
+        plan_turn_id=plan_turn,
+        current_turn_id=current_turn_id,
+        plan_epoch=_plan_epoch_arg(plan),
+        current_epoch=current_epoch,
+        controller_mode=controller_mode if controller_mode is not None else "unavailable",
+        can_control=can_control,
+    )
+
+
 def build_outcome_receipt(
     instance: Any,
     engine: Any,
@@ -421,15 +695,23 @@ def build_outcome_receipt(
     *,
     decision_ref: str = "",
     segment_index: int = 0,
+    ledger_index: int | None = None,
     ledger_confirmed: bool = False,
     plan: Mapping[str, Any] | None = None,
     replan_callback: Callable[[dict[str, Any]], Any] | None = None,
     completed_segments: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Assemble one OutcomeReceipt from real batch facts plus live projection."""
+    """Assemble one OutcomeReceipt from real batch facts plus live projection.
 
+    Pure read: ``replan_callback`` is never invoked here (accepted only for
+    compatibility). ``receipt["state"]["legal_choices"]`` is the B02 session
+    submission catalog (see module docstring), not full ``available_intents``.
+    """
+
+    del replan_callback  # pure assembly never triggers external callbacks
+    pos = int(ledger_index) if ledger_index is not None else int(segment_index)
     facts = extract_batch_facts(
-        batch, segment_index=segment_index, decision_ref=decision_ref,
+        batch, segment_index=pos, ledger_index=pos, decision_ref=decision_ref,
     )
     facts["ledger_confirmed"] = bool(ledger_confirmed)
     state_all = ruleset_runtime.read_state(instance)
@@ -450,9 +732,13 @@ def build_outcome_receipt(
         for d in pending_raw if isinstance(d, Mapping)
     ] if isinstance(pending_raw, list) else []
 
+    moved_ids = sorted({
+        str(row["actor_id"]) for row in facts["positions"] if row.get("actor_id")
+    })
     target_ids = list(facts["segment"]["target_ids"])
     if isinstance(plan, Mapping):
         target_ids.extend(_plan_target_ids(plan))
+    target_ids.extend(moved_ids)
     target_states = (
         _target_states_for(instance, engine, combat, target_ids, facts)
         if engine is not None else {}
@@ -467,7 +753,9 @@ def build_outcome_receipt(
         "legendary_window": bool(combat.get("legendary_window")),
         "stable_normal_point": bool(stable),
         "target_states": target_states,
+        "moved_actor_ids": moved_ids,
         "legal_choices": legal_choices,
+        "legal_choices_scope": LEGAL_CHOICES_SCOPE,
         "next_decision": _next_human_decision(instance, scope),
     }
     receipt: dict[str, Any] = {
@@ -479,24 +767,31 @@ def build_outcome_receipt(
 
     if isinstance(plan, Mapping):
         plan_actor = str(plan.get("actor_ref") or facts["actor_id"] or current_actor)
-        if completed_segments is not None:
-            completed = [dict(seg) for seg in completed_segments]
-        else:
-            completed = _recent_closed_segments(instance, plan_actor)
-            if not completed and facts["receipt_ref"]:
-                completed = [{"receipt_ref": facts["receipt_ref"]}]
-        cont = evaluate_plan_continuation(
-            actor_ref=plan_actor,
-            current_actor_ref=current_actor,
-            stable_normal_point=stable,
+        completed = (
+            [deepcopy(dict(seg)) for seg in completed_segments]
+            if completed_segments is not None
+            else _default_completed_records(instance, plan_actor, _ledger_rows(instance))
+        )
+        mode_now, epoch_now, can_now = (
+            _control_snapshot(instance, engine) if engine is not None
+            else (None, None, False)
+        )
+        cont = _evaluate_plan_cont(
+            plan=plan,
+            plan_actor=plan_actor,
+            current_actor=current_actor,
+            stable=stable,
             open_window=bool(open_windows or combat.get("legendary_window")),
-            remaining_steps=list(plan.get("remaining_steps") or []),
-            completed_segments=completed,
+            completed=completed,
             receipt={"receipt_ref": facts["receipt_ref"], "revision": facts["revision"]},
-            step_issue=_make_step_issue(target_states, legal_choices),
+            target_states=target_states,
             legal_choices=legal_choices,
-            combat_revision=version,
-            replan_callback=replan_callback,
+            version=version,
+            current_turn_id=_turn_id_of(scope, combat, current_actor),
+            controller_mode=mode_now,
+            current_epoch=epoch_now,
+            can_control=can_now,
+            replan_callback=None,  # M-5: receipt assembly never runs callbacks
         )
         receipt["plan_status"] = cont["plan_status"]
         receipt["invalidation_reasons"] = cont["invalidation_reasons"]
@@ -515,7 +810,8 @@ def receipt_for_ref(
     """Rebuild a receipt from the authoritative event ledger (pure read).
 
     Returns ``None`` for an unknown or empty ``receipt_ref`` rather than
-    fabricating a result. Rebuilding the same ref never writes state.
+    fabricating a result. Rebuilding the same ref never writes state and never
+    invokes ``replan_callback`` (accepted only for call compatibility).
     """
 
     if not isinstance(receipt_ref, str) or not receipt_ref:
@@ -524,32 +820,17 @@ def receipt_for_ref(
     if found is None:
         return None
     index, row = found
-    # Historical body must depend only on immutable ledger data, never on the
-    # bounded recent-session archive (which can evict or be damaged).
+    # Historical body depends only on immutable ledger data; plan evaluation
+    # (when requested) uses deterministic step_issue and no external callbacks.
     resolved_ref = decision_ref if decision_ref is not None else str(row.get("intent_id") or "")
-    row_actor = _segment_actor_of(row)
-    closed_rows = _recent_closed_segments(instance, row_actor) if row_actor else []
-    completed = [
-        {"receipt_ref": item["receipt_ref"], "session_id": item["session_id"]}
-        for item in closed_rows
-    ]
     return build_outcome_receipt(
         instance, engine, row,
         decision_ref=str(resolved_ref or ""),
-        segment_index=index,
+        ledger_index=index,
         ledger_confirmed=True,
         plan=plan,
-        replan_callback=replan_callback,
-        completed_segments=completed,
+        replan_callback=None,
     )
-
-
-def _segment_actor_of(row: Mapping[str, Any]) -> str:
-    for ev in row.get("events") or []:
-        if isinstance(ev, Mapping) and str(ev.get("type") or "") == _EV_SUBMITTED:
-            if ev.get("actor_id"):
-                return str(ev["actor_id"])
-    return ""
 
 
 def latest_receipt_for_actor(
@@ -559,14 +840,24 @@ def latest_receipt_for_actor(
     *,
     viewer_is_authorized: bool = True,
 ) -> dict[str, Any] | None:
-    """Latest closed-session receipt for ``actor_ref`` (None if unauthorized)."""
+    """Latest ledger segment receipt for ``actor_ref`` (None if unauthorized).
+
+    Looks up the actor's batches directly in the event ledger first, so eviction
+    from the max-8 ``recent_sessions`` window cannot hide a valid receipt.
+    """
 
     if viewer_is_authorized is not True or not actor_ref:
         return None
+    rows = _ledger_rows(instance)
+    for _idx, row in reversed(rows):
+        if str(row.get("intent_type") or "") == "combat.start":
+            continue
+        if _segment_actor_of(row) == actor_ref and row.get("batch_id"):
+            return receipt_for_ref(instance, engine, str(row["batch_id"]))
     closed = _recent_closed_segments(instance, actor_ref)
-    if not closed:
-        return None
-    return receipt_for_ref(instance, engine, closed[-1]["receipt_ref"])
+    if closed:
+        return receipt_for_ref(instance, engine, closed[-1]["receipt_ref"])
+    return None
 
 
 def controlled_context_view(
@@ -601,7 +892,17 @@ def turn_context_projection(
     viewer_is_authorized: bool = True,
     replan_callback: Callable[[dict[str, Any]], Any] | None = None,
 ) -> dict[str, Any]:
-    """Derived ``TurnContext`` view for one turn (never persisted)."""
+    """Derived ``TurnContext`` view for one turn (never persisted, pure read).
+
+    ``plan`` must carry ``turn_id`` (matching the current view's ``turn_id``) to
+    be eligible for ``plan_status == "valid"``; supplying ``controller_epoch``
+    adds takeover fencing. Explicit ``completed_receipt_refs`` are filtered to
+    batches of ``plan_actor`` and never persisted. When ``viewer_is_authorized``
+    is not ``True``, plan intent, preferred target, remaining steps, candidate
+    choices and session references are redacted and no callback is invoked.
+    ``legal_choices`` (when authorised) is the B02 session catalog
+    (``legal_choices_scope``), not full ``available_intents``.
+    """
 
     state_all = ruleset_runtime.read_state(instance)
     combat = state_all.get("combat") or {}
@@ -614,38 +915,32 @@ def turn_context_projection(
         if isinstance(plan, Mapping) else current_actor
     )
     authorized = viewer_is_authorized is True
+    mode_now, epoch_now, can_now = _control_snapshot(instance, engine)
+    turn_id = _turn_id_of(scope, combat, current_actor)
+
+    rows = _ledger_rows(instance)
+    ledger_index = {
+        str(row.get("batch_id") or ""): (idx, row) for idx, row in rows
+    }
 
     if completed_receipt_refs is not None:
         refs = [str(ref) for ref in completed_receipt_refs if ref]
     else:
         refs = [
-            row["receipt_ref"]
-            for row in _recent_closed_segments(instance, plan_actor)
+            rec["receipt_ref"]
+            for rec in _default_completed_records(instance, plan_actor, rows)
         ]
 
-    ledger_index: dict[str, tuple[int, Mapping[str, Any]]] = {}
-    for index, row in enumerate(ruleset_runtime.event_ledger(instance)):
-        if isinstance(row, Mapping):
-            ledger_index[str(row.get("batch_id") or "")] = (index, row)
+    completed_segments = _completed_records(refs, ledger_index, plan_actor=plan_actor)
+    included_refs = [rec["receipt_ref"] for rec in completed_segments]
 
-    completed_segments: list[dict[str, Any]] = []
-    for ref in refs:
-        found = ledger_index.get(ref)
-        if found is not None:
-            index, row = found
-            completed_segments.append({
-                "receipt_ref": ref,
-                "segment_index": index,
-                "intent_type": str(row.get("intent_type") or ""),
-            })
-
-    latest_ref = refs[-1] if refs else ""
-    if latest_ref and authorized:
-        latest_receipt = receipt_for_ref(instance, engine, latest_ref)
-    elif authorized:
-        latest_receipt = latest_receipt_for_actor(instance, engine, current_actor)
-    else:
-        latest_receipt = None
+    latest_receipt: dict[str, Any] | None = None
+    if authorized:
+        latest_ref = included_refs[-1] if included_refs else ""
+        if latest_ref:
+            latest_receipt = receipt_for_ref(instance, engine, latest_ref)
+        else:
+            latest_receipt = latest_receipt_for_actor(instance, engine, current_actor)
 
     legal_choices = _safe_legal_choices(instance, engine, stable, current_actor)
 
@@ -658,53 +953,52 @@ def turn_context_projection(
     plan_status: str | None = None
     invalidation_reasons: list[str] = []
     remaining_steps: list[dict[str, Any]] = []
+    unexecuted_snapshot: list[dict[str, Any]] = []
     replan_performed = False
 
-    if isinstance(plan, Mapping):
-        remaining_steps_in = [
-            dict(step) for step in (plan.get("remaining_steps") or [])
-            if isinstance(step, Mapping)
-        ]
+    if isinstance(plan, Mapping) and authorized:
         t_ids = _plan_target_ids(plan)
         t_states = _target_states_for(
             instance, engine, combat, t_ids,
             {"positions": [], "visible_reactions": []},
         )
-        cont = evaluate_plan_continuation(
-            actor_ref=plan_actor,
-            current_actor_ref=current_actor,
-            stable_normal_point=stable,
+        cont = _evaluate_plan_cont(
+            plan=plan,
+            plan_actor=plan_actor,
+            current_actor=current_actor,
+            stable=stable,
             open_window=bool(open_windows or combat.get("legendary_window")),
-            remaining_steps=remaining_steps_in,
-            completed_segments=completed_segments,
-            receipt=latest_receipt or {"receipt_ref": None},
-            step_issue=_make_step_issue(t_states, legal_choices),
+            completed=completed_segments,
+            receipt=latest_receipt or {"receipt_ref": (included_refs[-1] if included_refs else None)},
+            target_states=t_states,
             legal_choices=legal_choices,
-            combat_revision=version,
+            version=version,
+            current_turn_id=turn_id,
+            controller_mode=mode_now,
+            current_epoch=epoch_now,
+            can_control=can_now,
             replan_callback=replan_callback,
         )
         plan_status = str(cont["plan_status"])
         invalidation_reasons = list(cont["invalidation_reasons"])
         remaining_steps = list(cont["remaining_steps"])
+        unexecuted_snapshot = list(cont["unexecuted_plan_snapshot"])
         replan_performed = bool(cont["replan_performed"])
-
-    controller_mode: str | None = None
-    try:
-        entry = _safe_entry(instance, scope)
-        if entry is not None and current_actor:
-            controller_mode = str(dc.effective_mode(entry["control"], current_actor))
-    except dc.DecisionContractError:
-        controller_mode = None
 
     return {
         "actor_ref": current_actor,
-        "plan_actor_ref": plan_actor if isinstance(plan, Mapping) else None,
-        "turn_id": (
-            f"{scope}:{combat.get('round', 0)}:{combat.get('turn_index', 0)}:{current_actor}"
-        ),
+        "plan_actor_ref": plan_actor if isinstance(plan, Mapping) and authorized else None,
+        "turn_id": turn_id,
         "combat_revision": version,
-        "intent": deepcopy(plan.get("intent") or plan.get("goal")) if isinstance(plan, Mapping) else None,
-        "preferred_target": plan.get("preferred_target") if isinstance(plan, Mapping) else None,
+        "controller_epoch": epoch_now,
+        "intent": (
+            deepcopy(plan.get("intent") or plan.get("goal"))
+            if isinstance(plan, Mapping) and authorized else None
+        ),
+        "preferred_target": (
+            deepcopy(plan.get("preferred_target"))
+            if isinstance(plan, Mapping) and authorized else None
+        ),
         "completed_segments": completed_segments if authorized else [],
         "remaining_resources": deepcopy(combat.get("economy") or {}),
         "latest_receipt": latest_receipt,
@@ -712,9 +1006,11 @@ def turn_context_projection(
         "invalidation_reasons": invalidation_reasons,
         "replan_performed": replan_performed,
         "remaining_steps": remaining_steps,
-        "legal_choices": legal_choices,
-        "next_decision": _next_human_decision(instance, scope),
-        "controller_mode": controller_mode,
+        "unexecuted_plan_snapshot": unexecuted_snapshot,
+        "legal_choices": legal_choices if authorized else [],
+        "legal_choices_scope": LEGAL_CHOICES_SCOPE,
+        "next_decision": _next_human_decision(instance, scope) if authorized else None,
+        "controller_mode": mode_now,
         "stable_normal_point": bool(stable),
     }
 
@@ -725,21 +1021,51 @@ def runtime_decision_outcome(
     decision_ref: str,
     batch: dict[str, Any],
 ) -> dict[str, Any]:
-    """``DecisionOutcomeRuntime.decision_outcome`` implementation body."""
+    """``DecisionOutcomeRuntime.decision_outcome`` implementation body.
+
+    Ledger-authoritative: a ``batch_id`` present in this instance's event ledger
+    derives from that ledger row and ignores caller-supplied ``events``. A
+    missing ``batch_id`` or a ``batch_id`` absent from the ledger returns a
+    structured ``ok=False`` refusal with ``receipt_ref=None`` and
+    ``ledger_confirmed=False`` — never a receipt carrying a dangling reference
+    or caller-fabricated damage/checks. Canonical state is never written.
+    """
+
+    batch_id = str(batch.get("batch_id") or "") if isinstance(batch, Mapping) else ""
+    found_row = _extract_ledger_row(instance, batch_id) if batch_id else None
+    if not batch_id:
+        return {
+            "ok": False,
+            "code": "missing_batch_id",
+            "receipt_ref": None,
+            "decision_ref": str(decision_ref or ""),
+            "ledger_confirmed": False,
+            "error": "decision_outcome requires a batch_id present in the event ledger",
+        }
+    if found_row is None:
+        return {
+            "ok": False,
+            "code": "unknown_receipt_ref",
+            "receipt_ref": None,
+            "candidate_batch_id": batch_id,
+            "decision_ref": str(decision_ref or ""),
+            "ledger_confirmed": False,
+            "error": "batch_id is not present in this instance event ledger",
+        }
 
     locale = str(getattr(instance, "language", "") or "en")
     campaign_engine = runtime._campaign_engine(instance, locale)
     campaign = campaign_engine.gameplay_view(instance)
     access = runtime._encounter_access(instance, campaign, None)
     engine = runtime._combat_engine(instance, access, locale)
-    batch_id = str(batch.get("batch_id") or "") if isinstance(batch, Mapping) else ""
-    found = (
-        receipt_for_ref(instance, engine, batch_id, decision_ref=decision_ref)
-        if batch_id else None
-    )
-    if found is not None:
-        return found
-    payload = batch if isinstance(batch, Mapping) else {"batch_id": "", "events": []}
-    return build_outcome_receipt(
-        instance, engine, payload, decision_ref=decision_ref, ledger_confirmed=False,
-    )
+    rebuilt = receipt_for_ref(instance, engine, batch_id, decision_ref=decision_ref)
+    if rebuilt is not None:
+        return rebuilt
+    return {
+        "ok": False,
+        "code": "unknown_receipt_ref",
+        "receipt_ref": None,
+        "decision_ref": str(decision_ref or ""),
+        "ledger_confirmed": False,
+        "error": "receipt could not be rebuilt from ledger",
+    }
