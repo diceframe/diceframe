@@ -1573,6 +1573,7 @@
   "combatSideAllies": "Allies",
   "combatSideEnemies": "Enemies",
   "combatSpellAimAt": "Aiming toward",
+  "combatItemAimAngle": "Aim angle (°)",
   "combatSpellAnchorFallback": "Without a picked point, centered on {name}.",
   "combatSpellBeamCount": "Beams / Missiles",
   "combatSpellBeamSlot": "Beam #{index}",
