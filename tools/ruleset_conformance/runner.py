@@ -499,6 +499,49 @@ class ConformanceSuite:
         if not isinstance(result, list):
             raise ConformanceError("resolve_narrative_checks must return a list")
 
+    def check_intent_result_projection_capability(self) -> None:
+        if not self._declared("intent_result_projection"):
+            raise SkipCheck("intent_result_projection capability is not declared")
+        instance = self._initial_instance()
+        raw = {
+            "ok": True,
+            "applied": True,
+            "automatic_event_batches": [{"batch_id": "conformance-batch"}],
+            "gm_only_probe": "secret",
+        }
+        public = self._expect_ok(
+            self._client.call(
+                "project_intent_result",
+                {
+                    "instance": instance,
+                    "result": raw,
+                    "viewer_id": "conformance",
+                    "viewer_is_gm": False,
+                },
+            ),
+            "project_intent_result",
+        )
+        if not isinstance(public, dict):
+            raise ConformanceError("project_intent_result must return an object")
+        if "gm_only_probe" in public:
+            raise ConformanceError(
+                "project_intent_result leaked a GM-only field to a non-GM viewer"
+            )
+        privileged = self._expect_ok(
+            self._client.call(
+                "project_intent_result",
+                {
+                    "instance": instance,
+                    "result": raw,
+                    "viewer_id": "conformance",
+                    "viewer_is_gm": True,
+                },
+            ),
+            "project_intent_result (GM)",
+        )
+        if not isinstance(privileged, dict):
+            raise ConformanceError("project_intent_result must return an object for the GM")
+
     def check_automatic_intents_capability(self) -> None:
         if not self._declared("automatic_intents"):
             raise SkipCheck("automatic_intents capability is not declared")
@@ -607,6 +650,7 @@ class ConformanceSuite:
             ("determinism.restart", self.check_restart_determinism),
             ("capabilities.sequential", self.check_sequential_capability),
             ("capabilities.narrative_checks", self.check_narrative_checks_capability),
+            ("capabilities.intent_result_projection", self.check_intent_result_projection_capability),
             ("capabilities.automatic_intents", self.check_automatic_intents_capability),
             ("intent.event_batch_lifecycle", self.check_intent_lifecycle),
             ("state.migrate_state", self.check_migrate_state),

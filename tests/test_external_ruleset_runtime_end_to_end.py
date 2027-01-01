@@ -202,8 +202,20 @@ def handle(op, payload):
         if pending:
             pending.pop(0)
         new_state["pending_enemies"] = pending
-        return {"ok": True, "applied": True, "state": new_state,
+        return {"ok": True, "applied": True,
+                # GM-only world truth: non-GM viewers only see it after projection.
+                "gm_truth": "north-den",
+                "state": new_state,
                 "event_ledger": [*ledger, batch]}
+    if op == "project_intent_result":
+        result = payload.get("result") if isinstance(payload.get("result"), dict) else {}
+        if payload.get("viewer_is_gm"):
+            return result
+        return {
+            key: result[key]
+            for key in ("ok", "applied", "replayed")
+            if key in result
+        }
     if op == "next_automatic_intent":
         state = _state(payload)
         pending = list(state.get("pending_enemies") or [])
@@ -300,6 +312,7 @@ def write_fu_package(root: Path, plugin_id: str = "fu-core") -> Path:
             "capabilities": {
                 "character_builder": "professional",
                 "authoritative_intents": True,
+                "intent_result_projection": True,
                 "automatic_intents": True,
                 "versioned_state": True,
                 "narrative_checks": True,
@@ -575,6 +588,68 @@ async def test_fu_rule_template_cannot_declare_custom_dice_system(tmp_path):
     assert template["dice_system"] == "none"
     with pytest.raises(ValueError, match="不支持的检定骰制"):
         RuleSystem({**template, "dice_system": "fu_dual"})
+
+
+@pytest.mark.asyncio
+async def test_fu_projection_capability_hides_gm_truth_from_non_gm_submission(tmp_path):
+    """Declared projection runs over the real stdio boundary for every viewer."""
+
+    from src.webui.services import ruleset_gameplay
+    from src.webui.services._common import _parse_game_key
+
+    host, registry, source = await _install_and_enable(tmp_path)
+    try:
+        template = _packaged_rule_template(tmp_path / "plugins")
+        runtime = registry.resolve(template)
+        assert runtime.capabilities.intent_result_projection is True
+
+        instance = GameInstance(
+            game_key=("probe", "fu", "projection"), run_id="run-proj", gm_uid="gm",
+        )
+        instance.players["alice"] = {"user_id": "alice", "character_sheet": {}}
+        instance.players["gm"] = {"user_id": "gm", "character_sheet": {}}
+        ruleset_runtime.bind(instance, {
+            "id": FU_RUNTIME_ID, "version": 1, "rule_id": FU_RULE_ID,
+            "content_version": "1.0.5", "state_schema_version": 1,
+        })
+        rule = RuleSystem(template)
+        saved = []
+
+        async def save_instance(value):
+            saved.append(value)
+
+        dependencies = ruleset_gameplay.RulesetGameplayDependencies(
+            get_instance=lambda key: instance if key == instance.game_key else None,
+            parse_game_key=_parse_game_key,
+            load_rule_for_game=lambda _instance: rule,
+            ruleset_registry=registry,
+            resolve_adventure_binding=lambda *args: {},
+            save_instance=save_instance,
+            apply_memory_delta=None,
+            rng_factory=random.Random,
+        )
+
+        player = await ruleset_gameplay.submit_intent(
+            dependencies, "|".join(instance.game_key), "alice", False,
+            {"type": "fu.attribute_check", "intent_id": "proj-1",
+             "dice": {"primary": 8, "secondary": 10}},
+        )
+        assert player["ok"] is True
+        assert "gm_truth" not in player["result"]
+        assert "resolved_event_batches" not in player["result"]
+        assert "north-den" not in json.dumps(player, ensure_ascii=False)
+        assert saved
+
+        gm = await ruleset_gameplay.submit_intent(
+            dependencies, "|".join(instance.game_key), "gm", True,
+            {"type": "fu.attribute_check", "intent_id": "proj-2",
+             "dice": {"primary": 8, "secondary": 10}},
+        )
+        assert gm["ok"] is True
+        assert gm["result"]["gm_truth"] == "north-den"
+        assert gm["result"]["resolved_event_batches"]
+    finally:
+        source.close()
 
 
 @pytest.mark.asyncio

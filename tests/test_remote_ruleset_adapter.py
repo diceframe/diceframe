@@ -934,3 +934,313 @@ async def test_remote_runtime_uses_gameplay_authority_for_two_submissions_and_pe
     assert len(ruleset_runtime.event_ledger(instance)) == 2
     assert len(saved) == 2
     assert [request["operation"] for request in calls].count("apply_event_batch") == 2
+
+
+def test_remote_adapter_projects_intent_result_fail_closed_without_capability():
+    from src.rulesets.contracts import IntentResultProjectionRuntime
+
+    calls = []
+
+    def transport(request):
+        calls.append(request)
+        return {"request_id": request["request_id"], "ok": True, "result": {"ok": True}}
+
+    runtime = RemoteRulesetRuntimeAdapter(
+        "external:demo", 1, RulesetCapabilities(authoritative_intents=True), transport,
+    )
+    assert isinstance(runtime, IntentResultProjectionRuntime)
+    raw = {
+        "ok": True, "applied": True, "replayed": False,
+        "pending_decision": {"secret": "gm-choice"},
+        "resolved_event_batches": [{"batch_id": "b-1", "events": [{"secret_truth": "den"}]}],
+        "automatic_event_batches": [],
+        "gm_truth": "hidden",
+    }
+
+    player = runtime.project_intent_result({}, raw, "alice", False)
+
+    assert player == {"ok": True, "applied": True, "replayed": False}
+    assert calls == []  # no extra RPC for undeclared runtimes
+
+    gm = runtime.project_intent_result({}, raw, "gm", True)
+
+    assert gm == raw
+    gm["gm_truth"] = "mutated"
+    assert raw["gm_truth"] == "hidden"
+
+
+def test_remote_adapter_projects_intent_result_via_declared_rpc(tmp_path: Path):
+    calls = []
+
+    def transport(request):
+        calls.append(request)
+        assert request["operation"] == "project_intent_result"
+        payload = request["payload"]
+        return {
+            "request_id": request["request_id"],
+            "ok": True,
+            "result": {
+                "ok": True,
+                "applied": payload["result"]["applied"],
+                "visible": payload["viewer_id"],
+                "is_gm": payload["viewer_is_gm"],
+            },
+        }
+
+    ledger = tmp_path / "receipts.json"
+    runtime = RemoteRulesetRuntimeAdapter(
+        "external:demo", 1,
+        RulesetCapabilities(intent_result_projection=True), transport, ledger_path=ledger,
+    )
+    raw = {"ok": True, "applied": True, "gm_truth": "hidden"}
+
+    projected = runtime.project_intent_result({"modules": {}}, raw, "alice", False)
+
+    assert projected == {
+        "ok": True, "applied": True, "visible": "alice", "is_gm": False,
+    }
+    assert "gm_truth" not in projected
+    assert calls[0]["payload"]["viewer_id"] == "alice"
+    assert calls[0]["payload"]["viewer_is_gm"] is False
+    assert calls[0]["payload"]["result"]["gm_truth"] == "hidden"
+
+    runtime.project_intent_result({"modules": {}}, raw, "gm", True)
+
+    assert len(calls) == 2  # projection is read-only and never receipted
+    assert not ledger.exists()
+
+
+@pytest.mark.parametrize("failed_rpc", [False, True])
+def test_remote_adapter_falls_back_to_safe_envelope_on_projection_failure(failed_rpc):
+    def transport(request):
+        if failed_rpc:
+            raise TimeoutError("projection timed out")
+        return {"request_id": request["request_id"], "ok": True, "result": ["bad"]}
+
+    runtime = RemoteRulesetRuntimeAdapter(
+        "external:demo", 1,
+        RulesetCapabilities(intent_result_projection=True), transport,
+    )
+    raw = {"ok": True, "applied": True, "automatic_results": [{"note": "private"}]}
+    assert runtime.project_intent_result({}, raw, "alice", False) == {"ok": True, "applied": True}
+    assert runtime.project_intent_result({}, raw, "gm", True) == raw
+
+
+@pytest.mark.asyncio
+async def test_remote_submission_projects_intent_result_for_non_gm_viewer():
+    import json
+
+    from src.engine.game_instance import GameInstance
+    from src.engine.modules import ruleset_runtime
+    from src.rules.rule_system import RuleSystem
+    from src.webui.services import ruleset_gameplay
+    from src.webui.services._common import _parse_game_key
+
+    calls = []
+
+    def transport(request):
+        calls.append(request)
+        operation = request["operation"]
+        if operation == "prepare_intent_submission":
+            return {"request_id": request["request_id"], "ok": True, "result": request["payload"]["intent"]}
+        if operation == "available_intents":
+            return {"request_id": request["request_id"], "ok": True, "result": []}
+        if operation == "gameplay_view":
+            return {"request_id": request["request_id"], "ok": True, "result": {}}
+        if operation == "resolve_intent":
+            version = int(request["payload"]["instance"]["modules"]["ruleset_runtime"]["state"].get("version", 0))
+            return {"request_id": request["request_id"], "ok": True, "result": {
+                "ok": True,
+                "pending_decision": {"secret": "gm-choice"},
+                "event_batch": {
+                    "batch_id": f"secret-{version + 1}",
+                    "intent_id": request["payload"]["intent"]["intent_id"],
+                    "expected_version": version,
+                    "result_version": version + 1,
+                    "events": [{"type": "probe.hidden", "gm_truth": "den"}],
+                },
+            }}
+        if operation == "apply_event_batch":
+            batch = request["payload"]["batch"]
+            current = request["payload"]["instance"]["modules"]["ruleset_runtime"]["state"]
+            ledger = request["payload"]["instance"]["modules"]["ruleset_runtime"]["event_ledger"]
+            return {"request_id": request["request_id"], "ok": True, "result": {
+                "ok": True, "applied": True, "gm_truth": "hidden-den",
+                "state": {**current, "version": batch["result_version"]},
+                "event_ledger": [*ledger, batch],
+            }}
+        if operation == "memory_deltas_from_event_batch":
+            return {"request_id": request["request_id"], "ok": True, "result": []}
+        raise AssertionError(operation)
+
+    runtime = RemoteRulesetRuntimeAdapter(
+        "external:demo", 1,
+        RulesetCapabilities(authoritative_intents=True, versioned_state=True), transport,
+    )
+    registry = RulesetRuntimeRegistry([runtime])
+    instance = GameInstance(
+        game_key=("test", "group", "remote-visibility"), run_id="run-visibility", gm_uid="gm",
+    )
+    instance.players["one"] = {"user_id": "one", "character_sheet": {}}
+    instance.players["gm"] = {"user_id": "gm", "character_sheet": {}}
+    ruleset_runtime.bind(instance, {
+        "id": "external:demo", "version": 1, "rule_id": "remote-rule",
+        "content_version": "1", "state_schema_version": 1,
+    })
+    rule = RuleSystem({
+        "rule_id": "remote-rule", "runtime": {"id": "external:demo", "minimum_version": 1},
+    })
+
+    async def save_instance(_value):
+        return None
+
+    dependencies = ruleset_gameplay.RulesetGameplayDependencies(
+        get_instance=lambda key: instance if key == instance.game_key else None,
+        parse_game_key=_parse_game_key,
+        load_rule_for_game=lambda _instance: rule,
+        ruleset_registry=registry,
+        resolve_adventure_binding=lambda *args: {},
+        save_instance=save_instance,
+        apply_memory_delta=None,
+        rng_factory=random.Random,
+    )
+
+    player = await ruleset_gameplay.submit_intent(
+        dependencies, "|".join(instance.game_key), "one", False,
+        {"type": "remote.action", "intent_id": "i-1"},
+    )
+    assert player["ok"] is True
+    assert set(player["result"]) <= {"ok", "applied", "replayed"}
+    assert player["result"]["ok"] is True and player["result"]["applied"] is True
+    encoded = json.dumps(player, ensure_ascii=False)
+    assert "gm_truth" not in encoded
+    assert "hidden-den" not in encoded
+    assert "gm-choice" not in encoded
+    assert "resolved_event_batches" not in encoded
+
+    gm = await ruleset_gameplay.submit_intent(
+        dependencies, "|".join(instance.game_key), "gm", True,
+        {"type": "remote.action", "intent_id": "i-2"},
+    )
+    assert gm["ok"] is True
+    assert gm["result"]["gm_truth"] == "hidden-den"
+    assert gm["result"]["resolved_event_batches"]
+    assert gm["result"]["pending_decision"] == {"secret": "gm-choice"}
+
+
+@pytest.mark.asyncio
+async def test_hosted_resume_projects_intent_result_for_non_gm_seat():
+    import json
+    from types import SimpleNamespace
+
+    from src.engine.game_instance import GameInstance, GameState
+    from src.engine.modules import ruleset_runtime
+    from src.rules.rule_system import RuleSystem
+    from src.webui.services import ruleset_gameplay
+    from src.webui.services._common import _parse_game_key
+
+    calls = []
+
+    def transport(request):
+        calls.append(request)
+        operation = request["operation"]
+        slot = request["payload"].get("instance", {}).get("modules", {}).get("ruleset_runtime", {})
+        if operation == "next_automatic_intent":
+            state = slot["state"]
+            if state.get("auto_pending") and int(state.get("version", 0) or 0) == 0:
+                return {"request_id": request["request_id"], "ok": True, "result": {
+                    "intent_id": "auto-1", "type": "remote.auto", "actor_id": "player:one",
+                }}
+            return {"request_id": request["request_id"], "ok": True, "result": None}
+        if operation == "resolve_intent":
+            version = int(slot["state"].get("version", 0) or 0)
+            return {"request_id": request["request_id"], "ok": True, "result": {
+                "ok": True,
+                "event_batch": {
+                    "batch_id": f"auto-{version + 1}",
+                    "intent_id": request["payload"]["intent"].get("intent_id", "auto-1"),
+                    "expected_version": version,
+                    "result_version": version + 1,
+                    "events": [{"type": "remote.auto", "gm_truth": "hidden-den"}],
+                },
+            }}
+        if operation == "apply_event_batch":
+            batch = request["payload"]["batch"]
+            return {"request_id": request["request_id"], "ok": True, "result": {
+                "ok": True, "applied": True, "gm_truth": "hidden-den",
+                "character_sheets": {"one": {"hp": 3}},
+                "state": {
+                    **slot["state"], "version": batch["result_version"], "auto_pending": False,
+                },
+                "event_ledger": [*slot["event_ledger"], batch],
+            }}
+        if operation in {"available_intents", "memory_deltas_from_event_batch"}:
+            return {"request_id": request["request_id"], "ok": True, "result": []}
+        if operation == "gameplay_view":
+            return {"request_id": request["request_id"], "ok": True, "result": {}}
+        raise AssertionError(operation)
+
+    class HostedRemoteAdapter(RemoteRulesetRuntimeAdapter):
+        def hosted_intent_choices(self, instance, seat_uid):
+            del instance, seat_uid
+            return []
+
+        def hosted_intent_context(self, instance, seat_uid):
+            del instance, seat_uid
+            return {}
+
+    runtime = HostedRemoteAdapter(
+        "external:hosted", 1,
+        RulesetCapabilities(
+            authoritative_intents=True, versioned_state=True, automatic_intents=True,
+        ),
+        transport,
+    )
+    instance = GameInstance(
+        game_key=("test", "group", "remote-hosted-resume"), run_id="run-hosted",
+        gm_uid="gm", state=GameState.ACTIVE_ACTION,
+    )
+    instance.players["one"] = {"user_id": "one", "character_sheet": {}}
+    instance.players["gm"] = {"user_id": "gm", "character_sheet": {}}
+    ruleset_runtime.bind(instance, {
+        "id": "external:hosted", "version": 1, "rule_id": "remote-hosted-rule",
+        "content_version": "1", "state_schema_version": 1,
+    })
+    ruleset_runtime.replace_state(instance, {
+        "version": 0, "combat": {"status": "active"}, "auto_pending": True,
+    })
+    rule = RuleSystem({
+        "rule_id": "remote-hosted-rule",
+        "runtime": {"id": "external:hosted", "minimum_version": 1},
+    })
+
+    async def save_instance(_value):
+        return None
+
+    dependencies = ruleset_gameplay.RulesetGameplayDependencies(
+        get_instance=lambda key: instance if key == instance.game_key else None,
+        parse_game_key=_parse_game_key,
+        load_rule_for_game=lambda _instance: rule,
+        ruleset_registry=RulesetRuntimeRegistry([runtime]),
+        resolve_adventure_binding=lambda *args: {},
+        save_instance=save_instance,
+        apply_memory_delta=None,
+        seat_runtime=SimpleNamespace(),
+        rng_factory=random.Random,
+    )
+
+    resumed = await ruleset_gameplay.resume_authoritative_combat(
+        dependencies, "|".join(instance.game_key), "one",
+    )
+
+    assert resumed["ok"] is True
+    assert resumed["handled"] is True
+    assert resumed["resumed"] is True
+    assert set(resumed) <= {"ok", "handled", "resumed", "applied", "replayed"}
+    encoded = json.dumps(resumed, ensure_ascii=False)
+    assert "gm_truth" not in encoded
+    assert "hidden-den" not in encoded
+    assert "character_sheets" not in encoded
+    assert "automatic_event_batches" not in encoded
+    assert "automatic_results" not in encoded
+    assert "resolved_event_batches" not in encoded

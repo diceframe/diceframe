@@ -14,6 +14,7 @@
     "capabilities": {
       "character_builder": "professional",
       "authoritative_intents": true,
+      "intent_result_projection": true,
       "versioned_state": true,
       "sequential_checks": true,
       "composite_action": true
