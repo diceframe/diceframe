@@ -117,6 +117,7 @@ class ImportProfileError(ValueError):
         runtime: str = "",
         profile: str = "",
         version: int | None = None,
+        path: str = "",
         details: Mapping[str, Any] | None = None,
     ) -> None:
         if code not in ERROR_CODES:
@@ -127,6 +128,7 @@ class ImportProfileError(ValueError):
         self.runtime = runtime
         self.profile = profile
         self.version = version
+        self.path = path
         self.details = dict(details or {})
 
     def to_issue(self, *, severity: str = "blocker", path: str = "") -> dict[str, str]:
@@ -135,7 +137,7 @@ class ImportProfileError(ValueError):
         return {
             "code": self.code,
             "severity": severity,
-            "path": path,
+            "path": path or self.path,
             "message": self.message,
             "expected": str(self.details.get("expected", "")),
             "actual": str(self.details.get("actual", "")),
@@ -163,7 +165,13 @@ class ImportProfileAdapter(Protocol):
 
     def normalize_plan(self, raw: Mapping[str, Any]) -> dict[str, Any]: ...
 
-    def build(self, plan: Mapping[str, Any], out_dir: Path) -> dict[str, Any]: ...
+    def build(
+        self,
+        plan: Mapping[str, Any],
+        out_dir: Path,
+        *,
+        source_root: str | Path | None = None,
+    ) -> dict[str, Any]: ...
 
     def doctor(
         self,
@@ -267,6 +275,7 @@ class ImportProfileRegistry:
                 runtime=runtime,
                 profile=profile,
                 version=identity.version,
+                path="runtime",
                 details={
                     "available": self.runtimes(),
                     "expected": "one of " + (", ".join(self.runtimes()) or "(none)"),
@@ -283,6 +292,7 @@ class ImportProfileRegistry:
                     f"plan must declare a profile: runtime {runtime} has no legacy default",
                     runtime=runtime,
                     version=identity.version,
+                    path="profile",
                     details={
                         "expected": "explicit profile",
                         "actual": "(missing)",
@@ -299,6 +309,7 @@ class ImportProfileRegistry:
                     runtime=runtime,
                     profile=profile,
                     version=identity.version,
+                    path="profile",
                     details={
                         "expected": "one of " + ", ".join(sorted(table)),
                         "actual": profile,
@@ -315,6 +326,7 @@ class ImportProfileRegistry:
                 runtime=runtime,
                 profile=descriptor.profile,
                 version=identity.version,
+                path="plan_version",
                 details={
                     "expected": "one of "
                     + ", ".join(str(item) for item in descriptor.plan_versions),
@@ -346,6 +358,7 @@ def read_plan_identity(raw: Mapping[str, Any]) -> PlanIdentity:
         raise ImportProfileError(
             "plan_identity_invalid",
             "plan must be a JSON object",
+            path="plan",
             details={"expected": "object", "actual": type(raw).__name__},
         )
     version = raw.get("plan_version")
@@ -353,6 +366,7 @@ def read_plan_identity(raw: Mapping[str, Any]) -> PlanIdentity:
         raise ImportProfileError(
             "plan_identity_invalid",
             "plan_version must be a positive integer",
+            path="plan_version",
             details={"expected": "integer >= 1", "actual": repr(version)},
         )
     runtime_raw = raw.get("runtime")
@@ -364,6 +378,7 @@ def read_plan_identity(raw: Mapping[str, Any]) -> PlanIdentity:
             "plan_identity_invalid",
             "plan must declare a runtime (top-level runtime or module.runtime)",
             version=version,
+            path="runtime",
             details={
                 "expected": "non-empty runtime id",
                 "actual": repr(runtime_raw),
@@ -379,6 +394,7 @@ def read_plan_identity(raw: Mapping[str, Any]) -> PlanIdentity:
             "plan profile must be a string",
             runtime=runtime_raw.strip(),
             version=version,
+            path="profile",
             details={"expected": "profile id string", "actual": repr(profile_raw)},
         )
     else:

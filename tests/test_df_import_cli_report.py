@@ -403,11 +403,16 @@ def test_cli_smoke_command_writes_output(tmp_path, capsys, monkeypatch) -> None:
     shutil.copytree(build_dir, run_dir / "build" / "demo-isle-ch1")
     seen: dict = {}
 
-    def fake_smoke(plan, build, work_root):
-        seen.update({"plan": plan, "build": build, "work_root": work_root})
+    def fake_smoke(self, plan, build_dir, run_dir):
+        seen.update({"plan": plan, "build": build_dir, "work_root": run_dir})
         return {"ok": True, "assembly": {"ok": True, "steps": []}, "combat": [], "errors": []}
 
-    monkeypatch.setattr("tools.df_import.cli.run_smoke", fake_smoke)
+    from src.content_modules.import_profiles import DEFAULT_REGISTRY, resolve_plan_adapter
+
+    _identity, adapter = resolve_plan_adapter(
+        {"plan_version": 1, "module": {"runtime": "core:dnd2024"}}, DEFAULT_REGISTRY,
+    )
+    monkeypatch.setattr(type(adapter), "smoke", fake_smoke)
     code, payload = _run_json(capsys, ["smoke", str(run_dir), "--out", str(run_dir / "smoke.json")])
     assert code == 0
     assert payload["ok"] is True

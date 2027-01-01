@@ -519,11 +519,11 @@ def test_bundles_validate_and_counts_after_it26(runtime, bundle) -> None:
         if str(item.get("source_ref") or "").startswith(("dmg-2024:", "phb-2024:"))
     ]
 
-    assert len(items) == 371
-    assert len(magic) == 256
-    assert len(scoped) == 256
-    assert tiers == {"deterministic": 172, "guided": 95, "reference": 104}
-    assert len(I0B_IDS) == 88
+    assert len(items) == 375
+    assert len(magic) == 260
+    assert len(scoped) == 260
+    assert tiers == {"deterministic": 177, "guided": 94, "reference": 104}
+    assert len(I0B_IDS) == 87
     assert FLAME_ID not in I0B_IDS
 
 

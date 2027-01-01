@@ -273,7 +273,10 @@ def test_builtin_dnd2024_inventory_and_locale_presentation_are_complete() -> Non
         # + IT-26 的 1 件状态附伤魔法武器（flame_tongue）
         # IT-31 adds gloves_of_thievery and goggles_of_night.
         # IT-32 adds adamantine_armor.
-        "item": 371,
+        # IT-33 adds elixir_of_health.
+        # IT-34 adds horn_of_blasting.
+        # IT-35 adds mace_of_terror and pipes_of_haunting.
+        "item": 375,
         "tool": 32,
         "quick_character_preset": 6,
     }
