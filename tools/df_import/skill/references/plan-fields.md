@@ -169,21 +169,32 @@
 
 ### 6.1 怪物 `catalogs.monsters[]`（`kind: monster`）
 
+完整记录的机制字段闭集直接由引擎 `statblock_schema.STATBLOCK_PROFILE_KEYS` 派生（与 `packs/dnd2024` 目录契约 `validate_monster_profile` 是同一份字段表，不另维护窄白名单），另加 Plan 专用溯源字段 `source_pages`；`source_ref` 由 build 强制写 `module:<plugin_id>`，Plan 中写 `source_ref` 按 `plan_unknown_field` 拒绝。
+
 | 键 | 必填 | 规则 |
 |---|---|---|
-| `profile_id` | 是 | `^[a-z0-9][a-z0-9_.-]*$`，同包唯一 |
-| `name` | 是 | 非空 |
-| `hp` | 是 | 整数 1..10000 |
-| `armor_class` | 是 | 整数 1..40 |
-| `speed` | 否 | 整数 0..200，默认 30 |
-| `abilities` | 是 | 必须恰好包含 `str` `dex` `con` `int` `wis` `cha` 六项，各整数 1..30 |
-| `attacks` | 是 | 1..20 条攻击 |
-| `description` | 否 | 字符串；能用 `ability_rules` 表达的特性按 `references/monster-abilities.md` 声明，表达不了的特殊能力写这里并登记 degradation |
-| `creature_type` | 否 | 必须是规范类型词：`aberration` `beast` `celestial` `construct` `dragon` `elemental` `fey` `fiend` `giant` `humanoid` `monstrosity` `ooze` `plant` `undead` |
-| `ability_rules` | 否 | 声明式怪物能力规则数组（0..20 行），行字段、启用触发器/效果矩阵与示例见 `references/monster-abilities.md`；`plan-check` 用引擎同一校验器校验，未启用 trigger/effect/字段一律 blocker。完整记录不写 `traits[]`，因此完整记录不要写带 `trait_id` 的行（变体/遭遇 `overrides` 可经 `traits` 整体替换，见 6.1.1） |
-| `source_pages` | 否 | 来源页码（仅 Plan 记录，不进目录，用于溯源 warning） |
+| `profile_id` | 是 | `^[a-z0-9][a-z0-9_.-]{0,63}$`（引擎 `valid_profile_id`），同包唯一 |
+| `name` | 是 | 非空字符串（≤200 字符） |
+| `hp` / `armor_class` | 是 | 由引擎 `validate_enemy_profiles` 校验的正整数生命与 AC（不再另设一套窄区间） |
+| `speed` / `speeds` | 否 | `speed` 整数移动尺；多模式速度用 `speeds`（如 `{"walk": 40, "fly": 80}`）；两者都不写时内容契约默认 `speed: 30` |
+| `abilities` | 是 | 恰好包含 `str` `dex` `con` `int` `wis` `cha` 六个整数 |
+| `attacks` | 是（可 `[]`） | 0..20 条攻击对象（纯动作/特质怪可写 `[]`）；每条形状由 `validate_enemy_profiles` 权威校验，`name`/`attack_bonus`/`range` 缺省由内容契约补 `id`/`0`/`5`，支持 `damage_type` 等引擎已声明的攻击字段，不再裁剪成固定 5 键 |
+| `description` | 否 | 字符串；引擎表达不了的能力文本写这里，并按下文“显式降级”登记 `degradations` |
+| `creature_type` / `size` / `subtype` | 否 | `creature_type` 取规范词：`aberration` `beast` `celestial` `construct` `dragon` `elemental` `fey` `fiend` `giant` `humanoid` `monstrosity` `ooze` `plant` `undead`；`size`/`subtype` 形状由引擎校验 |
+| `saving_throws` / `skills` / `proficiency_bonus` | 否 | 豁免加值映射、技能加值映射与熟练加值（整数键值由引擎校验） |
+| `senses` / `passive_perception` / `languages` | 否 | 感官映射（如 `{"darkvision": 60}`，不要把 `passive_perception` 塞进 `senses`）、被动察觉整数、语言条目列表（条目形状按引擎校验） |
+| `resist_damage_types` / `immune_damage_types` / `vulnerable_damage_types` / `condition_immunities` | 否 | 抗性/免疫/易伤伤害类型与状态免疫列表（伤害类型与状态码闭集由引擎校验） |
+| `traits` | 否 | 特质列表（如 `{"id": "pack_tactics", "name": "Pack Tactics", "text": "..."}`，id 闭集与形状由引擎校验）；完整记录写 `traits` 后可在 `ability_rules` 引用对应 `trait_id` |
+| `actions` | 否 | 动作容器（`multiattack` 用 `repeat` 对象 / `combo` 列表 / `choice` / `pool` 之一，`save_action` 等引擎动作按各自闭集校验；同一怪动作 id 不可重复） |
+| `reactions` | 否 | 反应容器（当前支持 `kind: "ac_bonus"` 等引擎声明的反应形状） |
+| `legendary_action_uses` / `legendary_actions` | 否 | 传奇动作次数与选项数组；每项 `{id, name, cost, description, effect}`，`effect.kind` 取 `attack`（`attack_ids` 引用本卡 `attacks` 的 id）/ `save_action` / `spellcasting` / `not_automated`；不支持自动结算的传奇效果用 `not_automated` 并配描述与 `degradations` 显式降级 |
+| `cr` / `xp` / `hit_dice` | 否 | 挑战等级、经验值与生命骰（按引擎校验） |
+| `ability_rules` | 否 | 声明式怪物能力规则数组（0..20 行），行字段、启用触发器/效果矩阵见 `references/monster-abilities.md`；未启用 trigger/effect/字段一律 blocker |
+| `source_pages` | 否 | 来源页码（仅 Plan 记录，不进目录） |
 
-**攻击** `attacks[]`：`{id, name, damage, attack_bonus, range}`，均必填。`damage` 匹配 `^\d+d\d+(?:[+-]\d+)?$`（如 `1d6+3`、`2d8`）；`attack_bonus` 整数 -20..30；`range` 整数 5..600（近战 5/10，远程按尺）。多段攻击拆成多条；豁免类效果不写成攻击且能用 `ability_rules` 表达的必须声明，其余降级进 `description`。
+**禁止写入的实例运行键**：`id`、`max_hp`、`position`、`initiative_modifier`、`counterspell_dc` 属于战斗实例字段，不在 `STATBLOCK_PROFILE_KEYS` 中，完整记录写了按 `plan_unknown_field` 拒绝。
+
+**显式降级（未支持能力）**：作者不得发明新 statblock 键或塞未启用的 `ability_rules`（都会 fail closed）。引擎表达不了的特殊能力分两处落地：① 写进该怪非空 `description`（或 GM-only 节点 / 世界书条目）；② 在顶层 `degradations[]` 登记 `target: "catalog:monster:<profile_id>"`、`where: "description"`（或 `book` / `gm_node` / `dropped`，`dropped` 必填 `why`），doctor 会校验目标存在且文本落点真实非空，否则报 `degradation_orphan` blocker。`not_automated` 传奇动作同理配 `description` + `degradations`。
 
 ### 6.1.1 目录变体（`base` + `overrides`）
 
@@ -192,8 +203,8 @@
 | 键 | 必填 | 规则 |
 |---|---|---|
 | `profile_id` | 是 | 变体自己的目录 id（NPC 用 `statblock_id`），不继承 base 的 id |
-| `base` | 是 | ContentRef：裸字符串 `monster:<id>`（只归本模块来源，不回溯 core），或显式对象 `{"source": "module:<plugin_id>", "kind": "monster", "id": "<id>"}` / `{"source": "core:srd", "kind": "monster", "id": "<id>"}`（`source_kind`/`source_id` 拼法等价）。kind 必须与记录同型；禁止跨模组、跨 kind、缺 source、自引用、环、链深 >8；NPC 的 base 只能是本模块 `npc_statblock`（`core:srd` 仅 monster） |
-| `overrides` | 否 | 平铺覆写对象；键集合只能是 canonical stat block 机制键（由引擎 `STATBLOCK_OVERRIDE_KEYS` 派生：含 `hp`、`armor_class`、`attacks`、`ability_rules`、`immune_damage_types`、`condition_immunities`，也含 `traits`、`actions`、`reactions`、`senses`、`saving_throws`、`skills`、`cr`、`xp` 等）；禁止未知键、`null`、`name`/`description`/`source_ref`/id、运行时字段、嵌套 `base`/`overrides`；每个键整值替换（数组/对象整块替换，不做深合并；清空写 `[]` / `{}`）；除顶层键/`null`/`ability_rules` 外的嵌套形状由 `doctor` 整卡校验 |
+| `base` | 是 | ContentRef：裸字符串 `monster:<id>`（只归本模块来源，可指向本包完整自建怪，不回溯 core）、显式对象 `{"source": "module:<plugin_id>", "kind": "monster", "id": "<id>"}` 或 `{"source": "core:srd", "kind": "monster", "id": "<id>"}`（`source_kind`/`source_id` 拼法等价）。kind 必须与记录同型；禁止跨模组、跨 kind、缺 source、自引用、环、链深 >8；NPC 的 base 只能是本模块 `npc_statblock`（`core:srd` 仅 monster） |
+| `overrides` | 否 | 平铺覆写对象；键集合只能是 canonical stat block 机制键（由引擎 `STATBLOCK_OVERRIDE_KEYS` 派生：含 `hp`、`armor_class`、`attacks`、`ability_rules`、`traits`、`actions`、`reactions`、`legendary_actions`、`immune_damage_types`、`condition_immunities`、`senses`、`saving_throws`、`skills`、`speeds`、`cr`、`xp` 等）；禁止未知键、`null`、`name`/`description`/`source_ref`/id、运行时字段、嵌套 `base`/`overrides`；每个键整值替换（数组/对象整块替换，不做深合并；清空写 `[]` / `{}`）；除顶层键/`null`/`ability_rules` 外的嵌套形状由 `doctor` 整卡校验 |
 | `name` / `description` | 否 | 变体顶层可写：缺省继承已解析 base 的对应字段，提供则整值替换；**不允许放进 `overrides`** |
 | `source_pages` | 否 | 来源页码（仅 Plan 记录，不进目录） |
 
@@ -201,7 +212,7 @@
 
 ### 6.2 NPC `catalogs.npcs[]`（`kind: npc_statblock`）
 
-字段同怪物（含 `ability_rules` 与 `base`/`overrides` 变体，变体主键名用 `statblock_id`），同样要求 `name`、`hp`、`armor_class`、`speed`、`abilities`、`attacks`、`description`、`creature_type`、`source_pages`，键集合与怪物一致。
+字段规则同怪物完整记录与变体（含全部 `STATBLOCK_PROFILE_KEYS` 机制字段、`ability_rules` 与 `base`/`overrides`），仅主键名用 `statblock_id`（不接受 `profile_id`，也不写 `source_ref`）。`base` 只能指向本模块 NPC（`statblock_id`），`overrides` 同样禁写身份/名称/运行时字段。
 
 ### 6.3 遭遇 `catalogs.encounters[]`（`kind: encounter_profile`）
 

@@ -48,7 +48,6 @@ from tools.df_import.plan_schema import (
     _CATALOGS_KEYS as _CATALOGS_KEYS,
     _MONSTER_KEYS as _MONSTER_KEYS,
     _NPC_KEYS as _NPC_KEYS,
-    _ATTACK_KEYS as _ATTACK_KEYS,
     _ENCOUNTER_KEYS as _ENCOUNTER_KEYS,
     _ENEMY_KEYS as _ENEMY_KEYS,
     _MEDIA_KEYS as _MEDIA_KEYS,

@@ -9,6 +9,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from src.rulesets.dnd2024.statblock_schema import STATBLOCK_PROFILE_KEYS
+
 
 PLAN_VERSION = 1
 
@@ -134,16 +136,16 @@ _SEED_KEYS = ("entities", "relations", "facts", "processes")
 _CATALOGS_KEYS = ("monsters", "encounters", "npcs")
 
 
-_MONSTER_KEYS = (
-    "profile_id", "name", "hp", "armor_class", "speed", "abilities", "attacks",
-    "description", "creature_type", "source_pages", "ability_rules",
-)
+# Full creature records accept the canonical stat-block keys from
+# statblock_schema (single source of truth) plus Plan-only provenance.
+# source_ref is always assigned by build (module:<plugin_id>), never authored.
+_MONSTER_KEYS = tuple(sorted((set(STATBLOCK_PROFILE_KEYS) - {"source_ref"}) | {"source_pages"}))
 
 
-_NPC_KEYS = (
-    "statblock_id", "name", "hp", "armor_class", "speed", "abilities", "attacks",
-    "description", "creature_type", "source_pages", "ability_rules",
-)
+_NPC_KEYS = tuple(sorted(
+    (set(STATBLOCK_PROFILE_KEYS) - {"profile_id", "source_ref"})
+    | {"statblock_id", "source_pages"}
+))
 
 
 # S4: catalog variants (base + overrides) carry only their own identity,
@@ -163,9 +165,6 @@ def is_variant_record(record: Any) -> bool:
     """Monster/NPC records carrying ``base`` or ``overrides`` are catalog variants."""
 
     return isinstance(record, dict) and ("base" in record or "overrides" in record)
-
-
-_ATTACK_KEYS = ("id", "name", "damage", "attack_bonus", "range")
 
 
 _ENCOUNTER_KEYS = ("encounter_id", "name", "difficulty", "enemies", "description", "source_pages")

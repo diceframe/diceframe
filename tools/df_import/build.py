@@ -516,60 +516,47 @@ def _variant_catalog_record(
 
 
 def _catalog_record(kind: str, record: dict[str, Any], plugin_id: str, id_field: str) -> dict[str, Any]:
+    from src.rulesets.dnd2024.statblock_schema import STATBLOCK_PROFILE_KEYS
+
     if kind in ("monster", "npc_statblock") and is_variant_record(record):
         return _variant_catalog_record(kind, record, plugin_id, id_field)
-    allowed = {
-        "monster": (
-            "profile_id", "name", "hp", "armor_class", "speed", "abilities",
-            "attacks", "description", "creature_type", "ability_rules",
-        ),
-        "npc_statblock": (
-            "statblock_id", "name", "hp", "armor_class", "speed", "abilities",
-            "attacks", "description", "creature_type", "ability_rules",
-        ),
-        "encounter_profile": ("encounter_id", "name", "difficulty", "enemies", "description"),
-    }[kind]
+    if kind == "monster":
+        allowed = tuple(sorted(STATBLOCK_PROFILE_KEYS))
+    elif kind == "npc_statblock":
+        allowed = tuple(sorted((set(STATBLOCK_PROFILE_KEYS) - {"profile_id"}) | {"statblock_id"}))
+    else:
+        allowed = ("encounter_id", "name", "difficulty", "enemies", "description")
     if not record.get(id_field) or not record.get("name"):
         raise PlanError(f"{kind} record requires {id_field} and name")
     payload: dict[str, Any] = {"kind": kind}
-    for field in allowed:
-        if field == "description":
-            payload[field] = str(record.get(field) or "")
-        elif field == "attacks":
-            payload[field] = [
-                {
-                    "id": str(attack["id"]),
-                    "name": str(attack["name"]),
-                    "damage": str(attack["damage"]),
-                    "attack_bonus": int(attack["attack_bonus"]),
-                    "range": int(attack["range"]),
-                }
-                for attack in record.get("attacks") or []
-                if isinstance(attack, dict)
-            ]
-        elif field == "enemies":
-            entries: list[dict[str, Any]] = []
-            for enemy in record.get("enemies") or []:
-                if not isinstance(enemy, dict):
-                    continue
-                entry: dict[str, Any] = {
-                    "ref": str(enemy["ref"]),
-                    "count": int(enemy["count"]),
-                }
-                if "overrides" in enemy:
-                    entry["overrides"] = copy.deepcopy(enemy.get("overrides"))
-                entries.append(entry)
-            payload[field] = entries
-        elif field == "abilities":
-            payload[field] = {
-                key: int(record["abilities"][key])
-                for key in ("str", "dex", "con", "int", "wis", "cha")
-            }
-        elif field == "ability_rules":
-            if field in record:
-                payload[field] = copy.deepcopy(record.get(field))
-        elif field in record:
-            payload[field] = record[field]
+    if kind in ("monster", "npc_statblock"):
+        for field in allowed:
+            if field == "description":
+                payload[field] = str(record.get(field) or "")
+            elif field in record:
+                # Deep-copy canonical stat-block fields verbatim (validated by
+                # plan-check and again on catalog load); never rebuild a narrower
+                # sub-schema here or fields like damage_type/multiattack drop.
+                payload[field] = copy.deepcopy(record[field])
+    else:
+        for field in allowed:
+            if field == "description":
+                payload[field] = str(record.get(field) or "")
+            elif field == "enemies":
+                entries: list[dict[str, Any]] = []
+                for enemy in record.get("enemies") or []:
+                    if not isinstance(enemy, dict):
+                        continue
+                    entry: dict[str, Any] = {
+                        "ref": str(enemy["ref"]),
+                        "count": int(enemy["count"]),
+                    }
+                    if "overrides" in enemy:
+                        entry["overrides"] = copy.deepcopy(enemy.get("overrides"))
+                    entries.append(entry)
+                payload[field] = entries
+            elif field in record:
+                payload[field] = copy.deepcopy(record[field])
     payload["source_ref"] = f"module:{plugin_id}"
     # keep a stable key order: kind, id field, name, source_ref, then the rest
     ordered: dict[str, Any] = {
