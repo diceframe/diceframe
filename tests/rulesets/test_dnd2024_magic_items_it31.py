@@ -166,7 +166,7 @@ def test_vocabulary_and_payload_tail_keys() -> None:
     assert "darkvision" not in VALUE_MODES
     payload = WornEffects().as_payload()
     assert list(payload)[:20] == PREV_20_KEYS
-    assert list(payload)[20:] == ["skill_bonus", "darkvision"]
+    assert list(payload)[20:] == ["skill_bonus", "darkvision", "critical_defense"]
     assert payload["skill_bonus"] == {}
     assert payload["darkvision"] == []
 
@@ -179,21 +179,21 @@ def test_counts_and_srd_coverage_after_it31(bundle) -> None:
         i for i in items
         if str(i.get("source_ref") or "").startswith(("dmg-2024:", "phb-2024:"))
     ]
-    assert len(items) == 370
-    assert len(magic) == 255
-    assert len(scoped) == 255
+    assert len(items) == 371
+    assert len(magic) == 256
+    assert len(scoped) == 256
     tiers: dict[str, int] = {}
     for item in items:
         tier = str(item["automation_level"])
         tiers[tier] = tiers.get(tier, 0) + 1
-    assert tiers == {"deterministic": 171, "guided": 95, "reference": 104}
+    assert tiers == {"deterministic": 172, "guided": 95, "reference": 104}
     assert len(I0B_IDS) == 88
     assert {GLOVES_ID, GOGGLES_ID, PERIAPT_ID}.isdisjoint(set(I0B_IDS))
     covered = {
         int(str(i["srd_scope"]).rsplit(":", 1)[1])
         for i in items if ":magic-item:" in str(i.get("srd_scope") or "")
     }
-    assert len(covered) == 194
+    assert len(covered) == 195
     assert {90, 91, 136} <= covered
 
 

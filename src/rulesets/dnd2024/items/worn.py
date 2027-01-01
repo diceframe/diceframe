@@ -48,6 +48,7 @@ WORN_MODES = frozenset({
     "difficult_terrain_immune", "speed_reduction_immune",
     "ability_check_bonus", "ignore_cover", "armor_proficiency",
     "unarmored_ac_bonus", "disadvantage", "skill_bonus", "darkvision",
+    "critical_defense",
 })
 # IT-30：守方劣势轴——掷骰者不是佩戴者本人，而是把骰子投向佩戴者的人。
 # 本片只开两个有真实消费者的闭集作用域：法术攻击对佩戴者劣势（法术守卫之盾）、
@@ -93,6 +94,8 @@ WORN_MODE_KEYS: dict[str, frozenset[str]] = {
     "skill_bonus": frozenset({"mode", "skill", "value"}),
     # IT-31：穿戴授予黑暗视觉（夜视镜）。范围由 ``view['senses']`` 唯一投影消费。
     "darkvision": frozenset({"mode", "range_ft"}),
+    # IT-32（精金甲）：纯标志模式，把对佩戴者的重击降为普通命中。
+    "critical_defense": frozenset({"mode"}),
 }
 #: ``advantage`` 的两条固定轴：先攻，以及对法术的豁免。技能轴写成
 #: ``skill:<skill_id>``，id 属于内容包的技能目录（加载期查，运行期只判形状）。
@@ -406,6 +409,9 @@ class WornEffects:
     #: IT-31：``[{"range_ft": 60, "source": ref}]``，保留来源以便投影到
     #: ``view["senses"]`` 时写出可溯源的 ``source`` 字段。
     darkvision: list[dict[str, Any]] = field(default_factory=list)
+    #: IT-32：穿戴授予暴击防护（精金甲 #1）。仅作布尔标志，来源物品自身
+    #: 已投影在 ``worn`` 上；命中/重击统一结论函数只读该布尔值。
+    critical_defense: bool = False
 
     def as_payload(self) -> dict[str, Any]:
         """Every key, always -- consumers read ``.get()`` without probing."""
@@ -440,6 +446,7 @@ class WornEffects:
             "disadvantage": dict(self.disadvantage),
             "skill_bonus": dict(self.skill_bonus),
             "darkvision": [dict(row) for row in self.darkvision],
+            "critical_defense": bool(self.critical_defense),
         }
 
 
@@ -640,6 +647,7 @@ def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
     ignore_cover: dict[str, str] = {}
     skill_bonus: dict[str, int] = {}
     darkvision: list[dict[str, Any]] = []
+    critical_defense = False
     for ref in equipment:
         item = bundle.get("item", ref.removeprefix("item:"))
         if not isinstance(item, Mapping):
@@ -792,6 +800,9 @@ def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
                 difficult_terrain_immune = True
             elif mode == "speed_reduction_immune":
                 speed_reduction_immune = True
+            elif mode == "critical_defense":
+                # 精确键已在加载期校验；运行期只认 ``critical_defense`` 模式本身。
+                critical_defense = True
             elif mode == "ability_check_bonus":
                 # 运行期 fail closed：坏值不猜、不落进 save_bonus。
                 if (
@@ -833,7 +844,14 @@ def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
         disadvantage=disadvantage,
         skill_bonus=skill_bonus,
         darkvision=darkvision,
+        critical_defense=critical_defense,
     )
+
+
+def worn_critical_defense(worn: Mapping[str, Any] | None) -> bool:
+    """Whether projected ``worn`` suppresses Critical Hits (Adamantine Armor)."""
+
+    return isinstance(worn, Mapping) and worn.get("critical_defense") is True
 
 
 def worn_advantage_sources(

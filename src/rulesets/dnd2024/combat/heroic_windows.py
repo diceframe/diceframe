@@ -35,6 +35,8 @@ from .spatial import POSITION_MODE_GRID, start_input
 from .summon_presence import insert_linked_slots, place_grid_summons, start_initiative
 from .action_adapter import double_dice_counts, formula_node_from_dice_formula
 from .activation_effects import activation_effect_events
+from .attack_crit import attack_hit_and_critical
+from ..items.worn import worn_critical_defense
 from .effect_items import (
     ORDER_APPLICATION,
     normalize_outcome_row,
@@ -881,14 +883,15 @@ class CombatHeroicInspirationMixin:
             crit_threshold = int(
                 settlement.get("crit_threshold") or check.get("crit_threshold") or 20
             )
-            critical = natural >= crit_threshold
             target_ac = int(check.get("target", 0) or 0)
-            hit = natural != 1 and (critical or int(check["total"]) >= target_ac)
-            upgraded = bool(
-                hit and not critical and settlement.get("crit_on_hit_eligible")
+            hit, critical, upgraded = attack_hit_and_critical(
+                natural, int(check["total"]), target_ac, crit_threshold=crit_threshold,
+                crit_on_hit_eligible=bool(settlement.get("crit_on_hit_eligible")),
+                critical_defense=worn_critical_defense(
+                    self._actor_view(instance, combat, str(settlement.get("target_id") or "")).get("worn")
+                ),
             )
             if upgraded:
-                critical = True
                 check["critical_upgrade"] = True
             else:
                 check.pop("critical_upgrade", None)
