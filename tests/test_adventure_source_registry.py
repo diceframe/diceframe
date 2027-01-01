@@ -20,6 +20,7 @@ from src.adventures.registry import (
     AdventureSourceRegistry,
 )
 from src.engine.game_instance import GameInstance
+from src.webui.services.creator_playtest import prepare_snapshot, snapshot_source
 
 
 BUILTIN = Path("templates/adventures")
@@ -63,6 +64,47 @@ def test_registry_aggregates_builtin_and_user_sources(tmp_path: Path) -> None:
     sources = {bundle.manifest.adventure_id: source.kind for bundle, source in aggregated}
     assert sources["core:lanterns_of_greymoor"] == "builtin"
     assert sources["user:my-user-quest"] == "user"
+
+
+def test_playtest_snapshot_is_pinned_and_resolves_only_by_explicit_source(tmp_path: Path) -> None:
+    adventure_id = "user:my-user-quest"
+    official = _make_user_package(tmp_path / "official", adventure_id)
+    draft = tmp_path / "draft"
+    draft_adventures = draft / "adventures"
+    shutil.copytree(official, draft_adventures)
+    other = _make_user_package(tmp_path / "other", "user:second-quest")
+    shutil.copytree(other / "my-user-quest", draft_adventures / "second-quest")
+    manifest = {"id": "test-pack", "plugin_type": "content-pack", "adventure_packages": [
+        "adventures/my-user-quest", "adventures/second-quest",
+    ]}
+    (draft / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
+    draft_graph = draft_adventures / "my-user-quest" / "adventure.json"
+    graph = json.loads(draft_graph.read_text(encoding="utf-8"))
+    graph["summary"] = "Draft revision 1"
+    draft_graph.write_text(json.dumps(graph), encoding="utf-8")
+    data = tmp_path / "data"
+    source_id = "a" * 64
+
+    choices = prepare_snapshot(data, draft, manifest, source_id=source_id, adventure_id="", language="en")
+    assert {row["adventure_id"] for row in choices["adventures"]} == {adventure_id, "user:second-quest"}
+    assert not (data / "creator_playtests").exists()
+    prepared = prepare_snapshot(
+        data, draft, manifest, source_id=source_id, adventure_id=adventure_id, language="en",
+    )
+    assert prepared["source_id"] == source_id
+    registry = AdventureSourceRegistry(explicit_source=lambda kind, key: snapshot_source(data, kind, key))
+    registry.register(AdventureSource("plugin", "test-pack", AdventureBundleLoader(official)))
+    installed, _ = registry.resolve(adventure_id, "en")
+    selected, _ = registry.resolve(adventure_id, "en", source_kind="playtest", source_id=source_id)
+    assert selected.content_digest != installed.content_digest
+    assert [source.kind for _, source in registry.list("en")] == ["plugin"]
+
+    graph["summary"] = "Draft revision 2"
+    draft_graph.write_text(json.dumps(graph), encoding="utf-8")
+    reopened, _ = registry.resolve(adventure_id, "en", source_kind="playtest", source_id=source_id)
+    assert reopened.content_digest == selected.content_digest
+    assert registry.resolve(adventure_id, "en")[0].content_digest == installed.content_digest
+    assert not registry.source_for("playtest", "../draft")
 
 
 def test_resolve_across_sources_and_conflict_is_explicit(tmp_path: Path) -> None:

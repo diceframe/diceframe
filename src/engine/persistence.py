@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, Callable
 from uuid import uuid4
 
+from src.adventures.resolver import binding_source
 from src.engine import game_instance
 from src.engine import check_decisions, module_hooks
 from src.engine.game_instance import GameInstance, GameState
@@ -678,14 +679,15 @@ def _state_metadata(path: Path) -> dict[str, Any] | None:
         return None
     binding = data.get("adventure_binding")
     binding = binding if isinstance(binding, dict) else {}
+    source_kind, source_id = binding_source(binding)
     state = data.get("state")
     if isinstance(state, dict):
         state = state.get("value")
     return {
         "adventure_id": str(binding.get("adventure_id") or ""),
         "content_digest": str(binding.get("content_digest") or ""),
-        "source_kind": str(binding.get("source_kind") or ""),
-        "source_id": str(binding.get("source_id") or ""),
+        "source_kind": source_kind,
+        "source_id": source_id,
         "run_id": str(data.get("run_id") or ""),
         "state": str(state or ""),
     }

@@ -23,6 +23,7 @@ mode and re-initializes v2 progress through the Adventure runtime.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from copy import deepcopy
 import logging
 import uuid
@@ -95,6 +96,17 @@ def progress_snapshot(instance: Any) -> dict[str, Any]:
 def replace_progress(instance: Any, value: Any) -> None:
     require_writable(instance)
     get_module_state(instance, MODULE_NAME)["progress"] = value if isinstance(value, dict) else {}
+
+
+def capture_progress_rollback(instance: Any) -> Callable[[], None]:
+    """Capture a before-image for a transaction that may advance adventure gates."""
+    before = progress_snapshot(instance)
+
+    def rollback() -> None:
+        if progress_snapshot(instance) != before:
+            replace_progress(instance, deepcopy(before))
+
+    return rollback
 
 
 def _drop_completion_suggestion(instance: Any, candidate: Any, reason: str) -> bool:

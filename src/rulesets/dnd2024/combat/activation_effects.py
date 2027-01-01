@@ -200,6 +200,27 @@ def _build_weapon_state_events(
     ), minutes)]
 
 
+def _build_remove_condition_events(
+    effect: Mapping[str, Any], item_ref: str, target_id: str,
+    source_actor_id: str, target: Mapping[str, Any], rng: Any, now_minute: int,
+    _instance_id: str = "",
+) -> list[dict[str, Any]]:
+    # 只撤销目标身上真的有的状态：与效果项渲染器的 ``present_conditions``
+    # 同口径——不存在的条件也发 ``condition.removed`` 会在日志里写下一次
+    # 没有发生过的移除。
+    present = target.get("conditions")
+    if not isinstance(present, Mapping):
+        return []
+    return [
+        {
+            "type": "condition.removed", "target_id": target_id,
+            "condition": str(code),
+        }
+        for code in (effect.get("conditions") or ())
+        if isinstance(code, str) and code in present
+    ]
+
+
 #: Builders are named ``_build_<mode>_events`` on purpose: the effect-ownership
 #: guard treats ``_<kind>_events`` as a second implementation of a feature kind,
 #: and ``temp_hp`` is one (``features/activation_effects.py`` holds its entry).
@@ -210,6 +231,7 @@ _MODE_BUILDERS: dict[str, _EffectBuilder] = {
     "condition": _build_condition_events,
     "set_ability": _build_set_ability_events,
     "weapon_state": _build_weapon_state_events,
+    "remove_condition": _build_remove_condition_events,
 }
 
 

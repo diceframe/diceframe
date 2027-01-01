@@ -463,6 +463,52 @@ def test_time_advance_settles_the_process_and_opens_the_consequence_node(tmp_pat
     assert adventure_runtime.advance_adventure_world(deps, instance)["activated_nodes"] == []
 
 
+def test_sync_opens_a_gate_satisfied_by_a_direct_world_write_without_clock(tmp_path) -> None:
+    """场景改写/旅程落地/回合状态变更写的 fact 也必须立刻打开 gate。"""
+
+    graph = _graph()
+    graph["nodes"] = [
+        {
+            "id": "gate", "type": "scene", "chapter_id": "ch1",
+            "transitions": [{"to": "vault", "conditions": [
+                {"type": "world.fact_equals", "key": "vault.unlocked", "value": True},
+            ]}],
+        },
+        {"id": "vault", "type": "scene", "chapter_id": "ch1", "transitions": []},
+    ]
+    graph["objectives"] = []
+    graph["milestones"] = []
+    resolver = _install(tmp_path, graph)
+    instance = _instance(resolver)
+    deps = _deps(resolver)
+    adventure_runtime.initialize_adventure_run(deps, instance)
+
+    adventure_runtime.complete_adventure_node(deps, instance, "gate")
+    assert adventure_runtime_state.progress(instance)["active_nodes"] == []
+
+    apply_world_ops(instance, [{"op": "set_fact", "key": "vault.unlocked", "value": True}])
+    assert adventure_runtime_state.progress(instance)["active_nodes"] == []
+
+    synced = adventure_runtime.sync_adventure_gates(deps, instance)
+
+    assert synced["activated_nodes"] == ["vault"]
+    assert adventure_runtime_state.progress(instance)["active_nodes"] == ["vault"]
+    # 幂等：再同步不会重复激活。
+    assert adventure_runtime.sync_adventure_gates(deps, instance)["activated_nodes"] == []
+
+
+def test_sync_without_initialized_progress_is_a_noop(tmp_path) -> None:
+    resolver = _install(tmp_path, _graph())
+    instance = _instance(resolver)
+    deps = _deps(resolver)
+
+    assert adventure_runtime.sync_adventure_gates(deps, instance) == {
+        "ok": True, "advanced": False, "reason": "not_initialized",
+        "activated_nodes": [],
+    }
+    assert adventure_runtime_state.progress(instance) == {}
+
+
 def test_time_advance_cannot_reopen_nodes_after_an_ending(tmp_path) -> None:
     resolver = _install(tmp_path, _graph())
     instance = _instance(resolver)

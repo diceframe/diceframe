@@ -49,6 +49,7 @@ from src.webui.services import map_scene_conversion, portable_scene_import as po
 from src.webui.services.ui_actions import UiActionDependencies, dispatch_ui_action
 from src.webui.services import combat_extension as combat_extension_service
 from src.webui.services import adventure_rewards, adventure_runtime
+from src.webui.services import creator_playtest
 from src.gameplays.contracts import GameplayProviderRegistry, project_gameplay_view
 from src.game_preferences import UNSET
 from src.commands import adventure_effects
@@ -1155,6 +1156,22 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
             "validation": checked,
             "payload": payload,
         }
+
+    def prepare_creator_playtest(
+        self, owner_id: str, project_id: str, *, expected_revision: int,
+        adventure_id: str, language: str,
+    ) -> dict[str, Any]:
+        built = self._creator_projects.build(owner_id, project_id, expected_revision=expected_revision)
+        if not built.get("ok"):
+            return built
+        if self._plugins is None:
+            return error_payload("webui.api.plugin_host_disabled_package_precheck", code="plugin_host_disabled")
+        prepared = self._plugins.validate_package(built["payload"], lambda directory, manifest:
+            creator_playtest.prepare_snapshot(
+                self.data_dir, directory, manifest, source_id=built["artifact_sha256"],
+                adventure_id=adventure_id, language=language,
+            ))
+        return {**prepared, "revision": built["revision"], "manifest": built["manifest"]}
 
     def prepare_creator_submission(
         self, owner_id: str, project_id: str, *, expected_revision: int,

@@ -14,6 +14,10 @@ from src.rulesets.dnd2024.content.catalog import (
     load_catalog_dir,
     validate_catalog_source,
 )
+from src.rulesets.dnd2024.content.rewards import (
+    RewardIntentError,
+    reward_intent_from_ref,
+)
 
 from tools.df_import.build import CATALOG_DIR
 
@@ -222,6 +226,82 @@ def _check_catalogs(
     return checks, catalog
 
 
+def _check_runtime_references(
+    bundle: Any,
+    graph: dict[str, Any],
+    catalog: DndContentCatalog | None,
+    plugin_id: str,
+    issues: list[dict[str, str]],
+) -> bool:
+    """Resolve node resources and item rewards through the runtime contracts.
+
+    The built package deliberately has no reference_policy, so the generic
+    bundle loader only checks syntax. Doctor must prove every declared
+    scene_ref, npc_refs entry and item_reward points at something the game can
+    actually resolve before reporting the package deliverable.
+    """
+
+    entities = getattr(bundle, "entities", {}) or {}
+    checks_ok = True
+    reward_catalog = catalog or DndContentCatalog(core_catalog_sources())
+    for node_index, node in enumerate(graph.get("nodes") or []):
+        if not isinstance(node, dict):
+            continue
+        node_id = str(node.get("id") or "")
+        scene_ref = node.get("scene_ref")
+        if scene_ref:
+            prefix, sep, entity_id = str(scene_ref).partition(":")
+            if prefix != "scene" or not sep or entity_id not in (entities.get("scene") or {}):
+                checks_ok = False
+                _add(
+                    issues,
+                    "scene_ref_unresolved",
+                    "blocker",
+                    f"adventure.nodes[{node_index}].scene_ref",
+                    f"node {node_id} references scene {scene_ref} which the package does not provide",
+                    expected="omit scene_ref or reference a packaged scene",
+                    actual=str(scene_ref),
+                    fix="remove scene_ref until scene packaging is supported; rebuild from Plan instead of editing output",
+                )
+        for ref_index, npc_ref in enumerate(node.get("npc_refs") or []):
+            prefix, sep, entity_id = str(npc_ref).partition(":")
+            if prefix != "npc" or not sep or entity_id not in (entities.get("npc") or {}):
+                checks_ok = False
+                _add(
+                    issues,
+                    "npc_refs_unresolved",
+                    "blocker",
+                    f"adventure.nodes[{node_index}].npc_refs[{ref_index}]",
+                    f"node {node_id} references npc {npc_ref} which the package does not provide",
+                    expected="omit npc_refs or reference a packaged npc record",
+                    actual=str(npc_ref),
+                    fix="remove npc_refs until NPC profiles are packaged; rebuild from Plan instead of editing output",
+                )
+        for outcome_index, outcome in enumerate(node.get("on_complete") or []):
+            if not isinstance(outcome, dict) or outcome.get("type") != "item_reward":
+                continue
+            try:
+                reward_intent_from_ref(
+                    reward_catalog,
+                    outcome.get("ref"),
+                    default_source=f"module:{plugin_id}",
+                    recipient_uid="",
+                )
+            except RewardIntentError as exc:
+                checks_ok = False
+                _add(
+                    issues,
+                    "item_reward_unresolved",
+                    "blocker",
+                    f"adventure.nodes[{node_index}].on_complete[{outcome_index}].ref",
+                    f"node {node_id} declares an item reward the runtime cannot resolve: {exc}",
+                    expected="omit item_reward or reference a packaged item record",
+                    actual=str(outcome.get("ref")),
+                    fix="remove item_reward until item catalogs and rewards are supported; rebuild from Plan",
+                )
+    return checks_ok
+
+
 def _check_world(
     build_path: Path,
     plan: dict[str, Any],
@@ -359,7 +439,35 @@ def _check_world(
     book: dict[str, Any] = raw_book if isinstance(raw_book, dict) else {}
     entries = book.get("entries") or []
     if entries:
+        plugin_id = str((plan.get("module") or {}).get("plugin_id") or "")
         book_id = str(book.get("id") or "")
+        if isinstance(template, dict):
+            version = int(template.get("world_schema_version", 1) or 1)
+            if version != 3 or "starter_lorebook" in template:
+                template_ok = False
+                _add(
+                    issues,
+                    "world_template_missing",
+                    "blocker",
+                    f"content/worlds/{world_id}.json",
+                    "world template with a declared Book must use world_schema_version 3",
+                    expected="world_schema_version 3 without starter_lorebook",
+                    actual=f"version={version} starter_lorebook={'starter_lorebook' in template}",
+                    fix="rebuild with df-import build",
+                )
+            expected_ref = f"module:{plugin_id}:lorebook:{book_id}"
+            if str(template.get("primary_lorebook_ref") or "") != expected_ref:
+                lore_ok = False
+                _add(
+                    issues,
+                    "lorebook_not_bound",
+                    "blocker",
+                    f"content/worlds/{world_id}.json.primary_lorebook_ref",
+                    "world template does not reference the module default Book",
+                    expected=expected_ref,
+                    actual=str(template.get("primary_lorebook_ref") or ""),
+                    fix="rebuild with df-import build",
+                )
         if "content/lorebooks/*.json" not in lore_patterns:
             lore_ok = False
             _add(

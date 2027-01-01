@@ -458,17 +458,14 @@ def request_adventure_choice(
     return {'ok': True, 'node_id': node_id, 'choice_id': choice_id, 'actor_uid': actor_uid, 'pending_gm': True}
 
 
-def advance_adventure_world(
-    dependencies: AdventureRuntimeDependencies, instance: Any,
+def _reevaluate_gates(
+    dependencies: AdventureRuntimeDependencies, instance: Any, *, strict: bool,
 ) -> dict[str, Any]:
-    """§6.8：逻辑时间推进（进程 due_at 结算）后重新评估 gate。
+    """Open every completed node's successor whose gate is satisfied right now.
 
-    GM 的秘密进程（例如 ``start_process`` 的 due_at）由 engine 在时间推进时结算为
-    ``completed``；本函数随后重新评估**已完成节点**的出边，把现在才满足 gate 的
-    后继节点开放——这正是"进程完成后公开后果"的表达方式（不发明新字段：
-    gate 词表已有 ``world.process_status``，后继节点的 ``on_complete`` 声明后果）。
-
-    幂等：已 active / 已完成的目标是 no-op；无 v2 绑定时直接返回。
+    Shared by the clock path (:func:`advance_adventure_world`) and the
+    post-write sync (:func:`sync_adventure_gates`): the graph operation does
+    not depend on why the state changed, only on what the state says now.
     """
 
     resolution = resolve_instance_adventure(dependencies, instance)
@@ -480,7 +477,12 @@ def advance_adventure_world(
     adventure_runtime_state.require_writable(instance)
     progress = adventure_runtime_state.progress(instance)
     if not isinstance(progress, dict) or not progress:
-        raise AdventureRuntimeError("adventure progress is not initialized")
+        if strict:
+            raise AdventureRuntimeError("adventure progress is not initialized")
+        return {
+            "ok": True, "advanced": False, "reason": "not_initialized",
+            "activated_nodes": [],
+        }
     validate_choice_state(progress, graph)
 
     # An ending freezes the adventure permanently. Keep this guard at the
@@ -543,10 +545,47 @@ def advance_adventure_world(
     return {"ok": True, "advanced": True, "activated_nodes": opened}
 
 
+def sync_adventure_gates(
+    dependencies: AdventureRuntimeDependencies, instance: Any,
+) -> dict[str, Any]:
+    """Re-evaluate completed-node transitions after any authoritative state write.
+
+    ``active_nodes`` must not lag behind the state gates read.  Time advancing
+    is only one writer of that state: scene revisions, travel landings and
+    planner state mutations also write facts without moving the clock.  Every
+    such transaction calls this afterwards so a gate that just became true
+    opens its successor in the same commit.
+
+    Idempotent.  Unbound games, v1 graphs, an ending and an uninitialized
+    progress are no-ops.
+    """
+
+    return _reevaluate_gates(dependencies, instance, strict=False)
+
+
+def advance_adventure_world(
+    dependencies: AdventureRuntimeDependencies, instance: Any,
+) -> dict[str, Any]:
+    """§6.8：逻辑时间推进（进程 due_at 结算）后重新评估 gate。
+
+    GM 的秘密进程（例如 ``start_process`` 的 due_at）由 engine 在时间推进时结算为
+    ``completed``；本函数随后重新评估**已完成节点**的出边，把现在才满足 gate 的
+    后继节点开放——这正是"进程完成后公开后果"的表达方式（不发明新字段：
+    gate 词表已有 ``world.process_status``，后继节点的 ``on_complete`` 声明后果）。
+
+    幂等：已 active / 已完成的目标是 no-op；无 v2 绑定时直接返回。与
+    :func:`sync_adventure_gates` 是同一操作，仅在 progress 未初始化时保留
+    fail-closed 的报错。
+    """
+
+    return _reevaluate_gates(dependencies, instance, strict=True)
+
+
 __all__ = [
     "AdventureRuntimeDependencies",
     "AdventureRuntimeError",
     "advance_adventure_world",
+    "sync_adventure_gates",
     "adventure_graph",
     "complete_adventure_node",
     "discard_completion_suggestion",

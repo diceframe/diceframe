@@ -27,6 +27,8 @@ from .check_modes import (
     condition_flags,
     mode_from_sources,
 )
+from ..items.worn import worn_critical_defense
+from .attack_crit import attack_hit_and_critical
 from .equipment_view import worn_attack_bonus, worn_grants_weapon_proficiency
 from .flanking import flanking_bonus_rolls, flanking_source
 from src.rulesets.dnd2024.options import option_values
@@ -1220,16 +1222,16 @@ class CombatAttackResolutionMixin:
         crit_threshold = self.features.min_feature_value(
             self._feature_character(actor), "crit_threshold", 20,
         )
-        critical = natural >= crit_threshold
-        hit = natural != 1 and (critical or total >= target_ac)
         crit_on_hit_eligible = bool(
             condition_flags(self.catalog.conditions, target["conditions"])["crit_on_hit_within_5"]
             and distance <= 5
         )
-        crit_on_hit = bool(hit and not critical and crit_on_hit_eligible)
-        if crit_on_hit:
-            # 麻痹/昏迷：5 尺内攻击者的"命中"直接变重击（失手不升级）。
-            critical = True
+        # 命中与重击的唯一结论函数：天然 20 必中属骰面而非重击，精金甲只剥重击。
+        hit, critical, crit_on_hit = attack_hit_and_critical(
+            natural, total, target_ac, crit_threshold=crit_threshold,
+            crit_on_hit_eligible=crit_on_hit_eligible,
+            critical_defense=worn_critical_defense(target.get("worn")),
+        )
         # Nick 只改写 Light 词条那一次；Dual Wielder 自己那一次（source 为
         # ``dual_wielder``）固定花附赠动作，不被 Nick 免费。
         nick_here = bool(
