@@ -11,6 +11,8 @@ from typing import Any
 from src.engine.game_state import GameState
 from src.engine.modules import content_pack_lock as lock_mod, run_finale
 from src.localization.messages import t
+from src.plugin_host.requirements import parse_ruleset_runtime_declaration
+from src.webui.services import runtime_lock_digest
 
 _SEMANTIC_BLOCK_KINDS = frozenset({"definition_patch", "mechanics", "content"})
 _SEMANTIC_CONTRIBUTE_FIELDS = frozenset({
@@ -29,6 +31,7 @@ _service_composition_checker: Callable[[tuple[Any, ...], str, str], str] | None 
 def clear_digest_cache() -> None:
     _DIGEST_CACHE.clear()
     _COMPOSITION_HEALTH_CACHE.clear()
+    runtime_lock_digest.clear_digest_cache()
 
 
 def _current_revision() -> Any:
@@ -62,6 +65,35 @@ def _runtime_enabled(rt: Any) -> bool:
         return False
     config = getattr(rt, "config", None)
     return not (isinstance(config, Mapping) and config.get("enabled") is False)
+
+
+def _ruleset_runtime_enabled(rt: Any) -> bool:
+    manifest = getattr(rt, "manifest", None)
+    if not isinstance(manifest, Mapping) or manifest.get("plugin_type") != "ruleset-runtime":
+        return False
+    if str(getattr(rt, "status", "") or "") in {"disabled", "failed"}:
+        return False
+    config = getattr(rt, "config", None)
+    # Registration requires a truthy config.enabled; stay aligned with it.
+    return bool(isinstance(config, Mapping) and config.get("enabled"))
+
+
+def _ruleset_runtime_entry(
+    rt: Any, manifest: Mapping[str, Any], save_rt: str,
+) -> dict[str, str] | None:
+    try:
+        declaration = parse_ruleset_runtime_declaration(manifest)
+    except ValueError:
+        return None
+    if not save_rt or declaration["runtime_id"] != save_rt:
+        return None
+    digest = runtime_lock_digest.runtime_semantic_digest(
+        rt,
+        manifest=manifest,
+        declaration=declaration,
+        base_files=_data_files_for_digest(rt, manifest),
+    )
+    return {"version": str(manifest.get("version") or ""), "digest": digest}
 
 
 def _is_locale_path(rel_posix: str) -> bool:
@@ -290,9 +322,19 @@ def candidate_entries(
     save_rt = bound_runtime_id(instance)
     out: dict[str, dict[str, str]] = {}
     for rt in runtimes:
+        manifest = getattr(rt, "manifest", None) or {}
+        if isinstance(manifest, Mapping) and manifest.get("plugin_type") == "ruleset-runtime":
+            if not _ruleset_runtime_enabled(rt):
+                continue
+            pid = str(manifest.get("id") or "")
+            if not pid or (pids is not None and pid not in pids):
+                continue
+            entry = _ruleset_runtime_entry(rt, manifest, save_rt)
+            if entry is not None:
+                out[pid] = entry
+            continue
         if not _runtime_enabled(rt):
             continue
-        manifest = getattr(rt, "manifest", None) or {}
         pid = str(manifest.get("id") or "")
         if not pid or (pids is not None and pid not in pids):
             continue

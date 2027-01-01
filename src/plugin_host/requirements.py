@@ -18,6 +18,7 @@ from src.content_modules.version_requirements import (
     ruleset_version_satisfies as ruleset_version_satisfies,
     version_tuple,
 )
+from src.localization.messages import t
 from src.ruleset_contract_version import (
     BASELINE_RULESET_CONTRACT_VERSION,
     reject_unsupported_contract_version,
@@ -148,9 +149,44 @@ _RULESET_RUNTIME_FIELDS = frozenset({
     "contract_version",
     "capabilities",
     "timeout_seconds",
+    "semantic_files",
 })
 _MAX_RULESET_RUNTIME_ID = 160
 _MAX_RULESET_TIMEOUT_SECONDS = 30.0
+_MAX_SEMANTIC_FILE_PATTERNS = 64
+
+
+def _normalize_semantic_files(raw: Any) -> list[str]:
+    """Validate optional semantic file globs used by the save lock."""
+
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise ValueError(t("plugin_host.requirements.semantic_files_not_array"))
+    if len(raw) > _MAX_SEMANTIC_FILE_PATTERNS:
+        raise ValueError(t(
+            "plugin_host.requirements.semantic_files_too_many",
+            max=_MAX_SEMANTIC_FILE_PATTERNS,
+        ))
+    normalized: list[str] = []
+    for item in raw:
+        if not isinstance(item, str):
+            raise ValueError(t("plugin_host.requirements.semantic_files_item_not_string"))
+        rel = item.strip().replace("\\", "/")
+        if not rel:
+            raise ValueError(t("plugin_host.requirements.semantic_files_empty_path"))
+        if rel.startswith("/") or (len(rel) > 1 and rel[1] == ":"):
+            raise ValueError(t("plugin_host.requirements.semantic_files_relative_only"))
+        parts = [part for part in rel.split("/") if part not in ("", ".")]
+        if not parts or any(part == ".." for part in parts):
+            raise ValueError(t("plugin_host.requirements.semantic_files_parent_segment"))
+        if any(part.casefold() == "locales" for part in parts):
+            raise ValueError(t("plugin_host.requirements.semantic_files_locales_forbidden"))
+        name = parts[-1].casefold()
+        if name.endswith((".md", ".markdown")) or name.startswith("readme"):
+            raise ValueError(t("plugin_host.requirements.semantic_files_docs_forbidden"))
+        normalized.append("/".join(parts))
+    return normalized
 
 
 def parse_ruleset_runtime_declaration(manifest: Mapping[str, Any]) -> dict[str, Any]:
@@ -201,6 +237,7 @@ def parse_ruleset_runtime_declaration(manifest: Mapping[str, Any]) -> dict[str, 
         "contract_version": contract_version,
         "capabilities": dict(capabilities),
         "timeout_seconds": float(timeout),
+        "semantic_files": _normalize_semantic_files(declared.get("semantic_files")),
     }
 
 

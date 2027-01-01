@@ -125,7 +125,7 @@ export const catalogApi = {
       body: JSON.stringify(expectedRevision !== undefined ? { expected_revision: expectedRevision } : {}),
     }),
   creatorAction: (id: string, action: 'compile' | 'validate' | 'preview' | 'build' | 'install' | 'playtest' | 'undo' | 'submission', payload: Record<string, unknown> = {}) =>
-    api<{ ok?: boolean; valid?: boolean; revision?: number; issues?: unknown[]; message?: string; output?: unknown; game_key?: string; manifest?: unknown; structure?: unknown[]; files?: Record<string, string> }>(
+    api<{ ok?: boolean; valid?: boolean; revision?: number; issues?: unknown[]; message?: string; output?: unknown; game_key?: string; manifest?: unknown; structure?: unknown[]; files?: Record<string, string>; selection_required?: boolean; adventures?: { adventure_id: string; name: string }[] }>(
       `/creator/projects/${encodeURIComponent(id)}/${action}`,
       { method: 'POST', body: JSON.stringify(payload) },
     ),

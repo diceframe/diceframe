@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "elixir_of_health"
+  },
+  "fields": {
+    "name": "Elixir of Health",
+    "description": "Elixir of Health: as a Bonus Action, ends the Blinded, Deafened, Paralyzed, and Poisoned conditions on a target; consumed on use."
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "adamantine_armor",
+  "source_ref": "dmg-2024:treasure:adamantine-armor",
+  "srd_scope": "srd-5.2.1:p209:magic-item:1",
+  "automation_level": "deterministic",
+  "item_type": "armor",
+  "base_kind": "armor",
+  "rarity": "uncommon",
+  "requires_attunement": false,
+  "armor_overrides": {
+    "remove_properties": [],
+    "base_categories": [
+      "medium",
+      "heavy"
+    ],
+    "exclude_bases": [
+      "hide"
+    ]
+  },
+  "worn": [
+    {
+      "mode": "critical_defense"
+    }
+  ]
+}

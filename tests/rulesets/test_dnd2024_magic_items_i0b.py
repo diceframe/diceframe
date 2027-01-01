@@ -50,7 +50,7 @@ I0B_IDS = (
     "potion_of_mind_reading", "quarterstaff_of_the_acrobat",
     "ring_of_animal_influence", "ring_of_jumping", "ring_of_shooting_stars",
     "ring_of_telekinesis", "ring_of_three_wishes", "ring_of_water_walking",
-    "robe_of_stars", "robe_of_the_archmagi", "rod_of_alertness",
+    "robe_of_stars", "rod_of_alertness",
     "rod_of_lordly_might", "rod_of_resurrection", "scarab_of_protection",
     "scimitar_of_speed", "sending_stones", "shield_of_the_cavalier",
     "staff_of_charming", "staff_of_fire", "staff_of_frost", "staff_of_power",
@@ -66,11 +66,6 @@ I0B_IDS = (
 #: Items whose printed header is "Requires Attunement by …".
 ATTUNEMENT_REQUIREMENTS = {
     "holy_avenger": [{"kind": "class", "id": "paladin"}],
-    "robe_of_the_archmagi": [
-        {"kind": "class", "id": "sorcerer"},
-        {"kind": "class", "id": "warlock"},
-        {"kind": "class", "id": "wizard"},
-    ],
     "staff_of_charming": [
         {"kind": "class", "id": "bard"},
         {"kind": "class", "id": "cleric"},
@@ -177,7 +172,6 @@ _CITATIONS = {
     "ring_of_three_wishes": ("dmg-2024:treasure:ring-of-three-wishes", "srd-5.2.1:p239:magic-item:182"),
     "ring_of_water_walking": ("dmg-2024:treasure:ring-of-water-walking", "srd-5.2.1:p239:magic-item:184"),
     "robe_of_stars": ("dmg-2024:treasure:robe-of-stars", "srd-5.2.1:p240:magic-item:188"),
-    "robe_of_the_archmagi": ("dmg-2024:treasure:robe-of-the-archmagi", "srd-5.2.1:p240:magic-item:189"),
     "rod_of_alertness": ("dmg-2024:treasure:rod-of-alertness", "srd-5.2.1:p241:magic-item:192"),
     "rod_of_lordly_might": ("dmg-2024:treasure:rod-of-lordly-might", "srd-5.2.1:p241:magic-item:193"),
     "rod_of_resurrection": ("dmg-2024:treasure:rod-of-resurrection", "srd-5.2.1:p242:magic-item:194"),
@@ -254,8 +248,9 @@ def test_every_i0b_item_is_packaged_guided_and_localized(runtime) -> None:
     # IT-20 起 dragon_slayer / giant_slayer 已转 deterministic，IT-22 起
     # potion_of_speed 已转 deterministic，IT-25 起 dagger_of_venom 已转
     # deterministic，IT-27a 起 plus_2/plus_3、stone_of_good_luck、elven_chain
-    # 已转 deterministic，IT-31 起 periapt_of_health 转 det，余 88 件仍 guided。
-    assert len(I0B_IDS) == 88
+    # 已转 deterministic，IT-31 起 periapt_of_health 转 det，IT-33 起
+    # robe_of_the_archmagi 转 det，余 87 件仍 guided。
+    assert len(I0B_IDS) == 87
     en = runtime.load_bundle("en")
     zh = runtime.load_bundle("zh-CN")
     validate_item_declarations(en)
@@ -266,8 +261,8 @@ def test_every_i0b_item_is_packaged_guided_and_localized(runtime) -> None:
     ]
     # 4 golden items + the 93 remaining landed here + ring_of_free_action (IT-17)
     # + IT-21 的 belt_of_dwarvenkind / dwarven_thrower（2 件 guided）
-    # + 其余 IT 线 guided 件（IT-27a 转 5 件、IT-30/31 又转 2 件），合计 95。
-    assert len(guided) == 95
+    # + 其余 IT 线 guided 件（IT-27a 转 5 件、IT-30/31 又转 2 件、IT-33 转 1 件），合计 94。
+    assert len(guided) == 94
     assert set(I0B_IDS) <= set(guided)
     for item_id in I0B_IDS:
         item = en.get("item", item_id)

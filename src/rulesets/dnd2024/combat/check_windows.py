@@ -42,6 +42,8 @@ from src.rulesets.dnd2024.features.attack_declarations import unarmed_option
 from src.rulesets.dnd2024.features.resources import resource_state
 
 from .action_adapter import roll_damage_node_with_trace
+from ..items.worn import worn_critical_defense
+from .attack_crit import apply_attack_crit_to_check
 
 from .check_modes import check_window_total, damage_penalty_amount, mode_from_sources
 from .effect_items import ORDER_HIDE, EffectSource, render_effect
@@ -1553,18 +1555,14 @@ class CombatCheckWindowsMixin:
     def _attack_check_success(check: dict[str, Any]) -> bool:
         """Attack success after a window: a natural 1 always misses.
 
-        A critical from the d20 itself always hits.  A critical that was only
-        *upgraded* after the hit landed (a paralyzed target within 5 feet) is
-        not a d20 fact: it survives only while the reduced total still reaches
-        the AC, which is exactly what a Cutting Words cut can take away.
+        SRD auto-hit belongs to natural 20 (not to critical status); a 5-foot
+        crit upgrade never rescues a total cut below AC.
         """
 
         natural = int(check.get("natural", 0) or 0)
         if natural == 1:
             return False
-        if bool(check.get("critical")) and not bool(check.get("critical_upgrade")):
-            return True
-        return int(check["total"]) >= int(check["target"])
+        return natural == 20 or int(check["total"]) >= int(check["target"])
 
     def _finish_attack_check_window(
         self, instance: Any, combat: dict[str, Any], decision: dict[str, Any],
@@ -1575,6 +1573,9 @@ class CombatCheckWindowsMixin:
         target_id = str(decision["target_id"])
         actor = self._actor_view(instance, combat, actor_id)
         target = self._actor_view(instance, combat, target_id)
+        settlement["crit_on_hit"] = apply_attack_crit_to_check(
+            check, critical_defense=worn_critical_defense(target.get("worn")),
+        )
         events.append(check)
         if (
             spent and str(decision["window_code"]) == "peerless_skill"

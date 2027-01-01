@@ -15,6 +15,28 @@ REMOVE_CONDITION_CHOICES: tuple[str, ...] = (
 )
 
 
+def normalise_remove_condition_codes(raw: Any) -> list[str]:
+    """Validate an item's ``remove_condition`` condition list (closed set)."""
+
+    if not isinstance(raw, list) or not raw:
+        raise ValueError(
+            "activation.effect.conditions must be a non-empty array"
+        )
+    codes: list[str] = []
+    for code in raw:
+        if not isinstance(code, str) or code not in REMOVE_CONDITION_CHOICES:
+            raise ValueError(
+                "activation.effect.conditions must list condition codes from: "
+                + ", ".join(REMOVE_CONDITION_CHOICES)
+            )
+        if code in codes:
+            raise ValueError(
+                "activation.effect.conditions must not repeat a condition"
+            )
+        codes.append(code)
+    return codes
+
+
 def remove_condition_choices_of(effect: Any) -> tuple[str, ...]:
     """Return the declared closed-set choices (empty tuple when undeclared)."""
 
@@ -71,6 +93,7 @@ def condition_removal_event(
 __all__ = [
     "REMOVE_CONDITION_CHOICES",
     "condition_removal_event",
+    "normalise_remove_condition_codes",
     "remove_condition_choices_of",
     "remove_condition_refusal",
 ]

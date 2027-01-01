@@ -292,7 +292,8 @@ def render_plugin_files(plan: dict[str, Any]) -> dict[str, Any]:
     if world:
         world_id = str(world.get("world_id") or "")
         template = world.get("template") or {}
-        template_payload: dict[str, Any] = {
+        book = world.get("book")
+        world_template: dict[str, Any] = {
             "id": world_id,
             "world_id": world_id,
             "world_name": str(template.get("world_name") or ""),
@@ -301,7 +302,6 @@ def render_plugin_files(plan: dict[str, Any]) -> dict[str, Any]:
             "world_setting": str(template.get("world_setting") or ""),
             "starter_scene": str(template.get("starter_scene") or ""),
             "default_rule": str(template.get("default_rule") or WORLD_RULE_DEFAULT),
-            "starter_lorebook": [],
         }
         scene_refs = [
             {"kind": "asset", "path": spec["target_path"]}
@@ -309,11 +309,9 @@ def render_plugin_files(plan: dict[str, Any]) -> dict[str, Any]:
             if spec["role"] == "scene_image"
         ]
         if scene_refs:
-            template_payload["scene_image"] = scene_refs[0]
+            world_template["scene_image"] = scene_refs[0]
             if len(scene_refs) > 1:
-                template_payload["scene_images"] = scene_refs
-        files[f"content/worlds/{world_id}.json"] = template_payload
-        book = world.get("book")
+                world_template["scene_images"] = scene_refs
         if isinstance(book, dict) and book.get("entries"):
             book_id = str(book["id"])
             portrait_paths = {
@@ -321,12 +319,22 @@ def render_plugin_files(plan: dict[str, Any]) -> dict[str, Any]:
                 for spec in packaged_assets(normalized)
                 if spec["role"] == "portrait"
             }
+            # World schema v3: the World references its primary Book instead of
+            # embedding entries.  Normal game creation resolves this declared
+            # Book and binds it to the run without any private book_bindings.
+            world_template["world_schema_version"] = 3
+            world_template["primary_lorebook_ref"] = (
+                f"module:{plugin_id}:lorebook:{book_id}"
+            )
             files[f"content/lorebooks/{book_id}.json"] = {
                 "id": book_id,
                 "name": str(book.get("name") or ""),
                 "language": str(template.get("language") or language),
                 "entries": _book_entries(book.get("entries") or [], portrait_paths),
             }
+        else:
+            world_template["starter_lorebook"] = []
+        files[f"content/worlds/{world_id}.json"] = world_template
     return files
 
 

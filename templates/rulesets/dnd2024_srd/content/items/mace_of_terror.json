@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "mace_of_terror",
+  "source_ref": "dmg-2024:treasure:mace-of-terror",
+  "srd_scope": "srd-5.2.1:p229:magic-item:116",
+  "automation_level": "deterministic",
+  "item_type": "weapon",
+  "damage": "1d6",
+  "rarity": "rare",
+  "requires_attunement": true,
+  "charges": {
+    "max": 3
+  },
+  "recharge": {
+    "on": "dawn",
+    "amount": "1d3"
+  },
+  "activation": {
+    "cost": "action",
+    "target": "creatures",
+    "charge_cost": 1,
+    "effect": {
+      "mode": "save",
+      "ability": "wis",
+      "dc": 15,
+      "range_ft": 30,
+      "condition": "frightened",
+      "duration_minutes": 1,
+      "repeat_save": "holder_turn_end"
+    }
+  }
+}
