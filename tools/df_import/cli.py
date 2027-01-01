@@ -10,6 +10,7 @@ the repository unless the caller points there explicitly.
 Commands::
 
     df-import extract <src.pdf> --out <run_dir>
+    df-import workspace <run_dir> [--workspace-root <dir>]
     df-import plan-check <plan.json> [--out <normalized.json>]
     df-import revise <run_dir> [--plan <plan.json>] [--out <revised.json>] [--version <x.y.z>]
     df-import build <plan.json> --out <plugin_dir>
@@ -34,6 +35,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts.package_plugin import make_zip  # noqa: E402
+from src.content_modules.import_workspace import WorkspaceError, build_workspace_index  # noqa: E402
 from scripts.validate_content_module import validate_module, validate_package_archive  # noqa: E402
 
 from tools.df_import.build import build  # noqa: E402
@@ -84,6 +86,17 @@ def cmd_extract(args: argparse.Namespace) -> int:
     result = extract(args.source, args.out)
     _print(result)
     return 0 if result.get("ok") else 1
+
+
+def cmd_workspace(args: argparse.Namespace) -> int:
+    """Build or refresh the private SQLite/FTS5 workspace index (no source excerpts)."""
+    try:
+        summary = build_workspace_index(args.run_dir, workspace_root=args.workspace_root)
+    except WorkspaceError as exc:
+        _print({"ok": False, "error": exc.code, "message": str(exc)})
+        return 1
+    _print(summary)
+    return 0
 
 
 def cmd_plan_check(args: argparse.Namespace) -> int:
@@ -383,6 +396,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_extract.add_argument("source")
     p_extract.add_argument("--out", required=True)
     p_extract.set_defaults(handler=cmd_extract)
+
+    p_ws = sub.add_parser(
+        "workspace",
+        help="build/refresh the private workspace SQLite/FTS5 index from extract outputs",
+    )
+    p_ws.add_argument("run_dir", help="extract run directory (contains source_index.json)")
+    p_ws.add_argument(
+        "--workspace-root", default=None,
+        help="optional workspace root (DB goes to <root>/private/workspace.db; default: run_dir)",
+    )
+    p_ws.set_defaults(handler=cmd_workspace)
 
     p_plan = sub.add_parser("plan-check", help="validate a plan.json without running the engine")
     p_plan.add_argument("plan")

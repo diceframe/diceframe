@@ -237,6 +237,7 @@ files = [
     "src/content_modules/composition_graph.py",
     "src/content_modules/composition_manifest.py",
     "src/content_modules/composition_types.py",
+    "src/content_modules/import_workspace.py",
     "src/content_modules/content_paths.py",
     "src/content_modules/custom_kinds.py",
     "src/content_modules/custom_variant_records.py",
