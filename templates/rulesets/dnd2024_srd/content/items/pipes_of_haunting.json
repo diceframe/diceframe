@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "pipes_of_haunting",
+  "source_ref": "dmg-2024:treasure:pipes-of-haunting",
+  "srd_scope": "srd-5.2.1:p234:magic-item:140",
+  "automation_level": "deterministic",
+  "item_type": "wondrous",
+  "rarity": "uncommon",
+  "charges": {
+    "max": 3
+  },
+  "recharge": {
+    "on": "dawn",
+    "amount": "1d3"
+  },
+  "activation": {
+    "cost": "action",
+    "target": "creatures",
+    "charge_cost": 1,
+    "effect": {
+      "mode": "save",
+      "ability": "wis",
+      "dc": 15,
+      "range_ft": 30,
+      "condition": "frightened",
+      "duration_minutes": 1,
+      "repeat_save": "holder_turn_end"
+    }
+  }
+}

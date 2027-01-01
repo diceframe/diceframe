@@ -1416,6 +1416,7 @@ class CombatValidationMixin(
             validate_item_save_target(
                 self, instance, combat, actor, declaration,
                 target_id=target_id, explicit_target=bool(raw_target),
+                intent=intent,
             )
             return
         if target["kind"] not in {"player", "companion"}:

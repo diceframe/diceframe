@@ -35,6 +35,7 @@ AdventureResolver
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping
@@ -45,6 +46,8 @@ from src.adventures.bundle import (
     LoadedAdventureBundle,
 )
 from src.adventures.registry import (
+    SOURCE_KINDS,
+    is_playtest_source,
     AdventureSource,
     AdventureSourceConflict,
     AdventureSourceRegistry,
@@ -103,6 +106,21 @@ def is_source_aware_binding(binding: Mapping[str, Any] | None) -> bool:
     return bool(binding_source(binding)[0])
 
 
+def binding_uses_source(
+    binding: Mapping[str, Any], source_kind: str, source_id: str,
+) -> bool:
+    """For a matching adventure id, protect all candidates if the origin is unknown."""
+
+    kind, owner = binding_source(binding)
+    if not source_kind:
+        return True
+    if is_playtest_source(kind, owner):
+        return (kind, owner) == (source_kind, source_id)
+    if kind not in SOURCE_KINDS or (kind == "plugin" and not owner):
+        return True
+    return (kind, owner) == (source_kind, source_id)
+
+
 def binding_matches(
     binding: Mapping[str, Any] | None,
     expected: Mapping[str, Any] | None,
@@ -141,6 +159,8 @@ class AdventureResolver:
         cls,
         builtin_dir: Path | None,
         user_dir: Path | None,
+        *,
+        explicit_source: Callable[[str, str], AdventureSource | None] | None = None,
     ) -> "AdventureResolver":
         """Build the standard builtin+user resolver (disjoint sources).
 
@@ -149,7 +169,7 @@ class AdventureResolver:
         保证与发布包一致），否则回退到随应用发布的目录。
         """
 
-        registry = AdventureSourceRegistry()
+        registry = AdventureSourceRegistry(explicit_source=explicit_source)
         builtin_source = cls._builtin_source(builtin_dir, user_dir)
         if builtin_source is not None:
             root, directory_ids = builtin_source
@@ -317,5 +337,6 @@ __all__ = [
     "AdventureSourceConflict",
     "binding_matches",
     "binding_source",
+    "binding_uses_source",
     "is_source_aware_binding",
 ]

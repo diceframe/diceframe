@@ -592,10 +592,12 @@ def test_level_fifteen_opportunity_attack_uses_the_same_threshold(natural: int) 
     assert check["crit_threshold"] == 18
 
 
-# --- 20. a critical hit always hits --------------------------------------
+# --- 20. Improved Critical widens the crit range, not auto-hit -----------
 
 
-def test_nineteen_crits_against_a_target_above_the_total() -> None:
+def test_nineteen_crits_only_when_the_total_reaches_ac() -> None:
+    """SRD Rolling 20 or 1: only natural 20 auto-hits; Improved Critical 19 needs AC."""
+
     runtime = Dnd2024Runtime()
     sheet = with_equipment(runtime, _fighter_sheet(runtime, 3), "item:dagger")
     engine, instance = _combat(runtime, sheet)
@@ -605,8 +607,20 @@ def test_nineteen_crits_against_a_target_above_the_total() -> None:
 
     check = _check(events)
     assert check["total"] < check["target"]
-    assert check["success"] is True
-    assert check["critical"] is True
+    assert check["success"] is False
+    assert check["critical"] is False
+    assert not [
+        event for event in events
+        if event["type"] == "resource.changed" and event.get("resource") == "hp"
+    ]
+
+    # Same natural 19 still crits and hits once the total beats AC.
+    engine2, instance2 = _combat(runtime, sheet)
+    _enemy_state(instance2)["armor_class"] = int(check["total"]) - 1
+    check2 = _check(_attack(engine2, instance2, "item:dagger", [19, 2, 3]))
+    assert check2["total"] >= check2["target"]
+    assert check2["success"] is True
+    assert check2["critical"] is True
 
 
 # --- 21. the existing crit_on_hit_within_5 path is unchanged --------------

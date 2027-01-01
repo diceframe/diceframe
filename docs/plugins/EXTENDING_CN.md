@@ -1,6 +1,6 @@
 # DiceFrame 插件开发指南
 
-想做一份世界设定、一本资料册或一场冒险？从[第一个内容包](#跑通第一个包)开始。
+想在界面里做一场冒险或打包已有作品？从[创作与打包教程](https://diceframe.com/docs/guide#做你的第一场冒险)开始。手写文件可以从[第一个内容包](#跑通第一个包)开始。
 
 其他插件可以直接跳到[工具](#b-工具插件)、[外部服务](#c-接入外部服务)、[群聊机器人](#d-扩展群聊机器人)、[规则运行时](#e-外部规则运行时)或[主题](#g-制作主题)。
 
@@ -8,19 +8,21 @@
 
 ## A. 内容包
 
-**第一次做内容包**，打开 **内容 → 创作工坊**，在里面编辑、校验和试玩。确认效果后，导出 `.dfplugin` 文件就能分享。只想分享冒险或世界设定，做到这一步就够了。
+`.dfplugin` 是安装单位。一个内容包可以通过 `adventure_packages` 提供一场或多场冒险，也可以只提供世界、资料册等资源。玩家开局时选择其中一场冒险。资源目录与语言覆盖见 [Content Pack V2 格式](https://diceframe.com/docs/content-pack-v2)。
 
 如果你打算手写文件，先看自己要做什么。
 
 | 我想做什么 | 从哪里开始 |
 |---|---|
 | 添加世界、角色或资料 | 复制[入门包](../../plugins/examples/starter-content-v2/)，在 `contributes` 填文件路径 |
+| 打包一场可开局的冒险 | 复制[灯火港湾](../../plugins/examples/starter-adventure/README_zh-CN.md)，用 `adventure_packages` 登记冒险 |
+| 通过 Plan 组织和校验内容 | 使用 [`df_content`](../../tools/df_content/skill/SKILL.md) 的 `doctor` 和 `package` |
 | 给遗物加上稀有度和剩余次数 | 看[遗物示例](../../plugins/examples/views-demo/plugin.json)中的 `content` |
 | 在角色栏显示这件遗物 | 看同一示例中的 `views` |
 | 让玩家点击动作后消耗次数 | 看[沙箱机制示例](../../plugins/examples/mechanics-demo/)，先确认目标规则支持执行 |
 | 保留原来的狼，再加一只更强的狼王 | [新增变体还是修改原记录](#新增变体还是修改原记录) |
 
-**准备上架时**，先看[投稿兼容说明](https://github.com/diceframe/diceframe-plugins/blob/main/CONTRIBUTING.md#投稿前核对版本)。本文介绍主仓 `main` 的能力。当前索引会拒绝 `variant`、`composition`、`definition_patch` 和 `requires.rulesets[].maximum_version`。
+**准备上架时**，先看[投稿兼容说明](https://github.com/diceframe/diceframe-plugins/blob/main/CONTRIBUTING.md#提交前核对版本兼容性)。本文介绍主仓 `main` 的能力。当前索引会拒绝 `variant`、`composition`、`definition_patch` 和 `requires.rulesets[].maximum_version`。
 
 ### 跑通第一个包
 
@@ -65,12 +67,14 @@ python scripts/content_contract.py describe-schema monster
 | 怪物、NPC 数据卡 | `monster`、`npc_statblock` |
 | 物品、法术 | `item`、`spell` |
 | 遭遇配置、事件表 | `encounter_profile`、`event_table` |
+| 职业、子职、职业特性 | `class`、`subclass`、`class_feature` |
+| 专长、种族、背景 | `feat`、`species`、`background` |
 
-标为 `declared_only` 的类型（如 `class`）暂时只登记了名称。把物品或法术作为资料条目（`lore-entry`）导入世界书，只会增加可查阅的文字。要让规则引擎使用它，请提供规则目录记录。
+标为 `declared_only` 的类型（如 `class_extension`）暂时只登记了名称。把物品或法术作为资料条目（`lore-entry`）导入世界书，只会增加可查阅的文字。要让规则引擎使用它，请提供规则目录记录。
 
 **校验范围**。命令显示的是记录的顶层形状。`properties` 中的 `{}` 表示这里不检查内部结构。嵌套的战斗效果仍要通过运行时校验。怪物和 NPC 的变体会单独检查 `base` 与 `overrides`。
 
-维护者可在 [`docs/rulesets/dnd2024/content_pack/schema/`](../rulesets/dnd2024/content_pack/schema/) 查看索引和六份定义文件。修改字段定义后，运行以下命令重新生成文件并检查示例。
+维护者可在 [`docs/rulesets/dnd2024/content_pack/schema/`](../rulesets/dnd2024/content_pack/schema/) 查看类型索引和定义文件。修改字段定义后，运行以下命令重新生成文件并检查示例。
 
 ```bash
 python scripts/content_contract.py describe-schema --write
@@ -149,7 +153,7 @@ python scripts/content_contract.py describe-schema --module plugins/examples/vie
 - **保留原狼，再加一只狼王**。新建记录，用 `base` 引用狼，在 `overrides` 写差异。自定义类型须先通过 `variant` 声明可用的字段和允许覆盖的字段。
 - **让现有的狼都采用新数值**。用 `definition_patch` 指向原记录。停用补丁包后恢复原定义，磁盘上的源文件保持不变。
 
-宿主先展开变体，再按依赖和优先级应用补丁。前面六种内置类型都支持补丁。自定义类型要在 `composition` 中声明 `patch_fields` 和 `patch_operations`，必要时指定 `target`。
+宿主先展开变体，再按依赖和优先级应用补丁。内置类型可修改的字段和操作由类型的组合契约决定。自定义类型要在 `composition` 中声明 `patch_fields` 和 `patch_operations`，必要时指定 `target`。
 
 #### 写一个补丁需要什么
 

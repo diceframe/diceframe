@@ -612,7 +612,6 @@ async def test_qr_handoff_reuses_main_http_port_with_dfqr2_claim(tmp_path: Path,
 
     monkeypatch.setattr(handoff_qr, "lan_addresses", lambda: ["127.0.0.1"])
     monkeypatch.setattr(handoff_qr, "is_lan", lambda host: host == "127.0.0.1")
-    monkeypatch.setattr(handoff_routes, "lan_addresses", lambda: ["127.0.0.1"])
     monkeypatch.setattr(handoff_routes, "is_lan", lambda host: host == "127.0.0.1")
 
     pc = _FakeHost(tmp_path, "pc_http", "pc_owner")
@@ -636,6 +635,7 @@ async def test_qr_handoff_reuses_main_http_port_with_dfqr2_claim(tmp_path: Path,
             assert share_resp.status == 200
             offer = await share_resp.json()
             assert offer["code"].startswith(f"DFQR2:game:http:127.0.0.1:{pc_server.port}:")
+            assert offer["port"] == pc_server.port
 
             # Wrong ticket on claim endpoint is rejected with 403 and leaves offer waiting.
             bad_claim = await sender.post("/api/sync/handoff/qr/claim", json={"ticket": "x" * 32})
@@ -663,6 +663,94 @@ async def test_qr_handoff_reuses_main_http_port_with_dfqr2_claim(tmp_path: Path,
                 headers=headers,
             )
             assert replay.status == 410
+
+            monkeypatch.setenv("TRPG_HANDOFF_LAN_URL", "http://192.168.4.20:28000")
+            monkeypatch.setattr(handoff_qr, "is_lan", lambda host: host in {"127.0.0.1", "192.168.4.20"})
+            published = await sender.post(
+                "/api/sync/handoff/qr/share",
+                json={"kind": "game", "sync_id": key},
+                headers=headers,
+            )
+            assert published.status == 200
+            offer = await published.json()
+            assert offer["code"].startswith("DFQR2:game:http:192.168.4.20:28000:")
+            assert offer["port"] == 28000
+            assert offer["addresses"][0] == "192.168.4.20"
+            assert "firewall_command" not in offer
     finally:
         pc.close()
         phone.close()
+
+
+@pytest.mark.asyncio
+async def test_firewall_repair_is_local_confirmed_and_bound_to_pending_offer(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from aiohttp.test_utils import TestClient
+    from src.webui import handoff_qr, handoff_windows
+
+    calls = []
+    monkeypatch.delenv("TRPG_HANDOFF_LAN_URL", raising=False)
+    monkeypatch.setattr(handoff_windows, "available", lambda: True)
+    monkeypatch.setattr(handoff_windows, "repair", lambda port: calls.append(port) or False)
+    monkeypatch.setattr(handoff_qr, "lan_addresses", lambda: ["192.168.1.9"])
+    pc = _FakeHost(tmp_path, "repair", "owner")
+    headers = {"Authorization": "Bearer master-secret", "X-TRPG-Confirm": "true"}
+    prefix = "/api/sync/handoff/qr/"
+    try:
+        key = pc.create_game("Harbor", 8)
+        app = pc.make_http_app()
+        app["runtime_control"] = {"listeners": (SimpleNamespace(host="0.0.0.0", port=18000, tls=False),)}
+        async with TestClient(TestServer(app)) as client:
+            offer = await (await client.post(prefix + "share", json={"kind": "game", "sync_id": key}, headers=headers)).json()
+            assert offer["firewall_command"] == handoff_windows.command(18000)
+            body = {"id": offer["id"]}
+            url = prefix + "firewall"
+            assert (await client.post(url, json=body, headers={"Authorization": headers["Authorization"]})).status == 403
+            assert (await client.post(url, json=body, headers={**headers, "X-Forwarded-For": "192.168.1.1"})).status == 403
+            assert (await client.post(url, json={**body, "port": 1234}, headers=headers)).status == 400
+            assert (await client.post(url, json={"id": "stale"}, headers=headers)).status == 409
+            assert calls == []
+            response = await client.post(url, json=body, headers=headers)
+            assert (await response.json())["repaired"] is False
+            assert (await (await client.post(prefix + "status", json=body, headers=headers)).json())["state"] == "waiting"
+            await client.post(prefix + "cancel", json=body, headers=headers)
+            assert (await client.post(url, json=body, headers=headers)).status == 409
+            assert calls == [18000]
+    finally:
+        pc.close()
+
+
+def test_handoff_windows_rule_and_virtual_adapters(monkeypatch):
+    from src.webui import handoff_windows
+
+    script = handoff_windows.command(18000)
+    for flag in ("-Profile Private", "-RemoteAddress LocalSubnet", "-LocalPort 18000", "-Program", "-Protocol TCP"):
+        assert flag in script
+    assert "Remove-NetFirewallRule" not in script
+    with pytest.raises(ValueError):
+        handoff_windows.command(0)
+    monkeypatch.setattr(handoff_windows, "_run", lambda *args, **kwargs: "192.168.56.1")
+    assert handoff_windows.filter_addresses(["192.168.56.1", "192.168.1.3"]) == ["192.168.1.3"]
+    assert handoff_windows.filter_addresses(["192.168.56.1"]) == ["192.168.56.1"]
+
+
+def test_firewall_repair_runs_only_the_reviewed_command(monkeypatch):
+    import subprocess
+    from src.webui import handoff_windows
+
+    scripts = []
+    monkeypatch.setattr(handoff_windows, "available", lambda: True)
+
+    def cancelled(script, timeout):
+        scripts.append(script)
+        raise subprocess.CalledProcessError(1, "powershell")
+
+    monkeypatch.setattr(handoff_windows, "_run", cancelled)
+    assert handoff_windows.repair(18000) is False
+    assert len(scripts) == 1
+    assert "-Verb RunAs" in scripts[0]
+    assert handoff_windows.command(18000).replace("'", "''") in scripts[0]
+    monkeypatch.setattr(handoff_windows, "available", lambda: False)
+    assert handoff_windows.repair(18000) is False
+    assert len(scripts) == 1

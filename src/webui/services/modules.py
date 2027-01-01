@@ -35,6 +35,7 @@ from src.plugin_host.support import (
 )
 from src.lorebook.module_books import module_book_display_name, module_book_id
 from src.adventures import AdventureBundleLoader, adventure_display_text
+from src.adventures.resolver import binding_source, binding_uses_source
 from src.plugin_host.registry import ContributionRegistry
 from src.version import version_below
 from src.webui.services.module_validation import (
@@ -835,13 +836,14 @@ def _active_bindings(deps: ModuleDependencies) -> list[dict[str, Any]]:
     lister = getattr(deps, "list_instances", None)
     for instance in (lister or (lambda: []))():
         binding = getattr(instance, "adventure_binding", {}) or {}
+        source_kind, source_id = binding_source(binding)
         rows.append({
             "game_key": "|".join(str(part) for part in instance.game_key),
             "adventure_id": str(binding.get("adventure_id") or ""),
             "run_id": str(instance.run_id or ""),
             "content_digest": str(binding.get("content_digest") or ""),
-            "source_kind": str(binding.get("source_kind") or ""),
-            "source_id": str(binding.get("source_id") or ""),
+            "source_kind": source_kind,
+            "source_id": source_id,
             "state": str(getattr(getattr(instance, "state", ""), "value", "") or ""),
             "metadata_readable": True,
         })
@@ -866,13 +868,14 @@ def _persisted_bindings(deps: ModuleDependencies) -> list[dict[str, Any]]:
     for entry in entries:
         if not isinstance(entry, dict):
             continue
+        source_kind, source_id = binding_source(entry)
         rows.append({
             "game_key": str(entry.get("game_key") or ""),
             "adventure_id": str(entry.get("adventure_id") or ""),
             "run_id": str(entry.get("run_id") or ""),
             "content_digest": str(entry.get("content_digest") or ""),
-            "source_kind": str(entry.get("source_kind") or ""),
-            "source_id": str(entry.get("source_id") or ""),
+            "source_kind": source_kind,
+            "source_id": source_id,
             "state": str(entry.get("state") or ""),
             "metadata_readable": bool(entry.get("metadata_readable", False)),
         })
@@ -892,10 +895,7 @@ def module_bound_rows(
     for row in (*_active_bindings(deps), *_persisted_bindings(deps)):
         if row["adventure_id"] not in adventure_ids:
             continue
-        # Source-aware plugin bindings protect only their owning module.  A
-        # legacy id-only save remains conservatively protected by every module
-        # that declares that id because its origin cannot be proven.
-        if row.get("source_kind") == "plugin" and row.get("source_id") != module_id:
+        if not binding_uses_source(row, "plugin", module_id):
             continue
         key = row["game_key"]
         current = merged.get(key)
