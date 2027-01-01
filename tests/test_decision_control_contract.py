@@ -1228,3 +1228,19 @@ def test_m5_strict_digest_count_and_rebuilt_map_types() -> None:
             rebuilt_choice_sets=123,  # type: ignore[arg-type]
         )
     assert exc3.value.code == "invalid_rebuilt_choice_sets"
+
+
+def test_r4_1_recover_rejects_malformed_world_identity_upfront() -> None:
+    control, _ = _open(_control(), mode="human")
+    for extra, code in (
+        ({"run_id": "  "}, "invalid_run_id"),
+        ({"config_fingerprint": ""}, "invalid_config_fingerprint"),
+        ({"combat_revision": -1}, "invalid_combat_revision"),
+    ):
+        kwargs = {
+            "run_id": RUN, "config_fingerprint": CONFIG,
+            "combat_revision": 10, "rebuilt_choice_set": None, **extra,
+        }
+        with pytest.raises(dc.DecisionContractError) as exc:
+            dc.recover_after_restore(control, **kwargs)
+        assert exc.value.code == code
