@@ -102,6 +102,69 @@ def setup(resolver):
     return instance, processor, current
 
 
+def _gate_sync_round_instance() -> GameInstance:
+    instance = GameInstance(("web", "gate-sync", "bot"))
+    instance.players["p1"] = {
+        "user_id": "p1", "character_name": "Tester",
+        "character_sheet": {"attributes": {"str": 8}, "skills": []},
+    }
+    instance.state = GameState.ACTIVE_JUDGMENT
+    return instance
+
+
+def test_state_writes_without_a_clock_advance_still_recheck_adventure_gates():
+    from src.commands import round_checks
+
+    instance = _gate_sync_round_instance()
+    rule = RuleSystem({
+        "rule_id": "test_gate_sync", "dice_system": "none",
+        "attributes": [{"key": "str", "name": "Strength"}],
+    })
+    calls: list[object] = []
+    ctx = SimpleNamespace(
+        _prompt=SimpleNamespace(),
+        _advance_adventure_world=lambda target: calls.append(target),
+    )
+
+    round_checks._apply_planned_world_effects(
+        ctx, instance, rule,
+        raw_state_mutations=[], economy_offers=[], unpriced_intents=[],
+        time_advance=None,
+    )
+
+    assert calls == [instance]
+
+
+def test_a_failing_gate_sync_restores_the_round_progress_snapshot():
+    from src.commands import round_checks
+    from src.engine.modules import adventure_runtime_state
+
+    instance = _gate_sync_round_instance()
+    before = {"active_nodes": ["gate"], "completed_nodes": ["start"]}
+    adventure_runtime_state.replace_progress(instance, deepcopy(before))
+    rule = RuleSystem({
+        "rule_id": "test_gate_sync", "dice_system": "none",
+        "attributes": [{"key": "str", "name": "Strength"}],
+    })
+
+    def boom(target):
+        adventure_runtime_state.progress(target)["active_nodes"].append("vault")
+        raise RuntimeError("gate sync failed")
+
+    ctx = SimpleNamespace(
+        _prompt=SimpleNamespace(),
+        _advance_adventure_world=boom,
+    )
+
+    round_checks._apply_planned_world_effects(
+        ctx, instance, rule,
+        raw_state_mutations=[], economy_offers=[], unpriced_intents=[],
+        time_advance=None,
+    )
+
+    assert adventure_runtime_state.progress(instance) == before
+
+
 async def wait_for(event):
     assert await asyncio.wait_for(asyncio.to_thread(event.wait, 3), 4)
 
