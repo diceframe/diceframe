@@ -303,6 +303,39 @@ def test_doctor_reports_plan_blockers_first(tmp_path) -> None:
 
 
 @pytest.mark.parametrize(
+    ("mutate", "expected_code"),
+    [
+        (
+            lambda graph: graph["nodes"][0].update({"scene_ref": "scene:harbor_dock"}),
+            "scene_ref_unresolved",
+        ),
+        (
+            lambda graph: graph["nodes"][0].update({"npc_refs": ["npc:innkeeper_vale"]}),
+            "npc_refs_unresolved",
+        ),
+        (
+            lambda graph: graph["nodes"][2]["on_complete"].append(
+                {"type": "item_reward", "ref": "item:silver_lantern"},
+            ),
+            "item_reward_unresolved",
+        ),
+    ],
+)
+def test_doctor_flags_built_runtime_references_without_packaged_targets(
+    tmp_path, mutate, expected_code: str,
+) -> None:
+    plan = sample_plan()
+    build_dir = build_sample(tmp_path, plan)
+    _patch(build_dir / "adventures/demo_ch1/adventure.json", mutate)
+
+    report = _without_smoke(plan, build_dir)
+
+    assert report["ok"] is False
+    assert expected_code in _codes(report)
+    assert report["checks"]["runtime_references"] is False
+
+
+@pytest.mark.parametrize(
     ("tamper", "expected_code"),
     [
         (lambda build_dir: (build_dir / "plugin.json").unlink(), "package_invalid"),

@@ -118,8 +118,8 @@
 | `transitions` | 否 | `[]` | 见 §5.2；`ending` 节点必须为空 |
 | `on_complete` | 否 | `[]` | 见 §5.3 |
 | `encounter_ref` | 否 | — | `type: encounter` 时必填 `encounter_profile:<id>`；其他类型不要写（写了是 warning） |
-| `scene_ref` | 否 | — | 可选场景引用字符串（原样写入） |
-| `npc_refs` | 否 | — | 可选字符串数组（原样写入） |
+| `scene_ref` | 否 | — | **Plan v1 不支持非空值**：导入器不产场景记录；写了会被 `plan_reference_unresolved` 拒绝 |
+| `npc_refs` | 否 | — | **Plan v1 不支持非空值**：导入器不产通用 `npc` 记录；写了会被 `plan_reference_unresolved` 拒绝 |
 | `choice_mode` | 否 | `parallel` | `parallel` / `exclusive`；`exclusive` 节点离开时必须用 `choice_id` 选一条分支 |
 
 **图结构约束（doctor）：**
@@ -129,7 +129,7 @@
 - `ending` 节点仅当原文真有结局且 `invent_endings: false` 才能存在；否则 `ending_unexpected`。
 - `forced_opening: true`：公共起始节点的唯一出边必须是无条件指向 encounter 节点，且不能有绕过它的公共路径（`forced_entry_bypassable`）。
 - 产品图上限（doctor 经 `validate_graph_v2` 校验）：chapters ≤32、nodes ≤256、objectives ≤64、milestones ≤64、每节点 transitions ≤16、outcomes ≤16、refs ≤16、start ≤16、seed entities/relations/facts ≤128、processes ≤32。
-- `scene_ref` / `npc_refs` / `item_reward` 若被 doctor 对应检查发现引用不可解析会按对应 issue 报出；能不用就不用。
+- `scene_ref` / `npc_refs` / `item_reward` 在 Plan v1 中都没有可解析的打包目标：分别缺场景记录、通用 NPC 记录、物品目录。不要靠“写了之后等 doctor 检查”；`plan-check` 会直接按 `plan_reference_unresolved` 阻断。
 
 ### 5.2 `transitions[]`
 
@@ -152,7 +152,7 @@
 
 1. `{"type": "world_op", "op": {...}}`：世界 op，常见 `{"op": "set_fact", "key": "...", "value": ..., "visibility": "public"|"gm"}`；也支持 `register_entity` / `add_relation` / `start_process`（需与 world_state 契约一致）。`value` 用 JSON 标量（字符串/数字/布尔）；`key` 必须是字符串。op 被世界状态拒绝时 doctor 报 `chapter_progress_sim_failed`。
 2. `{"type": "progress_event", "kind": "objective_completed"|"milestone_reached"|"node_completed", "id": "..."}`：`objective_completed`/`milestone_reached` 的 `id` 必须在 `adventure.objectives` / `milestones` 里声明。
-3. `{"type": "item_reward", "ref": "..."}`（或 `item_ref`）：需要 `core:dnd2024` runtime；引用不存在的物品/来源可能导致装配/结算失败，非必要不要写。
+3. `{"type": "item_reward", "ref": "..."}`：**Plan v1 不支持**。导入器不产物品目录，包内没有可解析的物品；不要写 `item_ref` 别名。物品和奖励接入前只能把非机械性的战利品写进节点描述或 Book。
 
 ### 5.4 `adventure.world_seed`
 
