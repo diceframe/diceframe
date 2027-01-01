@@ -429,7 +429,7 @@ def commit_travel(
             "error": "travel produced no leg",
         }
     before_world = deepcopy(getattr(instance, "world_state", None))
-    before_progress = adventure_runtime_state.progress_snapshot(instance)
+    rollback_progress = adventure_runtime_state.capture_progress_rollback(instance)
     # 营地长休要改 sheet，而回滚只还原世界：两者必须同时快照，否则失败会留下
     # 「时钟退回去了、人还在营地恢复后的状态」。与休息服务同款 before-image。
     party = [str(item) for item in getattr(instance, "players", {})]
@@ -458,8 +458,7 @@ def commit_travel(
         instance.world_state = before_world
         for member, sheet in before_sheets.items():
             instance.set_character_sheet(member, sheet)
-        if before_progress:
-            adventure_runtime_state.replace_progress(instance, before_progress)
+        rollback_progress()
         raise
     return {
         **resolved,
@@ -752,7 +751,7 @@ def commit_resume(
     if not isinstance(leg, Mapping):  # pragma: no cover - resolve always emits it
         return _failure("travel_unresolved", "travel produced no leg")
     before_world = deepcopy(getattr(instance, "world_state", None))
-    before_progress = adventure_runtime_state.progress_snapshot(instance)
+    rollback_progress = adventure_runtime_state.capture_progress_rollback(instance)
     # 营地恢复改的是 sheet，回滚世界带不回它：两张快照必须一起拍。
     party = [str(item) for item in getattr(instance, "players", {})]
     before_sheets = {member: deepcopy(instance.get_character_sheet(member)) for member in party}
@@ -778,8 +777,7 @@ def commit_resume(
         instance.world_state = before_world
         for member, sheet in before_sheets.items():
             instance.set_character_sheet(member, sheet)
-        if before_progress:
-            adventure_runtime_state.replace_progress(instance, before_progress)
+        rollback_progress()
         raise
     if applied.get("applied"):
         _write_travel_request(instance, None)

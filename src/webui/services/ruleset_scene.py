@@ -103,7 +103,7 @@ def commit_scene_revision(
         if isinstance(op, Mapping)
     ]
     before_world = deepcopy(getattr(instance, "world_state", None))
-    before_progress = adventure_runtime_state.progress_snapshot(instance)
+    rollback_progress = adventure_runtime_state.capture_progress_rollback(instance)
     if ops:
         apply_ops_to_state(getattr(instance, "world_state", None), ops)
     try:
@@ -116,8 +116,7 @@ def commit_scene_revision(
         applied = runtime.apply_event_batch(instance, resolved["event_batch"])
     except Exception:
         instance.world_state = before_world
-        if before_progress:
-            adventure_runtime_state.replace_progress(instance, before_progress)
+        rollback_progress()
         raise
     return {
         **resolved,
