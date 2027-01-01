@@ -235,7 +235,7 @@ class CombatResolutionMixin(
                 events.extend(engine_handler(
                     self, instance, combat, declaration, item_ref=item_ref,
                     target_id=target_id, source_actor_id=actor_id,
-                    target=target, rng=rng,
+                    target=target, rng=rng, intent=intent,
                 ))
             else:
                 events.extend(activation_effect_events(

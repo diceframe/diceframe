@@ -10,6 +10,10 @@ the repository unless the caller points there explicitly.
 Commands::
 
     df-import extract <src.pdf> --out <run_dir>
+    df-import workspace <run_dir> [--workspace-root <dir>]
+    df-import source-query <run_dir> --query <text> [--limit N]
+    df-import assets-annotate <run_dir> --asset-id <id> --annotation <text>
+    df-import plan-patch <plan.json> --patch <ops.json> [--base-digest <sha256:...>]
     df-import plan-check <plan.json> [--out <normalized.json>]
     df-import revise <run_dir> [--plan <plan.json>] [--out <revised.json>] [--version <x.y.z>]
     df-import build <plan.json> --out <plugin_dir>
@@ -34,20 +38,31 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts.package_plugin import make_zip  # noqa: E402
+from src.content_modules.import_workspace import (  # noqa: E402
+    WorkspaceError,
+    build_workspace_index,
+    workspace_db_path,
+)
+from src.content_modules.import_workspace_patch import (  # noqa: E402
+    PatchValidationError,
+    annotate_assets,
+    apply_plan_patch,
+    query_source,
+)
 from scripts.validate_content_module import validate_module, validate_package_archive  # noqa: E402
 
-from tools.df_import.build import build  # noqa: E402
+from src.content_modules.import_profiles import ImportProfileError  # noqa: E402
+
 from tools.df_import.catalog_lookup import lookup as catalog_lookup  # noqa: E402
-from tools.df_import.doctor import doctor, package_digest  # noqa: E402
+from tools.df_import.dispatch import resolve_import_adapter, validated_plan  # noqa: E402
+from tools.df_import.doctor import package_digest  # noqa: E402
 from tools.df_import.extract import extract  # noqa: E402
 from tools.df_import.plan import (  # noqa: E402
     PlanError,
     blocker_issues,
     check_plan,
     load_plan,
-    normalize_plan,
     plan_digest,
-    require_valid_plan,
 )
 from tools.df_import.report import (  # noqa: E402
     artifact_entry,
@@ -57,7 +72,6 @@ from tools.df_import.report import (  # noqa: E402
     write_json,
 )
 from tools.df_import.revision import collect_existing_ids, revise_plan  # noqa: E402
-from tools.df_import.smoke import run_smoke  # noqa: E402
 
 
 def _print(payload: Any) -> None:
@@ -86,13 +100,94 @@ def cmd_extract(args: argparse.Namespace) -> int:
     return 0 if result.get("ok") else 1
 
 
+def cmd_workspace(args: argparse.Namespace) -> int:
+    """Build or refresh the private SQLite/FTS5 workspace index (no source excerpts)."""
+    try:
+        summary = build_workspace_index(args.run_dir, workspace_root=args.workspace_root)
+    except WorkspaceError as exc:
+        _print({"ok": False, "error": exc.code, "message": str(exc)})
+        return 1
+    _print(summary)
+    return 0
+
+
+def cmd_source_query(args: argparse.Namespace) -> int:
+    """Typed source query (GM-only excerpts on stdout; never copy into report.json)."""
+    try:
+        summary = build_workspace_index(args.run_dir, workspace_root=args.workspace_root)
+        result = query_source(summary["db_path"], {
+            "query": args.query,
+            "page_from": args.page_from,
+            "page_to": args.page_to,
+            "limit": args.limit,
+            "offset": args.offset,
+        })
+    except WorkspaceError as exc:
+        _print({"ok": False, "error": exc.code, "message": str(exc)})
+        return 1
+    _print(result)
+    return 0
+
+
+def cmd_assets_annotate(args: argparse.Namespace) -> int:
+    """Annotate one indexed image asset (metadata note only; never guesses pixels)."""
+    try:
+        build_workspace_index(args.run_dir, workspace_root=args.workspace_root)
+        db_path = workspace_db_path(args.workspace_root if args.workspace_root else args.run_dir)
+        result = annotate_assets(db_path, [{
+            "asset_id": args.asset_id,
+            "annotation": args.annotation,
+        }])
+    except WorkspaceError as exc:
+        _print({"ok": False, "error": exc.code, "message": str(exc)})
+        return 1
+    _print(result)
+    return 0
+
+
+def cmd_plan_patch(args: argparse.Namespace) -> int:
+    """Apply typed plan patch with base_digest optimistic lock + check_plan."""
+    patch_doc = _load_json(Path(args.patch))
+    if not isinstance(patch_doc, dict):
+        _print({"ok": False, "error": "patch_file_invalid"})
+        return 1
+    ops = patch_doc.get("ops")
+    base_digest = args.base_digest or str(patch_doc.get("base_digest") or "")
+    extra_keys = set(patch_doc.keys()) - {"ops", "base_digest"}
+    if extra_keys or ops is None:
+        _print({"ok": False, "error": "invalid_patch"})
+        return 1
+    try:
+        result = apply_plan_patch(
+            args.plan,
+            {"ops": ops},
+            base_digest=base_digest,
+            validate_plan=check_plan,
+            db_path=args.db,
+            protected_prefixes=[
+                ["plan_version"],
+                ["module", "runtime"],
+                ["module", "plugin_id"],
+            ],
+        )
+    except PatchValidationError as exc:
+        _print({"ok": False, "error": exc.code, "blockers": exc.blockers})
+        return 1
+    except WorkspaceError as exc:
+        _print({"ok": False, "error": exc.code, "message": str(exc)})
+        return 1
+    _print(result)
+    return 0
+
+
 def cmd_plan_check(args: argparse.Namespace) -> int:
     raw = load_plan(args.plan)
-    issues = check_plan(raw)
+    _, adapter = resolve_import_adapter(raw)
+    issues = adapter.validate_plan(raw)
     blockers = blocker_issues(issues)
     normalized: dict[str, Any] | None = None
     if not blockers:
-        normalized = normalize_plan(raw)
+        normalized = adapter.normalize_plan(raw)
     summary: dict[str, Any] = {
         "ok": not blockers,
         "plan_digest": plan_digest(normalized) if normalized is not None else "",
@@ -110,7 +205,9 @@ def cmd_plan_check(args: argparse.Namespace) -> int:
 def cmd_revise(args: argparse.Namespace) -> int:
     run_path = Path(args.run_dir)
     plan_path = Path(args.plan) if args.plan else run_path / "plan.json"
-    plan = require_valid_plan(load_plan(plan_path))
+    raw = load_plan(plan_path)
+    _, adapter = resolve_import_adapter(raw)
+    plan = validated_plan(raw, adapter)
     existing_plugins, existing_worlds = collect_existing_ids(run_path)
     previous_plugin_id = str(plan["module"]["plugin_id"])
     previous_world_id = str((plan.get("world") or {}).get("world_id") or "")
@@ -151,16 +248,19 @@ def cmd_catalog_lookup(args: argparse.Namespace) -> int:
 
 
 def cmd_build(args: argparse.Namespace) -> int:
-    plan = require_valid_plan(load_plan(args.plan))
+    raw = load_plan(args.plan)
+    _, adapter = resolve_import_adapter(raw)
+    plan = validated_plan(raw, adapter)
     source_root = args.source_root or str(Path(args.plan).resolve().parent)
-    result = build(plan, args.out, source_root=source_root)
+    result = adapter.build(plan, args.out, source_root=source_root)
     _print(result)
     return 0 if result.get("ok") else 1
 
 
 def cmd_doctor(args: argparse.Namespace) -> int:
     run_path, build_path, raw = _resolve_run(args.run_dir, args.build_dir)
-    result = doctor(
+    _, adapter = resolve_import_adapter(raw)
+    result = adapter.doctor(
         raw,
         build_path,
         work_root=run_path,
@@ -204,8 +304,9 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
 def cmd_smoke(args: argparse.Namespace) -> int:
     run_path, build_path, raw = _resolve_run(args.run_dir, args.build_dir)
-    plan = require_valid_plan(raw)
-    result = run_smoke(plan, build_path, run_path)
+    _, adapter = resolve_import_adapter(raw)
+    plan = validated_plan(raw, adapter)
+    result = adapter.smoke(plan, build_path, run_path)
     if args.out:
         write_json(args.out, result)
     _print(result)
@@ -278,7 +379,8 @@ def cmd_package(args: argparse.Namespace) -> int:
 
 def cmd_report(args: argparse.Namespace) -> int:
     run_path, build_path, raw = _resolve_run(args.run_dir, args.build_dir)
-    plan = require_valid_plan(raw)
+    _, adapter = resolve_import_adapter(raw)
+    plan = validated_plan(raw, adapter)
     doctor_path = Path(args.doctor) if args.doctor else run_path / "doctor_report.json"
     doctor_report = _load_json(doctor_path)
     if not isinstance(doctor_report, dict):
@@ -385,6 +487,41 @@ def build_parser() -> argparse.ArgumentParser:
     p_extract.add_argument("--out", required=True)
     p_extract.set_defaults(handler=cmd_extract)
 
+    p_ws = sub.add_parser(
+        "workspace",
+        help="build/refresh the private workspace SQLite/FTS5 index from extract outputs",
+    )
+    p_ws.add_argument("run_dir", help="extract run directory (contains source_index.json)")
+    p_ws.add_argument(
+        "--workspace-root", default=None,
+        help="optional workspace root (DB goes to <root>/private/workspace.db; default: run_dir)",
+    )
+    p_ws.set_defaults(handler=cmd_workspace)
+
+    p_sq = sub.add_parser("source-query", help="query private source index (GM excerpts on stdout)")
+    p_sq.add_argument("run_dir")
+    p_sq.add_argument("--workspace-root", default=None)
+    p_sq.add_argument("--query", required=True)
+    p_sq.add_argument("--page-from", type=int, default=None)
+    p_sq.add_argument("--page-to", type=int, default=None)
+    p_sq.add_argument("--limit", type=int, default=20)
+    p_sq.add_argument("--offset", type=int, default=0)
+    p_sq.set_defaults(handler=cmd_source_query)
+
+    p_aa = sub.add_parser("assets-annotate", help="write a text annotation for one indexed image asset")
+    p_aa.add_argument("run_dir")
+    p_aa.add_argument("--workspace-root", default=None)
+    p_aa.add_argument("--asset-id", required=True)
+    p_aa.add_argument("--annotation", required=True)
+    p_aa.set_defaults(handler=cmd_assets_annotate)
+
+    p_pp = sub.add_parser("plan-patch", help="apply typed ops to plan.json with base_digest + check_plan")
+    p_pp.add_argument("plan", help="path to plan.json (source of truth)")
+    p_pp.add_argument("--patch", required=True, help="JSON file: {base_digest?, ops: [...]}")
+    p_pp.add_argument("--base-digest", default=None)
+    p_pp.add_argument("--db", default=None, help="optional workspace .db path to verify evidence refs")
+    p_pp.set_defaults(handler=cmd_plan_patch)
+
     p_plan = sub.add_parser("plan-check", help="validate a plan.json without running the engine")
     p_plan.add_argument("plan")
     p_plan.add_argument("--out", default="")
@@ -458,6 +595,14 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return int(args.handler(args))
+    except ImportProfileError as exc:
+        _print({
+            "ok": False,
+            "error": exc.code,
+            "message": exc.message,
+            "issues": [exc.to_issue()],
+        })
+        return 1
     except PlanError as exc:
         _print({"ok": False, "error": "plan_invalid", "message": str(exc)})
         return 1

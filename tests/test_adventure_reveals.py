@@ -246,6 +246,7 @@ def test_reveal_outcome_validation_is_closed_and_rule_neutral() -> None:
         {"type": "reveal", "kind": "fact", "ref": "bad key with space"},
         {"type": "reveal", "kind": "fact", "ref": ""},
         {"type": "reveal", "kind": "fact", "ref": "ok.key", "audience": []},
+        {"type": "reveal", "kind": "fact", "ref": "ok.key", "audience": ["p1"]},
         {"type": "reveal", "kind": "fact", "ref": "ok.key", "audience": ["p1", 2]},
         {"type": "reveal", "kind": "fact", "ref": "ok.key", "audience": [" padded"]},
         {"type": "reveal", "kind": "fact", "ref": "ok.key", "audience": None},

@@ -31,9 +31,9 @@ from typing import Any
 
 from scripts.package_plugin import make_zip
 from scripts.validate_content_module import validate_package_archive
-from tools.df_import.build import build
-from tools.df_import.doctor import doctor
-from tools.df_import.plan import blocker_issues, check_plan, require_valid_plan
+from src.content_modules.import_profiles import ImportProfileError
+from tools.df_import.dispatch import resolve_import_adapter
+from tools.df_import.plan import blocker_issues
 from tools.df_import.report import (
     artifact_entry,
     build_import_record,
@@ -178,18 +178,23 @@ class AdventureImporterManager:
             try:
                 job_dir.mkdir(parents=True, exist_ok=True)
                 write_json(job_dir / "private" / "plan.json", raw)
-                issues = check_plan(raw)
+                try:
+                    _, adapter = resolve_import_adapter(raw)
+                except ImportProfileError as exc:
+                    self._mark_issues(job_id, "validating", [exc.to_issue()])
+                    return
+                issues = adapter.validate_plan(raw)
                 if blocker_issues(issues):
                     self._mark_issues(job_id, "validating", issues)
                     return
-                plan = require_valid_plan(raw)
+                plan = adapter.normalize_plan(raw)
                 plugin_id = str(plan["module"]["plugin_id"])
                 version = str(plan["module"]["version"])
                 build_dir = job_dir / "build" / plugin_id
                 self._update(job_id, stage="building")
-                build(plan, build_dir, source_root=job_dir)
+                adapter.build(plan, build_dir, source_root=job_dir)
                 self._update(job_id, stage="doctor")
-                doctor_report = doctor(
+                doctor_report = adapter.doctor(
                     plan,
                     build_dir,
                     work_root=job_dir,

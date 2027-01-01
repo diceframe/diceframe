@@ -13,6 +13,7 @@ from src.rulesets.dnd2024.features.resources import (
     USAGE_SCOPE_LONG_REST,
     feature_usage_count,
 )
+from ..items.worn import worn_critical_defense
 from .equipment_view import worn_damage_bonus
 from .effect_items import (
     ORDER_APPLICATION,
@@ -313,8 +314,8 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
                 weapon, self._distance(combat, actor_id, target_id),
             )
         )
-        critical = bool(check.get("critical"))
-        if crit_on_hit and not critical:
+        critical = bool(check.get("critical")) and not worn_critical_defense(target.get("worn"))
+        if crit_on_hit and not critical and not worn_critical_defense(target.get("worn")):
             critical = True
         if intent.get("unarmed_damage_type") and bool(weapon.get("unarmed")):
             # Empowered Strikes：徒手打击把伤害类型换成声明里的选项之一。

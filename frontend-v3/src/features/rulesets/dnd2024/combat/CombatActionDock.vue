@@ -352,6 +352,7 @@ const showHeaderBar = computed(() => Boolean(props.currentActor || endTurnAction
     <CombatItemPanel
       v-else-if="activeTab === 'item' && itemAction"
       :action="itemAction"
+      :grid-mode="grid.isGrid"
       :busy="busy"
       @stage="emit('stage', $event)"
     />

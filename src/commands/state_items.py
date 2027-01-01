@@ -213,18 +213,50 @@ def append_key_item(
     item_name: str,
     note: str = "",
     category: str = "key_item",
+    *,
+    qty: int | None = None,
+    item_ref: str = "",
+    base_item_ref: str = "",
+    unit_value: int | float | None = None,
 ) -> None:
+    """Keep legacy notes unique while preserving metadata on counted grants."""
+    value = _validated_unit_value(unit_value)
+    count = max(1, int(qty)) if qty is not None else None
     key_items = character_sheet.setdefault("key_items", [])
     for item in key_items:
-        if item.get("name") == item_name:
-            if note and not item.get("note"):
-                item["note"] = note
-            if category and not item.get("category"):
-                item["category"] = category
-            return
-    new_item = {"name": item_name, "category": category}
+        if count is None:
+            same_item = item.get("name") == item_name
+        else:
+            same_identity = (
+                item.get("item_ref") == item_ref if item_ref
+                else not item.get("item_ref") and item.get("name") == item_name
+            )
+            same_item = (
+                same_identity and item.get("category") == category
+                and (item.get("base_item_ref") or "") == base_item_ref
+                and item.get("unit_value") == value
+            )
+        if not same_item:
+            continue
+        if count is not None:
+            stored_count = item.get("qty")
+            item["qty"] = (stored_count if type(stored_count) is int and stored_count > 0 else 1) + count
+        if note and not item.get("note"):
+            item["note"] = note
+        if category and not item.get("category"):
+            item["category"] = category
+        return
+    new_item: dict[str, Any] = {"name": item_name, "category": category}
     if note:
         new_item["note"] = note
+    if count is not None:
+        new_item["qty"] = count
+    if item_ref:
+        new_item["item_ref"] = item_ref
+    if base_item_ref:
+        new_item["base_item_ref"] = base_item_ref
+    if value is not None:
+        new_item["unit_value"] = value
     key_items.append(new_item)
 
 
@@ -253,7 +285,11 @@ def grant_classified_item(
             base_item_ref=base_item_ref, unit_value=unit_value,
         )
     elif category in ("key_item", "quest", "clue", "credential", "artifact"):
-        append_key_item(character_sheet, item_name, category=category)
+        counted = qty != 1 or item_ref or base_item_ref or unit_value is not None
+        append_key_item(
+            character_sheet, item_name, category=category, qty=qty if counted else None,
+            item_ref=item_ref, base_item_ref=base_item_ref, unit_value=unit_value,
+        )
     elif category == "cyberware":
         cyberware = character_sheet.setdefault("cyberware", [])
         if not any(item.get("name") == item_name for item in cyberware):

@@ -1,24 +1,97 @@
-"""Author playtest: install, enable, then start a game with a starter character.
-
-The creator workbench owns authoring; this module owns the local "can I play
-what I just made?" loop. It reuses the public WebAPI surface (install, plugin
-control, module detail, ruleset builder, game creation) instead of reaching
-into private members, and it refuses to guess a character sheet for rules that
-do not ship a quick preset.
-"""
+"""Start an adventure playtest from an immutable, private project snapshot."""
 
 from __future__ import annotations
 
+import asyncio
 import json
+from pathlib import Path
+import shutil
+import tempfile
 import time
 from typing import Any
 
+from src.adventures.bundle import AdventureBundleLoader
+from src.adventures.registry import AdventureSource, PLAYTEST_SOURCE_KIND, is_playtest_source
+from src.engine.language import normalize_language
 from src.localization.messages import t
+from src.plugin_host.manifest_validation import validate_adventure_packages
 from src.webui.errors import error_payload
+
+SOURCE_KIND = PLAYTEST_SOURCE_KIND
 
 
 def _fail(key: str, code: str, **params: object) -> dict[str, Any]:
     return error_payload(f"webui.services.creator_playtest.{key}", code=code, **params)
+
+
+def _loader(directory: Path, manifest: dict[str, Any]) -> AdventureBundleLoader | None:
+    declared = validate_adventure_packages(manifest, directory)
+    if declared is None:
+        return None
+    root, directories = declared
+    return AdventureBundleLoader(root, allowed_directory_ids=directories)
+
+
+def snapshot_source(data_dir: Path, kind: str, source_id: str) -> AdventureSource | None:
+    """Resolve only an exact private binding. Drafts are absent from catalogue searches."""
+    if not is_playtest_source(kind, source_id):
+        return None
+    directory = data_dir / "creator_playtests" / source_id
+    if directory.is_symlink():
+        return None
+    try:
+        manifest = json.loads((directory / "plugin.json").read_text(encoding="utf-8"))
+        loader = _loader(directory, manifest) if isinstance(manifest, dict) else None
+    except (OSError, ValueError):
+        return None
+    return AdventureSource(kind, source_id, loader) if loader else None
+
+
+def prepare_snapshot(
+    data_dir: Path, directory: Path, manifest: dict[str, Any], *, source_id: str,
+    adventure_id: str, language: str,
+) -> dict[str, Any]:
+    loader = _loader(directory, manifest)
+    if loader is None:
+        return _fail("no_adventure", "playtest_no_adventure")
+    bundles = loader.list(normalize_language(language or manifest.get("default_locale")))
+    if not bundles:
+        return _fail("no_adventure", "playtest_no_adventure")
+    choices = [{
+        "adventure_id": bundle.manifest.adventure_id,
+        "name": str(bundle.adventure.get("name") or bundle.manifest.adventure_id),
+        "world_id": bundle.manifest.recommended_world_id if bundle.manifest.world_policy == "fixed" else "",
+    } for bundle in bundles]
+    if len({row["adventure_id"] for row in choices}) != len(choices):
+        return _fail("duplicate_adventure", "playtest_duplicate_adventure")
+    if not adventure_id and len(choices) > 1:
+        return {"ok": True, "adventures": choices}
+    if adventure_id and not any(row["adventure_id"] == adventure_id for row in choices):
+        return _fail("unknown_adventure", "playtest_unknown_adventure")
+    # Package-level runtime contributions are composed globally. Applying them
+    # in the workshop would also change existing games using the installed pack.
+    contributes = manifest.get("contributes")
+    if manifest.get("ruleset_catalogs") or manifest.get("entrypoint") or (
+        isinstance(contributes, dict) and any(contributes.values())
+    ):
+        return _fail("global_contributions", "playtest_global_contributions")
+    if not is_playtest_source(SOURCE_KIND, source_id):
+        raise ValueError("invalid playtest artifact identity")
+    parent = data_dir / "creator_playtests"
+    parent.mkdir(parents=True, exist_ok=True)
+    destination = parent / source_id
+    if not destination.exists():
+        with tempfile.TemporaryDirectory(dir=parent) as temporary:
+            staged = Path(temporary) / "package"
+            shutil.copytree(directory, staged)
+            try:
+                staged.rename(destination)
+            except OSError:
+                if snapshot_source(data_dir, SOURCE_KIND, source_id) is None:
+                    raise
+    if snapshot_source(data_dir, SOURCE_KIND, source_id) is None:
+        return _fail("snapshot_unavailable", "playtest_snapshot_unavailable")
+    return {"ok": True, "adventures": choices, "source_id": source_id}
 
 
 def _manifest_rule_labels(manifest: dict[str, Any]) -> list[str]:
@@ -106,43 +179,26 @@ async def playtest(
     expected_revision: int,
     rule_id: str = "",
     language: str = "",
+    adventure_id: str = "",
 ) -> dict[str, Any]:
-    installed = await host.install_creator_project(
-        owner_id, project_id, expected_revision=expected_revision,
+    prepared = await asyncio.to_thread(
+        host.prepare_creator_playtest, owner_id, project_id,
+        expected_revision=expected_revision, adventure_id=adventure_id, language=language,
     )
-    if not installed.get("ok"):
-        return {key: value for key, value in installed.items() if key != "install"}
-    pack = installed.get("install") or {}
-    if pack.get("ok") is False:
-        return _fail("install_failed", "playtest_install_failed", detail=str(pack.get("error") or ""))
-    module_id = str(pack.get("id") or "")
-    if not module_id:
-        return _fail("install_failed", "playtest_install_failed", detail="missing pack id")
-    if pack.get("enabled") is not True:
-        started = await host.control_plugin(module_id, "start")
-        if (
-            started.get("ok") is False
-            or started.get("enabled") is False
-            or started.get("status") == "failed"
-        ):
-            return _fail("enable_failed", "playtest_enable_failed", detail=str(started.get("error") or ""))
-    detail = host.module_detail(module_id)
-    adventures = list((detail.get("module") or {}).get("adventures") or [])
-    if not detail.get("ok") or not adventures:
-        return _fail("no_adventure", "playtest_no_adventure")
-    adventure = adventures[0]
-    adventure_id = str(adventure.get("adventure_id") or "")
-    resolved_language = str(language or "").strip()
-    manifest: dict[str, Any] = {}
-    try:
-        project = host.read_creator_project(owner_id, project_id).get("project") or {}
-        raw_manifest = (project.get("files") or {}).get("plugin.json") or "{}"
-        parsed_manifest = json.loads(raw_manifest)
-        manifest = parsed_manifest if isinstance(parsed_manifest, dict) else {}
-        resolved_language = resolved_language or str(manifest.get("default_locale") or "")
-    except (KeyError, TypeError, ValueError, json.JSONDecodeError):
-        pass
-    resolved_language = resolved_language or "zh-CN"
+    if not prepared.get("ok"):
+        return prepared
+    adventures = prepared["adventures"]
+    if not adventure_id and len(adventures) > 1:
+        return {"ok": True, "selection_required": True, "adventures": adventures,
+                "revision": prepared["revision"]}
+    adventure = next(
+        (row for row in adventures if not adventure_id or row["adventure_id"] == adventure_id), None,
+    )
+    if adventure is None:
+        return _fail("unknown_adventure", "playtest_unknown_adventure")
+    manifest = prepared["manifest"]
+    module_id = str(manifest.get("id") or "")
+    resolved_language = normalize_language(language or manifest.get("default_locale"))
     resolved_rule = str(rule_id or "").strip() or _default_rule_id(
         host, resolved_language, manifest,
     )
@@ -151,22 +207,19 @@ async def playtest(
     starter = starter_character(host, resolved_rule, resolved_language)
     if not starter.get("ok"):
         return starter
-    try:
-        project = host.read_creator_project(owner_id, project_id).get("project") or {}
-        project_name = str(project.get("name") or module_id)
-    except (KeyError, TypeError):
-        project_name = module_id
+    project_name = str(manifest.get("name") or module_id)
+    world_id = str(adventure.get("world_id") or "")
     result = await host.create_game(
-        f"custom_{time.time_ns()}",
+        world_id or f"custom_{time.time_ns()}",
         game_name=t("webui.services.creator_playtest.game_name", name=project_name),
         rule_id=resolved_rule,
         solo=True,
         players=[starter["player"]],
-        custom_world=True,
+        custom_world=not world_id,
         language=resolved_language,
-        adventure_id=adventure_id,
-        adventure_source_kind="plugin",
-        adventure_source_id=module_id,
+        adventure_id=adventure["adventure_id"],
+        adventure_source_kind=SOURCE_KIND,
+        adventure_source_id=prepared["source_id"],
     )
     if not result.get("ok", False):
         return result
@@ -174,7 +227,7 @@ async def playtest(
         "ok": True,
         "game_key": str(result.get("game_key") or ""),
         "module_id": module_id,
-        "adventure_id": adventure_id,
+        "adventure_id": adventure["adventure_id"],
         "playtest": True,
     }
 
@@ -188,13 +241,12 @@ def starter_character(host: Any, rule_id: str, language: str) -> dict[str, Any]:
     if not presets:
         return _fail("unsupported", "playtest_unsupported")
     preset = presets[0] or {}
-    finalized = host.ruleset_builder_finalize(rule_id, preset.get("draft") or {}, language)
+    draft = dict(preset.get("draft") or {})
+    name = str(draft.get("name") or preset.get("name") or t("webui.services.creator_playtest.starter_name"))
+    draft["name"] = name
+    finalized = host.ruleset_builder_finalize(rule_id, draft, language)
     if not finalized.get("ok"):
         return _fail("unsupported", "playtest_unsupported", detail=str(finalized.get("error") or ""))
     player = dict(finalized.get("character") or {})
-    player["character_name"] = str(
-        preset.get("name")
-        or player.get("character_name")
-        or t("webui.services.creator_playtest.starter_name")
-    )
+    player["character_name"] = str(player.get("character_name") or name)
     return {"ok": True, "player": player}
