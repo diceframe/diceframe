@@ -71,6 +71,8 @@
 3. 把模板引用改写为 `kind: asset`。
 4. 在 manifest 中声明 `scene_images` 和 `content.scene-image`。
 
+`df-import` 打包的模组图不重编码：`plan.media.assets[]` 中 `handling: "packaged"` 的图片按原名复制到 `assets/scenes/<asset_id>.<后缀>`（PNG/JPEG/WebP，≤8 MB，≥320×180），在 manifest 声明 `scene_images` + `content.scene-image`，并把世界模板的 `scene_image` 写成 `{"kind": "asset", "path": "assets/scenes/<asset_id>.<后缀>"}`（多张时另写有序 `scene_images` 池）。
+
 内容包安装后以 `plugin` 引用预览；创建游戏时立刻物化为本地 `upload`，保证卸载安全。
 
 ### 存档迁移

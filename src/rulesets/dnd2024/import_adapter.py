@@ -143,10 +143,16 @@ class Dnd2024LegacyImportAdapter:
 
         return legacy_normalize(dict(raw))
 
-    def build(self, plan: Mapping[str, Any], out_dir: Path) -> dict[str, Any]:
+    def build(
+        self,
+        plan: Mapping[str, Any],
+        out_dir: Path,
+        *,
+        source_root: str | Path | None = None,
+    ) -> dict[str, Any]:
         from tools.df_import.build import build as legacy_build
 
-        return legacy_build(dict(plan), out_dir)
+        return legacy_build(dict(plan), out_dir, source_root=source_root)
 
     def doctor(
         self,

@@ -96,6 +96,26 @@ async def test_module_portrait_preview_is_pure_and_copied_media_survives_uninsta
 
 
 @pytest.mark.asyncio
+async def test_module_package_digest_changes_when_only_declared_image_bytes_change(tmp_path):
+    api, host, store = _make_api(tmp_path / "data")
+    try:
+        await api.import_module(_zip_payload(module_with_image()))
+        service = api.module_resources_service
+        first = service.package_digest(MODULE_ID)
+        installed = host.plugins[MODULE_ID].directory / "assets" / "scenes" / "castle.png"
+        Image.new("RGB", (640, 360), "crimson").save(installed, format="PNG")
+        second = service.package_digest(MODULE_ID)
+        assert second != first and second.startswith("sha256:")
+        # 未在 contributes 声明的包内图片不可经公开资产路由读取
+        undeclared = installed.with_name("secret.png")
+        undeclared.write_bytes(installed.read_bytes())
+        with pytest.raises(KeyError):
+            api.plugin_asset_path(MODULE_ID, "assets/scenes/secret.png")
+    finally:
+        store.close()
+
+
+@pytest.mark.asyncio
 async def test_installed_disabled_module_resources_are_browsable_without_enabling_or_importing(tmp_path):
     api, host, store = _make_api(tmp_path / "data")
     try:

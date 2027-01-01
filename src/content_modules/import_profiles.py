@@ -165,7 +165,13 @@ class ImportProfileAdapter(Protocol):
 
     def normalize_plan(self, raw: Mapping[str, Any]) -> dict[str, Any]: ...
 
-    def build(self, plan: Mapping[str, Any], out_dir: Path) -> dict[str, Any]: ...
+    def build(
+        self,
+        plan: Mapping[str, Any],
+        out_dir: Path,
+        *,
+        source_root: str | Path | None = None,
+    ) -> dict[str, Any]: ...
 
     def doctor(
         self,

@@ -19,6 +19,9 @@ PLUGIN_ID_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]*$")
 
 
+PACKAGED_ASSET_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+
+
 REF_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]*:[a-z0-9][a-z0-9_.-]*$")
 
 
@@ -40,7 +43,15 @@ DEGRADATION_WHERE = ("description", "book", "gm_node", "dropped")
 MEDIA_KINDS = ("map", "illustration", "decoration", "unknown")
 
 
-MEDIA_HANDLING = ("transcribed_to_text", "skipped", "reference_only", "unknown")
+MEDIA_HANDLING = ("transcribed_to_text", "skipped", "reference_only", "unknown", "packaged")
+
+
+#: Package roles for ``handling: "packaged"`` media.  Each role maps onto an
+#: existing content-pack contribution family; no new public asset kind exists.
+MEDIA_PACKAGE_ROLES = ("scene_image", "portrait")
+
+
+MEDIA_IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp")
 
 
 DIFFICULTIES = ("story", "standard", "challenging", "lethal")
@@ -163,7 +174,7 @@ _ENEMY_KEYS = ("ref", "count", "overrides")
 _MEDIA_KEYS = ("assets",)
 
 
-_ASSET_KEYS = ("asset_id", "source_page", "kind", "handling", "path", "confidence")
+_ASSET_KEYS = ("asset_id", "source_page", "kind", "handling", "path", "confidence", "role")
 
 
 _DEGRADATION_KEYS = ("id", "kind", "target", "source_pages", "what", "where", "why")

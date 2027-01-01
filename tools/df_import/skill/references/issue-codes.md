@@ -28,7 +28,8 @@
 | `npc_refs_unresolved` | blocker | 构建物中某节点的 `npc_refs` 有条目没有指向包内通用 `npc` 记录。Plan v1 不打包通用 NPC 记录；从 Plan 删除 `npc_refs` 后重新 `build`。 |
 | `item_reward_unresolved` | blocker | 构建物中 `item_reward.ref` 无法由真实 D&D 奖励解析器解析到物品。Plan v1 无物品目录；从 Plan 删除 `item_reward` 后重新 `build`。 |
 | `reference_policy_present` | blocker | 生成物任意 JSON 里出现 `reference_policy` 键。删掉 Plan 里的相关内容并重新 `build`；导入器不产出此键。 |
-| `media_in_package` | blocker | 插件目录里出现非 `.json` 文件。把媒体/源文移出 build（只留 `run_dir/media/`），重新 `build`。 |
+| `media_in_package` | blocker | 插件目录里出现非 `.json` 文件，且不是 `media.assets[]` 中 `handling: "packaged"` 声明的包内图片。把未声明的媒体/源文移出 build（只留 `run_dir/media/`），重新 `build`。 |
+| `packaged_asset_invalid` | blocker | `handling: "packaged"` 的媒体条目无法落地为合法包内图片：`media.assets[].path` 指向的源文件缺失/是符号链接/越出 `media/`、图片不可解码或格式与后缀不符、超体积/尺寸上限、`role` 非法或 `scene_image` 没有 `world` 段；构建物里缺失该图片、与源图字节不一致、`plugin.json` 未声明对应 `contributes`，或世界模板 `scene_image` 未引用它。按 `message`/`path` 修 Plan 的 `media.assets[]` 后重新 `build`；不要手改生成物。 |
 | `catalog_contract_invalid` | blocker | 目录记录未通过 `load_catalog_dir` / `DndContentCatalog` 契约校验（含 `ability_rules` 加载期校验、变体 `base` 解析/环/链深与合并后整卡校验、遭遇 `enemies[].overrides` 合并校验）；或插件 manifest id、目录名与 Plan 的 `plugin_id` 不一致；或记录 `source_ref` 不是 `module:<plugin_id>`；或构建后记录与 Plan catalogs 不一致。按 `message` 中的 `monster <id> overrides.<field>` / `encounter <id> enemies[i].overrides.<field>` 定位，修 Plan 的 `catalogs.*` 后重新 `build`。 |
 | `encounter_ref_unresolved` | blocker | `type: encounter` 节点的 `encounter_ref: encounter_profile:<id>` 在 `plan.catalogs.encounters` 中找不到对应 `encounter_id`。补声明或改引用。 |
 | `enemy_ref_unresolved` | blocker | 遭遇的 `enemies[].ref` 指向的 `monster:<id>` 不在 `plan.catalogs.monsters` 中。声明怪物或改 ref。 |

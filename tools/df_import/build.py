@@ -9,16 +9,21 @@ defaults are forced here so the author agent cannot get them wrong:
 * ``reference_policy`` is never written
 * ``recommended_world_id`` equals the world template ``world_id``
 * every catalog record gets ``source_ref: module:<plugin_id>``
-* only ``.json`` files are written (never media or source files)
+* the tree is ``.json`` only, except images explicitly marked
+  ``media.assets[].handling == "packaged"`` (copied into ``assets/scenes`` /
+  ``assets/portraits`` and declared in ``contributes``)
 """
 
 from __future__ import annotations
 
 import copy
+import io
 import json
 import shutil
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
+
+from PIL import Image, UnidentifiedImageError
 
 from tools.df_import.plan import (
     PlanError,
@@ -26,12 +31,30 @@ from tools.df_import.plan import (
     plan_digest,
     require_valid_plan,
 )
-from tools.df_import.plan_schema import is_variant_record
+from tools.df_import.plan_schema import (
+    MEDIA_IMAGE_SUFFIXES,
+    MEDIA_PACKAGE_ROLES,
+    is_variant_record,
+)
 
 ADVENTURE_FORMAT_V2 = "diceframe:adventure-graph-v2"
 REQUIRED_RUNTIME = {"id": "core:dnd2024", "minimum_version": 1}
 WORLD_RULE_DEFAULT = "dnd2024_srd"
 CATALOG_DIR = "packs/dnd2024"
+
+#: ``role`` -> packaged directory, manifest contribution family and capability.
+_PACKAGED_ASSET_DIRS = {"scene_image": "assets/scenes", "portrait": "assets/portraits"}
+_PACKAGED_ASSET_FAMILIES = {"scene_image": "scene_images", "portrait": "portraits"}
+_PACKAGED_ASSET_CAPABILITIES = {"scene_image": "content.scene-image"}
+_PACKAGED_ASSET_PATTERNS = {
+    "scene_image": "assets/scenes/*",
+    "portrait": "assets/portraits/*",
+}
+_IMAGE_FORMATS = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG", ".webp": "WEBP"}
+_MAX_ASSET_BYTES = {"scene_image": 8 * 1024 * 1024, "portrait": 3 * 1024 * 1024}
+_MAX_ASSET_SIDE = {"scene_image": 8192, "portrait": 4096}
+_MAX_ASSET_PIXELS = {"scene_image": 40_000_000, "portrait": 16_000_000}
+_MIN_SCENE_DIMENSIONS = (320, 180)
 CONFIG_SCHEMA = {
     "type": "object",
     "properties": {
@@ -44,13 +67,137 @@ CONFIG_SCHEMA = {
 }
 
 
-def build(plan: dict[str, Any], out_dir: str | Path) -> dict[str, Any]:
-    """Validate ``plan`` and write the plugin tree into ``out_dir``."""
+def packaged_assets(plan: dict[str, Any]) -> list[dict[str, str]]:
+    """Return the package asset specs declared by ``plan.media.assets``.
+
+    Only entries with ``handling: "packaged"`` are returned; each maps onto an
+    existing content-pack contribution family (``portraits`` / ``scene_images``).
+    """
+
+    media = plan.get("media")
+    raw_assets = media.get("assets") if isinstance(media, dict) else None
+    specs: list[dict[str, str]] = []
+    for asset in raw_assets or []:
+        if not isinstance(asset, dict) or asset.get("handling") != "packaged":
+            continue
+        role = str(asset.get("role") or "")
+        asset_id = str(asset.get("asset_id") or "")
+        if role not in MEDIA_PACKAGE_ROLES:
+            raise PlanError(f"packaged media requires a valid role, got {role!r}")
+        source = str(asset.get("path") or "").replace("\\", "/").strip()
+        suffix = PurePosixPath(source).suffix.lower()
+        if suffix not in MEDIA_IMAGE_SUFFIXES:
+            raise PlanError(f"packaged media must be a PNG/JPEG/WebP image: {source!r}")
+        if not asset_id or "/" in asset_id or "\\" in asset_id or ".." in asset_id:
+            raise PlanError(f"packaged asset id is invalid: {asset_id!r}")
+        specs.append({
+            "asset_id": asset_id,
+            "role": role,
+            "source_path": source,
+            "target_path": f"{_PACKAGED_ASSET_DIRS[role]}/{asset_id}{suffix}",
+            "family": _PACKAGED_ASSET_FAMILIES[role],
+            "pattern": _PACKAGED_ASSET_PATTERNS[role],
+        })
+    return specs
+
+
+def validate_packaged_image(role: str, target_path: str, data: bytes) -> None:
+    """Validate one packaged image's path, size and decodability (fail closed)."""
+
+    if role not in MEDIA_PACKAGE_ROLES:
+        raise PlanError(f"packaged media role is invalid: {role!r}")
+    normalized = str(target_path or "").replace("\\", "/")
+    parts = PurePosixPath(normalized).parts
+    if (
+        not normalized
+        or normalized.startswith("/")
+        or any(part in {"", ".", ".."} for part in parts)
+        or parts[0] != _PACKAGED_ASSET_DIRS[role].split("/", 1)[0]
+        or not normalized.startswith(_PACKAGED_ASSET_DIRS[role] + "/")
+    ):
+        raise PlanError(f"packaged asset path is outside {_PACKAGED_ASSET_DIRS[role]}/: {target_path!r}")
+    suffix = PurePosixPath(normalized).suffix.lower()
+    expected_format = _IMAGE_FORMATS.get(suffix)
+    if expected_format is None:
+        raise PlanError(f"packaged asset has an unsupported image suffix: {target_path!r}")
+    if not data:
+        raise PlanError(f"packaged asset is empty: {target_path}")
+    if len(data) > _MAX_ASSET_BYTES[role]:
+        raise PlanError(
+            f"packaged {role} is too large ({len(data)} bytes; limit {_MAX_ASSET_BYTES[role]})"
+        )
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            width, height = image.size
+            if image.format != expected_format:
+                raise PlanError(
+                    f"packaged asset content does not match its extension: {target_path}"
+                )
+            if (
+                width < 1
+                or height < 1
+                or width > _MAX_ASSET_SIDE[role]
+                or height > _MAX_ASSET_SIDE[role]
+                or width * height > _MAX_ASSET_PIXELS[role]
+            ):
+                raise PlanError(
+                    f"packaged {role} dimensions are out of range: {width}x{height}"
+                )
+            if role == "scene_image" and (
+                width < _MIN_SCENE_DIMENSIONS[0] or height < _MIN_SCENE_DIMENSIONS[1]
+            ):
+                raise PlanError(
+                    f"packaged scene_image must be at least "
+                    f"{_MIN_SCENE_DIMENSIONS[0]}x{_MIN_SCENE_DIMENSIONS[1]}: {width}x{height}"
+                )
+            image.verify()
+    except PlanError:
+        raise
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError) as exc:
+        raise PlanError(f"packaged asset is not a readable image: {target_path} ({exc})") from exc
+
+
+def build(
+    plan: dict[str, Any],
+    out_dir: str | Path,
+    *,
+    source_root: str | Path | None = None,
+) -> dict[str, Any]:
+    """Validate ``plan`` and write the plugin tree into ``out_dir``.
+
+    ``source_root`` is the run directory that holds ``media/``; it is required
+    only when the plan declares packaged media assets.
+    """
 
     normalized = require_valid_plan(plan)
     target = Path(out_dir)
     _prepare_target(target, str(normalized["module"]["plugin_id"]))
     files = render_plugin_files(normalized)
+    assets = packaged_assets(normalized)
+    binaries: dict[str, bytes] = {}
+    if assets:
+        if source_root is None:
+            raise PlanError(
+                "plan packages media assets; pass the run directory that holds media/ (source_root)"
+            )
+        run_root = Path(source_root).resolve()
+        media_root = (run_root / "media").resolve()
+        for spec in assets:
+            raw_source = run_root / spec["source_path"]
+            if raw_source.is_symlink():
+                raise PlanError(f"packaged media must not be a symlink: {spec['source_path']}")
+            source = raw_source.resolve()
+            try:
+                source.relative_to(media_root)
+            except ValueError as exc:
+                raise PlanError(
+                    f"packaged media must stay under media/: {spec['source_path']!r}"
+                ) from exc
+            if not source.is_file():
+                raise PlanError(f"packaged media source file is missing: {spec['source_path']}")
+            data = source.read_bytes()
+            validate_packaged_image(spec["role"], spec["target_path"], data)
+            binaries[spec["target_path"]] = data
     root = target.resolve()
     for relative, payload in files.items():
         path = (target / relative).resolve()
@@ -60,6 +207,14 @@ def build(plan: dict[str, Any], out_dir: str | Path) -> dict[str, Any]:
             raise PlanError(f"refusing to write outside --out: {relative}") from exc
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(_dumps(payload), encoding="utf-8", newline="\n")
+    for relative, payload in binaries.items():
+        path = (target / relative).resolve()
+        try:
+            path.relative_to(root)
+        except ValueError as exc:
+            raise PlanError(f"refusing to write outside --out: {relative}") from exc
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(payload)
     return {
         "ok": True,
         "plugin_id": normalized["module"]["plugin_id"],
@@ -67,7 +222,11 @@ def build(plan: dict[str, Any], out_dir: str | Path) -> dict[str, Any]:
         "world_id": normalized.get("world", {}).get("world_id", ""),
         "out_dir": str(target),
         "plan_digest": plan_digest(normalized),
-        "files": sorted(files),
+        "files": sorted([*files, *binaries]),
+        "assets": [
+            {"asset_id": spec["asset_id"], "role": spec["role"], "path": spec["target_path"]}
+            for spec in assets
+        ],
     }
 
 
@@ -144,6 +303,15 @@ def render_plugin_files(plan: dict[str, Any]) -> dict[str, Any]:
             "starter_scene": str(template.get("starter_scene") or ""),
             "default_rule": str(template.get("default_rule") or WORLD_RULE_DEFAULT),
         }
+        scene_refs = [
+            {"kind": "asset", "path": spec["target_path"]}
+            for spec in packaged_assets(normalized)
+            if spec["role"] == "scene_image"
+        ]
+        if scene_refs:
+            world_template["scene_image"] = scene_refs[0]
+            if len(scene_refs) > 1:
+                world_template["scene_images"] = scene_refs
         if isinstance(book, dict) and book.get("entries"):
             book_id = str(book["id"])
             # World schema v3: the World references its primary Book instead of
@@ -178,12 +346,21 @@ def _plugin_manifest(
 ) -> dict[str, Any]:
     module = plan["module"]
     adventure = plan.get("adventure") or {}
+    packaged = packaged_assets(plan)
+    asset_roles = {spec["role"] for spec in packaged}
     contributes: dict[str, list[str]] = {}
     if has_world:
         contributes["world_templates"] = ["content/worlds/*.json"]
         book = (plan.get("world") or {}).get("book")
         if isinstance(book, dict) and book.get("entries"):
             contributes["lorebooks"] = ["content/lorebooks/*.json"]
+    if "portrait" in asset_roles:
+        contributes["portraits"] = [_PACKAGED_ASSET_PATTERNS["portrait"]]
+    if "scene_image" in asset_roles:
+        contributes["scene_images"] = [_PACKAGED_ASSET_PATTERNS["scene_image"]]
+    capabilities = ["content.world"] if has_world else []
+    if "scene_image" in asset_roles:
+        capabilities.append(_PACKAGED_ASSET_CAPABILITIES["scene_image"])
     manifest: dict[str, Any] = {
         "schema_version": 1,
         "id": plugin_id,
@@ -195,7 +372,7 @@ def _plugin_manifest(
         "content_delivery_mode": "catalog",
         "config_schema": "config.schema.json",
         "adventure_packages": [f"adventures/{chapter_dir}"],
-        "capabilities": ["content.world"] if has_world else [],
+        "capabilities": capabilities,
         "permissions": ["content.read"],
         "contributes": contributes,
         "default_locale": str(module["language"]),
@@ -456,4 +633,10 @@ def _dumps(payload: Any) -> str:
     return json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
 
 
-__all__ = ["CATALOG_DIR", "build", "render_plugin_files"]
+__all__ = [
+    "CATALOG_DIR",
+    "build",
+    "packaged_assets",
+    "render_plugin_files",
+    "validate_packaged_image",
+]

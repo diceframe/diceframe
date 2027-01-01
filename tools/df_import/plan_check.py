@@ -14,6 +14,7 @@ from tools.df_import.plan_schema import (
     PLAN_VERSION,
     PLUGIN_ID_RE,
     ID_RE,
+    PACKAGED_ASSET_ID_RE,
     LOCALE_RE,
     DAMAGE_RE,
     NODE_TYPES,
@@ -21,6 +22,8 @@ from tools.df_import.plan_schema import (
     DEGRADATION_WHERE,
     MEDIA_KINDS,
     MEDIA_HANDLING,
+    MEDIA_PACKAGE_ROLES,
+    MEDIA_IMAGE_SUFFIXES,
     DIFFICULTIES,
     ABILITIES,
     CREATURE_TYPES,
@@ -708,17 +711,60 @@ def check_plan(raw: Any) -> list[dict[str, str]]:
                     "plan_field_invalid", "blocker", f"{path}.kind",
                     "media kind is invalid", expected="|".join(MEDIA_KINDS), actual=repr(asset.get("kind")),
                 ))
-            if asset.get("handling") not in MEDIA_HANDLING:
+            handling = asset.get("handling")
+            if handling not in MEDIA_HANDLING:
                 issues.append(issue(
                     "plan_field_invalid", "blocker", f"{path}.handling",
-                    "media handling is invalid", expected="|".join(MEDIA_HANDLING), actual=repr(asset.get("handling")),
+                    "media handling is invalid", expected="|".join(MEDIA_HANDLING), actual=repr(handling),
                 ))
             asset_path = str(asset.get("path") or "")
             if asset_path and (asset_path.startswith("/") or ".." in Path(asset_path).parts or not asset_path.startswith("media/")):
                 issues.append(issue(
                     "plan_field_invalid", "blocker", f"{path}.path",
                     "media path must stay under media/", actual=asset_path,
-                    fix="use a relative path under media/ (media is never packaged)",
+                    fix="use a relative path under media/",
+                ))
+            role = asset.get("role")
+            if handling == "packaged":
+                if not asset_path:
+                    issues.append(issue(
+                        "plan_field_invalid", "blocker", f"{path}.path",
+                        "packaged media requires a path under media/",
+                        fix="copy the extracted file into run_dir/media/ and point path at it",
+                    ))
+                elif Path(asset_path).suffix.lower() not in MEDIA_IMAGE_SUFFIXES:
+                    issues.append(issue(
+                        "plan_field_invalid", "blocker", f"{path}.path",
+                        "packaged media must be a PNG/JPEG/WebP image",
+                        expected="|".join(MEDIA_IMAGE_SUFFIXES), actual=asset_path,
+                        fix="package only PNG/JPEG/WebP images; leave other media reference_only",
+                    ))
+                if role not in MEDIA_PACKAGE_ROLES:
+                    issues.append(issue(
+                        "plan_field_invalid", "blocker", f"{path}.role",
+                        "packaged media requires a role",
+                        expected="|".join(MEDIA_PACKAGE_ROLES), actual=repr(role),
+                        fix="set role to scene_image (world cover) or portrait (NPC/monster portrait)",
+                    ))
+                if asset_id and not PACKAGED_ASSET_ID_RE.fullmatch(asset_id):
+                    issues.append(issue(
+                        "plan_field_invalid", "blocker", f"{path}.asset_id",
+                        "packaged asset id must be a lowercase ASCII slug",
+                        expected="^[a-z0-9][a-z0-9_-]{0,63}$", actual=repr(asset_id),
+                        fix="use a slug such as p03_1 as asset_id",
+                    ))
+                if role == "scene_image" and not isinstance(raw.get("world"), dict):
+                    issues.append(issue(
+                        "plan_field_invalid", "blocker", f"{path}.role",
+                        "scene_image role requires a world section",
+                        expected="world.template", actual="missing",
+                        fix="add the world section or use another role",
+                    ))
+            elif role is not None:
+                issues.append(issue(
+                    "plan_field_invalid", "blocker", f"{path}.role",
+                    "role is only allowed when handling is 'packaged'", actual=repr(role),
+                    fix="set handling to 'packaged' or remove role",
                 ))
 
     degradation_ids: set[str] = set()

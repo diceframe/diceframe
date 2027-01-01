@@ -152,7 +152,7 @@ def test_cli_pipeline_commands_fail_closed_for_unregistered_runtime(tmp_path, ca
 def test_cli_build_goes_through_resolved_adapter(tmp_path, capsys, monkeypatch) -> None:
     calls: dict = {}
 
-    def fake_build(self, plan, out_dir):
+    def fake_build(self, plan, out_dir, *, source_root=None):
         calls.update({"runtime": self.runtime, "plan_version": plan["plan_version"]})
         return {"ok": True, "out_dir": str(out_dir)}
 

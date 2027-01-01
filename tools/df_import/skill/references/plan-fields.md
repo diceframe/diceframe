@@ -223,14 +223,15 @@
 
 | 键 | 说明 |
 |---|---|
-| `asset_id` | 唯一 ID（通常来自 `extract`，如 `p03_1`） |
+| `asset_id` | 唯一 ID（通常来自 `extract`，如 `p03_1`）；`handling: "packaged"` 时须匹配 `^[a-z0-9][a-z0-9_-]{0,63}$` |
 | `source_page` | 来源页码 int |
 | `kind` | `map` / `illustration` / `decoration` / `unknown` |
-| `handling` | `transcribed_to_text` / `skipped` / `reference_only` / `unknown` |
-| `path` | 相对 `run_dir` 且必须在 `media/` 下（如 `media/p03_1.jp2`）；不得用 `..` 或绝对路径 |
+| `handling` | `transcribed_to_text` / `skipped` / `reference_only` / `unknown` / `packaged`（进包，必须配 `role`） |
+| `path` | 相对 `run_dir` 且必须在 `media/` 下（如 `media/p03_1.png`）；不得用 `..` 或绝对路径；`packaged` 时必须是 `.png` / `.jpg` / `.jpeg` / `.webp` |
 | `confidence` | 可选，识别置信度（0..1 数字） |
+| `role` | 可选，仅 `handling: "packaged"` 时必填：`scene_image`（世界头图/场景底图，需有 `world` 段）或 `portrait`（NPC/怪物立绘） |
 
-媒体只留 `run_dir/media/`，**不进包**；地图若要影响玩法，把可玩信息转写进节点描述/Book 条目，并登记 decision/degradation。不要把媒体路径写进节点 JSON 或插件。
+媒体默认只留 `run_dir/media/`，**不进包**。只有 `handling: "packaged"` 的图片会被 `build` 从 `run_dir/media/` 复制进包：`scene_image` → `assets/scenes/<asset_id>.<后缀>`，`portrait` → `assets/portraits/<asset_id>.<后缀>`；同时在 `plugin.json` 声明 `contributes.scene_images` / `contributes.portraits` 与 `capability: content.scene-image`，并把 `scene_image` 引用（多张时另写 `scene_images` 池）写进世界模板。`build` 默认以 `plan.json` 所在目录作为 `run_dir`（可用 `--source-root` 覆盖）。图片限制：`scene_image` ≤8MB、≥320×180、边长 ≤8192、像素 ≤4000 万；`portrait` ≤3MB、边长 ≤4096、像素 ≤1600 万；内容格式须与后缀一致；源文件不得是符号链接且必须位于 `media/` 下。其余媒体仍只留 `run_dir/media/`；地图若要影响玩法，把可玩信息转写进节点描述/Book 条目，并登记 decision/degradation。不要把媒体路径写进节点 JSON 或插件。
 
 ## 8. `degradations[]`
 

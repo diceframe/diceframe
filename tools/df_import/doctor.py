@@ -38,8 +38,10 @@ from src.adventures.progress import (
 from src.adventures.scene_context import format_scene_context, project_scene_objectives
 from src.engine.world_state import fresh_world_state
 
+from tools.df_import.build import packaged_assets, validate_packaged_image
 from tools.df_import.plan import (
     DEGRADATION_WHERE,
+    PlanError,
     blocker_issues,
     check_plan,
     plan_digest,
@@ -610,14 +612,38 @@ def doctor(
                 )
     checks["package"] = package_ok
 
-    # --- media / reference_policy / runtime requirement on the built files
+    # --- packaged assets / media / reference_policy / runtime requirement on the built files
     non_json: list[str] = []
     reference_policy_files: list[str] = []
+    packaged_ok = True
+    packaged_specs: list[dict[str, str]] = []
     if build_path.is_dir():
+        try:
+            packaged_specs = packaged_assets(plan)
+        except PlanError as exc:
+            packaged_ok = False
+            _add(
+                issues,
+                "packaged_asset_invalid",
+                "blocker",
+                "media.assets",
+                str(exc),
+                expected="packaged media entries with a valid role and image path",
+                actual=str(exc),
+                fix="fix the packaged media entries in plan.json and rebuild",
+            )
+        expected_packaged = {spec["target_path"] for spec in packaged_specs}
+        seen_packaged: set[str] = set()
         for path in sorted(item for item in build_path.rglob("*") if item.is_file()):
             relative = path.relative_to(build_path).as_posix()
-            if path.suffix != ".json":
+            if path.is_symlink():
                 non_json.append(relative)
+                continue
+            if path.suffix != ".json":
+                if relative in expected_packaged:
+                    seen_packaged.add(relative)
+                else:
+                    non_json.append(relative)
                 continue
             payload = _load_json(path)
             if payload is not None and _contains_key(payload, "reference_policy"):
@@ -629,12 +655,79 @@ def doctor(
             "media_in_package",
             "blocker",
             relative,
-            "package contains a non-JSON file",
-            expected="only .json files inside the plugin",
+            "package contains a non-JSON file that is not a declared packaged image asset",
+            expected="only .json files plus images declared by packaged media entries",
             actual=relative,
-            fix="remove media and source files from the build (keep them in run_dir/media)",
+            fix="remove stray media/source files from the build (keep them in run_dir/media)",
         )
     checks["media"] = media_ok
+
+    if build_path.is_dir():
+        root = build_path.resolve()
+        raw_contributes = manifest.get("contributes")
+        contributes: dict[str, Any] = raw_contributes if isinstance(raw_contributes, dict) else {}
+        for spec in packaged_specs:
+            relative = spec["target_path"]
+            target = build_path / relative
+            problem = ""
+            data = b""
+            if relative not in seen_packaged:
+                problem = "packaged image is missing from the build"
+            else:
+                try:
+                    if target.is_symlink() or not target.resolve().is_relative_to(root):
+                        raise PlanError("packaged image escapes the build directory")
+                    data = target.read_bytes()
+                    validate_packaged_image(spec["role"], relative, data)
+                except (OSError, PlanError) as exc:
+                    problem = str(exc)
+            if not problem and spec["pattern"] not in (contributes.get(spec["family"]) or []):
+                problem = f"plugin.json does not declare contributes.{spec['family']}"
+            if not problem and run_dir is not None:
+                source = Path(run_dir) / spec["source_path"]
+                if source.is_file() and not source.is_symlink():
+                    try:
+                        if hashlib.sha256(source.read_bytes()).digest() != hashlib.sha256(data).digest():
+                            problem = "packaged image differs from its source media file"
+                    except OSError as exc:
+                        problem = str(exc)
+            if problem:
+                packaged_ok = False
+                _add(
+                    issues,
+                    "packaged_asset_invalid",
+                    "blocker",
+                    relative,
+                    problem,
+                    expected=f"{spec['role']} image declared in contributes.{spec['family']}",
+                    actual=problem,
+                    fix="rebuild the package with df-import build from plan.json; do not hand-edit generated images",
+                )
+        scene_specs = [spec for spec in packaged_specs if spec["role"] == "scene_image"]
+        raw_world = plan.get("world")
+        world: dict[str, Any] = raw_world if isinstance(raw_world, dict) else {}
+        world_id = str(world.get("world_id") or "")
+        template_path = build_path / "content" / "worlds" / f"{world_id}.json"
+        if scene_specs and template_path.is_file():
+            template_raw = _load_json(template_path)
+            template: dict[str, Any] = template_raw if isinstance(template_raw, dict) else {}
+            expected_refs = [{"kind": "asset", "path": spec["target_path"]} for spec in scene_specs]
+            pool = template.get("scene_images") if isinstance(template.get("scene_images"), list) else []
+            if template.get("scene_image") != expected_refs[0] or (
+                len(expected_refs) > 1 and pool != expected_refs
+            ):
+                packaged_ok = False
+                _add(
+                    issues,
+                    "packaged_asset_invalid",
+                    "blocker",
+                    f"content/worlds/{world_id}.json.scene_image",
+                    "world template does not reference the packaged scene image",
+                    expected=str(expected_refs),
+                    actual=str(template.get("scene_image")),
+                    fix="rebuild the package with df-import build from plan.json",
+                )
+    checks["packaged_assets"] = packaged_ok
 
     ref_ok = not reference_policy_files
     for relative in reference_policy_files:

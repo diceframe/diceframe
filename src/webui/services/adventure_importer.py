@@ -192,7 +192,7 @@ class AdventureImporterManager:
                 version = str(plan["module"]["version"])
                 build_dir = job_dir / "build" / plugin_id
                 self._update(job_id, stage="building")
-                adapter.build(plan, build_dir)
+                adapter.build(plan, build_dir, source_root=job_dir)
                 self._update(job_id, stage="doctor")
                 doctor_report = adapter.doctor(
                     plan,
