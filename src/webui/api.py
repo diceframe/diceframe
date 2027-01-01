@@ -2789,12 +2789,7 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
                     # an ending under it.  Keep the proposal: that round's own
                     # settlement retries it once the round has committed.
                     raise RuntimeError("a round is being judged")
-                before = {
-                    "world_state": deepcopy(instance.world_state),
-                    "adventure_progress": deepcopy(adventure_runtime_state.progress(instance)),
-                    "economy": deepcopy(economy_state.state(instance)),
-                    "tactical_scene": tactical_scene.snapshot(instance),
-                }
+                before = adventure_runtime.capture_completion_before_image(instance)
                 try:
                     try:
                         result = adventure_runtime.complete_adventure_node(

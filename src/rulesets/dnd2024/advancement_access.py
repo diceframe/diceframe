@@ -123,6 +123,33 @@ def grant(instance: Any, user_id: str, *, source: str) -> bool:
     return True
 
 
+def grant_to_target(instance: Any, user_id: str, target_level: int, *, source: str = "adventure") -> bool:
+    """Grant a milestone target cap; already-reached or lower targets are a no-op."""
+
+    if user_id not in instance.players:
+        raise ValueError(t("rulesets.dnd2024.advancement_access.character_missing"))
+    if isinstance(target_level, bool) or not isinstance(target_level, int) or not 1 <= target_level <= 20:
+        raise ValueError(t("rulesets.dnd2024.advancement_access.entitlement_missing"))
+    cap = min(target_level, 20)
+    level = _level(instance.get_character_sheet(user_id))
+    current = _state(instance)["entitlements"].get(user_id)
+    if level >= cap or (
+        isinstance(current, dict) and int(current.get("target_level", 0) or 0) >= cap
+    ):
+        return False
+    state = _state(instance, for_write=True)
+    state["entitlements"][user_id] = {
+        "target_level": cap,
+        "source": str(source or "adventure"),
+        "granted_round": progression.current_round(instance),
+    }
+    _history(state, {
+        "type": "granted", "user_id": user_id, "target_level": cap,
+        "source": str(source or "adventure"), "round": progression.current_round(instance),
+    })
+    return True
+
+
 def award_xp(instance: Any, user_id: str, amount: int, *, source: str) -> dict[str, Any]:
     if user_id not in instance.players:
         raise ValueError(t("rulesets.dnd2024.advancement_access.character_missing"))
@@ -145,7 +172,10 @@ def award_xp(instance: Any, user_id: str, amount: int, *, source: str) -> dict[s
 
 def require_entitlement(instance: Any, user_id: str, target_level: int) -> dict[str, Any]:
     entitlement = _state(instance)["entitlements"].get(user_id)
-    if not isinstance(entitlement, dict) or int(entitlement.get("target_level", 0) or 0) != int(target_level):
+    if (
+        not isinstance(entitlement, dict)
+        or int(entitlement.get("target_level", 0) or 0) < int(target_level)
+    ):
         raise ValueError(t("rulesets.dnd2024.advancement_access.entitlement_missing"))
     return entitlement
 
@@ -153,7 +183,8 @@ def require_entitlement(instance: Any, user_id: str, target_level: int) -> dict[
 def consume(instance: Any, user_id: str, target_level: int) -> None:
     state = _state(instance, for_write=True)
     entitlement = require_entitlement(instance, user_id, target_level)
-    del state["entitlements"][user_id]
+    if int(target_level) >= int(entitlement["target_level"]):
+        del state["entitlements"][user_id]
     _history(state, {
         "type": "consumed", "user_id": user_id, "target_level": int(target_level),
         "source": str(entitlement.get("source") or ""),

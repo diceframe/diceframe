@@ -21,6 +21,13 @@ from src.adventures.runtime_validation import register_adventure_validator
 _ENCOUNTER_ENEMY_HP_BOUNDS = (1, 100000)
 _ENCOUNTER_ENEMY_AC_BOUNDS = (1, 40)
 _ENCOUNTER_ATTACK_BONUS_BOUNDS = (-20, 20)
+_ADVANCEMENT_ENTITY_KEYS = frozenset({
+    "schema_version", "kind", "id", "source_ref", "automation_level",
+    "name", "summary", "description", "milestones",
+})
+_ADVANCEMENT_RECORD_KEYS = frozenset({"milestone_id", "target_level"})
+_MAX_ADVANCEMENT_BINDINGS = 256
+_MAX_CHARACTER_LEVEL = 20
 
 
 def _required_text(value: Any, label: str) -> str:
@@ -76,6 +83,45 @@ def validate_dnd2024_adventure_content(
                         attack.get("attack_bonus", 0), "encounter attack bonus",
                         *_ENCOUNTER_ATTACK_BONUS_BOUNDS,
                     )
+    _validate_advancement_tables(entities)
+
+
+def _validate_advancement_tables(entities: Mapping[str, Mapping[str, dict[str, Any]]]) -> None:
+    tables = entities.get("advancement_table") or {}
+    if not isinstance(tables, Mapping):
+        raise AdventureBundleError("advancement_table entities must be a mapping")
+    if len(tables) > 1:
+        raise AdventureBundleError("adventure package allows at most one advancement_table entity")
+    for table in tables.values():
+        extra = sorted(set(table) - _ADVANCEMENT_ENTITY_KEYS)
+        if extra:
+            raise AdventureBundleError(f"advancement_table has unknown field: {extra[0]!r}")
+        rows = table.get("milestones")
+        if not isinstance(rows, list) or not 1 <= len(rows) <= _MAX_ADVANCEMENT_BINDINGS:
+            raise AdventureBundleError("advancement_table milestones must be a non-empty bounded list")
+        adventures = list((entities.get("adventure") or {}).values())
+        adventure = adventures[0] if adventures else {}
+        declared = {
+            str(item.get("id") or "")
+            for item in (adventure.get("milestones") or [])
+            if isinstance(item, Mapping)
+        }
+        seen: set[str] = set()
+        for row in rows:
+            if not isinstance(row, Mapping) or set(row) != _ADVANCEMENT_RECORD_KEYS:
+                raise AdventureBundleError(
+                    "advancement milestone row requires exactly milestone_id and target_level"
+                )
+            milestone_id = _required_text(row.get("milestone_id"), "advancement milestone_id")
+            if milestone_id not in declared:
+                raise AdventureBundleError(f"advancement milestone is not declared: {milestone_id}")
+            if milestone_id in seen:
+                raise AdventureBundleError(f"duplicate advancement milestone_id: {milestone_id}")
+            seen.add(milestone_id)
+            _bounded_int(
+                row.get("target_level"), "advancement target_level",
+                1, _MAX_CHARACTER_LEVEL,
+            )
 
 
 register_adventure_validator("core:dnd2024", validate_dnd2024_adventure_content)

@@ -55,7 +55,7 @@ from src.adventures.scene_templates import (
 )
 from src.compat.foundry.import_plan import sanitize_scene_document
 from src.engine.modules import (
-    adventure_runtime_state, economy_state, progression_state, tactical_scene,
+    adventure_runtime_state, economy_state, progression_state, ruleset_runtime, tactical_scene,
 )
 
 logger = logging.getLogger("trpg")
@@ -79,6 +79,8 @@ class AdventureRuntimeDependencies:
     # reward intent 的权威出口（既有 proposal 权威）；缺席时含 item_reward 的
     # 节点完成必须 fail closed，绝不"世界改了、奖励没发"。
     queue_reward_intents: Callable[[Any, list[dict[str, Any]]], list[dict[str, Any]]] | None = None
+    # 规则中立的里程碑生命周期回调：instance -> listener(event) | None
+    milestone_hook: Callable[[Any], Callable[[dict[str, Any]], None] | None] | None = None
     save_instance: Callable[[Any], Awaitable[None]] | None = None
 
 
@@ -106,6 +108,18 @@ def resolve_instance_adventure(
     return dependencies.resolve_binding(instance)
 
 
+def capture_completion_before_image(instance: Any) -> dict[str, Any]:
+    """Capture every mutable slot touched by adventure node completion."""
+
+    return {
+        "world_state": deepcopy(instance.world_state),
+        "adventure_progress": deepcopy(adventure_runtime_state.progress(instance)),
+        "economy": deepcopy(economy_state.state(instance)),
+        "tactical_scene": tactical_scene.snapshot(instance),
+        "ruleset_state": deepcopy(ruleset_runtime.read_state(instance)),
+    }
+
+
 def restore_completion_before_image(instance: Any, before: dict[str, Any]) -> None:
     """Restore an automatic-completion transaction after persistence fails.
 
@@ -119,6 +133,8 @@ def restore_completion_before_image(instance: Any, before: dict[str, Any]) -> No
     economy_state.replace_state(instance, before["economy"])
     if isinstance(before.get("tactical_scene"), dict):
         tactical_scene.restore(instance, before["tactical_scene"])
+    if "ruleset_state" in before:
+        ruleset_runtime.replace_state(instance, deepcopy(before["ruleset_state"]))
 
 
 def _materialize_node_scenes(
@@ -227,12 +243,18 @@ def initialize_adventure_run(
         instance.modules.update(initial)
     before_progress = deepcopy(adventure_runtime_state.progress(instance))
     before_scenes = tactical_scene.snapshot(instance)
+    before_ruleset_state = deepcopy(ruleset_runtime.read_state(instance))
     try:
         adventure_runtime_state.replace_progress(instance, progress)
         _materialize_node_scenes(instance, resolution, graph, progress["active_nodes"])
+        if dependencies.milestone_hook is not None:
+            listener = dependencies.milestone_hook(instance)
+            if listener is not None:
+                listener({"kind": "run_initialized"})
     except Exception:
         adventure_runtime_state.replace_progress(instance, before_progress)
         tactical_scene.restore(instance, before_scenes)
+        ruleset_runtime.replace_state(instance, before_ruleset_state)
         raise
     return {
         "ok": True,
@@ -264,6 +286,7 @@ def initialize_adventure_new_run(
 
 def _apply_progress_events(
     progress: dict[str, Any], graph: dict[str, Any], events: list[dict[str, Any]],
+    reached_milestones: list[str] | None = None,
 ) -> list[str]:
     activated: list[str] = []
     for event in events:
@@ -274,7 +297,8 @@ def _apply_progress_events(
         elif kind == "objective_completed":
             complete_objective(progress, event_id, graph=graph)
         elif kind == "milestone_reached":
-            complete_milestone(progress, event_id, graph=graph)
+            if complete_milestone(progress, event_id, graph=graph) and reached_milestones is not None:
+                reached_milestones.append(event_id)
         else:  # pragma: no cover - validate_outcome 已封闭词表
             raise AdventureRuntimeError(f"progress event kind is invalid: {kind!r}")
     return activated
@@ -366,6 +390,7 @@ def complete_adventure_node(
     # proposal behind after the graph/world changes have been compensated.
     before_economy = deepcopy(economy_state.state(instance))
     before_scenes = tactical_scene.snapshot(instance)
+    before_ruleset_state = deepcopy(ruleset_runtime.read_state(instance))
     activated: list[str] = []
     try:
         # reveal 目标先核验存在性与载荷合法性，失败在任何副作用之前终止。
@@ -417,8 +442,10 @@ def complete_adventure_node(
         )
         adventure_runtime_state.clear_completion_suggestion(instance, wanted)
         # ④ 进度事件（同一事务内）
+        reached_milestones: list[str] = []
         activated.extend(_apply_progress_events(
             progress, graph, intents["progress_events"],
+            reached_milestones=reached_milestones,
         ))
         if intents["reveal_intents"]:
             reveals_map = progress.get("reveals")
@@ -445,6 +472,10 @@ def complete_adventure_node(
             else []
         )
         _materialize_node_scenes(instance, resolution, graph, activated)
+        if reached_milestones and dependencies.milestone_hook is not None:
+            listener = dependencies.milestone_hook(instance)
+            if listener is not None:
+                listener({"kind": "milestones_reached", "milestone_ids": list(reached_milestones)})
         adventure_runtime_state.replace_progress(instance, progress)
     except (ProgressError, OutcomeError, AdventureRuntimeError):
         adventure_runtime_state.replace_progress(instance, before_progress)
@@ -453,6 +484,7 @@ def complete_adventure_node(
         if before_economy is not None:
             economy_state.replace_state(instance, before_economy)
         tactical_scene.restore(instance, before_scenes)
+        ruleset_runtime.replace_state(instance, before_ruleset_state)
         raise
     except Exception:
         adventure_runtime_state.replace_progress(instance, before_progress)
@@ -461,6 +493,7 @@ def complete_adventure_node(
         if before_economy is not None:
             economy_state.replace_state(instance, before_economy)
         tactical_scene.restore(instance, before_scenes)
+        ruleset_runtime.replace_state(instance, before_ruleset_state)
         raise
 
     return {
@@ -653,6 +686,7 @@ __all__ = [
     "advance_adventure_world",
     "sync_adventure_gates",
     "adventure_graph",
+    "capture_completion_before_image",
     "complete_adventure_node",
     "discard_completion_suggestion",
     "initialize_adventure_new_run",

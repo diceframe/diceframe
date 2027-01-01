@@ -469,6 +469,11 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
 
         return converter
 
+    def adventure_milestone_hook(self, instance: Any) -> Any:
+        """T08：绑定模组的里程碑升级事件监听器工厂。"""
+        import src.rulesets.dnd2024.adventure_advancement as adventure_advancement
+        return adventure_advancement.milestone_hook(self, instance)
+
     def load_adventure(
         self, instance: Any, locale: str = "",
     ) -> LoadedAdventureBundle | None:
