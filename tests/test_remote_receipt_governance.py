@@ -13,6 +13,8 @@ every UI refresh.  These tests pin the fail-safe defaults:
 
 from __future__ import annotations
 
+import asyncio
+
 import json
 import random
 import threading
@@ -268,3 +270,24 @@ async def test_async_probe_call_honors_receipt_flag(tmp_path: Path):
 
     assert len(calls) == 2
     assert not ledger_path.exists()
+
+
+@pytest.mark.asyncio
+async def test_concurrent_async_receipted_requests_use_one_transport() -> None:
+    from src.rulesets.runtime_probe import RuntimeProbeClient
+
+    calls: list[str] = []
+
+    async def transport(request):
+        calls.append(request["request_id"])
+        await asyncio.sleep(0)
+        return {"request_id": request["request_id"], "ok": True}
+
+    client = RuntimeProbeClient(transport)
+    request = {
+        "protocol_version": 1, "runtime_id": "external:demo", "runtime_version": 1,
+        "request_id": "intent:sample", "operation": "resolve_intent", "payload": {},
+    }
+    first, second = await asyncio.gather(client.call(request), client.call(request))
+    assert first == second
+    assert calls == ["intent:sample"]

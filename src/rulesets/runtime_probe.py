@@ -14,11 +14,12 @@ import inspect
 import json
 import os
 import threading
-from contextlib import contextmanager, nullcontext
+from contextlib import asynccontextmanager, contextmanager, nullcontext
 from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Iterator
+from typing import Any, AsyncIterator, Awaitable, Callable, Iterator
+from weakref import WeakValueDictionary
 
 
 MAX_PROBE_BYTES = 256 * 1024
@@ -88,6 +89,7 @@ class RuntimeProbeLedger:
         self.path = Path(path) if path is not None else None
         self._receipts: dict[str, tuple[str, dict[str, Any]]] = {}
         self._lock = threading.RLock()
+        self._async_locks: WeakValueDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = WeakValueDictionary()
         if self.path is not None and self.path.exists():
             try:
                 raw = json.loads(self.path.read_text(encoding="utf-8"))
@@ -115,6 +117,19 @@ class RuntimeProbeLedger:
 
         with self._lock:
             yield
+
+    @asynccontextmanager
+    async def async_transaction(self) -> AsyncIterator[None]:
+        """Serialize coroutines on the same loop before taking the thread lock."""
+        loop = asyncio.get_running_loop()
+        with self._lock:
+            lock = self._async_locks.get(loop)
+            if lock is None:
+                lock = asyncio.Lock()
+                self._async_locks[loop] = lock
+        async with lock:
+            with self.transaction():
+                yield
 
     def lookup(self, request: RuntimeProbeRequest) -> dict[str, Any] | None:
         with self._lock:
@@ -165,7 +180,7 @@ class RuntimeProbeClient:
         ledger_request = normalize_probe_request(receipt_request) if receipt_request is not None else request
         if ledger_request.request_id != request.request_id:
             raise RuntimeProbeError("runtime receipt request identity mismatch")
-        with self.ledger.transaction() if receipt else nullcontext():
+        async with self.ledger.async_transaction() if receipt else nullcontext():
             if receipt:
                 cached = self.ledger.lookup(ledger_request)
                 if cached is not None:
