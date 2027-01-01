@@ -20,6 +20,15 @@ CONFIG = "cfg-1"
 RUN = "run-1"
 
 
+def _rebuilt(**overrides):
+    value = {
+        **CHOICE_SET,
+        "choices": {"c1": "digest-c1", "c2": "digest-c2", "c3": "digest-c3"},
+    }
+    value.update(overrides)
+    return value
+
+
 def _control(**overrides):
     control = dc.new_control_state(encounter_id="enc-1")
     control.update(overrides)
@@ -27,7 +36,8 @@ def _control(**overrides):
 
 
 def _open(control, *, session_id="s-1", actor_ref="actor-1", mode=None,
-          choice_set=None, parent=None, revision=10):
+          choice_set=None, parent=None, revision=10, fallback_policy="rules_auto",
+          fallback_available=True):
     return dc.open_session(
         control,
         session_id=session_id,
@@ -37,7 +47,8 @@ def _open(control, *, session_id="s-1", actor_ref="actor-1", mode=None,
         run_id=RUN,
         config_fingerprint=CONFIG,
         legal_choice_set=choice_set or CHOICE_SET,
-        fallback_policy="rules_auto",
+        fallback_policy=fallback_policy,
+        fallback_available=fallback_available,
         parent_session_id=parent,
         mode=mode,
     )
@@ -51,7 +62,7 @@ def _request(*, choice_id="c1", key="idem-1", revision=10, epoch=1,
         "combat_revision": revision,
         "controller_epoch": epoch,
         "idempotency_key": key,
-        "legal_choice_set": dict(rebuilt or CHOICE_SET),
+        "legal_choice_set": dict(rebuilt or _rebuilt()),
         "choice_id": choice_id,
         "intent_digest": intent_digest,
     }
@@ -59,10 +70,31 @@ def _request(*, choice_id="c1", key="idem-1", revision=10, epoch=1,
     return request
 
 
+def _commit(control, *, session_id="s-1", key="idem-1", receipt="r-1",
+            revision=10, next_session=None):
+    return dc.commit_transition(
+        control, session_id=session_id, idempotency_key=key,
+        receipt_ref=receipt, run_id=RUN, config_fingerprint=CONFIG,
+        combat_revision=revision, next_session=next_session,
+    )
+
+
+def _submit_commit(control, *, session_id="s-1", key="idem-1", receipt="r-1",
+                   revision=10, choice_id="c1", intent_digest="digest-c1",
+                   epoch=1):
+    control, _ = dc.submit_decision(
+        control, session_id=session_id,
+        request=_request(key=key, revision=revision, choice_id=choice_id,
+                         intent_digest=intent_digest, epoch=epoch),
+    )
+    return _commit(control, session_id=session_id, key=key, receipt=receipt,
+                   revision=revision)
+
+
 # ---- 1. session creation and ownership --------------------------------------
 
 
-def test_default_mode_is_rules_auto_and_modes_resolve_by_override() -> None:
+def test_default_mode_is_rules_auto_and_modes_resolve_by_layer() -> None:
     control = _control()
     assert control["default_mode"] == "rules_auto"
     assert dc.effective_mode(control, "actor-1") == "rules_auto"
@@ -70,6 +102,12 @@ def test_default_mode_is_rules_auto_and_modes_resolve_by_override() -> None:
     control = dc.set_actor_mode(control, actor_ref="actor-1", mode="human")
     assert dc.effective_mode(control, "actor-1") == "human"
     assert dc.effective_mode(control, "actor-2") == "rules_auto"
+
+    taken = dc.takeover(control, actor_ref="actor-1", mode="ai_assist")
+    assert dc.effective_mode(taken, "actor-1") == "ai_assist"
+    # Temporary takeover never rewrites the persistent actor override (02.2).
+    assert taken["actor_overrides"]["actor-1"] == "human"
+    assert taken["decision_overrides"]["actor-1"] == "ai_assist"
 
 
 def test_open_session_is_typed_by_mode_and_single_active_invariant() -> None:
@@ -100,33 +138,66 @@ def test_ai_modes_are_refused_without_legal_choices() -> None:
     assert session["state"] == "waiting_human"
 
 
-def test_child_window_needs_a_committing_parent_and_reuses_no_session_id() -> None:
-    control, _session = _open(_control(), mode="human")
+def test_child_window_suspends_committing_parent_and_restores_it() -> None:
+    control, _ = _open(_control(), mode="human")
     with pytest.raises(dc.DecisionContractError) as exc:
         _open(control, session_id="child-1", parent="s-1")
     assert exc.value.code == "session_already_open"
 
-    control, _ = dc.submit_decision(
-        control, session_id="s-1", request=_request(),
-    )
-    # Now the parent is committing: a reaction/legendary child may open.
+    control, _ = dc.submit_decision(control, session_id="s-1", request=_request())
     child_control, child = _open(
         control, session_id="child-1", parent="s-1", actor_ref="actor-2",
     )
     assert child["parent_session_id"] == "s-1"
     assert child_control["active_session"]["session_id"] == "child-1"
+    # Parent is suspended, not lost: its chosen choice and key survive.
+    suspended = child_control["suspended_sessions"]
+    assert [row["session_id"] for row in suspended] == ["s-1"]
+    assert suspended[0]["state"] == "committing"
+    assert suspended[0]["chosen_choice_id"] == "c1"
+    assert suspended[0]["idempotency_key"] == "idem-1"
+
+    # The child cannot be committed with a next session; closing it resumes parent.
+    child_control, _ = dc.submit_decision(
+        child_control, session_id="child-1",
+        request=_request(key="child-key", choice_id="c2", intent_digest="digest-c2"),
+    )
+    with pytest.raises(dc.DecisionContractError) as exc:
+        _commit(
+            child_control, session_id="child-1", key="child-key", receipt="r-child",
+            next_session={
+                "session_id": "s-3", "actor_ref": "actor-3",
+                "decision_ref": "turn_start", "combat_revision": 10,
+                "run_id": RUN, "config_fingerprint": CONFIG,
+                "legal_choice_set": CHOICE_SET, "fallback_policy": None,
+                "controller_mode": "human",
+            },
+        )
+    assert exc.value.code == "invalid_next_session"
+    resumed = _commit(child_control, session_id="child-1", key="child-key",
+                      receipt="r-child")
+    assert resumed["active_session"]["session_id"] == "s-1"
+    assert resumed["active_session"]["state"] == "committing"
+    assert resumed["suspended_sessions"] == []
+    assert resumed["recent_sessions"][-1]["session_id"] == "child-1"
+    assert resumed["recent_sessions"][-1]["receipt_ref"] == "r-child"
+
+    # The parent then settles normally with its own key and receipt.
+    settled = _commit(resumed, session_id="s-1", key="idem-1", receipt="r-parent")
+    assert settled["active_session"] is None
+    assert settled["recent_sessions"][-1]["session_id"] == "s-1"
+    assert settled["recent_sessions"][-1]["closed_choice_id"] == "c1"
 
     with pytest.raises(dc.DecisionContractError) as exc:
+        _open(resumed, session_id="s-1")
+    assert exc.value.code == "session_id_reused"
+    with pytest.raises(dc.DecisionContractError) as exc:
         _open(_control(), session_id="s-1", parent="missing")
-    assert exc.value.code == "session_already_open" or exc.value.code == "parent_session_missing"
+    assert exc.value.code == "parent_session_missing"
 
 
 def test_session_id_cannot_be_reused_after_close() -> None:
-    control, _ = _open(_control(), mode="human")
-    control, _ = dc.submit_decision(control, session_id="s-1", request=_request())
-    control = dc.commit_transition(
-        control, session_id="s-1", idempotency_key="idem-1", receipt_ref="r-1",
-    )
+    control = _submit_commit(_open(_control(), mode="human")[0])
     with pytest.raises(dc.DecisionContractError) as exc:
         _open(control, session_id="s-1")
     assert exc.value.code == "session_id_reused"
@@ -150,7 +221,7 @@ def test_stale_revision_epoch_run_and_config_are_rejected() -> None:
         assert exc.value.code == code, field
 
 
-def test_stale_choice_set_and_modified_ai_proposal_are_rejected() -> None:
+def test_stale_choice_set_unknown_choice_and_modified_ai_proposal_are_rejected() -> None:
     control, _ = _open(_control(), mode="ai_assist")
     control = dc.set_proposal(
         control, session_id="s-1", choice_set_id="cs-1",
@@ -160,13 +231,25 @@ def test_stale_choice_set_and_modified_ai_proposal_are_rejected() -> None:
 
     with pytest.raises(dc.DecisionContractError) as exc:
         dc.submit_decision(control, session_id="s-1", request=_request(
-            rebuilt={"id": "cs-1", "digest": "d-2", "count": 3},
+            rebuilt=_rebuilt(digest="d-2"),
         ))
     assert exc.value.code == "stale_choice_set"
 
+    with pytest.raises(dc.DecisionContractError) as exc:
+        dc.submit_decision(control, session_id="s-1", request=_request(choice_id="c9", intent_digest="digest-c9"))
+    assert exc.value.code == "choice_not_in_set"
+
+    with pytest.raises(dc.DecisionContractError) as exc:
+        dc.submit_decision(control, session_id="s-1", request=_request(
+            rebuilt={k: v for k, v in _rebuilt().items() if k != "choices"},
+        ))
+    assert exc.value.code == "choice_membership_unverified"
+
     # ai_assist cannot submit a different choice than the accepted proposal.
     with pytest.raises(dc.DecisionContractError) as exc:
-        dc.submit_decision(control, session_id="s-1", request=_request(choice_id="c2"))
+        dc.submit_decision(control, session_id="s-1", request=_request(
+            choice_id="c2", intent_digest="digest-c2",
+        ))
     assert exc.value.code == "stale_proposal"
 
     updated, outcome = dc.submit_decision(
@@ -190,7 +273,27 @@ def test_human_may_modify_a_proposal_but_still_against_the_legal_set() -> None:
     assert control["active_session"]["chosen_choice_id"] == "c2"
 
 
-def test_takeover_bumps_epoch_and_voids_the_old_proposal() -> None:
+def test_transition_cannot_reach_reserved_states_or_bypass_submit() -> None:
+    control, _ = _open(_control(), mode="human")
+    for target in ("committing", "closed", "cancelled"):
+        with pytest.raises(dc.DecisionContractError) as exc:
+            dc.transition(control, session_id="s-1", to_state=target)
+        assert exc.value.code == "invalid_session_transition", target
+    assert control["active_session"]["state"] == "waiting_human"
+    # A legal lifecycle move still works.
+    moved = dc.transition(control, session_id="s-1", to_state="planning")
+    assert moved["active_session"]["state"] == "planning"
+    # Aborting an unsettled submission clears its in-flight binding.
+    committing, _ = dc.submit_decision(control, session_id="s-1", request=_request())
+    aborted = dc.transition(committing, session_id="s-1", to_state="waiting_human")
+    session = aborted["active_session"]
+    assert session["state"] == "waiting_human"
+    assert session["chosen_choice_id"] is None
+    assert session["intent_digest"] is None
+    assert session["idempotency_key"] is None
+
+
+def test_takeover_bumps_epoch_and_voids_the_old_proposal_and_commit() -> None:
     control, _ = _open(_control(), mode="ai_auto")
     control = dc.set_proposal(
         control, session_id="s-1", choice_set_id="cs-1",
@@ -204,13 +307,24 @@ def test_takeover_bumps_epoch_and_voids_the_old_proposal() -> None:
     assert session["state"] == "waiting_human"
     assert dc.effective_mode(taken, "actor-1") == "human"
 
-    # A request fenced to the old epoch is rejected after takeover.
     with pytest.raises(dc.DecisionContractError) as exc:
         dc.submit_decision(taken, session_id="s-1", request=_request(epoch=1))
     assert exc.value.code == "stale_epoch"
 
+    # Old AI submission in commit flight is voided by the takeover (03.3).
+    submitted, _ = dc.submit_decision(control, session_id="s-1", request=_request())
+    assert submitted["active_session"]["state"] == "committing"
+    taken_in_flight = dc.takeover(submitted, actor_ref="actor-1", mode="human")
+    session = taken_in_flight["active_session"]
+    assert session["state"] == "waiting_human"
+    assert session["chosen_choice_id"] is None
+    assert session["idempotency_key"] is None
+    with pytest.raises(dc.DecisionContractError) as exc:
+        _commit(taken_in_flight, session_id="s-1", key="idem-1", receipt="r-old")
+    assert exc.value.code == "session_not_committing"
 
-def test_takeover_of_a_different_actor_keeps_the_session_untouched() -> None:
+
+def test_takeover_of_another_actor_keeps_the_session_usable() -> None:
     control, _ = _open(_control(), mode="ai_auto")
     control = dc.set_proposal(
         control, session_id="s-1", choice_set_id="cs-1",
@@ -218,7 +332,24 @@ def test_takeover_of_a_different_actor_keeps_the_session_untouched() -> None:
     )
     taken = dc.takeover(control, actor_ref="actor-2", mode="human")
     assert taken["controller_epoch"] == 2
-    assert taken["active_session"]["proposal"] is not None
+    # The epoch bump voids the in-flight proposal but the record stays valid.
+    dc.validate_control_state(taken)
+    assert taken["active_session"]["state"] == "waiting_human"
+    assert taken["active_session"]["proposal"] is None
+    assert taken["active_session"]["controller_epoch"] == 2
+    assert taken["active_session"]["controller_mode"] == "ai_auto"
+    projected = dc.project_can_control(taken, viewer_is_authorized=True)
+    assert projected["session_id"] == "s-1"
+    # The session can be submitted again under the new epoch and settle.
+    submitted = dc.submit_decision(
+        taken, session_id="s-1", request=_request(epoch=2, key="k-2"),
+    )[0]
+    assert submitted["active_session"]["state"] == "committing"
+    settled = _commit(submitted, session_id="s-1", key="k-2", receipt="r-2")
+    assert settled["active_session"] is None
+    # A following decision point opens normally after the other-actor takeover.
+    reopened, _ = _open(settled, session_id="s-2", revision=10)
+    assert reopened["active_session"]["session_id"] == "s-2"
 
 
 # ---- 3. duplicate submission / idempotency ----------------------------------
@@ -230,36 +361,90 @@ def test_same_idempotency_key_replays_and_different_payload_conflicts() -> None:
         control, session_id="s-1", request=_request(key="k-1"),
     )
     assert outcome["replayed"] is False
-    committed = dc.commit_transition(
-        control, session_id="s-1", idempotency_key="k-1", receipt_ref="r-1",
+    assert outcome["pending_commit"] is True
+
+    # A repeated submit while committing is an idempotent pending acknowledgement.
+    pending_control, pending = dc.submit_decision(
+        control, session_id="s-1", request=_request(key="k-1"),
     )
+    assert pending == {
+        "replayed": True, "pending_commit": True, "session_id": "s-1",
+        "receipt_ref": None,
+    }
+    assert pending_control == control
+
+    # A different key while committing is refused (no parallel settlement).
+    with pytest.raises(dc.DecisionContractError) as exc:
+        dc.submit_decision(control, session_id="s-1", request=_request(key="k-2"))
+    assert exc.value.code == "session_committing"
+
+    committed = _commit(control, session_id="s-1", key="k-1", receipt="r-1")
     assert committed["active_session"] is None
     assert committed["idempotency"]["k-1"]["receipt_ref"] == "r-1"
 
-    # Replaying the same submission on the committed control: the ledger answers,
-    # no second commit happens.
     replayed_control, replay = dc.submit_decision(
         committed, session_id="s-1", request=_request(key="k-1"),
     )
-    assert replay == {"replayed": True, "session_id": "s-1", "receipt_ref": "r-1"}
+    assert replay == {
+        "replayed": True, "pending_commit": False, "session_id": "s-1",
+        "receipt_ref": "r-1",
+    }
     assert replayed_control["active_session"] is None
     assert replayed_control["idempotency"] == committed["idempotency"]
 
     with pytest.raises(dc.DecisionContractError) as exc:
-        dc.submit_decision(committed, session_id="s-1", request=_request(key="k-1", choice_id="c2"))
+        dc.submit_decision(committed, session_id="s-1", request=_request(key="k-1", choice_id="c2", intent_digest="digest-c2"))
+    assert exc.value.code == "idempotency_conflict"
+
+    # Replaying the same key from a different context must not be treated as
+    # the same request: full fingerprint (session/run/config/revision/epoch).
+    for field, value in (
+        ("run_id", "run-X"), ("config_fingerprint", "cfg-X"),
+        ("combat_revision", 999), ("controller_epoch", 99),
+    ):
+        request = _request(key="k-1")
+        request[field] = value
+        with pytest.raises(dc.DecisionContractError) as exc:
+            dc.submit_decision(committed, session_id="s-1", request=request)
+        assert exc.value.code == "idempotency_conflict", field
+    with pytest.raises(dc.DecisionContractError) as exc:
+        dc.submit_decision(committed, session_id="s-other", request=_request(key="k-1"))
     assert exc.value.code == "idempotency_conflict"
 
 
-def test_commit_rejects_a_receipt_mismatch_for_the_same_key() -> None:
+def test_commit_must_use_the_submission_key_and_matching_fences() -> None:
     control, _ = _open(_control(), mode="human")
     control, _ = dc.submit_decision(control, session_id="s-1", request=_request(key="k-1"))
-    committed = dc.commit_transition(
-        control, session_id="s-1", idempotency_key="k-1", receipt_ref="r-1",
-    )
+    for kwargs, code in (
+        ({"key": "k-other"}, "idempotency_conflict"),
+        ({"key": "k-1", "revision": 11}, "stale_revision"),
+    ):
+        with pytest.raises(dc.DecisionContractError) as exc:
+            _commit(control, session_id="s-1", **kwargs)
+        assert exc.value.code == code
+    for field, value, code in (
+        ("run_id", "run-X", "run_changed"),
+        ("config_fingerprint", "cfg-X", "config_changed"),
+    ):
+        kwargs = {
+            "session_id": "s-1", "idempotency_key": "k-1", "receipt_ref": "r-1",
+            "run_id": RUN, "config_fingerprint": CONFIG, "combat_revision": 10,
+        }
+        kwargs[field] = value
+        with pytest.raises(dc.DecisionContractError) as exc:
+            dc.commit_transition(control, **kwargs)
+        assert exc.value.code == code
+
+
+def test_a_settled_commit_replay_returns_without_reopening() -> None:
+    control = _submit_commit(_open(_control(), mode="human")[0], key="k-1", receipt="r-1")
+    # The ledger fingerprint matches only the original commit parameters.
+    original = _submit_commit(_open(_control(), mode="human")[0], key="k-1", receipt="r-1")
+    assert original["recent_sessions"][-1]["receipt_ref"] == "r-1"
+    assert control["recent_sessions"][-1]["receipt_ref"] == "r-1"
+    # Re-running commit on the settled record fails closed (nothing to commit).
     with pytest.raises(dc.DecisionContractError) as exc:
-        dc.commit_transition(
-            committed, session_id="s-1", idempotency_key="k-1", receipt_ref="r-2",
-        )
+        _commit(control, session_id="s-1", key="k-1", receipt="r-1")
     assert exc.value.code == "session_not_found"
 
 
@@ -274,17 +459,14 @@ def test_commit_closes_old_and_opens_next_without_mutating_input() -> None:
         "session_id": "s-2",
         "actor_ref": "actor-2",
         "decision_ref": "turn_start",
-        "combat_revision": 11,
+        "combat_revision": 10,
         "run_id": RUN,
         "config_fingerprint": CONFIG,
         "legal_choice_set": {"id": "cs-2", "digest": "d-2", "count": 1},
         "fallback_policy": None,
         "controller_mode": "human",
     }
-    committed = dc.commit_transition(
-        control, session_id="s-1", idempotency_key="idem-1",
-        receipt_ref="r-1", next_session=next_session,
-    )
+    committed = _commit(control, next_session=next_session)
     # Input untouched: a failed save can publish the old record instead.
     assert control == before_commit
     assert committed["active_session"]["session_id"] == "s-2"
@@ -302,7 +484,7 @@ def test_a_rejected_next_session_leaves_the_old_session_committing() -> None:
         "session_id": "s-2",
         "actor_ref": "actor-2",
         "decision_ref": "turn_start",
-        "combat_revision": 11,
+        "combat_revision": 10,
         "run_id": RUN,
         "config_fingerprint": CONFIG,
         "legal_choice_set": {"id": "cs-2", "digest": "d-2", "count": 0},
@@ -310,15 +492,12 @@ def test_a_rejected_next_session_leaves_the_old_session_committing() -> None:
         "controller_mode": "ai_auto",
     }
     with pytest.raises(dc.DecisionContractError) as exc:
-        dc.commit_transition(
-            control, session_id="s-1", idempotency_key="idem-1",
-            receipt_ref="r-1", next_session=bad_next,
-        )
+        _commit(control, next_session=bad_next)
     assert exc.value.code == "no_legal_choices_for_ai"
     # No half-published record: the caller still holds the committing control.
     assert control["active_session"]["session_id"] == "s-1"
     assert control["active_session"]["state"] == "committing"
-    assert "idem-1" not in control["idempotency"]
+    assert control["idempotency"]["idem-1"]["receipt_ref"] is None
 
 
 def test_recovery_drops_a_proposal_when_candidates_cannot_be_rebuilt() -> None:
@@ -341,7 +520,7 @@ def test_recovery_drops_a_proposal_when_candidates_cannot_be_rebuilt() -> None:
     assert recovered["active_session"]["state"] == "waiting_human_after_failure"
 
 
-def test_recovery_validates_a_proposal_only_when_candidates_match() -> None:
+def test_recovery_validates_a_proposal_against_membership_and_digest() -> None:
     control, _ = _open(_control(), mode="ai_assist")
     control = dc.set_proposal(
         control, session_id="s-1", choice_set_id="cs-1",
@@ -349,7 +528,7 @@ def test_recovery_validates_a_proposal_only_when_candidates_match() -> None:
     )
     recovered, report = dc.recover_after_restore(
         control, run_id=RUN, config_fingerprint=CONFIG,
-        combat_revision=10, rebuilt_choice_set=dict(CHOICE_SET),
+        combat_revision=10, rebuilt_choice_set=_rebuilt(),
     )
     assert report["status"] == "ok"
     assert report["proposal_valid"] is True
@@ -357,14 +536,17 @@ def test_recovery_validates_a_proposal_only_when_candidates_match() -> None:
     assert recovered["active_session"]["state"] == "proposal_ready"
 
     for rebuilt, reason in (
-        ({"id": "cs-1", "digest": "d-other", "count": 3}, "choice_set_changed"),
-        ({"id": "cs-1", "digest": "d-1", "count": 2}, "choice_set_changed"),
+        (_rebuilt(digest="d-other"), "choice_set_changed"),
+        (_rebuilt(count=2), "choice_set_changed"),
+        (_rebuilt(choices={"c2": "digest-c2", "c3": "digest-c3"}), "choice_not_in_set"),
+        (_rebuilt(choices={"c1": "digest-other", "c2": "digest-c2"}), "intent_digest_mismatch"),
+        ({k: v for k, v in _rebuilt().items() if k != "choices"}, "choice_membership_unverified"),
     ):
         _recovered, report = dc.recover_after_restore(
             control, run_id=RUN, config_fingerprint=CONFIG,
             combat_revision=10, rebuilt_choice_set=rebuilt,
         )
-        assert report["status"] == "invalidated"
+        assert report["status"] == "invalidated", rebuilt
         assert report["reason"] == reason
         assert report["proposal_valid"] is False
 
@@ -377,15 +559,56 @@ def test_recovery_rejects_a_stale_revision_or_run() -> None:
     )
     _recovered, report = dc.recover_after_restore(
         control, run_id=RUN, config_fingerprint=CONFIG,
-        combat_revision=11, rebuilt_choice_set=dict(CHOICE_SET),
+        combat_revision=11, rebuilt_choice_set=_rebuilt(),
     )
     assert report["status"] == "invalidated"
     assert report["reason"] == "stale_revision"
     _recovered, report = dc.recover_after_restore(
         control, run_id="run-9", config_fingerprint=CONFIG,
-        combat_revision=10, rebuilt_choice_set=dict(CHOICE_SET),
+        combat_revision=10, rebuilt_choice_set=_rebuilt(),
     )
     assert report["reason"] == "run_changed"
+
+
+def test_recovery_voids_an_unsettled_commit_so_old_choice_cannot_settle() -> None:
+    control, _ = _open(_control(), mode="ai_assist")
+    control = dc.set_proposal(
+        control, session_id="s-1", choice_set_id="cs-1",
+        choice_id="c1", intent_digest="digest-c1",
+    )
+    control, _ = dc.submit_decision(control, session_id="s-1", request=_request())
+    assert control["active_session"]["state"] == "committing"
+
+    recovered, report = dc.recover_after_restore(
+        control, run_id=RUN, config_fingerprint=CONFIG,
+        combat_revision=11, rebuilt_choice_set=None,
+    )
+    assert report["status"] == "invalidated"
+    assert report["reason"] == "stale_revision"
+    session = recovered["active_session"]
+    assert session["state"] == "waiting_human_after_failure"
+    assert session["chosen_choice_id"] is None
+    assert session["intent_digest"] is None
+    assert session["idempotency_key"] is None
+    # The recovery ran without a rebuilt candidate set, so the stale commit
+    # can never be settled afterwards.
+    with pytest.raises(dc.DecisionContractError) as exc:
+        _commit(recovered, session_id="s-1", key="idem-1", receipt="r-after-crash")
+    assert exc.value.code == "session_not_committing"
+
+
+def test_recovery_keeps_a_valid_in_flight_commit_settleable() -> None:
+    control, _ = _open(_control(), mode="human")
+    control, _ = dc.submit_decision(control, session_id="s-1", request=_request())
+    recovered, report = dc.recover_after_restore(
+        control, run_id=RUN, config_fingerprint=CONFIG,
+        combat_revision=10, rebuilt_choice_set=_rebuilt(),
+    )
+    assert report["status"] == "ok"
+    assert report["proposal_valid"] is True
+    assert recovered["active_session"]["state"] == "committing"
+    settled = _commit(recovered, session_id="s-1", key="idem-1", receipt="r-1")
+    assert settled["active_session"] is None
 
 
 def test_recovery_without_a_session_is_idle() -> None:
@@ -397,7 +620,55 @@ def test_recovery_without_a_session_is_idle() -> None:
     assert recovered["active_session"] is None
 
 
-# ---- 5. canonical boundary (V20) -------------------------------------------
+# ---- 5. failure exit / capability degradation ---------------------------------
+
+
+def test_fallback_policy_requires_the_ruleset_capability() -> None:
+    with pytest.raises(dc.DecisionContractError) as exc:
+        _open(_control(), mode="ai_assist", fallback_policy="rules_auto",
+              fallback_available=False)
+    assert exc.value.code == "fallback_policy_unavailable"
+    # Without the capability only an explicit human wait policy is accepted.
+    control, session = _open(
+        _control(), mode="ai_assist", fallback_policy=None, fallback_available=False,
+    )
+    assert session["fallback_policy"] is None
+    control, outcome = dc.on_plan_failure(
+        control, session_id="s-1", fallback_available=False,
+    )
+    assert outcome == {
+        "exit": "waiting_human", "session_id": "s-1", "reason": "no_fallback_policy",
+    }
+    assert control["active_session"]["state"] == "waiting_human_after_failure"
+
+
+def test_plan_failure_uses_deterministic_fallback_only_when_available() -> None:
+    control, _ = _open(
+        _control(), mode="ai_assist", fallback_policy="rules_auto",
+        fallback_available=True,
+    )
+    control = dc.set_proposal(
+        control, session_id="s-1", choice_set_id="cs-1",
+        choice_id="c1", intent_digest="digest-c1",
+    )
+    # Capability disappeared between open and failure: never guess a fallback.
+    waited, outcome = dc.on_plan_failure(
+        control, session_id="s-1", fallback_available=False,
+    )
+    assert outcome["exit"] == "waiting_human"
+    assert outcome["reason"] == "fallback_unavailable"
+    assert waited["active_session"]["state"] == "waiting_human_after_failure"
+    assert waited["active_session"]["proposal"] is None
+
+    fell_back, outcome = dc.on_plan_failure(
+        control, session_id="s-1", fallback_available=True,
+    )
+    assert outcome == {"exit": "deterministic_fallback", "session_id": "s-1"}
+    assert fell_back["active_session"]["state"] == "planning"
+    assert fell_back["active_session"]["proposal"] is None
+
+
+# ---- 6. canonical boundary (V20) -------------------------------------------
 
 
 def test_canonical_record_keeps_only_digests_and_stays_bounded() -> None:
@@ -405,19 +676,20 @@ def test_canonical_record_keeps_only_digests_and_stays_bounded() -> None:
     for index in range(1, 14):
         control, _ = _open(
             control, session_id=f"s-{index}", mode="human",
-            revision=index,
+            revision=index, fallback_policy=None,
         )
         control, _ = dc.submit_decision(
             control, session_id=f"s-{index}",
             request=_request(key=f"k-{index}", revision=index),
         )
-        control = dc.commit_transition(
-            control, session_id=f"s-{index}", idempotency_key=f"k-{index}",
-            receipt_ref=f"r-{index}",
+        control = _commit(
+            control, session_id=f"s-{index}", key=f"k-{index}",
+            receipt=f"r-{index}", revision=index,
         )
         assert len(control["recent_sessions"]) <= dc.MAX_RECENT_SESSIONS
         assert len(control["idempotency"]) <= dc.MAX_IDEMPOTENCY_RECORDS
     dumped = json.dumps(control)
+    assert "choices" not in control["recent_sessions"][-1]
     assert "candidates" not in dumped
     assert "context_bundle" not in dumped
     assert "legal_choices" not in dumped
@@ -433,7 +705,7 @@ def test_unknown_schema_version_fails_closed() -> None:
     assert exc.value.code == "unsupported_schema_version"
 
 
-# ---- 6. projections ---------------------------------------------------------
+# ---- 7. projections ---------------------------------------------------------
 
 
 def test_can_control_projection_requires_an_authorised_viewer() -> None:
@@ -447,22 +719,17 @@ def test_can_control_projection_requires_an_authorised_viewer() -> None:
     assert waiting["session_id"] == "s-1"
     assert waiting["actor_ref"] == "actor-1"
     assert waiting["state"] == "waiting_human"
-    # Being a GM is not control authority: the caller passes who is authorised.
-    assert dc.project_can_control(control, viewer_is_authorized=False)["can_control"] is False
-
-    control = dc.takeover(control, actor_ref="actor-1", mode="ai_assist")
-    # ai_assist stays a human-controller decision point: authorised viewer may act.
-    assisted = dc.project_can_control(control, viewer_is_authorized=True)
-    assert assisted["can_control"] is True
-    assert assisted["controller_mode"] == "ai_assist"
+    # Being a GM is not control authority: the caller passes who is authorised,
+    # and an unauthorised viewer sees a redacted envelope only.
+    viewer = dc.project_can_control(control, viewer_is_authorized=False)
+    assert viewer["can_control"] is False
+    assert viewer["session_id"] is None
+    assert viewer["actor_ref"] is None
+    assert viewer["controller_mode"] is None
+    assert viewer["legal_choice_set_id"] is None
 
     # During ai_auto planning the model acts; a viewer is not the controller.
-    auto = dc.open_session(
-        _control(),
-        session_id="s-auto", actor_ref="actor-1", decision_ref="turn_start",
-        combat_revision=10, run_id=RUN, config_fingerprint=CONFIG,
-        legal_choice_set=CHOICE_SET, fallback_policy="rules_auto", mode="ai_auto",
-    )[0]
+    auto = _open(_control(), session_id="s-auto", mode="ai_auto")[0]
     planning = dc.project_can_control(auto, viewer_is_authorized=True)
     assert planning["can_control"] is False
     assert planning["state"] == "planning"
@@ -470,15 +737,26 @@ def test_can_control_projection_requires_an_authorised_viewer() -> None:
 
 def test_session_projection_exposes_envelope_but_no_candidates() -> None:
     control, _ = _open(_control(), mode="human")
+    control = dc.set_proposal(
+        control, session_id="s-1", choice_set_id="cs-1",
+        choice_id="c1", intent_digest="digest-c1",
+    )
     summary = dc.session_projection(control, viewer_is_authorized=True)
     assert summary["session_id"] == "s-1"
     assert summary["choice_count"] == 3
     assert summary["legal_choice_set_id"] == "cs-1"
-    assert summary["proposal_choice_id"] is None
+    assert summary["proposal_choice_id"] == "c1"
     assert "candidates" not in summary and "legal_choice_set" not in summary
 
+    redacted = dc.session_projection(control, viewer_is_authorized=False)
+    assert redacted["can_control"] is False
+    assert redacted["session_id"] is None
+    assert redacted["actor_ref"] is None
+    assert "proposal_choice_id" not in redacted
+    assert "decision_ref" not in redacted
 
-# ---- 7. routing envelope (R0-R3), zero model -------------------------------
+
+# ---- 8. routing envelope (R0-R3), zero model -------------------------------
 
 
 def test_routing_envelope_enforces_tiers_and_cap() -> None:
