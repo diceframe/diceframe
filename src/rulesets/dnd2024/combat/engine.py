@@ -215,6 +215,11 @@ class Dnd2024CombatEngine(
             raise CombatIntentError("unsupported D&D 2024 combat state schema")
         return self._normalize_projected_state(instance, raw_state)
 
+    def next_automatic_intent(self, instance: Any) -> dict[str, Any] | None:
+        from src.rulesets.dnd2024.combat import turn_control as turn_bridge
+        base = super(Dnd2024CombatEngine, self).next_automatic_intent(instance)
+        return turn_bridge.guard_automatic_intent(self, instance, base)
+
     def validate_intent(self, instance: Any, intent: dict[str, Any]) -> dict[str, Any]:
         try:
             self._validate(instance, intent)
@@ -849,6 +854,9 @@ class Dnd2024CombatEngine(
             for uid, sheet in updated_sheets.items():
                 instance.set_character_sheet(uid, sheet)
             ruleset_runtime.replace_event_ledger(instance, ledger)
+        if not duplicate:
+            from src.rulesets.dnd2024.combat import turn_control as turn_bridge
+            turn_bridge.after_batch(self, instance)
         return {
             "ok": True,
             "applied": not duplicate,

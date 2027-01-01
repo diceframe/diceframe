@@ -60,6 +60,7 @@ from ..items.activation import ItemActivationError, validate_activation_declarat
 from ..items.activation_save import ACTIVATION_SAVE_MODES
 from ..spells.adjudications import adjudication_entry, has_branch, spell_adjudication_ids
 from ..spells.casting_time_modes import casting_time_mode_refusal, field_casting_time_seconds
+from ..combat.turn_control import TurnControlRefusal
 from ..spells.removal import remove_condition_refusal
 from ..spells.wish import WishRefusal, has_wish_keys, wish_stress_tail_events
 from ..spells.casting import free_cast_resource, spell_caster, spell_cost_events
@@ -422,6 +423,8 @@ class Dnd2024FieldMixin:
             try:
                 self._validate(instance, intent)
             except (AdjudicationCombatRefusal, WishRefusal) as exc:
+                return {"ok": False, "code": exc.code, "error": str(exc)}
+            except TurnControlRefusal as exc:
                 return {"ok": False, "code": exc.code, "error": str(exc)}
             except CombatIntentError as exc:
                 return {"ok": False, "code": "INVALID_INTENT", "error": str(exc)}

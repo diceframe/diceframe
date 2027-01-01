@@ -608,6 +608,8 @@ class CombatValidationMixin(
                 instance, combat, intent, submitted_by, gm_uid,
             )
             return
+        from src.rulesets.dnd2024.combat import turn_control as turn_bridge
+        turn_bridge.check_normal_turn_intent(self, instance, intent, combat, int(state["version"]))
         actor_id = str(intent.get("actor_id") or "")
         if actor_id != self._current_actor(combat):
             raise CombatIntentError("it is not this actor's turn")
