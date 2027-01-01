@@ -370,7 +370,7 @@ v2 在 `adventure` 下增加 4 个**编译专用 Plan 键**（`plan-check` 校�
   - `item_reward`：**只认 `ref`**（写 `item_ref` 别名是未知字段 blocker）；`ref` 写 `"item:<item_id>"`（或 `source` 为 `module:<plugin_id>` 的 ContentRef dict），`<item_id>` 必须在 `catalogs.items` 中；`quantity` 可选整数 `1..999`；
   - `currency_reward`：`amount` 整数 `1..10000000`；
   - `progress_event`：`kind` 为 `node_completed` / `objective_completed` / `milestone_reached`，`id` 非空且分别存在于图 `nodes` / `objectives` / `milestones`；
-  - `reveal`：`kind` 为 `handout`（`ref: "handout:<id>"` 须声明于 `handouts`）或 `fact`（`ref` 须来自 `world_seed.facts` 或某节点 `world_op` 的 `set_fact`）；`audience` 默认 `"party"` 或 1..16 个去重 uid 字符串。
+  - `reveal`：`kind` 为 `handout`（`ref: "handout:<id>"` 须声明于 `handouts`）或 `fact`（`ref` 须来自 `world_seed.facts` 或某节点 `world_op` 的 `set_fact`）。`audience` 默认 `"party"`。仅 `handout` 可指定 1..16 个去重 uid 字符串，`fact` 只允许全队公开。
 - `world` 与 `world.template`、`world.book`（含非空 `entries`）在 tactical profile 下必填；`world.world_id` 非空；`source.files` 与 `source.sections` 非空；`adventure.milestones` 至少 1 条。
 - 非 `ending` 且非 `reference` 节点不得是无出边叶子（否则报 `plan_leaf_node_forbidden`；`reference` 叶子允许）；`start_node_ids` 必须至少可达一个 `ending`（否则报 `plan_ending_unreachable`）。
 - 静态检查零 blocker 时会投影 `graph_v2_from_plan` 并跑真实 `validate_graph_v2` 预演（失败报 `plan_graph_v2_invalid`）：例如 `choice_mode: "exclusive"` 的每条 transition 必须有唯一 `choice_id` 与 1..256 字符 `choice_label`，非 `exclusive` 不得带 `choice_id`/`choice_label`，`ending` 不能有 transitions 或 `node_completed` outcome，`public` 节点不能挂 `gm` 章节、`public` objective/milestone 不能引用 `gm` 节点。`source_pages` 保留在归一化 Plan 供 provenance 使用，但不进入 bundle 图实体。
