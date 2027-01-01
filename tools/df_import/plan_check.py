@@ -45,6 +45,7 @@ from tools.df_import.plan_schema import (
     _NPC_KEYS,
     _MONSTER_VARIANT_KEYS,
     _NPC_VARIANT_KEYS,
+    _ITEM_KEYS,
     _ENCOUNTER_KEYS,
     _ENEMY_KEYS,
     _MEDIA_KEYS,
@@ -672,6 +673,40 @@ def check_plan(raw: Any) -> list[dict[str, str]]:
                 record, f"catalogs.npcs[{index}]", "statblock_id", npc_ids, issues,
                 owner_source=owner_source,
             )
+        item_ids: set[str] = set()
+        for index, record in enumerate(_list(catalogs.get("items"), "catalogs.items", issues)):
+            path = f"catalogs.items[{index}]"
+            if not isinstance(record, dict):
+                issues.append(issue("plan_field_invalid", "blocker", path, "item must be an object"))
+                continue
+            _check_keys(record, _ITEM_KEYS, path, issues)
+            item_id = _text(record.get("item_id"), f"{path}.item_id", issues, required=True)
+            if item_id:
+                if not ID_RE.fullmatch(item_id) or len(item_id) > 64:
+                    issues.append(issue(
+                        "plan_id_rule_invalid", "blocker", f"{path}.item_id",
+                        "item id is invalid", expected="^[a-z0-9][a-z0-9_.-]{0,63}$", actual=item_id,
+                    ))
+                if item_id in item_ids:
+                    issues.append(issue(
+                        "plan_duplicate_id", "blocker", f"{path}.item_id", "duplicate item id", actual=item_id,
+                    ))
+                item_ids.add(item_id)
+            unknown_top = set(record) - set(_ITEM_KEYS)
+            if item_id and ID_RE.fullmatch(item_id) and len(item_id) <= 64 and not unknown_top:
+                from src.rulesets.dnd2024.content.contracts import (
+                    CatalogContractError,
+                    validate_item_record,
+                )
+
+                item_payload = {k: v for k, v in record.items() if k != "source_pages"}
+                try:
+                    validate_item_record(item_payload)
+                except CatalogContractError as exc:
+                    issues.append(issue(
+                        "plan_field_invalid", "blocker", path, str(exc),
+                        fix="use canonical item fields (references/plan-fields.md §6.4)",
+                    ))
         _check_variant_graphs(catalogs, owner_source, issues)
         for index, record in enumerate(_list(catalogs.get("encounters"), "catalogs.encounters", issues)):
             path = f"catalogs.encounters[{index}]"

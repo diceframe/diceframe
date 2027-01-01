@@ -288,6 +288,13 @@ def render_plugin_files(plan: dict[str, Any]) -> dict[str, Any]:
             _catalog_record("npc_statblock", record, plugin_id, "statblock_id")
             for record in catalogs.get("npcs") or []
         ]
+        # Written only when declared so plans without an item catalog keep the
+        # exact previous package file tree; load_catalog_dir scans *.json.
+        if catalogs.get("items"):
+            files[f"{CATALOG_DIR}/items.json"] = [
+                _catalog_record("item", record, plugin_id, "item_id")
+                for record in catalogs.get("items") or []
+            ]
 
     if world:
         world_id = str(world.get("world_id") or "")
@@ -339,7 +346,7 @@ def render_plugin_files(plan: dict[str, Any]) -> dict[str, Any]:
 
 
 def _has_catalogs(catalogs: dict[str, Any]) -> bool:
-    return any(catalogs.get(field) for field in ("monsters", "encounters", "npcs"))
+    return any(catalogs.get(field) for field in ("monsters", "encounters", "npcs", "items"))
 
 
 def _plugin_manifest(
@@ -517,6 +524,21 @@ def _variant_catalog_record(
 
 def _catalog_record(kind: str, record: dict[str, Any], plugin_id: str, id_field: str) -> dict[str, Any]:
     from src.rulesets.dnd2024.statblock_schema import STATBLOCK_PROFILE_KEYS
+
+    if kind == "item":
+        item_payload: dict[str, Any] = {
+            "kind": "item",
+            "item_id": str(record.get("item_id") or ""),
+            "name": str(record.get("name") or ""),
+            "source_ref": f"module:{plugin_id}",
+            "category": str(record.get("category") or ""),
+            "description": str(record.get("description") or ""),
+        }
+        if record.get("ruleset_item_ref"):
+            item_payload["ruleset_item_ref"] = str(record["ruleset_item_ref"])
+        if record.get("value_gp") is not None:
+            item_payload["value_gp"] = record["value_gp"]
+        return item_payload
 
     if kind in ("monster", "npc_statblock") and is_variant_record(record):
         return _variant_catalog_record(kind, record, plugin_id, id_field)

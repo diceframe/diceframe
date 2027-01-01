@@ -41,7 +41,7 @@ def _check_catalogs(
     checks: dict[str, bool] = {}
     raw_catalogs = plan.get("catalogs")
     catalogs: dict[str, Any] = raw_catalogs if isinstance(raw_catalogs, dict) else {}
-    expected_any = any(catalogs.get(field) for field in ("monsters", "encounters", "npcs"))
+    expected_any = any(catalogs.get(field) for field in ("monsters", "encounters", "npcs", "items"))
     catalog: DndContentCatalog | None = None
     contract_ok = True
     module_source = None

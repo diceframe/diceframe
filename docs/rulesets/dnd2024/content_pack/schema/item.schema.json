@@ -16,7 +16,8 @@
     "item_id": {},
     "name": {},
     "ruleset_item_ref": {},
-    "source_ref": {}
+    "source_ref": {},
+    "value_gp": {}
   },
   "required": [
     "category",

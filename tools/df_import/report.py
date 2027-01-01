@@ -85,6 +85,7 @@ def spoiler_tokens(plan: dict[str, Any]) -> list[str]:
         ("monsters", "profile_id"),
         ("npcs", "statblock_id"),
         ("encounters", "encounter_id"),
+        ("items", "item_id"),
     ):
         for record in (normalized.get("catalogs") or {}).get(field) or []:
             if not isinstance(record, dict):
@@ -194,6 +195,7 @@ def _counts(plan: dict[str, Any]) -> dict[str, int]:
         "monsters": len(catalogs.get("monsters") or []),
         "encounters": len(catalogs.get("encounters") or []),
         "npcs": len(catalogs.get("npcs") or []),
+        "items": len(catalogs.get("items") or []),
         "book_entries": len(book_entries),
         "degradations": len(plan.get("degradations") or []),
         "decisions": len(plan.get("decisions") or []),

@@ -119,7 +119,7 @@ python scripts/df_import.py report "$RUN"
     "objectives": [], "milestones": [],
     "world_seed": {"entities": [], "relations": [], "facts": [], "processes": []}
   },
-  "catalogs": {"monsters": [], "encounters": [], "npcs": []},
+  "catalogs": {"monsters": [], "encounters": [], "npcs": [], "items": []},
   "media": {"assets": []},
   "degradations": [], "decisions": [], "open_questions": [],
   "verification": {"smoke_encounters": [], "expected_ending": false, "expected_terminal_nodes": []}

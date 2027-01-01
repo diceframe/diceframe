@@ -133,7 +133,7 @@ _PROGRESS_KEYS = ("id", "name", "visibility", "node_ids")
 _SEED_KEYS = ("entities", "relations", "facts", "processes")
 
 
-_CATALOGS_KEYS = ("monsters", "encounters", "npcs")
+_CATALOGS_KEYS = ("monsters", "encounters", "npcs", "items")
 
 
 # Full creature records accept the canonical stat-block keys from
@@ -158,6 +158,12 @@ _MONSTER_VARIANT_KEYS = (
 
 _NPC_VARIANT_KEYS = (
     "statblock_id", "name", "description", "base", "overrides", "source_pages",
+)
+
+
+_ITEM_KEYS = (
+    "item_id", "name", "category", "description", "ruleset_item_ref",
+    "value_gp", "source_pages",
 )
 
 
