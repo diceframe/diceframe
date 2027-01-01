@@ -9,6 +9,7 @@ import ipaddress
 import re
 import secrets
 import time
+from urllib.parse import urlsplit
 
 import aiohttp
 
@@ -39,6 +40,25 @@ def is_lan(host: str) -> bool:
 
 def lan_addresses() -> list[str]:
     return [str(ip) for ip in local_ip_addresses() if is_lan(str(ip))]
+
+
+def published_lan_endpoint(value: str) -> tuple[str, str, int] | None:
+    if not value:
+        return None
+    try:
+        url = urlsplit(value)
+        host = url.hostname or ""
+        port = url.port
+    except ValueError as exc:
+        raise failure("published_url") from exc
+    if (
+        url.scheme not in {"http", "https"} or not is_lan(host)
+        or port is None or not 1 <= port <= 65535
+        or url.username is not None or url.password is not None
+        or url.path not in {"", "/"} or url.query or url.fragment
+    ):
+        raise failure("published_url")
+    return host, url.scheme, port
 
 
 def parse_offer_code(code: str, kind: str) -> tuple[str, str, int, str, str]:
@@ -91,8 +111,10 @@ class QrTransfer:
         selected: str = "",
         *,
         http_endpoint: tuple[str, int] | None = None,
+        addresses: list[str] | None = None,
     ) -> dict:
-        addresses = await asyncio.to_thread(lan_addresses)
+        if addresses is None:
+            addresses = await asyncio.to_thread(lan_addresses)
         if not addresses or (selected and selected not in addresses):
             raise failure("network")
         host = selected or addresses[0]
@@ -132,7 +154,8 @@ class QrTransfer:
         self._timer = asyncio.get_running_loop().call_later(_TTL, self.close, "expired")
         return {
             "id": self.offer_id, "code": code,
-            "host": host, "addresses": addresses, "ttl": _TTL, "size": len(payload),
+            "host": host, "addresses": addresses, "port": port,
+            "ttl": _TTL, "size": len(payload),
         }
 
     def claim_http(self, ticket: str) -> tuple[str, bytes]:

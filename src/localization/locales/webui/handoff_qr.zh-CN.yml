@@ -1,4 +1,5 @@
 "zh-CN":
+  published_url: "TRPG_HANDOFF_LAN_URL 必须是带私有 IPv4 地址和明确端口的 HTTP(S) URL。"
   invalid: "二维码无效或类型不符，请在对应的接收页面扫码。"
   network: "没有可用的局域网地址，请连接 Wi-Fi 或有线局域网后重试。"
   unreachable: "无法领取文件。请确认两台设备在同一局域网、允许防火墙放行，并重新生成二维码。"

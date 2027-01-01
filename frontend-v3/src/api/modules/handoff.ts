@@ -118,6 +118,8 @@ export type QrShareOptions =
   | { kind: 'backup'; include_secrets: boolean; passphrase?: string }
 
 export interface QrOffer {
+  port?: number
+  firewall_command?: string
   id: string
   code: string
   host: string

@@ -62,6 +62,13 @@ defineExpose({ send, scan })
           :options="offer.addresses.map(value => ({ value, label: t('handoffQrNetwork') + ' · ' + value }))"
           @update:model-value="renew"
         />
+        <DfAlert v-if="offer.port && offer.ttl - remaining >= 10" variant="warning" class="space-y-2 text-left">
+          <p>{{ t('handoffQrWaitingNetwork', { host: offer.host, port: offer.port }) }}</p>
+          <template v-if="offer.firewall_command">
+            <p>{{ t('handoffQrWindowsFirewall') }}</p>
+            <code class="block select-all break-all">{{ offer.firewall_command }}</code>
+          </template>
+        </DfAlert>
       </template>
       <template v-else-if="offer">
         <CheckCircle2 v-if="state === 'sent'" class="size-10 mx-auto text-[var(--accent-strong)]" />

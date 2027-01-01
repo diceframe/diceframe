@@ -612,7 +612,6 @@ async def test_qr_handoff_reuses_main_http_port_with_dfqr2_claim(tmp_path: Path,
 
     monkeypatch.setattr(handoff_qr, "lan_addresses", lambda: ["127.0.0.1"])
     monkeypatch.setattr(handoff_qr, "is_lan", lambda host: host == "127.0.0.1")
-    monkeypatch.setattr(handoff_routes, "lan_addresses", lambda: ["127.0.0.1"])
     monkeypatch.setattr(handoff_routes, "is_lan", lambda host: host == "127.0.0.1")
 
     pc = _FakeHost(tmp_path, "pc_http", "pc_owner")
@@ -636,6 +635,7 @@ async def test_qr_handoff_reuses_main_http_port_with_dfqr2_claim(tmp_path: Path,
             assert share_resp.status == 200
             offer = await share_resp.json()
             assert offer["code"].startswith(f"DFQR2:game:http:127.0.0.1:{pc_server.port}:")
+            assert offer["port"] == pc_server.port
 
             # Wrong ticket on claim endpoint is rejected with 403 and leaves offer waiting.
             bad_claim = await sender.post("/api/sync/handoff/qr/claim", json={"ticket": "x" * 32})
@@ -663,6 +663,20 @@ async def test_qr_handoff_reuses_main_http_port_with_dfqr2_claim(tmp_path: Path,
                 headers=headers,
             )
             assert replay.status == 410
+
+            monkeypatch.setenv("TRPG_HANDOFF_LAN_URL", "http://192.168.4.20:28000")
+            monkeypatch.setattr(handoff_qr, "is_lan", lambda host: host in {"127.0.0.1", "192.168.4.20"})
+            published = await sender.post(
+                "/api/sync/handoff/qr/share",
+                json={"kind": "game", "sync_id": key},
+                headers=headers,
+            )
+            assert published.status == 200
+            offer = await published.json()
+            assert offer["code"].startswith("DFQR2:game:http:192.168.4.20:28000:")
+            assert offer["port"] == 28000
+            assert offer["addresses"][0] == "192.168.4.20"
+            assert "firewall_command" not in offer
     finally:
         pc.close()
         phone.close()

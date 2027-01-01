@@ -5316,7 +5316,7 @@ QR 只是 transport / UX，最终 authority 仍在 access control 与 pairing se
 
 `src/webui/routes/handoff.py` 的 `/api/sync/handoff/qr/*` 只向有权管理接力的本机用户或已认证 owner 开放，要求确认头。前端以目录中的 `qr_transfer` 判断是否显示扫码入口。Android 优先调用 `scanQrCode`，浏览器通过按需加载的 jsQR 在本机识别摄像头画面或截图。图片不上传。
 
-`src/webui/handoff_qr.py` 仅在生成二维码后短暂监听选定的局域网 IPv4 地址和随机 TCP 端口。每个实例只保留一份内存快照，五分钟过期。领取票据和传输密钥独立生成，临时连接只交换票据、DFHE1 密文和协议控制数据。扫码不配对、不签发设备令牌。只向可信设备展示二维码。网络隔离、容器端口映射或防火墙阻止直连时使用文件导入。
+`src/webui/handoff_qr.py` 优先复用主服务可从局域网访问的 HTTP(S) 端口（DFQR2），否则在选定的私有 IPv4 地址上打开临时 TCP 端口（DFQR1）。容器或反向代理可通过 `TRPG_HANDOFF_LAN_URL` 明确指定手机可达的私有 IPv4 和发布端口，例如 `http://192.168.1.20:18000`。本机 Windows 发送端会显示实际端口和仅限专用网络同一子网的防火墙命令，由用户审核后执行。每个实例只保留一份内存快照，五分钟过期。领取票据和传输密钥独立生成，领取只交换票据、DFHE1 密文和协议控制数据。扫码不配对、不签发设备令牌。只向可信设备展示二维码。无法直连时使用文件导入。
 
 收到的文件仍需用户确认。单档交由 `HandoffSyncService` 判定分叉，整机交由 `FullBackupService` 检查和恢复。包含密钥时仍需额外的备份口令。传输送达不代表已导入。
 

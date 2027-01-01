@@ -7287,6 +7287,8 @@
   "handoffQrTime": "一次有效 · {seconds} 秒后失效",
   "handoffQrHint": "在同一局域网的另一台设备上打开「{action}」。仅向可信设备展示此码。",
   "handoffQrNetwork": "发送地址",
+  "handoffQrWaitingNetwork": "发送端尚未收到扫码请求。请确认两台设备在同一个网络，且能访问 TCP {host}:{port}。可尝试切换发送地址，或改用文件传输。",
+  "handoffQrWindowsFirewall": "如果这是已设为「专用」的可信网络，可在管理员 PowerShell 中运行以下命令，仅允许同一子网通过此端口访问 DiceFrame。",
   "handoffQrSent": "文件已送达，请在另一台设备上检查并确认导入。",
   "handoffQrExpired": "二维码已失效或传输中断，请重新生成。",
   "handoffQrScanHint": "仅扫描自己设备上的二维码。收到文件后，确认导入才会写入本机。",
