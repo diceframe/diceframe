@@ -220,3 +220,90 @@ export const importerApi = {
   packageBlob: (jobId: string) =>
     apiBlob(`/importer/jobs/${encodeURIComponent(jobId)}/package`),
 }
+
+export interface WorkbenchProfileSection {
+  section_id: string
+  title: string
+  fields: string[]
+}
+
+export interface WorkbenchProfileDescriptor {
+  runtime: string
+  profile: string
+  plan_versions: number[]
+  label: string
+  description: string
+  status: string
+  sections: WorkbenchProfileSection[]
+}
+
+export interface WorkbenchReviewSummary {
+  ok: boolean
+  blockers: number
+  warnings: number
+  stage: string
+  codes: string[]
+}
+
+export interface WorkbenchDraft {
+  draft_id: string
+  runtime: string
+  profile: string
+  plan_version: number
+  status: 'draft' | 'needs_fix' | 'reviewing' | 'ready' | string
+  created_at: string
+  updated_at: string
+  revision: number
+  interrupted: boolean
+  base_digest: string
+  review_plan_digest: string
+  review: WorkbenchReviewSummary | null
+  issues: ImporterIssue[]
+  package: { filename: string; bytes: number; sha256: string; plugin_id: string; version: string } | null
+  install: { ok: boolean; at: string; plugin_id: string; overwrite: boolean } | null
+  report: ImporterReport | null
+  plan?: Record<string, unknown>
+}
+
+export interface WorkbenchPatchOp {
+  op: 'set' | 'delete' | 'append'
+  path: Array<string | number>
+  value?: unknown
+}
+
+const workbenchDraftPath = (draftId: string) => `/importer/workbench/drafts/${encodeURIComponent(draftId)}`
+
+export const workbenchApi = {
+  profiles: () => api<{ ok?: boolean; profiles: WorkbenchProfileDescriptor[] }>('/importer/profiles'),
+  drafts: () => api<{ ok?: boolean; drafts: WorkbenchDraft[] }>('/importer/workbench/drafts'),
+  draft: (draftId: string) => api<{ ok?: boolean; draft: WorkbenchDraft }>(workbenchDraftPath(draftId)),
+  createFromTemplate: (input: { runtime: string; profile?: string; version?: number }) =>
+    api<{ ok?: boolean; draft: WorkbenchDraft }>('/importer/workbench/drafts', {
+      method: 'POST',
+      body: JSON.stringify({ source: 'template', ...input }),
+    }),
+  createFromPlanFile: (file: File) => {
+    const form = new FormData()
+    form.append('plan', file)
+    return api<{ ok?: boolean; draft: WorkbenchDraft }>('/importer/workbench/drafts', {
+      method: 'POST',
+      body: form,
+    })
+  },
+  patch: (draftId: string, body: { base_digest: string; ops: WorkbenchPatchOp[] }) =>
+    api<{ ok?: boolean; draft: WorkbenchDraft }>(`${workbenchDraftPath(draftId)}/patch`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  review: (draftId: string, body: { base_digest?: string; run_smoke?: boolean }) =>
+    api<{ ok?: boolean; draft: WorkbenchDraft }>(`${workbenchDraftPath(draftId)}/review`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  install: (draftId: string, body: { overwrite?: boolean; base_digest?: string }) =>
+    api<{ ok?: boolean; draft: WorkbenchDraft }>(`${workbenchDraftPath(draftId)}/install`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  packageBlob: (draftId: string) => apiBlob(`${workbenchDraftPath(draftId)}/package`),
+}

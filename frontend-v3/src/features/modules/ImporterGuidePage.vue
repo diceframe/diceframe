@@ -3,15 +3,17 @@ import { computed, onBeforeUnmount, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   AlertTriangle, CheckCircle2, Copy, Download, FileJson, Loader2,
-  PackageCheck, RefreshCw, ShieldCheck, Sparkles, Upload,
+  Layers, PackageCheck, RefreshCw, ShieldCheck, Sparkles, Upload,
 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfFilePicker from '@/components/ui/DfFilePicker.vue'
+import DfTabs from '@/components/ui/DfTabs.vue'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
 import { errorMessage } from '@/api/client'
 import { copyToClipboard, downloadResponse } from '@/lib/browser'
 import { useAppLocale } from '@/lib/i18n'
 import { useModuleEnable } from './useModuleEnable'
+import ImportWorkbenchPanel from './ImportWorkbenchPanel.vue'
 import { useToastStore } from '@/stores/useToastStore'
 import { importerApi, modulesFeatureApi, type ImporterJob } from './api'
 
@@ -20,6 +22,11 @@ const { t } = useAppLocale()
 const toast = useToastStore()
 const enableModule = useModuleEnable()
 
+const pageMode = ref<'wizard' | 'workbench'>('wizard')
+const modeTabs = computed(() => [
+  { id: 'wizard', label: t('importWorkbenchModeWizard'), icon: FileJson },
+  { id: 'workbench', label: t('importWorkbenchModeWorkbench'), icon: Layers },
+])
 const skillBusy = ref(false)
 const promptCopied = ref(false)
 const planFile = ref<File | null>(null)
@@ -232,164 +239,170 @@ onBeforeUnmount(stopPolling)
       </DfButton>
     </template>
 
-    <!-- Step 1: applicability & privacy -->
-    <section class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-5 space-y-3 text-xs">
-      <h2 class="text-sm font-semibold text-[var(--text-primary)]">{{ t('importerGuideStep1Title') }}</h2>
-      <ul class="space-y-1.5 pl-5 list-disc text-[var(--text-secondary)]">
-        <li>{{ t('importerGuideSupport1') }}</li>
-        <li>{{ t('importerGuideSupport2') }}</li>
-        <li>{{ t('importerGuideSupport3') }}</li>
-      </ul>
-      <p class="rounded-xl border border-[var(--warning)]/40 bg-[var(--warning-soft)] px-3 py-2 text-[var(--warning)]">
-        {{ t('importerGuideUnsupported') }}
-      </p>
-      <div class="flex flex-wrap gap-x-5 gap-y-1.5 text-[var(--text-secondary)]">
-        <span class="inline-flex items-start gap-1.5"><ShieldCheck class="h-3.5 w-3.5 mt-0.5 shrink-0" />{{ t('importerGuidePrivacy') }}</span>
-      </div>
-      <p class="text-[var(--text-muted)]">{{ t('importerGuideDifference') }}</p>
-    </section>
+    <DfTabs v-model="pageMode" :items="modeTabs" size="sm" />
 
-    <!-- Step 2: hand to external AI agent -->
-    <section class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-5 space-y-3 text-xs">
-      <h2 class="text-sm font-semibold text-[var(--text-primary)]">{{ t('importerGuideStep2Title') }}</h2>
-      <p class="text-[var(--text-secondary)]">{{ t('importerGuideStep2Desc') }}</p>
-      <div class="flex flex-wrap items-center gap-2.5">
-        <DfButton size="sm" variant="primary" :loading="skillBusy" @click="downloadSkill">
-          <Download class="h-3.5 w-3.5" />
-          <span>{{ t('importerGuideDownloadSkill') }}</span>
-        </DfButton>
-        <DfButton size="sm" variant="outline" @click="copyPrompt">
-          <Copy class="h-3.5 w-3.5" />
-          <span>{{ promptCopied ? t('importerGuideCopied') : t('importerGuideCopyPrompt') }}</span>
-        </DfButton>
-        <span class="text-[var(--text-muted)]">{{ t('importerGuideSkillHint') }}</span>
-      </div>
-      <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 px-3.5 py-2.5 text-[var(--text-secondary)]">
-        <span>{{ t('importerGuideExternalAiHint') }}</span>
-        <DfButton size="xs" variant="ghost" @click="goExternalAiSettings">
-          <Sparkles class="h-3.5 w-3.5" />
-          <span>{{ t('importerGuideExternalAiAction') }}</span>
-        </DfButton>
-      </div>
-    </section>
-
-    <!-- Step 3: upload plan.json and follow job -->
-    <section class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-5 space-y-3 text-xs">
-      <h2 class="text-sm font-semibold text-[var(--text-primary)]">{{ t('importerGuideStep3Title') }}</h2>
-      <p class="text-[var(--text-secondary)]">{{ t('importerGuideStep3Desc') }}</p>
-      <DfFilePicker :file="planFile" accept=".json,application/json" @update:file="onPickPlan" />
-      <div class="flex flex-wrap items-center gap-2.5">
-        <DfButton size="sm" variant="primary" :loading="submitting" :disabled="!planFile || Boolean(job && !terminalStatus(job.status))" @click="submitPlan">
-          <FileJson class="h-3.5 w-3.5" />
-          <span>{{ t('importerGuideSubmit') }}</span>
-        </DfButton>
-      </div>
-
-      <!-- running -->
-      <div v-if="job && !terminalStatus(job.status)" class="flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 py-2.5 text-[var(--text-secondary)]">
-        <Loader2 class="h-4 w-4 animate-spin text-[var(--accent-strong)] shrink-0" />
-        <span>{{ stageText }}</span>
-      </div>
-
-      <!-- needs_fix -->
-      <div v-else-if="job?.status === 'needs_fix'" class="space-y-2.5 rounded-xl border border-[var(--warning)]/45 bg-[var(--warning-soft)] p-4 text-[var(--warning)]">
-        <div class="flex items-start gap-2">
-          <AlertTriangle class="h-4 w-4 mt-0.5 shrink-0" />
-          <div class="space-y-1">
-            <strong class="block text-[var(--text-primary)]">{{ t('importerGuideNeedsFixTitle') }}</strong>
-            <p>{{ t('importerGuideNeedsFixDesc', { blockers: job.blockers, warnings: job.warnings }) }}</p>
-            <p v-if="job.codes.length" class="font-mono text-[10.5px] opacity-80">{{ job.codes.join(' · ') }}</p>
-          </div>
+    <div v-if="pageMode === 'wizard'" class="space-y-5 sm:space-y-6">
+      <!-- Step 1: applicability & privacy -->
+      <section class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-5 space-y-3 text-xs">
+        <h2 class="text-sm font-semibold text-[var(--text-primary)]">{{ t('importerGuideStep1Title') }}</h2>
+        <ul class="space-y-1.5 pl-5 list-disc text-[var(--text-secondary)]">
+          <li>{{ t('importerGuideSupport1') }}</li>
+          <li>{{ t('importerGuideSupport2') }}</li>
+          <li>{{ t('importerGuideSupport3') }}</li>
+        </ul>
+        <p class="rounded-xl border border-[var(--warning)]/40 bg-[var(--warning-soft)] px-3 py-2 text-[var(--warning)]">
+          {{ t('importerGuideUnsupported') }}
+        </p>
+        <div class="flex flex-wrap gap-x-5 gap-y-1.5 text-[var(--text-secondary)]">
+          <span class="inline-flex items-start gap-1.5"><ShieldCheck class="h-3.5 w-3.5 mt-0.5 shrink-0" />{{ t('importerGuidePrivacy') }}</span>
         </div>
-        <DfButton size="sm" variant="outline" @click="copyIssues">
-          <Copy class="h-3.5 w-3.5" />
-          <span>{{ t('importerGuideCopyIssues') }}</span>
-        </DfButton>
-      </div>
+        <p class="text-[var(--text-muted)]">{{ t('importerGuideDifference') }}</p>
+      </section>
 
-      <!-- failed -->
-      <div v-else-if="job?.status === 'failed'" class="rounded-xl border border-[var(--danger)]/45 bg-[var(--danger-soft)] p-4 text-[var(--danger)] space-y-1">
-        <strong class="flex items-center gap-1.5 text-[var(--text-primary)]"><AlertTriangle class="h-4 w-4" />{{ t('importerGuideErrorTitle') }}</strong>
-        <p>{{ t('importerGuideErrorDesc') }}</p>
-        <p v-if="job.error_code" class="font-mono text-[10.5px] opacity-80">{{ job.error_code }}</p>
-      </div>
-
-      <!-- succeeded -->
-      <div v-else-if="job?.status === 'succeeded'" class="space-y-4 rounded-xl border border-[var(--success)]/45 bg-[var(--success-soft)]/50 p-4">
-        <div class="flex items-start gap-2 text-[var(--text-primary)]">
-          <CheckCircle2 class="h-4 w-4 mt-0.5 text-[var(--success)] shrink-0" />
-          <div class="space-y-1">
-            <strong class="block text-sm">{{ t('importerGuideSuccessTitle') }}</strong>
-            <p class="text-[var(--text-secondary)]">{{ t('importerGuideSuccessDesc', { title: reportTitle, version: reportVersion }) }}</p>
-          </div>
-        </div>
-
-        <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
-          <div v-for="item in counts" :key="item.key" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3 py-2">
-            <div class="text-[10.5px] text-[var(--text-muted)]">{{ item.label }}</div>
-            <div class="text-base font-semibold font-mono text-[var(--text-primary)]">{{ item.value }}</div>
-          </div>
-        </div>
-
-        <div class="space-y-1 text-[var(--text-secondary)]">
-          <p v-if="Number(doctor.warnings || 0) > 0" class="text-[var(--warning)]">
-            {{ t('importerGuideWarnings', { count: Number(doctor.warnings || 0) }) }}
-          </p>
-          <p>{{ t('importerGuideCombat', { settled: Number(smoke.combat_settled || 0), total: Number(smoke.combat_encounters || 0) }) }}</p>
-          <div v-if="limitations.length">
-            <strong class="text-[var(--text-primary)]">{{ t('importerGuideKnownLimitations') }}</strong>
-            <ul class="mt-1 pl-5 list-disc space-y-0.5">
-              <li v-for="(item, index) in limitations" :key="index">{{ item }}</li>
-            </ul>
-          </div>
-        </div>
-
+      <!-- Step 2: hand to external AI agent -->
+      <section class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-5 space-y-3 text-xs">
+        <h2 class="text-sm font-semibold text-[var(--text-primary)]">{{ t('importerGuideStep2Title') }}</h2>
+        <p class="text-[var(--text-secondary)]">{{ t('importerGuideStep2Desc') }}</p>
         <div class="flex flex-wrap items-center gap-2.5">
-          <DfButton size="sm" variant="outline" @click="downloadPackage">
+          <DfButton size="sm" variant="primary" :loading="skillBusy" @click="downloadSkill">
             <Download class="h-3.5 w-3.5" />
-            <span>{{ t('importerGuideDownloadPackage') }}</span>
+            <span>{{ t('importerGuideDownloadSkill') }}</span>
           </DfButton>
-          <DfButton size="sm" variant="primary" :loading="installBusy" :disabled="installed" @click="previewInstall">
+          <DfButton size="sm" variant="outline" @click="copyPrompt">
+            <Copy class="h-3.5 w-3.5" />
+            <span>{{ promptCopied ? t('importerGuideCopied') : t('importerGuideCopyPrompt') }}</span>
+          </DfButton>
+          <span class="text-[var(--text-muted)]">{{ t('importerGuideSkillHint') }}</span>
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 px-3.5 py-2.5 text-[var(--text-secondary)]">
+          <span>{{ t('importerGuideExternalAiHint') }}</span>
+          <DfButton size="xs" variant="ghost" @click="goExternalAiSettings">
             <Sparkles class="h-3.5 w-3.5" />
-            <span>{{ t('importerGuideInstall') }}</span>
+            <span>{{ t('importerGuideExternalAiAction') }}</span>
+          </DfButton>
+        </div>
+      </section>
+
+      <!-- Step 3: upload plan.json and follow job -->
+      <section class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-5 space-y-3 text-xs">
+        <h2 class="text-sm font-semibold text-[var(--text-primary)]">{{ t('importerGuideStep3Title') }}</h2>
+        <p class="text-[var(--text-secondary)]">{{ t('importerGuideStep3Desc') }}</p>
+        <DfFilePicker :file="planFile" accept=".json,application/json" @update:file="onPickPlan" />
+        <div class="flex flex-wrap items-center gap-2.5">
+          <DfButton size="sm" variant="primary" :loading="submitting" :disabled="!planFile || Boolean(job && !terminalStatus(job.status))" @click="submitPlan">
+            <FileJson class="h-3.5 w-3.5" />
+            <span>{{ t('importerGuideSubmit') }}</span>
           </DfButton>
         </div>
 
-        <!-- import preview -->
-        <div v-if="preview" class="space-y-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-3">
-          <strong class="text-[var(--text-primary)]">{{ t('modImportPreviewTitle') }}</strong>
-          <div v-if="preview.blockers.length" class="rounded-xl border border-[var(--danger)]/45 bg-[var(--danger-soft)] p-2.5 text-[var(--danger)] space-y-1">
-            <strong>{{ t('modImportBlockers') }}</strong>
-            <div v-for="(item, index) in preview.blockers" :key="index">• {{ item }}</div>
+        <!-- running -->
+        <div v-if="job && !terminalStatus(job.status)" class="flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 py-2.5 text-[var(--text-secondary)]">
+          <Loader2 class="h-4 w-4 animate-spin text-[var(--accent-strong)] shrink-0" />
+          <span>{{ stageText }}</span>
+        </div>
+
+        <!-- needs_fix -->
+        <div v-else-if="job?.status === 'needs_fix'" class="space-y-2.5 rounded-xl border border-[var(--warning)]/45 bg-[var(--warning-soft)] p-4 text-[var(--warning)]">
+          <div class="flex items-start gap-2">
+            <AlertTriangle class="h-4 w-4 mt-0.5 shrink-0" />
+            <div class="space-y-1">
+              <strong class="block text-[var(--text-primary)]">{{ t('importerGuideNeedsFixTitle') }}</strong>
+              <p>{{ t('importerGuideNeedsFixDesc', { blockers: job.blockers, warnings: job.warnings }) }}</p>
+              <p v-if="job.codes.length" class="font-mono text-[10.5px] opacity-80">{{ job.codes.join(' · ') }}</p>
+            </div>
           </div>
-          <div v-if="preview.warnings.length" class="rounded-xl border border-[var(--warning)]/45 bg-[var(--warning-soft)] p-2.5 text-[var(--warning)] space-y-1">
-            <div v-for="(item, index) in preview.warnings" :key="index">• {{ item }}</div>
-          </div>
-          <DfButton v-if="!preview.blockers.length" size="sm" variant="primary" :loading="installBusy" :disabled="!canConfirmInstall" @click="confirmInstall">
-            <PackageCheck class="h-3.5 w-3.5" />
-            <span>{{ t('importerGuideInstallConfirm') }}</span>
+          <DfButton size="sm" variant="outline" @click="copyIssues">
+            <Copy class="h-3.5 w-3.5" />
+            <span>{{ t('importerGuideCopyIssues') }}</span>
           </DfButton>
         </div>
 
-        <div v-if="installed" class="space-y-2 rounded-xl border border-[var(--success)]/45 bg-[var(--bg-surface-1)] p-3">
-          <p class="flex items-center gap-1.5 text-[var(--success)] font-semibold">
-            <CheckCircle2 class="h-4 w-4" />{{ t('importerGuideInstalled') }}
-          </p>
-          <p class="text-[var(--text-secondary)]">{{ t('importerGuideStartHint') }}</p>
-          <div class="flex flex-wrap gap-2">
-            <DfButton size="sm" variant="outline" @click="goModules">{{ t('importerGuideGoModules') }}</DfButton>
-            <DfButton size="sm" variant="outline" @click="goModulesImport">
-              <Upload class="h-3.5 w-3.5" />
-              <span>{{ t('importerGuideGoLocalImport') }}</span>
+        <!-- failed -->
+        <div v-else-if="job?.status === 'failed'" class="rounded-xl border border-[var(--danger)]/45 bg-[var(--danger-soft)] p-4 text-[var(--danger)] space-y-1">
+          <strong class="flex items-center gap-1.5 text-[var(--text-primary)]"><AlertTriangle class="h-4 w-4" />{{ t('importerGuideErrorTitle') }}</strong>
+          <p>{{ t('importerGuideErrorDesc') }}</p>
+          <p v-if="job.error_code" class="font-mono text-[10.5px] opacity-80">{{ job.error_code }}</p>
+        </div>
+
+        <!-- succeeded -->
+        <div v-else-if="job?.status === 'succeeded'" class="space-y-4 rounded-xl border border-[var(--success)]/45 bg-[var(--success-soft)]/50 p-4">
+          <div class="flex items-start gap-2 text-[var(--text-primary)]">
+            <CheckCircle2 class="h-4 w-4 mt-0.5 text-[var(--success)] shrink-0" />
+            <div class="space-y-1">
+              <strong class="block text-sm">{{ t('importerGuideSuccessTitle') }}</strong>
+              <p class="text-[var(--text-secondary)]">{{ t('importerGuideSuccessDesc', { title: reportTitle, version: reportVersion }) }}</p>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
+            <div v-for="item in counts" :key="item.key" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3 py-2">
+              <div class="text-[10.5px] text-[var(--text-muted)]">{{ item.label }}</div>
+              <div class="text-base font-semibold font-mono text-[var(--text-primary)]">{{ item.value }}</div>
+            </div>
+          </div>
+
+          <div class="space-y-1 text-[var(--text-secondary)]">
+            <p v-if="Number(doctor.warnings || 0) > 0" class="text-[var(--warning)]">
+              {{ t('importerGuideWarnings', { count: Number(doctor.warnings || 0) }) }}
+            </p>
+            <p>{{ t('importerGuideCombat', { settled: Number(smoke.combat_settled || 0), total: Number(smoke.combat_encounters || 0) }) }}</p>
+            <div v-if="limitations.length">
+              <strong class="text-[var(--text-primary)]">{{ t('importerGuideKnownLimitations') }}</strong>
+              <ul class="mt-1 pl-5 list-disc space-y-0.5">
+                <li v-for="(item, index) in limitations" :key="index">{{ item }}</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2.5">
+            <DfButton size="sm" variant="outline" @click="downloadPackage">
+              <Download class="h-3.5 w-3.5" />
+              <span>{{ t('importerGuideDownloadPackage') }}</span>
+            </DfButton>
+            <DfButton size="sm" variant="primary" :loading="installBusy" :disabled="installed" @click="previewInstall">
+              <Sparkles class="h-3.5 w-3.5" />
+              <span>{{ t('importerGuideInstall') }}</span>
             </DfButton>
           </div>
-        </div>
 
-        <DfButton v-if="!preview && !installed" size="xs" variant="ghost" @click="job = null">
-          <RefreshCw class="h-3 w-3" />
-          <span>{{ t('importerGuideRetry') }}</span>
-        </DfButton>
-      </div>
-    </section>
+          <!-- import preview -->
+          <div v-if="preview" class="space-y-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-3">
+            <strong class="text-[var(--text-primary)]">{{ t('modImportPreviewTitle') }}</strong>
+            <div v-if="preview.blockers.length" class="rounded-xl border border-[var(--danger)]/45 bg-[var(--danger-soft)] p-2.5 text-[var(--danger)] space-y-1">
+              <strong>{{ t('modImportBlockers') }}</strong>
+              <div v-for="(item, index) in preview.blockers" :key="index">• {{ item }}</div>
+            </div>
+            <div v-if="preview.warnings.length" class="rounded-xl border border-[var(--warning)]/45 bg-[var(--warning-soft)] p-2.5 text-[var(--warning)] space-y-1">
+              <div v-for="(item, index) in preview.warnings" :key="index">• {{ item }}</div>
+            </div>
+            <DfButton v-if="!preview.blockers.length" size="sm" variant="primary" :loading="installBusy" :disabled="!canConfirmInstall" @click="confirmInstall">
+              <PackageCheck class="h-3.5 w-3.5" />
+              <span>{{ t('importerGuideInstallConfirm') }}</span>
+            </DfButton>
+          </div>
+
+          <div v-if="installed" class="space-y-2 rounded-xl border border-[var(--success)]/45 bg-[var(--bg-surface-1)] p-3">
+            <p class="flex items-center gap-1.5 text-[var(--success)] font-semibold">
+              <CheckCircle2 class="h-4 w-4" />{{ t('importerGuideInstalled') }}
+            </p>
+            <p class="text-[var(--text-secondary)]">{{ t('importerGuideStartHint') }}</p>
+            <div class="flex flex-wrap gap-2">
+              <DfButton size="sm" variant="outline" @click="goModules">{{ t('importerGuideGoModules') }}</DfButton>
+              <DfButton size="sm" variant="outline" @click="goModulesImport">
+                <Upload class="h-3.5 w-3.5" />
+                <span>{{ t('importerGuideGoLocalImport') }}</span>
+              </DfButton>
+            </div>
+          </div>
+
+          <DfButton v-if="!preview && !installed" size="xs" variant="ghost" @click="job = null">
+            <RefreshCw class="h-3 w-3" />
+            <span>{{ t('importerGuideRetry') }}</span>
+          </DfButton>
+        </div>
+      </section>
+    </div>
+
+    <ImportWorkbenchPanel v-else />
   </DfPageShell>
 </template>
