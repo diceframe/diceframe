@@ -101,6 +101,10 @@ INTENT_SESSION_FIELDS: tuple[str, ...] = (
 MAX_RECENT_SESSIONS = 8
 MAX_IDEMPOTENCY_RECORDS = 32
 MAX_SUSPENDED_SESSIONS = 4
+MAX_DECISION_OVERRIDES = MAX_SUSPENDED_SESSIONS + 1
+# Idempotency window: the last MAX_IDEMPOTENCY_RECORDS (32) keys. Beyond that
+# window, session_id uniqueness plus run/config/revision/epoch/choice fences
+# still prevent double-settling a closed or foreign session.
 
 #: Fields a legal choice set summary must expose (candidates themselves are
 #: derived data and live outside the canonical record).
@@ -150,32 +154,25 @@ def _validate_choice_set(value: Any) -> dict[str, Any]:
 
 
 def _choice_members(raw: Mapping[str, Any]) -> dict[str, str] | None:
-    """Extract derived choice membership ``{choice_id: intent_digest}`` if given.
+    """Extract derived choice membership ``{choice_id: intent_digest}``.
 
-    A rebuilt (derived) choice set may include ``choices`` as either a mapping
-    of choice-id -> intent-digest or a sequence of choice ids.  It is never
-    stored in canonical; it lets the contract re-verify that a stored
-    ``choice_id`` really belongs to the rebuilt set with the same intent digest.
+    Only an explicit ``choice_id -> non-empty intent_digest`` mapping is
+    accepted.  Bare id lists are refused (``None``) so a caller cannot bind a
+    valid ``choice_id`` to an arbitrary or stale ``intent_digest`` (S7/N3).
+    Never stored in canonical; used only at submit/restore re-verification.
     """
 
     choices = raw.get("choices")
-    if isinstance(choices, Mapping):
-        members: dict[str, str] = {}
-        for choice_id, digest in choices.items():
-            if not isinstance(choice_id, str) or not choice_id:
-                return None
-            if not isinstance(digest, str):
-                return None
-            members[choice_id] = digest
-        return members
-    if isinstance(choices, (list, tuple)):
-        members = {}
-        for item in choices:
-            if not isinstance(item, str) or not item:
-                return None
-            members[item] = ""
-        return members
-    return None
+    if not isinstance(choices, Mapping):
+        return None
+    members: dict[str, str] = {}
+    for choice_id, digest in choices.items():
+        if not isinstance(choice_id, str) or not choice_id.strip():
+            return None
+        if not isinstance(digest, str) or not digest.strip():
+            return None
+        members[choice_id] = digest
+    return members
 
 
 def _copy_control(control: Mapping[str, Any]) -> dict[str, Any]:
@@ -294,6 +291,12 @@ def validate_control_state(control: Any) -> None:
     for key in ("actor_overrides", "decision_overrides"):
         overrides = control.get(key)
         _require(isinstance(overrides, Mapping), "invalid_control_state", key)
+        assert isinstance(overrides, Mapping)
+        if key == "decision_overrides":
+            _require(
+                len(overrides) <= MAX_DECISION_OVERRIDES,
+                "invalid_control_state", "decision_overrides exceeds bound",
+            )
         for actor_ref, mode in overrides.items():
             _require(
                 isinstance(actor_ref, str) and bool(actor_ref.strip()),
@@ -409,23 +412,31 @@ def takeover(
     updated = _copy_control(control)
     _require(isinstance(actor_ref, str) and bool(actor_ref.strip()), "invalid_actor_ref")
     new_mode = _validate_mode(mode)
+    overrides = updated["decision_overrides"]
+    _require(
+        actor_ref in overrides or len(overrides) < MAX_DECISION_OVERRIDES,
+        "decision_override_limit",
+    )
     updated["controller_epoch"] = int(updated["controller_epoch"]) + 1
     new_epoch = int(updated["controller_epoch"])
-    updated["decision_overrides"][actor_ref] = new_mode
+    overrides[actor_ref] = new_mode
 
     active = updated.get("active_session")
     if isinstance(active, dict):
-        _sync_session_to_epoch(active, new_epoch, taken_actor=actor_ref, new_mode=new_mode)
+        _sync_session_to_epoch(
+            updated, active, new_epoch, taken_actor=actor_ref, new_mode=new_mode,
+        )
     for parent in updated.get("suspended_sessions") or []:
         if isinstance(parent, dict):
             _sync_session_to_epoch(
-                parent, new_epoch, taken_actor=actor_ref, new_mode=new_mode,
+                updated, parent, new_epoch, taken_actor=actor_ref, new_mode=new_mode,
             )
     return updated
 
 
 def _sync_session_to_epoch(
-    session: dict[str, Any], new_epoch: int, *, taken_actor: str, new_mode: str,
+    updated: dict[str, Any], session: dict[str, Any], new_epoch: int, *,
+    taken_actor: str, new_mode: str,
 ) -> None:
     """Sync a session to a bumped epoch, voiding stale proposals/commits.
 
@@ -438,9 +449,7 @@ def _sync_session_to_epoch(
     session["proposal"] = None
     session["controller_epoch"] = new_epoch
     if was_committing:
-        session["chosen_choice_id"] = None
-        session["intent_digest"] = None
-        session["idempotency_key"] = None
+        _void_pending_commit(updated, session)
         if str(session.get("actor_ref")) == taken_actor:
             session["controller_mode"] = new_mode
         session["state"] = (
@@ -485,10 +494,19 @@ def _archive_session(updated: dict[str, Any], session: Mapping[str, Any]) -> Non
     updated["recent_sessions"] = recent[-MAX_RECENT_SESSIONS:]
 
 
-def _clear_decision_override(updated: dict[str, Any], actor_ref: str) -> None:
-    overrides = updated.get("decision_overrides")
-    if isinstance(overrides, dict):
-        overrides.pop(actor_ref, None)
+def _void_pending_commit(updated: dict[str, Any], session: dict[str, Any]) -> None:
+    """Drop a voided unsettled commit and its pending idempotency entry."""
+
+    key = session.get("idempotency_key")
+    if isinstance(key, str) and key:
+        ledger = dict(updated.get("idempotency") or {})
+        record = ledger.get(key)
+        if isinstance(record, Mapping) and record.get("receipt_ref") is None:
+            ledger.pop(key, None)
+            updated["idempotency"] = ledger
+    session["chosen_choice_id"] = None
+    session["intent_digest"] = None
+    session["idempotency_key"] = None
 
 
 def _build_session(
@@ -535,7 +553,7 @@ def open_session(
     config_fingerprint: str,
     legal_choice_set: Mapping[str, Any],
     fallback_policy: str | None = None,
-    fallback_available: bool = True,
+    fallback_available: bool = False,
     parent_session_id: str | None = None,
     mode: str | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -572,8 +590,11 @@ def open_session(
         fallback_policy is None or fallback_policy in FALLBACK_POLICIES,
         "invalid_fallback_policy",
     )
+    # ``controller_mode="rules_auto"`` runs the host's deterministic policy
+    # directly (no AI failure involved); ``fallback_policy="rules_auto"`` is an
+    # AI-failure fallback and therefore requires DecisionFallbackPolicy (N2).
     if fallback_policy == "rules_auto":
-        _require(bool(fallback_available), "fallback_policy_unavailable")
+        _require(fallback_available is True, "fallback_policy_unavailable")
     _require(
         parent_session_id is None
         or (isinstance(parent_session_id, str) and bool(parent_session_id.strip())),
@@ -677,10 +698,8 @@ def transition(
     previous = str(session["state"])
     session["state"] = to_state
     if previous == "committing":
-        # Aborting an unsettled submission clears its in-flight binding.
-        session["chosen_choice_id"] = None
-        session["intent_digest"] = None
-        session["idempotency_key"] = None
+        # Aborting an unsettled submission voids its key and ledger hold too.
+        _void_pending_commit(updated, session)
     if receipt_ref is not None:
         session["receipt_ref"] = str(receipt_ref)
     return updated
@@ -712,13 +731,14 @@ def cancel_session(
     session = _require_active(updated, session_id)
     session["state"] = "cancelled"
     session["proposal"] = None
-    session["chosen_choice_id"] = None
-    session["intent_digest"] = None
-    session["idempotency_key"] = None
+    _void_pending_commit(updated, session)
     _archive_session(updated, session)
-    _clear_decision_override(updated, str(session["actor_ref"]))
     updated["active_session"] = None
     _restore_suspended_parent(updated, session.get("parent_session_id"))
+    if updated.get("active_session") is None:
+        # The whole decision-point chain ended: temporary takeovers never
+        # leak into a later, unrelated decision point (N4).
+        updated["decision_overrides"] = {}
     return updated
 
 
@@ -805,8 +825,8 @@ def _check_fences(
     assert isinstance(choice_id, str) and members is not None
     _require(choice_id in members, "choice_not_in_set")
     intent_digest = str(request.get("intent_digest") or "")
-    if members[choice_id]:
-        _require(intent_digest == members[choice_id], "intent_digest_mismatch")
+    _require(bool(intent_digest.strip()), "intent_digest_mismatch")
+    _require(intent_digest == members[choice_id], "intent_digest_mismatch")
     proposal = session.get("proposal")
     if session["controller_mode"] in AI_MODES and isinstance(proposal, Mapping):
         _require(
@@ -876,6 +896,20 @@ def submit_decision(
     assert isinstance(idempotency_key, str)
     digest = _fingerprint(session_id, request)
     record = _ledger_record(updated, idempotency_key, digest)
+    if record is not None and record.get("receipt_ref") is None:
+        # Pending ledger holds are only replayable while the exact session is
+        # still committing under this key; a stale hold is dropped (N5).
+        active = updated.get("active_session")
+        if not (
+            isinstance(active, Mapping)
+            and active.get("session_id") == session_id
+            and active.get("state") == "committing"
+            and active.get("idempotency_key") == idempotency_key
+        ):
+            ledger = dict(updated["idempotency"])
+            ledger.pop(idempotency_key, None)
+            updated["idempotency"] = ledger
+            record = None
     if record is not None:
         return updated, {
             "replayed": True,
@@ -928,6 +962,32 @@ def commit_transition(
     """
 
     updated = _copy_control(control)
+    _require(
+        isinstance(idempotency_key, str) and bool(idempotency_key.strip()),
+        "missing_idempotency_key",
+    )
+    _require(
+        isinstance(receipt_ref, str) and bool(receipt_ref.strip()),
+        "invalid_receipt_ref",
+    )
+    existing = updated["idempotency"].get(idempotency_key)
+    if isinstance(existing, Mapping) and existing.get("receipt_ref") is not None:
+        # Settled replay: idempotently return the unchanged record (no second
+        # settlement, no reopen) only when every commit fence still matches.
+        fp = existing.get("fingerprint")
+        _require(
+            isinstance(fp, Mapping)
+            and existing.get("session_id") == session_id
+            and fp.get("session_id") == session_id
+            and fp.get("run_id") == run_id
+            and fp.get("config_fingerprint") == config_fingerprint
+            and isinstance(combat_revision, int)
+            and not isinstance(combat_revision, bool)
+            and fp.get("combat_revision") == combat_revision
+            and existing.get("receipt_ref") == receipt_ref,
+            "idempotency_conflict",
+        )
+        return updated
     session = _require_active(updated, session_id)
     _require(session["state"] == "committing", "session_not_committing")
     _require(
@@ -963,10 +1023,8 @@ def commit_transition(
     _require(bool(fingerprint["choice_id"]), "invalid_session", "no chosen choice")
     record = _ledger_record(updated, idempotency_key, fingerprint)
     _require(record is not None, "idempotency_record_missing")
-    if isinstance(record, Mapping) and record.get("receipt_ref") is not None:
-        # A replay of an already-settled commit returns the same record.
-        _require(record.get("receipt_ref") == receipt_ref, "idempotency_conflict")
-        return updated
+    assert isinstance(record, Mapping)
+    _require(record.get("receipt_ref") is None, "idempotency_conflict")
     _remember(updated, idempotency_key, fingerprint, receipt_ref=receipt_ref)
 
     closed = deepcopy(session)
@@ -974,7 +1032,6 @@ def commit_transition(
     closed["receipt_ref"] = receipt_ref
     closed["proposal"] = None
     _archive_session(updated, closed)
-    _clear_decision_override(updated, str(closed["actor_ref"]))
     updated["active_session"] = None
 
     if closed.get("parent_session_id"):
@@ -983,21 +1040,26 @@ def commit_transition(
         _require(restored, "parent_session_missing")
         return updated
 
+    # Root decision-point chain closes here: temporary takeovers end with it.
+    updated["decision_overrides"] = {}
     if next_session is not None:
         _require(isinstance(next_session, Mapping), "invalid_next_session")
+        assert isinstance(next_session, Mapping)
+        # Raw lookup (no pre-coercion): open_session enforces strict types.
+        field: Any = next_session.get
         updated, _opened = open_session(
             updated,
-            session_id=str(next_session.get("session_id") or ""),
-            actor_ref=str(next_session.get("actor_ref") or ""),
-            decision_ref=str(next_session.get("decision_ref") or ""),
-            combat_revision=int(next_session.get("combat_revision", -1)),
-            run_id=str(next_session.get("run_id") or ""),
-            config_fingerprint=str(next_session.get("config_fingerprint") or ""),
-            legal_choice_set=next_session.get("legal_choice_set"),  # type: ignore[arg-type]
-            fallback_policy=next_session.get("fallback_policy"),  # type: ignore[arg-type]
-            fallback_available=bool(next_session.get("fallback_available", True)),
-            parent_session_id=next_session.get("parent_session_id"),  # type: ignore[arg-type]
-            mode=next_session.get("controller_mode"),  # type: ignore[arg-type]
+            session_id=field("session_id"),
+            actor_ref=field("actor_ref"),
+            decision_ref=field("decision_ref"),
+            combat_revision=field("combat_revision", -1),
+            run_id=field("run_id"),
+            config_fingerprint=field("config_fingerprint"),
+            legal_choice_set=field("legal_choice_set"),
+            fallback_policy=field("fallback_policy"),
+            fallback_available=field("fallback_available") is True,
+            parent_session_id=field("parent_session_id"),
+            mode=field("controller_mode"),
         )
     return updated
 
@@ -1044,35 +1106,11 @@ def on_plan_failure(
 # ---------------------------------------------------------------------------
 
 
-def recover_after_restore(
-    control: Mapping[str, Any], *,
-    run_id: str,
-    config_fingerprint: str,
-    combat_revision: int,
+def _revalidate_live_session(
+    updated: dict[str, Any], session: dict[str, Any], *,
+    run_id: str, config_fingerprint: str, combat_revision: int,
     rebuilt_choice_set: Mapping[str, Any] | None,
-) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Re-validate every live session against rebuilt (derived) candidates.
-
-    After a restart or a stale revision a proposal/commit is only valid if the
-    legal choice set can be rebuilt deterministically, still matches the
-    recorded digest/count, the run/config/revision still line up and the
-    stored ``choice_id`` belongs to the rebuilt set with the same intent
-    digest.  Otherwise the proposal/commit is voided and the session falls
-    back to a safe wait -- a stored ``choice_id`` is never executed without
-    re-validation (03.1).  An unsettled ``committing`` session whose fences
-    fail becomes ``waiting_human_after_failure`` and can no longer be
-    committed; it must be re-submitted under the recovered state.
-    """
-
-    updated = _copy_control(control)
-    report: dict[str, Any] = {
-        "status": "ok", "reason": "", "proposal_valid": False, "session_id": None,
-    }
-    session = updated.get("active_session")
-    if not isinstance(session, dict):
-        report["status"] = "idle"
-        return updated, report
-    report["session_id"] = session.get("session_id")
+) -> dict[str, Any]:
     reasons: list[str] = []
     if session["run_id"] != run_id:
         reasons.append("run_changed")
@@ -1111,24 +1149,93 @@ def recover_after_restore(
             reasons.append("choice_membership_unverified")
         elif choice_id not in members:
             reasons.append("choice_not_in_set")
-        elif members[choice_id] and members[choice_id] != digest:
+        elif not digest or members[choice_id] != digest:
             reasons.append("intent_digest_mismatch")
+    proposal_valid = not reasons and pending_choice is not None
     if reasons:
         session["proposal"] = None
-        if session.get("state") == "committing":
-            session["chosen_choice_id"] = None
-            session["intent_digest"] = None
-            session["idempotency_key"] = None
-        if session["state"] in {
-            "committing", "proposal_ready", "planning", "open",
-            "waiting_human_after_failure",
-        }:
-            session["state"] = "waiting_human_after_failure"
+        _void_pending_commit(updated, session)
+        session["state"] = "waiting_human_after_failure"
+    return {
+        "session_id": str(session.get("session_id")),
+        "status": "invalidated" if reasons else "ok",
+        "reason": reasons[0] if reasons else "",
+        "proposal_valid": proposal_valid,
+    }
+
+
+def recover_after_restore(
+    control: Mapping[str, Any], *,
+    run_id: str,
+    config_fingerprint: str,
+    combat_revision: int,
+    rebuilt_choice_set: Mapping[str, Any] | None,
+    rebuilt_choice_sets: Mapping[str, Mapping[str, Any] | None] | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Re-validate every live session against rebuilt (derived) candidates.
+
+    After a restart or a stale revision a proposal/commit is only valid if the
+    legal choice set can be rebuilt deterministically, still matches the
+    recorded digest/count, the run/config/revision still line up and the
+    stored ``choice_id`` belongs to the rebuilt set with the same intent
+    digest.  Otherwise the proposal/commit is voided and the session falls
+    back to a safe wait -- a stored ``choice_id`` is never executed without
+    re-validation (03.1).  An unsettled ``committing`` session whose fences
+    fail becomes ``waiting_human_after_failure`` and can no longer be
+    committed; it must be re-submitted under the recovered state.
+
+    Suspended parent sessions are re-validated too (N1): pass their rebuilt
+    sets in ``rebuilt_choice_sets`` keyed by ``session_id``.  Any suspended
+    session without a rebuilt set is failed closed (invalidated), so a parent
+    whose candidates were never verified can never settle an old choice after
+    the child closes.  ``rebuilt_choice_set`` is the fallback for the active
+    session when ``rebuilt_choice_sets`` has no entry for it.
+    """
+
+    updated = _copy_control(control)
+    _require(
+        isinstance(combat_revision, int) and not isinstance(combat_revision, bool),
+        "invalid_combat_revision",
+    )
+    report: dict[str, Any] = {
+        "status": "idle", "reason": "", "proposal_valid": False,
+        "session_id": None, "sessions": [],
+    }
+    per_session: list[dict[str, Any]] = []
+    active = updated.get("active_session")
+    if isinstance(active, dict):
+        active_set: Mapping[str, Any] | None = rebuilt_choice_set
+        if rebuilt_choice_sets is not None and active["session_id"] in rebuilt_choice_sets:
+            active_set = rebuilt_choice_sets[active["session_id"]]
+        entry = _revalidate_live_session(
+            updated, active,
+            run_id=run_id, config_fingerprint=config_fingerprint,
+            combat_revision=combat_revision, rebuilt_choice_set=active_set,
+        )
+        per_session.append(entry)
+        report["session_id"] = active["session_id"]
+        report["proposal_valid"] = bool(entry["proposal_valid"])
+    for row in updated.get("suspended_sessions") or []:
+        if not isinstance(row, dict):
+            continue
+        row_set = (
+            rebuilt_choice_sets.get(row["session_id"])
+            if isinstance(rebuilt_choice_sets, Mapping) else None
+        )
+        per_session.append(_revalidate_live_session(
+            updated, row,
+            run_id=run_id, config_fingerprint=config_fingerprint,
+            combat_revision=combat_revision, rebuilt_choice_set=row_set,
+        ))
+    report["sessions"] = per_session
+    invalidated = next(
+        (item for item in per_session if item["status"] == "invalidated"), None,
+    )
+    if invalidated is not None:
         report["status"] = "invalidated"
-        report["reason"] = reasons[0]
-        return updated, report
-    if pending_choice is not None:
-        report["proposal_valid"] = True
+        report["reason"] = str(invalidated["reason"])
+    elif per_session:
+        report["status"] = "ok"
     return updated, report
 
 

@@ -438,14 +438,22 @@ def test_commit_must_use_the_submission_key_and_matching_fences() -> None:
 
 def test_a_settled_commit_replay_returns_without_reopening() -> None:
     control = _submit_commit(_open(_control(), mode="human")[0], key="k-1", receipt="r-1")
-    # The ledger fingerprint matches only the original commit parameters.
-    original = _submit_commit(_open(_control(), mode="human")[0], key="k-1", receipt="r-1")
-    assert original["recent_sessions"][-1]["receipt_ref"] == "r-1"
     assert control["recent_sessions"][-1]["receipt_ref"] == "r-1"
-    # Re-running commit on the settled record fails closed (nothing to commit).
+    # Exact retry of commit_transition is idempotent: same record, no reopen.
+    replayed = _commit(control, session_id="s-1", key="k-1", receipt="r-1")
+    assert replayed == control
+    assert dc.validate_control_state(replayed) is None
+    # Different receipt, key or context with a settled key conflicts.
     with pytest.raises(dc.DecisionContractError) as exc:
-        _commit(control, session_id="s-1", key="k-1", receipt="r-1")
-    assert exc.value.code == "session_not_found"
+        _commit(control, session_id="s-1", key="k-1", receipt="r-other")
+    assert exc.value.code == "idempotency_conflict"
+    with pytest.raises(dc.DecisionContractError) as exc:
+        _commit(control, session_id="s-1", key="k-1", receipt="r-1", revision=11)
+    assert exc.value.code == "idempotency_conflict"
+    # submit_decision replay also finds the recorded receipt.
+    _again, outcome = dc.submit_decision(control, session_id="s-1", request=_request(key="k-1"))
+    assert outcome["replayed"] is True and outcome["receipt_ref"] == "r-1"
+    assert outcome["pending_commit"] is False
 
 
 # ---- 4. atomic transition and crash recovery --------------------------------
@@ -821,3 +829,263 @@ def test_capability_protocols_are_optional_and_presence_gated() -> None:
     assert not isinstance(point, contracts.DecisionChoiceRuntime)
     assert not isinstance(point, contracts.DecisionContextRuntime)
     assert not isinstance(point, contracts.DecisionFallbackPolicy)
+
+
+# ---- review round 2: N1-N7 counterexamples -------------------------------------
+
+
+def _suspend_parent(*, parent_mode="human", parent_key="kp", child_id="c-1"):
+    parent_control, _ = _open(
+        _control(), session_id="p-1", mode=parent_mode, fallback_policy=None,
+    )
+    if parent_mode != "human":
+        parent_control = dc.set_proposal(
+            parent_control, session_id="p-1", choice_set_id="cs-1",
+            choice_id="c1", intent_digest="digest-c1",
+        )
+    parent_control, _ = dc.submit_decision(
+        parent_control, session_id="p-1", request=_request(key=parent_key),
+    )
+    return _open(
+        parent_control, session_id=child_id, parent="p-1",
+        actor_ref="actor-2", mode="human", choice_set=CHOICE_SET,
+    )
+
+
+def test_n1_recovery_covers_suspended_parents_so_stale_choice_never_settles() -> None:
+    control, _ = _suspend_parent()
+
+    # Case 1: world revision changed on restore; cancel child and try to settle parent.
+    recovered, report = dc.recover_after_restore(
+        control, run_id=RUN, config_fingerprint=CONFIG,
+        combat_revision=11, rebuilt_choice_set=_rebuilt(),
+    )
+    assert report["status"] == "invalidated"
+    parent_row = recovered["suspended_sessions"][0]
+    assert parent_row["state"] == "waiting_human_after_failure"
+    assert parent_row["chosen_choice_id"] is None
+    assert parent_row["idempotency_key"] is None
+    resumed = dc.cancel_session(recovered, session_id="c-1")
+    assert resumed["active_session"]["session_id"] == "p-1"
+    assert resumed["active_session"]["state"] == "waiting_human_after_failure"
+    with pytest.raises(dc.DecisionContractError) as exc:
+        _commit(resumed, session_id="p-1", key="kp", receipt="r-stale-parent")
+    assert exc.value.code == "session_not_committing"
+    dc.validate_control_state(resumed)
+
+    # Case 2: revision unchanged, but caller only supplied the active child's
+    # rebuilt set and nothing for the suspended parent -> fail closed on parent.
+    recovered2, _report2 = dc.recover_after_restore(
+        control, run_id=RUN, config_fingerprint=CONFIG,
+        combat_revision=10, rebuilt_choice_set=_rebuilt(),
+    )
+    assert recovered2["suspended_sessions"][0]["state"] == "waiting_human_after_failure"
+    resumed2 = dc.cancel_session(recovered2, session_id="c-1")
+    with pytest.raises(dc.DecisionContractError) as exc:
+        _commit(resumed2, session_id="p-1", key="kp", receipt="r-unverified-parent")
+    assert exc.value.code == "session_not_committing"
+
+    # Case 3: child commits (closes) rather than cancels after parent invalidation.
+    submitted_child, _ = dc.submit_decision(
+        recovered, session_id="c-1",
+        request=_request(key="kc", choice_id="c2", intent_digest="digest-c2"),
+    )
+    closed_child = _commit(
+        submitted_child, session_id="c-1", key="kc", receipt="r-child-2",
+    )
+    assert closed_child["active_session"]["session_id"] == "p-1"
+    with pytest.raises(dc.DecisionContractError) as exc:
+        _commit(closed_child, session_id="p-1", key="kp", receipt="r-via-close")
+    assert exc.value.code == "session_not_committing"
+
+
+def test_n1_suspended_parent_survives_recovery_only_with_its_own_rebuilt_set() -> None:
+    parent_cs = {"id": "cs-parent", "digest": "d-parent", "count": 2}
+    parent_rebuilt = {
+        **parent_cs,
+        "choices": {"c1": "digest-c1", "c9": "digest-c9"},
+    }
+    p, _ = dc.open_session(
+        _control(), session_id="p-1", actor_ref="actor-1", decision_ref="turn_start",
+        combat_revision=10, run_id=RUN, config_fingerprint=CONFIG,
+        legal_choice_set=parent_cs, fallback_policy=None, mode="human",
+    )
+    p, _ = dc.submit_decision(
+        p, session_id="p-1",
+        request=_request(key="kp", rebuilt={
+            **parent_cs, "choices": {"c1": "digest-c1", "c9": "digest-c9"},
+        }),
+    )
+    child, _ = dc.open_session(
+        p, session_id="c-1", parent_session_id="p-1",
+        actor_ref="actor-2", decision_ref="reaction", combat_revision=10,
+        run_id=RUN, config_fingerprint=CONFIG, legal_choice_set=CHOICE_SET,
+        mode="human",
+    )
+    recovered, report = dc.recover_after_restore(
+        child, run_id=RUN, config_fingerprint=CONFIG, combat_revision=10,
+        rebuilt_choice_set=_rebuilt(),
+        rebuilt_choice_sets={"c-1": _rebuilt(), "p-1": parent_rebuilt},
+    )
+    assert report["status"] == "ok"
+    assert recovered["suspended_sessions"][0]["state"] == "committing"
+    resumed = dc.cancel_session(recovered, session_id="c-1")
+    settled = _commit(resumed, session_id="p-1", key="kp", receipt="r-parent-ok")
+    assert settled["recent_sessions"][-1]["closed_choice_id"] == "c1"
+    dc.validate_control_state(settled)
+
+
+def test_n2_fallback_available_defaults_fail_closed_everywhere() -> None:
+    with pytest.raises(dc.DecisionContractError) as exc:
+        dc.open_session(
+            _control(), session_id="s-1", actor_ref="actor-1", decision_ref="turn",
+            combat_revision=10, run_id=RUN, config_fingerprint=CONFIG,
+            legal_choice_set=CHOICE_SET, fallback_policy="rules_auto",
+            mode="ai_assist",
+        )
+    assert exc.value.code == "fallback_policy_unavailable"
+
+    control, _ = dc.open_session(
+        _control(), session_id="s-1", actor_ref="actor-1", decision_ref="turn",
+        combat_revision=10, run_id=RUN, config_fingerprint=CONFIG,
+        legal_choice_set=CHOICE_SET, fallback_policy=None, mode="human",
+    )
+    control, _ = dc.submit_decision(
+        control, session_id="s-1", request=_request(key="k-next"),
+    )
+    base_next = {
+        "session_id": "s-2", "actor_ref": "actor-1", "decision_ref": "turn",
+        "combat_revision": 10, "run_id": RUN, "config_fingerprint": CONFIG,
+        "legal_choice_set": CHOICE_SET, "fallback_policy": "rules_auto",
+        "controller_mode": "ai_assist",
+    }
+    for override in ({}, {"fallback_available": "false"}, {"fallback_available": 1}):
+        with pytest.raises(dc.DecisionContractError) as exc:
+            _commit(control, session_id="s-1", key="k-next", next_session={
+                **base_next, **override,
+            })
+        assert exc.value.code == "fallback_policy_unavailable"
+
+
+def test_n3_bare_choice_id_list_never_skips_intent_digest_check() -> None:
+    list_rebuilt = {**CHOICE_SET, "choices": ["c1", "c2", "c3"]}
+    control, _ = _open(_control(), mode="human")
+    with pytest.raises(dc.DecisionContractError) as exc:
+        dc.submit_decision(
+            control, session_id="s-1",
+            request=_request(intent_digest="WRONG-digest", rebuilt=list_rebuilt),
+        )
+    assert exc.value.code == "choice_membership_unverified"
+
+    ai_control, _ = _open(_control(), mode="ai_assist", fallback_policy=None)
+    ai_control = dc.set_proposal(
+        ai_control, session_id="s-1", choice_set_id="cs-1",
+        choice_id="c1", intent_digest="WRONG-digest",
+    )
+    recovered, report = dc.recover_after_restore(
+        ai_control, run_id=RUN, config_fingerprint=CONFIG, combat_revision=10,
+        rebuilt_choice_set=list_rebuilt,
+    )
+    assert report["status"] == "invalidated"
+    assert report["reason"] == "choice_membership_unverified"
+    assert recovered["active_session"]["proposal"] is None
+
+    # Mapping with empty digest strings is also refused.
+    bad_digest_map = {**CHOICE_SET, "choices": {"c1": ""}}
+    with pytest.raises(dc.DecisionContractError):
+        dc.submit_decision(
+            control, session_id="s-1",
+            request=_request(rebuilt=bad_digest_map),
+        )
+
+
+def test_n4_decision_overrides_never_leak_across_root_sessions_and_are_bounded() -> None:
+    control, _ = _open(_control(), mode="ai_auto", fallback_policy=None)
+    control = dc.takeover(control, actor_ref="actor-2", mode="human")
+    assert dc.effective_mode(control, "actor-2") == "human"
+    # Voided by takeover; close actor-1's root session -> overrides clear.
+    dc.submit_decision(
+        control, session_id="s-1",
+        request=_request(epoch=2, key="k-2"),
+    )
+    control, _ = dc.submit_decision(
+        control, session_id="s-1",
+        request=_request(epoch=2, key="k-2b"),
+    )
+    closed = _commit(control, session_id="s-1", key="k-2b", receipt="r-2b")
+    assert closed["decision_overrides"] == {}
+    assert dc.effective_mode(closed, "actor-2") == "rules_auto"
+
+    # Cancel path also clears root decision overrides.
+    cancelled = dc.cancel_session(control, session_id="s-1")
+    assert cancelled["decision_overrides"] == {}
+
+    # Unbounded distinct actor takeovers hit fail-closed bound; state stays valid.
+    looped = _control()
+    for index in range(dc.MAX_DECISION_OVERRIDES):
+        looped = dc.takeover(looped, actor_ref=f"extra-{index}", mode="human")
+    dc.validate_control_state(looped)
+    with pytest.raises(dc.DecisionContractError) as exc:
+        dc.takeover(looped, actor_ref="one-too-many", mode="human")
+    assert exc.value.code == "decision_override_limit"
+    # Same actor re-takeover is allowed without growing the mapping.
+    again = dc.takeover(looped, actor_ref="extra-0", mode="human")
+    assert len(again["decision_overrides"]) == dc.MAX_DECISION_OVERRIDES
+    dc.validate_control_state(again)
+
+
+def test_n5_voided_commits_clear_pending_ledger_so_same_key_can_resubmit() -> None:
+    # Path A: explicit abort via transition out of committing.
+    control, _ = _open(_control(), mode="human")
+    control, _ = dc.submit_decision(control, session_id="s-1", request=_request(key="k-a"))
+    aborted = dc.transition(control, session_id="s-1", to_state="planning")
+    assert "k-a" not in aborted["idempotency"]
+    retried, outcome = dc.submit_decision(
+        aborted, session_id="s-1", request=_request(key="k-a"),
+    )
+    assert outcome["replayed"] is False
+    assert retried["active_session"]["state"] == "committing"
+
+    # Path B: recovery invalidation, then re-submit under new fences with same key.
+    ctrl, _ = _open(_control(), mode="human")
+    ctrl, _ = dc.submit_decision(ctrl, session_id="s-1", request=_request(key="k-b"))
+    recovered, _report = dc.recover_after_restore(
+        ctrl, run_id=RUN, config_fingerprint=CONFIG,
+        combat_revision=10, rebuilt_choice_set=None,
+    )
+    assert "k-b" not in recovered["idempotency"]
+    # Session now waits for human at same revision/epoch: same key resubmits fresh.
+    resubmitted, outcome_b = dc.submit_decision(
+        recovered, session_id="s-1", request=_request(key="k-b"),
+    )
+    assert outcome_b["replayed"] is False
+    assert resubmitted["active_session"]["state"] == "committing"
+
+    # Path C: takeover during committing drops the pending ledger entry.
+    taken = dc.takeover(ctrl, actor_ref="actor-1", mode="human")
+    assert "k-b" not in taken["idempotency"]
+
+
+def test_n7_next_session_rejects_bool_and_non_int_revision_cleanly() -> None:
+    control, _ = _open(_control(), mode="human")
+    control, _ = dc.submit_decision(
+        control, session_id="s-1", request=_request(key="k-1"),
+    )
+    base_next = {
+        "session_id": "s-2", "actor_ref": "actor-1", "decision_ref": "turn",
+        "run_id": RUN, "config_fingerprint": CONFIG,
+        "legal_choice_set": CHOICE_SET, "fallback_policy": None,
+        "controller_mode": "human",
+    }
+    for bad_value in (True, False, "not-an-int", None):
+        with pytest.raises(dc.DecisionContractError) as exc:
+            _commit(control, session_id="s-1", key="k-1", next_session={
+                **base_next, "combat_revision": bad_value,
+            })
+        assert exc.value.code == "invalid_combat_revision"
+    # Non-string session_id in next_session is rejected rather than str()-coerced.
+    with pytest.raises(dc.DecisionContractError) as exc:
+        _commit(control, session_id="s-1", key="k-1", next_session={
+            **base_next, "combat_revision": 10, "session_id": 123,
+        })
+    assert exc.value.code == "invalid_session_id"
