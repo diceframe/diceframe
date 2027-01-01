@@ -411,7 +411,7 @@ def test_all_five_outcome_kinds_and_progress_kinds_normalize() -> None:
         {"type": "currency_reward", "amount": 25},
         {"type": "progress_event", "kind": "node_completed", "id": "cellar_rats"},
         {"type": "progress_event", "kind": "milestone_reached", "id": "m_clear_cellar"},
-        {"type": "reveal", "kind": "fact", "ref": "demo.flag", "audience": ["u_b"]},
+        {"type": "reveal", "kind": "fact", "ref": "demo.flag", "audience": "party"},
     ]
     issues = check_plan_v2(plan)
     assert issues == [] or _codes(issues) == set()
@@ -422,13 +422,14 @@ def test_all_five_outcome_kinds_and_progress_kinds_normalize() -> None:
     ]
     assert out[1]["quantity"] == 3 and out[1]["recipient_uid"] == ""
     assert out[2]["amount"] == 25 and out[2]["recipient_uid"] == ""
-    assert out[5]["audience"] == ["u_b"]
+    assert out[5]["audience"] == "party"
 
 
 @pytest.mark.parametrize(
     "outcome,code",
     [
         ({"type": "unknown_kind"}, "plan_field_invalid"),
+        ({"type": "reveal", "kind": "fact", "ref": "demo.flag", "audience": ["u_b"]}, "plan_field_invalid"),
         ({"type": "item_reward", "item_ref": "item:healing_salve"}, "plan_field_invalid"),
         ({"type": "item_reward", "ref": ""}, "plan_field_invalid"),
         ({"type": "item_reward", "ref": "item:healing_salve", "quantity": 0}, "plan_field_invalid"),
