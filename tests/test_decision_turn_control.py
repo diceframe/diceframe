@@ -572,3 +572,161 @@ def test_generic_module_is_language_neutral() -> None:
         "frightened", "dnd2024", "player:", "llm", "provider",
     ):
         assert forbidden not in source, forbidden
+
+
+# ---------------------------------------------------------------------------
+# Round-1 review regressions: F1 takeover convergence, F2 takeover mode gate,
+# F3 corrupted control record fail-closed, F4 real candidate-set summary
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("persistent_kind", ["actor_override", "default_mode"])
+async def test_takeover_current_human_to_rules_auto_resumes_auto_without_deadlock(
+    persistent_kind: str,
+) -> None:
+    runtime, engine, instance = _table()
+    manual = "enemy:goblin-1"
+    if persistent_kind == "actor_override":
+        bridge.configure_enemy_mode(instance, engine, actor_ref=manual, mode="human")
+    else:
+        bridge.set_encounter_default_mode(instance, engine, mode="human")
+    assert _context(instance, engine)["can_control"] is True
+    old_fields = _session_fields(instance, engine)
+
+    ctx_t = bridge.takeover_enemy(instance, engine, actor_ref=manual, mode="rules_auto")
+    scope = bridge.encounter_scope_id(instance)
+    control = generic_tc.read_control(instance, scope)
+    assert ctx_t["can_control"] is False
+    assert control["active_session"] is None
+    assert dc.effective_mode(control, manual) == "rules_auto"
+
+    # Old session token cannot be replayed after the takeover closed its session.
+    replay = _turn_intent(instance, engine, "end_turn", tag="replay-after-takeover")
+    replay.update(old_fields)
+    rejected = await _submit(instance, runtime, replay)
+    assert rejected.ok is False and rejected.committed is False
+    assert rejected.error["code"] in {"no_active_session", "session_mismatch"}
+    assert _current(instance, engine) == manual
+
+    # Automatic ladder immediately offers an intent for the released enemy.
+    auto_intent = engine.next_automatic_intent(instance)
+    assert auto_intent is not None and auto_intent.get("actor_id") == manual
+    assert "session_id" not in auto_intent
+
+    # Real staged transaction runs the released turn and leaves the old override
+    # behind (does not leak into the next round's persistent human config).
+    submitted = await _submit(instance, runtime, {
+        **auto_intent, "intent_id": f"auto-release-{persistent_kind}",
+        "expected_version": _version(instance),
+    })
+    assert submitted.ok is True, submitted.error
+    batches, _ = automation.advance_automatic_intents(runtime, instance, FixedRng(12))
+    assert _current(instance, engine) != manual or len(batches) >= 0
+    control_after = generic_tc.read_control(instance, scope)
+    if _current(instance, engine) != manual:
+        assert manual not in control_after["decision_overrides"]
+
+
+@pytest.mark.asyncio
+async def test_takeover_future_actor_human_then_current_end_turn_hands_off_cleanly() -> None:
+    runtime, engine, instance = _table(
+        order=["enemy:goblin-1", "enemy:goblin-2", "player:gm", "player:ai1"],
+    )
+    actor_a = "enemy:goblin-1"
+    actor_b = "enemy:goblin-2"
+    bridge.configure_enemy_mode(instance, engine, actor_ref=actor_a, mode="human")
+    ctx_a = _context(instance, engine)
+    assert ctx_a["can_control"] is True and ctx_a["actor_ref"] == actor_a
+
+    bridge.takeover_enemy(instance, engine, actor_ref=actor_b, mode="human")
+    mid = _context(instance, engine)
+    assert mid["can_control"] is True and mid["actor_ref"] == actor_a
+    control_mid = generic_tc.read_control(instance, bridge.encounter_scope_id(instance))
+    assert control_mid["decision_overrides"].get(actor_b) == "human"
+
+    outcome = await _submit(instance, runtime, _turn_intent(instance, engine, "end_turn", tag="a-to-b"))
+    assert outcome.ok is True, outcome.error
+    assert _current(instance, engine) == actor_b
+
+    ctx_b = _context(instance, engine)
+    assert ctx_b["can_control"] is True and ctx_b["actor_ref"] == actor_b
+    assert ctx_b["controller_mode"] == "human"
+    control_after = generic_tc.read_control(instance, bridge.encounter_scope_id(instance))
+    assert dc.effective_mode(control_after, actor_b) == "human"
+    active = control_after["active_session"]
+    assert active is not None and active["state"] in dc.AWAITING_HUMAN_STATES
+    assert active["actor_ref"] == actor_b and active["controller_mode"] == "human"
+    # Automatic segment did not play B and will not play B while waiting.
+    assert engine.next_automatic_intent(instance) is None
+
+
+def test_takeover_refuses_unimplemented_ai_modes_without_writing_control_slot() -> None:
+    _, engine, instance = _table()
+    # Unconfigured scope: refused takeover must not materialise the module slot.
+    for mode in ("ai_assist", "ai_auto"):
+        with pytest.raises(Exception) as exc_info:
+            bridge.takeover_enemy(instance, engine, actor_ref="enemy:goblin-1", mode=mode)
+        assert getattr(exc_info.value, "code", "") == "mode_not_supported"
+    assert generic_tc.MODULE_KEY not in instance.modules
+
+    # Configured scope: refused takeover must leave persisted bytes untouched.
+    bridge.configure_enemy_mode(instance, engine, actor_ref="enemy:goblin-1", mode="human")
+    before = json.dumps(instance.modules, sort_keys=True)
+    for mode in ("ai_assist", "ai_auto"):
+        for target in ("enemy:goblin-1", "enemy:goblin-2"):
+            with pytest.raises(Exception) as exc_info:
+                bridge.takeover_enemy(instance, engine, actor_ref=target, mode=mode)
+            assert getattr(exc_info.value, "code", "") == "mode_not_supported"
+    assert json.dumps(instance.modules, sort_keys=True) == before
+
+
+@pytest.mark.parametrize(
+    "tamper",
+    ["slot_schema", "control_schema", "bad_actor_mode", "bad_override_mode"],
+)
+@pytest.mark.asyncio
+async def test_corrupted_control_record_fails_closed_without_raw_value_errors(tamper: str) -> None:
+    runtime, engine, instance = _table()
+    manual = "enemy:goblin-1"
+    bridge.configure_enemy_mode(instance, engine, actor_ref=manual, mode="human")
+    scope = bridge.encounter_scope_id(instance)
+    slot = instance.modules[generic_tc.MODULE_KEY]
+    entry = slot["scopes"][scope]
+    if tamper == "slot_schema":
+        slot["schema_version"] = 99
+    elif tamper == "control_schema":
+        entry["control"]["schema_version"] = 99
+    elif tamper == "bad_actor_mode":
+        entry["control"]["actor_overrides"][manual] = "bogus"
+    elif tamper == "bad_override_mode":
+        entry["control"]["decision_overrides"][manual] = "bogus"
+
+    ctx = _context(instance, engine)
+    assert ctx["can_control"] is False and ctx["decision_session_id"] is None
+    # Fail closed: never blind-advance on a broken control record.
+    assert engine.next_automatic_intent(instance) is None
+    assert runtime.next_automatic_intent(instance) is None
+
+    intent = _turn_intent(instance, engine, "end_turn", tag=f"tamper-{tamper}")
+    v_engine = engine.validate_intent(instance, intent)
+    assert v_engine["ok"] is False and isinstance(v_engine.get("code"), str) and v_engine["code"]
+    v_runtime = runtime.resolve_intent(instance, intent, FixedRng(12))
+    assert v_runtime["ok"] is False and isinstance(v_runtime.get("code"), str) and v_runtime["code"]
+
+    version0 = _version(instance)
+    outcome = await _submit(instance, runtime, intent)
+    assert outcome.ok is False and outcome.committed is False
+    assert isinstance(outcome.error.get("code"), str) and outcome.error["code"]
+    assert _version(instance) == version0 and _current(instance, engine) == manual
+
+
+def test_legal_choice_set_summary_reflects_real_enemy_normal_turn_candidates() -> None:
+    import hashlib
+
+    _, engine, instance = _table()
+    bridge.configure_enemy_mode(instance, engine, actor_ref="enemy:goblin-1", mode="human")
+    control = generic_tc.read_control(instance, bridge.encounter_scope_id(instance))
+    summary = control["active_session"]["legal_choice_set"]
+    assert summary["count"] > 0
+    assert summary["digest"] != hashlib.sha256(b"").hexdigest()

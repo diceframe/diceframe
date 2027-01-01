@@ -185,6 +185,19 @@ def _choice_summary(value: Mapping[str, Any]) -> dict[str, Any]:
     return summary
 
 
+def _cancel_preserving_overrides(
+    control: dict[str, Any], overrides: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Close the root session without dropping surviving temporary overrides."""
+
+    active = control.get("active_session")
+    if not isinstance(active, Mapping):
+        return control
+    updated = dc.cancel_session(control, session_id=str(active["session_id"]))
+    updated["decision_overrides"] = dict(overrides)
+    return updated
+
+
 def sync_waiting_session(
     instance: Any, *,
     scope_id: str,
@@ -214,6 +227,26 @@ def sync_waiting_session(
     run_id = entry["run_id"]
     fingerprint = entry["config_fingerprint"]
     control = deepcopy(entry["control"])
+    active = control.get("active_session")
+
+    # Scope a temporary decision override to the actor's decision point.  A
+    # pre-arranged override for a future actor stays until that actor acts;
+    # the departing actor's override is dropped on handoff (and all are dropped
+    # when there is no current actor).  dc.cancel_session clears root-chain
+    # overrides as a side effect, so keep the surviving set explicit below.
+    prev_actor = entry.get("synced_actor_ref")
+    if not isinstance(prev_actor, str) or not prev_actor:
+        prev_actor = (
+            str(active.get("actor_ref") or "")
+            if isinstance(active, Mapping) else current_actor_ref
+        )
+    overrides = dict(control.get("decision_overrides") or {})
+    if prev_actor and prev_actor != current_actor_ref:
+        overrides.pop(prev_actor, None)
+    if not current_actor_ref:
+        overrides.clear()
+    control["decision_overrides"] = dict(overrides)
+
     want_session = (
         bool(stable_normal_point)
         and bool(managed_actor)
@@ -237,10 +270,7 @@ def sync_waiting_session(
             session["combat_revision"] = int(combat_revision)
             session["legal_choice_set"] = summary
         else:
-            if active is not None:
-                control = dc.cancel_session(
-                    control, session_id=str(active["session_id"]),
-                )
+            control = _cancel_preserving_overrides(control, overrides)
             control, _ = dc.open_session(
                 control,
                 session_id=f"turn_{uuid4().hex}",
@@ -259,13 +289,16 @@ def sync_waiting_session(
             and active.get("state") in dc.ACTIVE_STATES
         )
         if not keep_for_window:
-            control = dc.cancel_session(
-                control, session_id=str(active["session_id"]),
-            )
+            control = _cancel_preserving_overrides(control, overrides)
 
+    control["decision_overrides"] = dict(overrides)
     dc.validate_control_state(control)
-    if control != entry["control"]:
+    if (
+        control != entry["control"]
+        or entry.get("synced_actor_ref") != current_actor_ref
+    ):
         entry["control"] = control
+        entry["synced_actor_ref"] = current_actor_ref
         _write_entry(instance, scope_id, entry)
 
 
@@ -287,7 +320,23 @@ def controlled_actor_context(
     combat revision and controller epoch. ``is_gm`` alone is never authority.
     """
 
-    entry = read_entry(instance, scope_id)
+    try:
+        entry = read_entry(instance, scope_id)
+    except dc.DecisionContractError:
+        # Stored control state failed contract validation: project a safe
+        # unavailable state instead of leaking a raw contract exception.
+        return {
+            "actor_ref": None,
+            "decision_session_id": None,
+            "combat_revision": int(combat_revision),
+            "controller_epoch": None,
+            "controller_mode": None,
+            "control_source": None,
+            "can_control": False,
+            "outcome_receipt": outcome_receipt if viewer_is_authorized is True else None,
+            "session_state": None,
+            "legal_choice_set_id": None,
+        }
     epoch = int(entry["control"]["controller_epoch"]) if entry is not None else None
     if viewer_is_authorized is not True:
         return {

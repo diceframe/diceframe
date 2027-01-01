@@ -82,22 +82,34 @@ def _mode_fingerprint(parts: Mapping[str, Any]) -> str:
 def _choice_summary(
     engine: Any, instance: Any, actor_id: str, version: int,
 ) -> dict[str, Any]:
-    options = engine.available_intents(instance, actor_id)
+    # available_intents keys its GM branch off gm_uid; querying with the enemy
+    # actor id returns the non-GM communication-only view.  Query as the host
+    # GM and keep rows belonging to this normal turn (excludes combat.message
+    # and combat.end, which carry no actor_id).
+    gm_uid = str(getattr(instance, "gm_uid", "") or "")
+    options = engine.available_intents(instance, gm_uid) if gm_uid else []
     rows = sorted(
         json.dumps(
-            {k: row.get(k) for k in ("type", "actor_id", "target_id", "weapon_ref", "attack_id") if k in row},
+            {
+                k: row.get(k)
+                for k in (
+                    "type", "actor_id", "target_id", "weapon_ref", "attack_id",
+                    "spell_ref", "slot_level",
+                )
+                if k in row
+            },
             sort_keys=True,
             ensure_ascii=True,
         )
         for row in options
-        if isinstance(row, Mapping)
+        if isinstance(row, Mapping) and row.get(_K_ACTOR) == actor_id
     )
     digest = hashlib.sha256("\n".join(rows).encode("utf-8")).hexdigest()
     scope = encounter_scope_id(instance)
     return {
         "id": f"{scope}:{actor_id}:{version}:{digest[:12]}",
         "digest": digest,
-        "count": len(options),
+        "count": len(rows),
     }
 
 
@@ -223,6 +235,9 @@ def set_encounter_default_mode(
 def takeover_enemy(
     instance: Any, engine: Any, *, actor_ref: str, mode: str = "human",
 ) -> dict[str, Any]:
+    """Temporary decision-point takeover (B01 supports human/rules_auto only)."""
+
+    _require_b01_mode(mode)
     if not is_managed_enemy_actor(instance, actor_ref):
         raise CombatIntentError("actor is not an encounter enemy", code="actor_domain_violation")
     scope = encounter_scope_id(instance)
@@ -252,25 +267,28 @@ def guard_automatic_intent(
     scope = encounter_scope_id(instance)
     if not scope:
         return result
-    entry = generic_tc.read_entry(instance, scope)
-    if entry is None:
-        return result
-    combat = _combat_read(instance)
-    if not _stable_normal_point(engine, combat):
-        return result
     try:
+        entry = generic_tc.read_entry(instance, scope)
+        if entry is None:
+            return result
+        combat = _combat_read(instance)
+        if not _stable_normal_point(engine, combat):
+            return result
         current_actor = str(engine._current_actor(combat))
+        actor_id = str(result.get(_K_ACTOR) or "")
+        if (
+            actor_id
+            and actor_id == current_actor
+            and is_managed_enemy_actor(instance, actor_id)
+            and dc.effective_mode(entry["control"], actor_id) == "human"
+        ):
+            return None
+        return result
     except CombatIntentError:
         return result
-    actor_id = str(result.get(_K_ACTOR) or "")
-    if (
-        actor_id
-        and actor_id == current_actor
-        and is_managed_enemy_actor(instance, actor_id)
-        and dc.effective_mode(entry["control"], actor_id) == "human"
-    ):
+    except dc.DecisionContractError:
+        # Broken persisted control state: fail closed (pause ladder, never blind-act).
         return None
-    return result
 
 
 def check_normal_turn_intent(
@@ -282,31 +300,31 @@ def check_normal_turn_intent(
     scope = encounter_scope_id(instance)
     if not scope:
         return
-    entry = generic_tc.read_entry(instance, scope)
-    if entry is None:
-        return
-    if not _stable_normal_point(engine, combat):
-        return
     try:
+        entry = generic_tc.read_entry(instance, scope)
+        if entry is None:
+            return
+        if not _stable_normal_point(engine, combat):
+            return
         current_actor = str(engine._current_actor(dict(combat)))
-    except CombatIntentError:
-        return
-    control = entry["control"]
-    active = control.get("active_session")
-    current_kind = actor_kind(current_actor)[0]
-    current_human = (
-        current_kind == "enemy"
-        and is_managed_enemy_actor(instance, current_actor)
-        and dc.effective_mode(control, current_actor) == "human"
-    )
-    active_for_current = (
-        isinstance(active, Mapping)
-        and active.get("actor_ref") == current_actor
-        and active.get("state") in dc.ACTIVE_STATES
-    )
-    if not (current_human or active_for_current):
-        return
-    try:
+        control = entry["control"]
+        active = control.get("active_session")
+        current_kind = actor_kind(current_actor)[0]
+        current_human = (
+            current_kind == "enemy"
+            and is_managed_enemy_actor(instance, current_actor)
+            and dc.effective_mode(control, current_actor) == "human"
+        )
+        active_for_current = (
+            isinstance(active, Mapping)
+            and active.get("actor_ref") == current_actor
+            and active.get("state") in dc.ACTIVE_STATES
+        )
+        # An explicitly presented session token must also be live and matching,
+        # so a closed pre-takeover session can never be replayed on a released turn.
+        session_presented = intent.get(_K_SESSION) is not None
+        if not (current_human or active_for_current or session_presented):
+            return
         generic_tc.assert_session_fences(
             entry,
             actor_id=str(intent.get(_K_ACTOR) or ""),
@@ -316,5 +334,8 @@ def check_normal_turn_intent(
             controller_epoch=intent.get(_K_EPOCH),
             current_revision=int(current_version),
         )
+    except CombatIntentError:
+        # _current_actor refused an unreadable order: leave mechanics validation.
+        return
     except dc.DecisionContractError as exc:
-        raise TurnControlRefusal(str(exc), code=exc.code) from exc
+        raise TurnControlRefusal(str(exc), code=exc.code or "invalid_control_state") from exc
