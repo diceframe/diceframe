@@ -20,6 +20,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from ..items.activation_spells import spell_is_offered
+from .apex import needs_direction
 from .item_cast import item_wish_row_projection
 
 
@@ -132,6 +133,8 @@ def build_item_row(
         "target": declaration["target"],
     }
     effect = declaration.get("effect") or {}
+    if declaration["target"] == "area" and isinstance(effect, Mapping) and needs_direction(effect):
+        row["area_aim"] = "angle"
     range_ft = effect.get("range_ft") if isinstance(effect, Mapping) else None
     if isinstance(range_ft, int) and not isinstance(range_ft, bool):
         row["range_ft"] = range_ft

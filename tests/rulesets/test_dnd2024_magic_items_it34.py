@@ -769,6 +769,7 @@ def test_theater_horn_dock_row_is_area_item_with_party_targets_only(runtime, bun
     horn_rows = [item for item in dock["items"] if item["item_ref"] == HORN]
     assert len(horn_rows) == 1
     assert horn_rows[0]["target"] == "area"
+    assert horn_rows[0]["area_aim"] == "angle"
     assert horn_rows[0]["cost"] == "action"
     targets = {t["actor_id"] for t in dock.get("targets", [])}
     assert targets == {PLAYER, ALLY}

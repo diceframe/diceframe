@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { Backpack } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfField from '@/components/ui/DfField.vue'
+import DfInput from '@/components/ui/DfInput.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
 import { useAppLocale } from '@/lib/i18n'
@@ -25,6 +26,7 @@ import type { RulesetCombatAction } from '@/features/rulesets/contracts/playCont
 
 const props = defineProps<{
   action: RulesetCombatAction | null
+  gridMode?: boolean
   busy?: boolean
 }>()
 
@@ -39,6 +41,7 @@ const selectedItemKey = ref('')
 const selectedItemTargetId = ref('')
 const selectedItemSpellRef = ref('')
 const removeCondition = ref('')
+const itemAngle = ref<string | number>('')
 const wishState = ref<WishBranchState>(initialWishBranchState())
 
 const itemList = computed(() => props.action?.items || [])
@@ -47,6 +50,12 @@ const legalItemTargets = computed(() => itemTargetsFor(props.action?.targets, se
 const selectedItemSpells = computed(() => itemSpells(selectedItem.value))
 const selectedItemSpell = computed(() => itemSpellFor(selectedItem.value, selectedItemSpellRef.value))
 const hasWishBranches = computed(() => Boolean(selectedItemSpell.value?.branches?.length))
+const needsAim = computed(() => props.gridMode && selectedItem.value?.area_aim === 'angle')
+const direction = computed(() => {
+  if (!needsAim.value || String(itemAngle.value).trim() === '') return undefined
+  const angle = Number(itemAngle.value)
+  return Number.isFinite(angle) && angle >= -180 && angle <= 180 ? angle : undefined
+})
 
 watch(itemList, list => {
   if (!list.some(it => itemDockRef(it) === selectedItemKey.value)) {
@@ -57,6 +66,7 @@ watch(itemList, list => {
 watch(selectedItem, (item, prev) => {
   if (itemDockRef(item) !== itemDockRef(prev)) {
     wishState.value = initialWishBranchState()
+    itemAngle.value = ''
   }
   const spells = itemSpells(item)
   if (!itemSpellFor(item, selectedItemSpellRef.value)) {
@@ -74,6 +84,7 @@ watch([selectedItemKey, selectedItemSpellRef], () => {
 })
 
 const canStageItem = computed(() => {
+  if (needsAim.value && direction.value === undefined) return false
   if (hasWishBranches.value) {
     const row = selectedItemSpell.value
     return wishBranchStateValid(
@@ -91,7 +102,7 @@ const canStageItem = computed(() => {
 
 function stageItem(): void {
   const item = selectedItem.value
-  if (!props.action || !item) return
+  if (!props.action || !item || !canStageItem.value) return
   const chosenSpell = itemSpellFor(item, selectedItemSpellRef.value)
   const branchFields = hasWishBranches.value
     ? buildWishPayloadFields({
@@ -117,7 +128,7 @@ function stageItem(): void {
       ? removeCondition.value
       : undefined,
   })
-  if (payload) emit('stage', payload)
+  if (payload) emit('stage', direction.value === undefined ? payload : { ...payload, direction_deg: direction.value })
 }
 </script>
 
@@ -130,6 +141,10 @@ function stageItem(): void {
           <template v-if="item.charges !== undefined"> ({{ item.charges }}/{{ item.max_charges ?? item.charges }})</template>
         </option>
       </DfSelect>
+    </DfField>
+
+    <DfField v-if="needsAim" for-id="combat-item-aim" :label="t('combatItemAimAngle')">
+      <DfInput id="combat-item-aim" v-model.number="itemAngle" type="number" :min="-180" :max="180" :step="1" size="xs" />
     </DfField>
 
     <ItemSpellSelect
