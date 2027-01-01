@@ -334,6 +334,32 @@ def test_rebuild_preserves_asset_annotations_and_removes_stale_fts(tmp_path: Pat
     assert _table_count(run_dir, "blocks_fts") == after["blocks"]
 
 
+def test_rebuild_replaces_legacy_schema_cleanly_without_temp_leftovers(tmp_path: Path) -> None:
+    run_dir = _extracted_run(tmp_path)
+    db_path = ws.workspace_db_path(run_dir)
+    ws.build_workspace_index(run_dir)
+
+    conn = sqlite3.connect(str(db_path))
+    conn.execute("CREATE TABLE legacy_leftover (id INTEGER)")
+    conn.execute("ALTER TABLE assets ADD COLUMN stale_extra TEXT")
+    conn.commit()
+    conn.close()
+
+    page1 = run_dir / "pages" / "page_001.txt"
+    page1.write_text(page1.read_text(encoding="utf-8") + "\nFresh schema token.\n", encoding="utf-8")
+    summary = ws.build_workspace_index(run_dir)
+    assert summary["rebuilt"] is True
+    assert summary["db_path"] == str(db_path)
+    assert ws.search_blocks(db_path, "token")["total"] >= 1
+
+    with sqlite3.connect(str(db_path)) as check:
+        names = {row[0] for row in check.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        cols = {row[1] for row in check.execute("PRAGMA table_info(assets)")}
+    assert "legacy_leftover" not in names
+    assert "stale_extra" not in cols
+    assert not list(db_path.parent.glob(".workspace-rebuild-*"))
+
+
 def test_image_index_records_missing_and_mismatched_files_without_pixels(tmp_path: Path) -> None:
     run_dir = _extracted_run(tmp_path, with_media=False)
     (run_dir / "media" / "broken.png").write_bytes(b"not really a png")
