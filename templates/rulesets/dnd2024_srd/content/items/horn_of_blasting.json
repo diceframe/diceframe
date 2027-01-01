@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "horn_of_blasting",
+  "source_ref": "dmg-2024:treasure:horn-of-blasting",
+  "srd_scope": "srd-5.2.1:p226:magic-item:102",
+  "automation_level": "deterministic",
+  "item_type": "wondrous",
+  "rarity": "rare",
+  "activation": {
+    "cost": "action",
+    "target": "area",
+    "effect": {
+      "mode": "save",
+      "ability": "con",
+      "dc": 15,
+      "shape": "cone",
+      "size_ft": 30,
+      "include_self": false,
+      "damage": "5d8",
+      "damage_type": "thunder",
+      "damage_on_success": "half",
+      "condition": "deafened",
+      "duration_minutes": 1
+    }
+  }
+}

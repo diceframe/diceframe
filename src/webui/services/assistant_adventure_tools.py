@@ -16,8 +16,9 @@ established game GM may call it; seats, visitors and non-members raise
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
+from itertools import islice
 from typing import Any, Callable
 
 from src.knowledge.visibility import classify_audience
@@ -35,8 +36,7 @@ MAX_ITEM_TITLE_CHARS = 120
 MAX_ITEM_TEXT_CHARS = 600
 MAX_TOTAL_TEXT_CHARS = 8000
 
-# Bounded internal scan caps so ``omitted_count`` stays accurate for real books
-# without letting a pathological 100k-row table stall the agent loop.
+# Bound candidate construction independently for each source.
 _MAX_CANDIDATES = 2000
 
 _TEXT_FIELDS = ("name", "summary", "description", "gm_notes", "body", "text")
@@ -136,42 +136,35 @@ def adventure_query_tools(deps: AdventureQueryToolDependencies) -> tuple[AgentTo
         candidates: list[dict[str, Any]] = []
         scan_capped = False
 
-        def _append_candidates(batch: list[dict[str, Any]]) -> bool:
-            nonlocal scan_capped
-            for item in batch:
-                if len(candidates) >= _MAX_CANDIDATES:
-                    scan_capped = True
-                    return False
-                candidates.append(item)
-            return True
+        def matches_refs(*keys: str) -> bool:
+            return not refs_set or not refs_set.isdisjoint(keys)
 
-        def _world_fact_batch() -> list[dict[str, Any]]:
+        def _world_fact_batch() -> Iterator[dict[str, Any]]:
             from src.engine.world.read import world_facts
 
-            batch: list[dict[str, Any]] = []
             facts = world_facts(getattr(game, "world_state", None))
             for key in sorted(facts):
+                source_ref = f"world_fact:{key}"
+                if not matches_refs(key, source_ref):
+                    continue
                 fact = facts[key]
                 value = fact.get("value")
                 text = value if isinstance(value, str) else json.dumps(
                     value, ensure_ascii=False, sort_keys=True, default=str,
                 )
-                source_ref = f"world_fact:{key}"
-                batch.append({
+                yield {
                     "source": "world_facts",
                     "source_ref": source_ref,
                     "kind": "world_fact",
                     "title": key,
                     "text": text,
                     "visibility": "public" if fact.get("visibility") == "public" else "gm",
-                    "_keys": {key, source_ref},
-                })
-            return batch
+                }
 
-        def _lorebook_batch() -> list[dict[str, Any]]:
+        def _lorebook_batch() -> Iterator[dict[str, Any]]:
             lorebook = deps.lorebook
             if lorebook is None or not hasattr(lorebook, "list_bindings"):
-                return []
+                return
             raw_key = getattr(game, "game_key", "")
             canonical = (
                 "|".join(str(part) for part in raw_key)
@@ -191,7 +184,6 @@ def adventure_query_tools(deps: AdventureQueryToolDependencies) -> tuple[AgentTo
                 and str(row.get("scope_id") or "") in scopes
                 and str(row.get("book_id") or "")
             })
-            batch: list[dict[str, Any]] = []
             for book_id in book_ids:
                 entries = lorebook.list_book_entries(book_id) or []
                 for entry in entries:
@@ -201,24 +193,24 @@ def adventure_query_tools(deps: AdventureQueryToolDependencies) -> tuple[AgentTo
                     if not entry_id:
                         continue
                     source_ref = f"lorebook:{book_id}:{entry_id}"
+                    if not matches_refs(entry_id, source_ref):
+                        continue
                     title = str(entry.get("name") or entry_id)
                     text = str(entry.get("content") or "")
                     haystack = _lorebook_haystack(entry)
-                    batch.append({
+                    yield {
                         "source": "lorebook",
                         "source_ref": source_ref,
                         "kind": "lore_entry",
                         "title": title,
                         "text": text,
                         "visibility": classify_audience(entry),
-                        "_keys": {entry_id, source_ref},
                         "_search": haystack,
-                    })
-            return batch
+                    }
 
         def _entity_candidate(
             entity: Mapping[str, Any], *, entity_id: str, kind: str,
-            source_ref: str, extra_keys: set[str],
+            source_ref: str,
         ) -> dict[str, Any]:
             title = str(entity.get("name") or entity_id)
             text = _entity_text(entity)
@@ -231,23 +223,21 @@ def adventure_query_tools(deps: AdventureQueryToolDependencies) -> tuple[AgentTo
                 # Bundle definitions are GM reference data; nothing is player-visible
                 # through this tool and handouts stay GM-only until revealed.
                 "visibility": "gm",
-                "_keys": {entity_id, source_ref, *extra_keys},
             }
 
-        def _adventure_entity_batch() -> list[dict[str, Any]]:
+        def _adventure_entity_batch() -> Iterator[dict[str, Any]]:
             if deps.resolve_adventure is None:
-                return []
+                return
             resolution = deps.resolve_adventure(game)
             if resolution is None:
-                return []
+                return
             bundle = getattr(resolution, "bundle", resolution)
             entities_map = getattr(bundle, "entities", None)
             if not isinstance(entities_map, Mapping):
-                return []
+                return
             adventure_id = str(
                 getattr(getattr(bundle, "manifest", None), "adventure_id", "") or "adventure"
             )
-            batch: list[dict[str, Any]] = []
             for kind in sorted(entities_map, key=str):
                 bucket = entities_map.get(kind)
                 if kind == "adventure":
@@ -264,11 +254,12 @@ def adventure_query_tools(deps: AdventureQueryToolDependencies) -> tuple[AgentTo
                                 continue
                             nid = str(node["id"])
                             source_ref = f"adventure:{adventure_id}:node:{nid}"
-                            item = _entity_candidate(
+                            if not matches_refs(nid, source_ref):
+                                continue
+                            yield _entity_candidate(
                                 node, entity_id=nid, kind="graph_node",
-                                source_ref=source_ref, extra_keys={nid, source_ref},
+                                source_ref=source_ref,
                             )
-                            batch.append(item)
                     continue
                 if not isinstance(bucket, Mapping):
                     continue
@@ -278,11 +269,12 @@ def adventure_query_tools(deps: AdventureQueryToolDependencies) -> tuple[AgentTo
                         continue
                     ref = f"{kind}:{entity_id}"
                     source_ref = f"adventure:{adventure_id}:{kind}:{entity_id}"
-                    batch.append(_entity_candidate(
+                    if not matches_refs(str(entity_id), ref, source_ref):
+                        continue
+                    yield _entity_candidate(
                         entity, entity_id=str(entity_id), kind=str(kind),
-                        source_ref=source_ref, extra_keys={entity_id, ref, source_ref},
-                    ))
-            return batch
+                        source_ref=source_ref,
+                    )
 
         producers = {
             "world_facts": _world_fact_batch,
@@ -291,26 +283,17 @@ def adventure_query_tools(deps: AdventureQueryToolDependencies) -> tuple[AgentTo
         }
         q = query.strip().casefold()
         for source in selected_sources:
-            batch = producers[source]()
+            batch = list(islice(producers[source](), _MAX_CANDIDATES + 1))
             if len(batch) > _MAX_CANDIDATES:
                 batch = batch[:_MAX_CANDIDATES]
                 scan_capped = True
-            matched: list[tuple[bool, str, dict[str, Any]]] = []
+            matched: list[dict[str, Any]] = []
             for item in batch:
-                keys = item["_keys"]
-                ref_hit = bool(keys & refs_set)
-                if refs_set and not ref_hit:
-                    continue
                 search_blob = item.get("_search") or f"{item['title']}\n{item['text']}"
                 if q and q not in str(search_blob).casefold() and q not in item["source_ref"].casefold():
                     continue
-                matched.append((not ref_hit, item["source_ref"], item))
-            matched.sort(key=lambda row: (row[0], row[1]))
-            for _ref_rank, _ref, item in matched:
-                if not _append_candidates([item]):
-                    break
-            if scan_capped:
-                break
+                matched.append(item)
+            candidates.extend(sorted(matched, key=lambda row: row["source_ref"]))
 
         items: list[dict[str, Any]] = []
         used_text_chars = 0

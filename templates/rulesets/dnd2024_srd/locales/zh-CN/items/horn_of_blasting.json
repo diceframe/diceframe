@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "horn_of_blasting"
+  },
+  "fields": {
+    "name": "爆裂号角",
+    "description": "爆裂号角：执行魔法动作吹响号角，发出 30 尺锥形雷鸣爆音（600 尺内可闻）；锥形范围内的每个生物须通过 DC 15 体质豁免，失败受到 5d8 雷鸣伤害并陷入耳聋状态 1 分钟，成功则只受到一半伤害。"
+  }
+}

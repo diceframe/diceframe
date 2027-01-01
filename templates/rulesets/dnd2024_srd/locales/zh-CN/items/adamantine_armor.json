@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "adamantine_armor"
+  },
+  "fields": {
+    "name": "精金{base}",
+    "description": "精金护甲：这套护甲以精金加固。穿戴期间，任何针对你的重击都会变为普通命中（伤害骰不翻倍；天然 20 仍然命中）。它保留基座护甲的正常属性与受训惩罚。适用于中甲或重甲（兽皮甲除外）；无需同调。"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "pipes_of_haunting"
+  },
+  "fields": {
+    "name": "Pipes of Haunting",
+    "description": "Pipes of Haunting: you can take a Magic action and expend 1 of its 3 charges (regained at dawn, 1d3) to play an eerie tune. Each creature of your choice within 30 feet of you must succeed on a DC 15 Wisdom saving throw or have the Frightened condition for 1 minute, repeating the save at the end of each of its turns and ending the effect on itself on a success."
+  }
+}

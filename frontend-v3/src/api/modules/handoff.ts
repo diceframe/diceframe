@@ -118,6 +118,8 @@ export type QrShareOptions =
   | { kind: 'backup'; include_secrets: boolean; passphrase?: string }
 
 export interface QrOffer {
+  port?: number
+  firewall_command?: string
   id: string
   code: string
   host: string
@@ -133,6 +135,11 @@ export const handoffApi = {
   shareQr: (options: QrShareOptions, host?: string) =>
     api<QrOffer>('/sync/handoff/qr/share', {
       method: 'POST', body: JSON.stringify({ ...options, host }),
+    }),
+
+  repairQrFirewall: (id: string) =>
+    api<{ repaired: boolean }>('/sync/handoff/qr/firewall', {
+      method: 'POST', body: JSON.stringify({ id }), timeoutMs: 95000,
     }),
 
   qrStatus: (id: string, cancel = false) =>

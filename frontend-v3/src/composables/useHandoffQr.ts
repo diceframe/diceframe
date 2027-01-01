@@ -33,6 +33,8 @@ export function useHandoffQr(kind: QrShareOptions['kind'], received: (file: File
   const video = ref<HTMLVideoElement>()
   const busy = ref(false)
   const error = ref('')
+  const repairing = ref(false)
+  const repairResult = ref<boolean>()
   let generation = 0
   let stream: MediaStream | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -48,6 +50,8 @@ export function useHandoffQr(kind: QrShareOptions['kind'], received: (file: File
 
   function close() {
     generation++
+    repairing.value = false
+    repairResult.value = undefined
     stopCamera()
     controller?.abort()
     if (offer.value && state.value === 'waiting') {
@@ -60,6 +64,22 @@ export function useHandoffQr(kind: QrShareOptions['kind'], received: (file: File
     busy.value = false
   }
   onBeforeUnmount(close)
+
+  async function repairFirewall() {
+    const current = offer.value
+    if (!current?.firewall_command || repairing.value || state.value !== 'waiting') return
+    const run = generation
+    repairing.value = true
+    repairResult.value = undefined
+    try {
+      const result = await handoffApi.repairQrFirewall(current.id)
+      if (generation === run) repairResult.value = result.repaired
+    } catch {
+      if (generation === run) repairResult.value = false
+    } finally {
+      if (generation === run) repairing.value = false
+    }
+  }
 
   async function share(payload: QrShareOptions, host?: string) {
     close()
@@ -203,5 +223,5 @@ export function useHandoffQr(kind: QrShareOptions['kind'], received: (file: File
     if (options) void share(options, host ? String(host) : offer.value?.host)
   }
 
-  return { mode, offer, state, remaining, video, busy, error, nativeAndroidScan, close, share, renew, scan, scanImage }
+  return { repairFirewall, repairing, repairResult, mode, offer, state, remaining, video, busy, error, nativeAndroidScan, close, share, renew, scan, scanImage }
 }

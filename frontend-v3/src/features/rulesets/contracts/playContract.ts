@@ -251,6 +251,7 @@ export interface RulesetActivatableItem {
   /** Server-projected end action (e.g. "deactivate") when the item's effect is active. */
   action?: string
   target?: string
+  area_aim?: 'angle'
   charges?: number
   max_charges?: number
   spells?: ItemSpellRow[]

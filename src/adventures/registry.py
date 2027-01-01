@@ -22,9 +22,10 @@ plugin    content-pack module 贡献的冒险（MOD-03 接入）
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
+import re
 
 from src.adventures.bundle import (
     AdventureBundleError,
@@ -33,6 +34,12 @@ from src.adventures.bundle import (
 )
 
 SOURCE_KINDS = ("builtin", "user", "plugin")
+# Private snapshots are resolved explicitly and must never enter the public catalogue.
+PLAYTEST_SOURCE_KIND = "playtest"
+
+
+def is_playtest_source(kind: str, source_id: str) -> bool:
+    return kind == PLAYTEST_SOURCE_KIND and re.fullmatch(r"[0-9a-f]{64}", source_id) is not None
 
 
 class AdventureSourceConflict(ValueError):
@@ -62,8 +69,11 @@ class AdventureSource:
 class AdventureSourceRegistry:
     """Aggregated, conflict-explicit view over all adventure sources."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self, *, explicit_source: Callable[[str, str], AdventureSource | None] | None = None,
+    ) -> None:
         self._sources: list[AdventureSource] = []
+        self._explicit_source = explicit_source
 
     # ---- 注册 ----------------------------------------------------------
 
@@ -99,7 +109,7 @@ class AdventureSourceRegistry:
         for source in self._sources:
             if source.kind == kind and source.source_id == (source_id or ""):
                 return source
-        return None
+        return self._explicit_source(kind, source_id) if self._explicit_source else None
 
     def sync_plugin_sources(self, sources: list["AdventureSource"]) -> None:
         """Replace every plugin-kind source with the given set (MOD-03).
@@ -185,6 +195,8 @@ class AdventureSourceRegistry:
 
 __all__ = [
     "SOURCE_KINDS",
+    "PLAYTEST_SOURCE_KIND",
+    "is_playtest_source",
     "AdventureSource",
     "AdventureSourceConflict",
     "AdventureSourceRegistry",
