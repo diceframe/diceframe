@@ -249,13 +249,174 @@ On the first write, the game records the version and digest of enabled packs rel
 
 ## E. Ruleset Runtime (external rules engine)
 
-1. Use `plugin_type: "ruleset-runtime"`; the host requires the `ruleset.execute` permission. The process speaks the RuntimeProbe JSON-lines stdio protocol (`protocol_version: 1`) — not the plugin JSON-RPC protocol.
-2. The manifest must declare a `ruleset_runtime` block: `runtime_id` (globally unique, must not shadow a builtin runtime), `runtime_version` (positive integer), optional `contract_version` (positive integer, defaults to baseline `1`; a contract version newer than the host supports fails closed at install and registration — the host currently supports up to `1`), `capabilities` (valid `RulesetCapabilities` fields; unknown keys fail closed when the adapter is built), and `timeout_seconds` (0–30).
-3. `entrypoint` is the stdio process command. The host's regular start/stop path does not spawn this process — the composition-root registry (`PluginRulesetRuntimeSource`) owns it: enabling registers the runtime and probes it, a failed probe leaves it unregistered, and disable/uninstall revokes the registration and terminates the child.
-4. Ship rule templates through `contributes.rules`; each template's `runtime` block binds to `ruleset_runtime.runtime_id`. An insufficient version raises `IncompatibleRulesetRuntimeError` on resolve.
-5. The runtime process must stay stateless: every settlement works on the instance state provided by the host, and `apply_event_batch` only appends to the ledger with per-batch dedup. Restart recovery relies on "host-persisted state + receipt idempotency".
-6. `gameplay_view` may return `panels`: a list of declarative nodes the host renders directly on the play screen. A plugin **cannot ship frontend components** (`ruleset-runtime` only contributes `rules`), so rules-specific information such as clocks, opportunities and conflict steps has to be expressed here. There are six controls: `group` (optional `label` and `children`), `text`, `value`, `progress` (`value`/`min`/`max`), `list` (`value` is an array), and `button` (`label` + `action` + `arguments`). A button's `action` is submitted as an ordinary intent (`type: action`, with `arguments` merged into the body), so it can only use actions that already exist in the intent vocabulary. The host does not interpret node semantics; malformed nodes are dropped rather than raising.
-7. See `tests/test_plugin_ruleset_runtimes.py` (real zip install + real stdio child process + restart recovery loop). Once packaged, self-check the contract behaviour with the standalone conformance runner: `python tools/ruleset_conformance/runner.py --manifest <your plugin.json>` (stdlib-only and does not import host code; the reference minimal runtime lives in `tools/ruleset_conformance/reference_pack/`, and the draft contract is in `docs/rulesets/CONTRACT_LEDGER.md`).
+Start from the [minimal runtime example](../../tools/ruleset_conformance/reference_pack/) and run the conformance runner from the repository root:
+
+```bash
+python tools/ruleset_conformance/runner.py --manifest tools/ruleset_conformance/reference_pack/plugin.json
+```
+
+### Register the runtime
+
+Set `plugin_type` to `"ruleset-runtime"` and declare the `ruleset.execute` permission. The process speaks the RuntimeProbe JSON-lines stdio protocol (`protocol_version: 1`) — not the plugin JSON-RPC protocol. A minimal installable manifest looks like this (the example pack above is the complete reference):
+
+```json
+{
+  "schema_version": 1,
+  "id": "wilderness-runtime",
+  "name": "Wilderness rules runtime",
+  "version": "0.1.0",
+  "plugin_type": "ruleset-runtime",
+  "entrypoint": ["{python}", "runtime/server.py"],
+  "permissions": ["ruleset.execute"],
+  "ruleset_runtime": {
+    "runtime_id": "wilderness:core",
+    "runtime_version": 1,
+    "contract_version": 1,
+    "capabilities": { "character_builder": "professional", "versioned_state": true },
+    "timeout_seconds": 10
+  },
+  "contributes": { "rules": ["rules/*.json"] },
+  "config_schema": "config.schema.json"
+}
+```
+
+Fill in the `ruleset_runtime` block:
+
+| Field | Requirement |
+|---|---|
+| `runtime_id` | Globally unique (up to 160 characters); must not shadow a built-in runtime |
+| `runtime_version` | Positive integer |
+| `contract_version` | Optional, defaults to `1`. The host currently supports up to `1` |
+| `capabilities` | Only fields defined by `RulesetCapabilities`; unknown keys fail closed when the adapter is built |
+| `timeout_seconds` | Greater than 0, at most 30 seconds; defaults to 5 |
+
+Unknown keys in `ruleset_runtime` (a stray `command`, for example) fail registration with an error containing `unknown field`.
+
+Point `config_schema` at a JSON Schema file in the package and declare a boolean `enabled` property (`default: false`), as the example pack does. The host only persists config keys declared in the schema; without that property the enable toggle has nothing to save, the plugin stays `disabled`, and the runtime is never registered.
+
+List rule templates explicitly in `contributes.rules`, for example `"rules": ["rules/*.json"]`. Templates are not discovered implicitly: without `contributes`, or without `rules` in it, the rules never appear in the rule list even after the runtime registers. Paths are relative to the package root, may use globs, reject absolute paths and `..`, and skip symlinks. A template's `rule_id` comes from its JSON `rule_id` field, falling back to the file name.
+
+When enabled, the host starts and probes the runtime and registers it only if the probe succeeds. Disabling or uninstalling revokes the registration and terminates the child. The host owns the process: after a timeout or crash it relaunches the child on the next request, and never relaunches it once the plugin is disabled.
+
+### Launch command and placeholders
+
+- `entrypoint` is a string array of at most 64 items, each at most 4096 bytes. The host executes it directly (`shell=False`): `cmd`, `powershell`, `pwsh`, `sh`, `bash` and `zsh` are rejected as the program, and no shell expansion happens. A path containing spaces is simply one array item.
+- The working directory is always the installed plugin package root, so arguments may use package-relative paths.
+- `{python}` expands to the host's Python interpreter path, only as the first item.
+- `{plugin_dir}` expands to the absolute plugin directory in any argument.
+- A relative path ending in `.py`, `.exe`, `.cmd`, `.bat` or `.ps1` resolves against the plugin directory. A bare command name without a suffix (such as `node`) stays as written and is looked up on the host's `PATH`.
+- Ship a portable runtime inside the package and point at it with a relative path or `{plugin_dir}`. For a bundled Node runtime, use `["{plugin_dir}/runtime/node.exe", "runtime/server.js"]` (the `.exe` suffix also lets the first item be written `"runtime/node.exe"`; the second item is a plain argument resolved against the working directory above). Do not rely on a particular version happening to be on the host `PATH`.
+- The child inherits only the allowlisted environment keys `PATH`, `PATHEXT`, `SYSTEMROOT`, `WINDIR`, `TEMP`, `TMP`, `TZ`, `LANG`, `LC_ALL` and `PYTHONIOENCODING`, plus forced `PYTHONUTF8=1` and `PYTHONIOENCODING=utf-8`. It never receives host credentials or API keys; pass configuration through protocol payloads.
+
+### RuntimeProbe protocol
+
+The host writes one JSON request per line to stdin and reads one JSON response per line from stdout, UTF-8 encoded. Each request and response line is capped at 256 KiB. Only one request is in flight at a time, and responses are read in request order.
+
+Request fields:
+
+| Field | Meaning |
+|---|---|
+| `protocol_version` | Always `1` |
+| `runtime_id` | `ruleset_runtime.runtime_id` from the manifest |
+| `runtime_version` | `ruleset_runtime.runtime_version` from the manifest |
+| `request_id` | Unique string for this call; the response must echo it |
+| `operation` | Operation name, such as `describe_experience` |
+| `payload` | JSON object whose shape depends on the operation |
+
+Each response must be a single JSON object line that echoes `request_id`:
+
+- Success: `{"request_id": "…", "ok": true, "result": …}`. The `result` key must be present; its value can be any JSON value (object, array, string, and so on).
+- Failure: `{"request_id": "…", "ok": false, "error": "readable reason"}`. The host treats `error` as the reason for the failed call and records it in logs and registration status.
+
+Registration first probes with `describe_experience` (`payload` is `{"rule": {}, "locale": "zh-CN"}`). A minimal round trip:
+
+```json
+{"protocol_version": 1, "runtime_id": "reference:minimal", "runtime_version": 1, "request_id": "probe-1", "operation": "describe_experience", "payload": {"rule": {}, "locale": "zh-CN"}}
+```
+
+```json
+{"request_id": "probe-1", "ok": true, "result": {"id": "reference:minimal", "name": "Reference minimal ruleset", "locale": "zh-CN"}}
+```
+
+Write protocol responses to stdout and nothing else. Send logs, banners and framework output to stderr: the host forwards stderr lines to its log (`外部规则 runtime stderr: …`, up to 64 lines of 400 characters per process). A single non-JSON line on stdout makes the host stop reading with `runtime returned invalid JSON` and fail the call.
+
+When `sequential_checks` or `composite_action` is declared, the registration probe also sends one empty `validate_sequential_plan` request. A missing or failing operation does not block registration, but both capability bits are dropped. When `versioned_state` is declared, the runtime must answer `game_binding` with its identity and version numbers; a `contract_version` that disagrees with the declaration fails.
+
+See the [ruleset contract](../rulesets/CONTRACT_LEDGER.md) for protocol details and operation shapes, and the example `runtime/server.py` plus `tests/test_plugin_ruleset_runtimes.py` (real zip install + real stdio child process + restart recovery loop) for a minimal implementation.
+
+### Rule template `runtime` binding
+
+A rule template binds the runtime that handles it through its top-level `runtime` field, pointing at `ruleset_runtime.runtime_id`. This differs from `requires.rulesets` in a plugin manifest, which constrains the runtime version range a content pack requires; `runtime` selects the runtime for the rule template itself.
+
+```json
+{
+  "rule_id": "wilderness_core",
+  "rule_name": "Wilderness Investigation",
+  "runtime": { "id": "wilderness:core", "minimum_version": 1 }
+}
+```
+
+`runtime` may be a plain string `"wilderness:core"` (equivalent to `minimum_version` 1) or the object above. Omitting it falls back to `core:legacy`. An unregistered runtime raises `UnknownRulesetRuntimeError` on resolve (usually surfaced as `RULESET_RUNTIME_UNAVAILABLE`); a runtime below `minimum_version` raises `IncompatibleRulesetRuntimeError`. Enabling or disabling the plugin adds or removes the registration immediately, with no service restart.
+
+The professional character builder requires `capabilities.character_builder` to be `"professional"`; otherwise builder endpoints return `RULESET_BUILDER_UNAVAILABLE`.
+
+### Rules-aware cards and `ruleset_character`
+
+Runtimes declaring `capabilities.character_lifecycle: "rules_aware"` own rules-aware character cards. Mechanical data lives in the authoritative top-level `ruleset_character` object; the other top-level fields (`character_name`, `attributes`, `hp`, …) are only a projection for the host and UI.
+
+- `ruleset_character` contains at least `rule_binding` (`rule_id`, `runtime_id`, `runtime_version`, `content_version`, `state_schema_version`) and `identity` (at least `name`). Everything else — resources, equipment, progress — is defined by your runtime. `rule_binding.runtime_id` must match the runtime it resolves to, or card operations fail with `INCOMPATIBLE_RULESET_CHARACTER`.
+- Before validating and storing such a card, the host calls `normalize_character_submission` and rebuilds authoritative data through the runtime. The builder's `finalize_character` should return the complete card with `ruleset_character` and `rule_binding`. After the host edits display-level information it calls `project_legacy_character` to regenerate the top-level projection.
+- The generic `PUT /api/character-cards/{id}` rejects mechanical edits on these cards with HTTP 422 and `RULESET_CHARACTER_OPERATION_REQUIRED` (the host only allows a lone `owner_scope` toggle). Narrative data goes through `PATCH /api/character-cards/{id}/profile`, which accepts only `character_name`, `portrait`, `profile` and `roleplay_profile`; any other key fails with `MECHANICAL_CHARACTER_FIELD_FORBIDDEN`.
+- `profile` is host-validated plain-text persona data (stored as `ruleset_character.profile`; plain cards keep it at top-level `profile`). It never carries mechanics, and unknown keys fail with `INVALID_CHARACTER_PROFILE`. A runtime that rebuilds the card must not depend on or discard the `profile` the host writes back.
+- This lifecycle only applies while the runtime is registered and declares `rules_aware`. With the runtime unavailable, card operations return `RULESET_RUNTIME_UNAVAILABLE`; missing capabilities surface as `RULESET_CHARACTER_NOT_SUPPORTED`.
+
+### Diagnosing registration failures
+
+On the Plugins page (**System → Plugins → Installed**) a `ruleset-runtime` plugin row shows the runtime state badge (registered / registration failed / disabled / pending), the `runtime_id`, and the latest failure reason. You can also read `runtime_status` from `GET /api/plugins` or `GET /api/plugins/{plugin_id}`:
+
+| Field | Meaning |
+|---|---|
+| `runtime_id` | The runtime ID declared in the manifest |
+| `state` | `registered`, `failed` (latest sync failed), `disabled` (plugin disabled or not enabled during sync) or `pending` (never synced yet) |
+| `error` | Latest failure reason; empty when registered |
+| `checked_at` | Unix timestamp in seconds of the latest sync, or `null` if never synced |
+
+Detailed logs live in `logs/diceframe.log` under the install root (Docker: `logs/` under the data directory; `TRPG_LOG_DIR` / `TRPG_INSTALL_ROOT` override the location). Logs rotate daily and are kept for 30 days.
+
+| Symptom | Likely cause | What to do |
+|---|---|---|
+| Registration failed: `failed to start runtime process` | The `entrypoint` program is missing or not executable | Check the first item; a relative script only resolves against the plugin directory with a `.py`/`.exe`/`.cmd`/`.bat`/`.ps1` suffix, and `{python}` only works as the first item. Confirm the file is in the package |
+| Registration failed: `runtime process timed out`; log shows `未在 … 秒内响应` | Slow startup, no output, output sent to stderr, or a missing flush | Write and flush one JSON line as soon as each request arrives; shorten initialization; raise `timeout_seconds` (max 30); search the log for `外部规则 runtime stderr:` |
+| Registration failed: `runtime returned invalid JSON`, `runtime response must be an object` or `runtime process closed stdout` | stdout carries logs, banners or other non-JSON text, or the process exits while handling a request | Move diagnostics to stderr; keep the process alive and print one JSON object line per request |
+| Registration failed: `runtime probe response identity mismatch` | The response does not echo the request's `request_id` | Copy `request_id` from the request into the response |
+| Registration failed: `unknown field` | `ruleset_runtime` has an unsupported key such as `command` or `cwd` | Use only `runtime_id`, `runtime_version`, `contract_version`, `capabilities` and `timeout_seconds` |
+| Registration failed: log shows `runtime_id 被多个启用的插件声明` | Two enabled plugins declare the same `runtime_id` | Disable one or rename the other |
+| Rules do not show up in the rule list | `contributes.rules` is missing, its glob matches nothing, or the plugin is not enabled | Check `contributes.rules`; make sure the plugin is enabled. A log entry `ruleset_runtime 声明无效` means the declaration itself is invalid |
+| Resolve raises `UnknownRulesetRuntimeError` or the API returns `RULESET_RUNTIME_UNAVAILABLE` | Runtime not registered: invalid declaration, failed probe, plugin disabled, or a typo in the template's `runtime.id` | Inspect `runtime_status` and the log; match the template's `runtime.id` to `ruleset_runtime.runtime_id` |
+| Resolve raises `IncompatibleRulesetRuntimeError` | The template's `minimum_version` exceeds `runtime_version` | Raise `runtime_version` or lower `minimum_version` |
+| Builder returns `RULESET_BUILDER_UNAVAILABLE` | `capabilities.character_builder` is not `"professional"` | Declare the capability and implement the builder operations |
+| Generic edit rejected with `RULESET_CHARACTER_OPERATION_REQUIRED` | The card is treated as rules-aware; mechanical changes must go through the runtime | Use `PATCH …/profile` for persona/display data, or expose the operation through the runtime |
+| `sequential_checks` / `composite_action` declared but dropped | The probe call to `validate_sequential_plan` failed | Implement it returning a JSON object; the log warns that the capability bits were dropped |
+| `contract_version` is unsupported | A contract version newer than the host supports was declared | Omit it or set `1` |
+| User clicked Enable but `runtime_status.state` stays `disabled` | `config_schema` does not declare `enabled`, so the toggle is not persisted | Add `"enabled": {"type": "boolean", "default": false}` under `properties` |
+
+### Save and recovery
+
+The runtime process must stay stateless: every settlement works on the instance state provided by the host, and `apply_event_batch` only appends to the ledger with per-batch dedup. Restart recovery relies on "host-persisted state + receipt idempotency".
+
+### Rules-specific UI and `gameplay_view.panels`
+
+`gameplay_view` may return `panels`: a list of declarative nodes the host renders directly on the play screen. A plugin **cannot ship frontend components** (`ruleset-runtime` only contributes `rules`), so rules-specific information such as clocks, opportunities and conflict steps has to be expressed here.
+
+| Control | Purpose |
+|---|---|
+| `group` | Groups controls with optional `label` and `children` |
+| `text`, `value` | Shows text or a number |
+| `progress` | Shows a bar with `value`, `min` and `max` |
+| `list` | Shows an array `value` |
+| `button` | Shows `label`; clicking submits `action` as the request type with `arguments` merged into the body. Reference only actions the rules already support |
+
+The host does not interpret node semantics; malformed nodes are dropped rather than raising.
 
 ## F. A Genuinely New Plugin Type
 
