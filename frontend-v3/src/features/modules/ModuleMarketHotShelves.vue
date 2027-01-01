@@ -76,12 +76,12 @@ function shortDate(raw?: string): string {
         <article
           v-for="(item, idx) in shelf.items"
           :key="`${shelf.id}-${item.id}`"
-          class="group relative overflow-hidden rounded-2xl border p-4 flex flex-col justify-between gap-3 transition-all cursor-pointer min-h-[146px] df-on-media border-white/15 hover:border-[var(--accent-border)] shadow-md"
+          class="group relative overflow-hidden rounded-2xl border p-4 flex flex-col justify-between gap-3 transition-all cursor-pointer min-h-[146px] bg-[var(--bg-surface-1)] border-[var(--border-subtle)] hover:border-[var(--accent-border)] shadow-md"
           @click="emit('detail', item)"
         >
           <StoreCover backdrop :row="item" :installed-url="coverUrls?.[item.id]" />
           <div
-            class="pointer-events-none absolute inset-0 bg-gradient-to-t from-[var(--overlay-scrim-base)]/95 via-[var(--overlay-scrim-base)]/74 to-[var(--overlay-scrim-base)]/48"
+            class="pointer-events-none absolute inset-0 bg-gradient-to-t from-[var(--bg-surface-1)]/95 via-[var(--bg-surface-1)]/85 to-[var(--bg-surface-1)]/80"
             aria-hidden="true"
           />
 
@@ -96,16 +96,16 @@ function shortDate(raw?: string): string {
                 </span>
                 <span
                   v-else
-                  class="h-7 w-7 rounded-lg border grid place-items-center text-[var(--accent-strong)] shrink-0 bg-black/45 border-white/20"
+                  class="h-7 w-7 rounded-lg border grid place-items-center text-[var(--accent-strong)] shrink-0 bg-[var(--bg-surface-2)] border-[var(--accent-border)]"
                 >
                   <ScrollText v-if="item.content_profile === 'adventure-module'" class="h-3.5 w-3.5" />
                   <Package v-else class="h-3.5 w-3.5" />
                 </span>
                 <div class="min-w-0">
-                  <h4 class="df-display text-[14.5px] font-bold truncate text-white">
+                  <h4 class="df-display text-[14.5px] font-bold truncate text-[var(--text-primary)]">
                     {{ item.name }}
                   </h4>
-                  <span class="block text-[10.5px] font-mono truncate text-slate-200/80">
+                  <span class="block text-[10.5px] font-mono truncate text-[var(--text-secondary)]">
                     v{{ item.latest_version || item.version }}
                     <template v-if="shortDate(item.published_at)"> · {{ shortDate(item.published_at) }}</template>
                   </span>
@@ -113,23 +113,23 @@ function shortDate(raw?: string): string {
               </div>
               <span
                 v-if="item.languages?.length"
-                class="px-1.5 py-0.5 rounded font-mono text-[10px] shrink-0 bg-black/45 text-slate-100 border border-white/15"
+                class="px-1.5 py-0.5 rounded font-mono text-[10px] shrink-0 bg-[var(--bg-surface-2)] text-[var(--text-secondary)] border border-[var(--border-subtle)]"
               >
                 {{ item.languages.slice(0, 2).join('/') }}
               </span>
             </div>
-            <p class="text-[11.5px] leading-relaxed line-clamp-2 text-slate-100/90">
+            <p class="text-[11.5px] leading-relaxed line-clamp-2 text-[var(--text-secondary)]">
               {{ item.description || t('noDescription') }}
             </p>
           </div>
 
           <div
-            class="relative z-10 flex items-center justify-between gap-2 pt-2 border-t border-white/15"
+            class="relative z-10 flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]"
             @click.stop
           >
-            <div class="flex items-center gap-2 text-[11px] font-mono text-slate-200/85">
+            <div class="flex items-center gap-2 text-[11px] font-mono text-[var(--text-secondary)]">
               <span v-if="item.stats?.downloads_total" class="inline-flex items-center gap-1"><CloudDownload class="h-3 w-3" />{{ item.stats.downloads_total }}</span>
-              <span v-if="item.stats?.likes" class="inline-flex items-center gap-1 text-rose-400"><Heart class="h-3 w-3" />{{ item.stats.likes }}</span>
+              <span v-if="item.stats?.likes" class="inline-flex items-center gap-1 text-[var(--danger)]"><Heart class="h-3 w-3" />{{ item.stats.likes }}</span>
               <span v-if="item.stats?.rating_average || item.stars" class="inline-flex items-center gap-1 text-[var(--accent-strong)]"><Star class="h-3 w-3" />{{ item.stats?.rating_average ? item.stats.rating_average.toFixed(1) : item.stars }}</span>
             </div>
             <DfButton
