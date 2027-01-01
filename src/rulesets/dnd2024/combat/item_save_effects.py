@@ -1,4 +1,4 @@
-"""IT-28/IT-34: settle and validate ``activation.effect.mode == "save"`` in combat.
+"""IT-28/IT-34/IT-35: settle and validate ``activation.effect.mode == "save"`` in combat.
 
 Kept out of ``combat/activation_effects.py``'s ``_MODE_BUILDERS`` on purpose:
 that factory is pure and shared with exploration (which has no authoritative
@@ -17,6 +17,13 @@ it who is inside, then settles each member with the same single-target routine
 in a stable order. The intent is read *only* for the placement fields geometry
 already owns (``direction_deg`` / ``area_origin``) and for guard refusals;
 every other decision stays an explicit parameter.
+
+IT-35 adds a third shape, ``target == "creatures"``: the user names the
+creatures ("each creature of your choice within 30 feet of you"). The list is
+read through ``primitives.save_action_target_ids`` in the order it was named,
+each member passes the same single-creature gates as ``target == "creature"``
+and is settled with the same routine; geometry fields are refused because a
+chosen-target wave has no placement of its own.
 """
 
 from __future__ import annotations
@@ -48,6 +55,7 @@ from .primitives import CombatIntentError, save_action_target_ids, world_minutes
 from .swallows import swallow_total_cover_row
 
 _AREA_TARGET = "area"
+_CREATURES_TARGET = "creatures"
 
 
 def _area_shape_effect(declaration: Mapping[str, Any]) -> dict[str, Any]:
@@ -100,32 +108,13 @@ def _validate_item_area_save_target(
         raise CombatIntentError("an area that turns needs direction_deg on a board")
 
 
-def validate_item_save_target(
+def _validate_item_creature_target(
     engine: Any, instance: Any, combat: dict[str, Any], actor: Mapping[str, Any],
-    declaration: Mapping[str, Any], *, target_id: str, explicit_target: bool,
-    intent: Mapping[str, Any] | None = None,
+    target_id: str, effect: Mapping[str, Any],
 ) -> None:
-    """Validate the target of one ``save`` activation (self, creature or area)."""
+    """One chosen creature's gates, shared by ``creature`` and ``creatures``."""
 
-    effect = declaration.get("effect") or {}
-    target_mode = str(declaration.get("target") or "self")
     actor_id = str(actor["actor_id"])
-    if target_mode == _AREA_TARGET:
-        _validate_item_area_save_target(
-            combat, actor, declaration, intent or {},
-            target_id=target_id, explicit_target=explicit_target,
-        )
-        return
-    if target_mode == "self":
-        if target_id != actor_id:
-            raise CombatIntentError("this item can only target its user")
-        target = engine._actor_view(instance, combat, target_id)
-        if "dead" in (target.get("conditions") or {}):
-            raise CombatIntentError("item cannot target a dead actor")
-        return
-
-    if not explicit_target:
-        raise CombatIntentError("this item requires a target")
     target = engine._actor_view(instance, combat, target_id)
     target_conditions = target.get("conditions") or {}
     if "dead" in target_conditions or "defeated" in target_conditions:
@@ -141,6 +130,67 @@ def validate_item_save_target(
     )
     if not engine._spell_target_visible(instance, combat, actor, target):
         raise CombatIntentError("you cannot see the creature you are targeting")
+
+
+def _validate_item_creature_save_targets(
+    engine: Any, instance: Any, combat: dict[str, Any], actor: Mapping[str, Any],
+    declaration: Mapping[str, Any], intent: Mapping[str, Any],
+) -> None:
+    """Check every creature named by one ``target: "creatures"`` activation."""
+
+    has_point, has_direction = has_placement_input(intent)
+    if has_point or has_direction:
+        raise CombatIntentError(
+            "an activation that targets creatures takes no area placement"
+        )
+    if "wall_side" in intent:
+        raise CombatIntentError(
+            "an activation that targets creatures takes no wall side"
+        )
+    named = save_action_target_ids(intent)
+    if not named:
+        raise CombatIntentError("this item requires at least one target")
+    if any(not target.strip() for target in named):
+        raise CombatIntentError("creature targets must be non-empty actor ids")
+    if len(set(named)) != len(named):
+        raise CombatIntentError("a creature can be chosen only once")
+    effect = declaration.get("effect") or {}
+    for target in named:
+        _validate_item_creature_target(engine, instance, combat, actor, target, effect)
+
+
+def validate_item_save_target(
+    engine: Any, instance: Any, combat: dict[str, Any], actor: Mapping[str, Any],
+    declaration: Mapping[str, Any], *, target_id: str, explicit_target: bool,
+    intent: Mapping[str, Any] | None = None,
+) -> None:
+    """Validate the target of one ``save`` activation (self, creature, area or creatures)."""
+
+    effect = declaration.get("effect") or {}
+    target_mode = str(declaration.get("target") or "self")
+    actor_id = str(actor["actor_id"])
+    if target_mode == _AREA_TARGET:
+        _validate_item_area_save_target(
+            combat, actor, declaration, intent or {},
+            target_id=target_id, explicit_target=explicit_target,
+        )
+        return
+    if target_mode == _CREATURES_TARGET:
+        _validate_item_creature_save_targets(
+            engine, instance, combat, actor, declaration, intent or {},
+        )
+        return
+    if target_mode == "self":
+        if target_id != actor_id:
+            raise CombatIntentError("this item can only target its user")
+        target = engine._actor_view(instance, combat, target_id)
+        if "dead" in (target.get("conditions") or {}):
+            raise CombatIntentError("item cannot target a dead actor")
+        return
+
+    if not explicit_target:
+        raise CombatIntentError("this item requires a target")
+    _validate_item_creature_target(engine, instance, combat, actor, target_id, effect)
 
 
 def _area_save_targets(
@@ -275,10 +325,12 @@ def item_save_effect_events(
 
     For ``target == "area"`` every creature the geometry reaches gets that same
     sequence, in the roster's stable order; ``target`` / ``target_id`` describe
-    the activator and are not used as the victim.
+    the activator and are not used as the victim. For ``target == "creatures"``
+    each chosen id is settled in the order the intent named it, once per id.
     """
 
-    if str(declaration.get("target") or "") == _AREA_TARGET:
+    target_mode = str(declaration.get("target") or "")
+    if target_mode == _AREA_TARGET:
         out: list[dict[str, Any]] = []
         for member_id in _area_save_targets(
             engine, combat, source_actor_id, declaration, intent or {},
@@ -289,6 +341,15 @@ def item_save_effect_events(
                 target=engine._actor_view(instance, combat, member_id), rng=rng,
             ))
         return out
+    if target_mode == _CREATURES_TARGET:
+        chosen: list[dict[str, Any]] = []
+        for member_id in dict.fromkeys(save_action_target_ids(intent or {})):
+            chosen.extend(_item_save_events_for_target(
+                engine, instance, combat, declaration, item_ref=item_ref,
+                target_id=member_id, source_actor_id=source_actor_id,
+                target=engine._actor_view(instance, combat, member_id), rng=rng,
+            ))
+        return chosen
     return _item_save_events_for_target(
         engine, instance, combat, declaration, item_ref=item_ref,
         target_id=target_id, source_actor_id=source_actor_id,

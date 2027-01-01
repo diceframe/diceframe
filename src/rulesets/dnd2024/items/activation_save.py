@@ -50,9 +50,9 @@ def validate_save_effect(
     """Validate and normalise a ``save`` activation effect (fail closed)."""
 
     damage_type_set = frozenset(damage_types)
-    if target not in {"self", "creature", "area"}:
+    if target not in {"self", "creature", "area", "creatures"}:
         raise ItemActivationError(
-            "activation.effect.save requires target self, creature or area"
+            "activation.effect.save requires target self, creature, area or creatures"
         )
     area_target = target == "area"
     ability = effect.get("ability")
@@ -136,7 +136,7 @@ def validate_save_effect(
         if range_ft is not None:
             raise ItemActivationError(
                 "activation.effect.save.range_ft is only allowed when "
-                "target is creature"
+                "target is creature or creatures"
             )
     elif not _is_int(range_ft) or not 1 <= range_ft <= ACTIVATION_SAVE_RANGE_MAX:
         raise ItemActivationError(
