@@ -49,6 +49,8 @@ export function useImportWorkbench(pollIntervalMs = 1000) {
 
   let pollTimer: ReturnType<typeof setTimeout> | null = null
   let pollingDraftId = ''
+  let selection = 0
+  let disposed = false
 
   const isReviewing = computed(() => activeDraft.value?.status === 'reviewing')
   const busyAction = computed(() => creating.value || patching.value || startingReview.value || installing.value)
@@ -73,6 +75,7 @@ export function useImportWorkbench(pollIntervalMs = 1000) {
   }
 
   function startPolling(draftId: string) {
+    if (disposed || activeDraft.value?.draft_id !== draftId) return
     stopPolling()
     pollingDraftId = draftId
     const tick = async () => {
@@ -108,15 +111,17 @@ export function useImportWorkbench(pollIntervalMs = 1000) {
   }
 
   async function selectDraft(draftId: string) {
+    const request = ++selection
     stopPolling()
     try {
       const res = await workbenchApi.draft(draftId)
+      if (disposed || selection !== request) return
       activeDraft.value = res.draft
       upsertDraftSummary(res.draft)
       writeLastDraftId(draftId)
       if (res.draft.status === 'reviewing') startPolling(draftId)
     } catch (err) {
-      toast.error(errorMessage(err))
+      if (!disposed && request === selection) toast.error(errorMessage(err))
     }
   }
 
@@ -194,8 +199,8 @@ export function useImportWorkbench(pollIntervalMs = 1000) {
         base_digest: current.base_digest,
         ops,
       })
-      activeDraft.value = res.draft
       upsertDraftSummary(res.draft)
+      if (activeDraft.value?.draft_id === current.draft_id) activeDraft.value = res.draft
       toast.success(t('importWorkbenchPatchSaved'))
       return true
     } catch (err) {
@@ -222,8 +227,8 @@ export function useImportWorkbench(pollIntervalMs = 1000) {
         base_digest: current.base_digest,
         run_smoke: runSmoke,
       })
-      activeDraft.value = res.draft
       upsertDraftSummary(res.draft)
+      if (activeDraft.value?.draft_id === current.draft_id) activeDraft.value = res.draft
       if (res.draft.status === 'reviewing') startPolling(current.draft_id)
       return true
     } catch (err) {
@@ -243,8 +248,8 @@ export function useImportWorkbench(pollIntervalMs = 1000) {
         overwrite,
         base_digest: current.base_digest,
       })
-      activeDraft.value = res.draft
       upsertDraftSummary(res.draft)
+      if (activeDraft.value?.draft_id === current.draft_id) activeDraft.value = res.draft
       toast.success(t('importWorkbenchInstalled'))
       return true
     } catch (err) {
@@ -260,7 +265,10 @@ export function useImportWorkbench(pollIntervalMs = 1000) {
     }
   }
 
-  onBeforeUnmount(stopPolling)
+  onBeforeUnmount(() => {
+    disposed = true
+    stopPolling()
+  })
 
   return {
     profiles,

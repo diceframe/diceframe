@@ -1,3 +1,4 @@
+import { useImportWorkbench } from '@/composables/useImportWorkbench'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -101,6 +102,28 @@ describe('ImportWorkbenchPanel', () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
+  })
+
+  it('ignores an earlier selection that completes after the current draft', async () => {
+    let workbench!: ReturnType<typeof useImportWorkbench>
+    const wrapper = mount({
+      setup() {
+        workbench = useImportWorkbench()
+        return () => null
+      },
+    }, { global: { plugins: [i18n, createPinia()] } })
+    let release!: () => void
+    const pending = new Promise<void>(resolve => { release = resolve })
+    vi.spyOn(workbenchApi, 'draft').mockImplementation(async id => {
+      if (id === 'a') await pending
+      return { ok: true as const, draft: makeDraft({ draft_id: id }) }
+    })
+    const first = workbench.selectDraft('a')
+    await workbench.selectDraft('b')
+    release()
+    await first
+    wrapper.unmount()
+    expect(workbench.activeDraft.value?.draft_id).toBe('b')
   })
 
   it('renders descriptor sections and patches only edited fields with base_digest', async () => {
