@@ -11,6 +11,9 @@ Commands::
 
     df-import extract <src.pdf> --out <run_dir>
     df-import workspace <run_dir> [--workspace-root <dir>]
+    df-import source-query <run_dir> --query <text> [--limit N]
+    df-import assets-annotate <run_dir> --asset-id <id> --annotation <text>
+    df-import plan-patch <plan.json> --patch <ops.json> [--base-digest <sha256:...>]
     df-import plan-check <plan.json> [--out <normalized.json>]
     df-import revise <run_dir> [--plan <plan.json>] [--out <revised.json>] [--version <x.y.z>]
     df-import build <plan.json> --out <plugin_dir>
@@ -35,7 +38,17 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts.package_plugin import make_zip  # noqa: E402
-from src.content_modules.import_workspace import WorkspaceError, build_workspace_index  # noqa: E402
+from src.content_modules.import_workspace import (  # noqa: E402
+    WorkspaceError,
+    build_workspace_index,
+    workspace_db_path,
+)
+from src.content_modules.import_workspace_patch import (  # noqa: E402
+    PatchValidationError,
+    annotate_assets,
+    apply_plan_patch,
+    query_source,
+)
 from scripts.validate_content_module import validate_module, validate_package_archive  # noqa: E402
 
 from src.content_modules.import_profiles import ImportProfileError  # noqa: E402
@@ -94,6 +107,75 @@ def cmd_workspace(args: argparse.Namespace) -> int:
         _print({"ok": False, "error": exc.code, "message": str(exc)})
         return 1
     _print(summary)
+    return 0
+
+
+def cmd_source_query(args: argparse.Namespace) -> int:
+    """Typed source query (GM-only excerpts on stdout; never copy into report.json)."""
+    try:
+        summary = build_workspace_index(args.run_dir, workspace_root=args.workspace_root)
+        result = query_source(summary["db_path"], {
+            "query": args.query,
+            "page_from": args.page_from,
+            "page_to": args.page_to,
+            "limit": args.limit,
+            "offset": args.offset,
+        })
+    except WorkspaceError as exc:
+        _print({"ok": False, "error": exc.code, "message": str(exc)})
+        return 1
+    _print(result)
+    return 0
+
+
+def cmd_assets_annotate(args: argparse.Namespace) -> int:
+    """Annotate one indexed image asset (metadata note only; never guesses pixels)."""
+    try:
+        build_workspace_index(args.run_dir, workspace_root=args.workspace_root)
+        db_path = workspace_db_path(args.workspace_root if args.workspace_root else args.run_dir)
+        result = annotate_assets(db_path, [{
+            "asset_id": args.asset_id,
+            "annotation": args.annotation,
+        }])
+    except WorkspaceError as exc:
+        _print({"ok": False, "error": exc.code, "message": str(exc)})
+        return 1
+    _print(result)
+    return 0
+
+
+def cmd_plan_patch(args: argparse.Namespace) -> int:
+    """Apply typed plan patch with base_digest optimistic lock + check_plan."""
+    patch_doc = _load_json(Path(args.patch))
+    if not isinstance(patch_doc, dict):
+        _print({"ok": False, "error": "patch_file_invalid"})
+        return 1
+    ops = patch_doc.get("ops")
+    base_digest = args.base_digest or str(patch_doc.get("base_digest") or "")
+    extra_keys = set(patch_doc.keys()) - {"ops", "base_digest"}
+    if extra_keys or ops is None:
+        _print({"ok": False, "error": "invalid_patch"})
+        return 1
+    try:
+        result = apply_plan_patch(
+            args.plan,
+            {"ops": ops},
+            base_digest=base_digest,
+            validate_plan=check_plan,
+            db_path=args.db,
+            protected_prefixes=[
+                ["plan_version"],
+                ["module", "runtime"],
+                ["module", "plugin_id"],
+            ],
+        )
+    except PatchValidationError as exc:
+        _print({"ok": False, "error": exc.code, "blockers": exc.blockers})
+        return 1
+    except WorkspaceError as exc:
+        _print({"ok": False, "error": exc.code, "message": str(exc)})
+        return 1
+    _print(result)
     return 0
 
 
@@ -413,6 +495,30 @@ def build_parser() -> argparse.ArgumentParser:
         help="optional workspace root (DB goes to <root>/private/workspace.db; default: run_dir)",
     )
     p_ws.set_defaults(handler=cmd_workspace)
+
+    p_sq = sub.add_parser("source-query", help="query private source index (GM excerpts on stdout)")
+    p_sq.add_argument("run_dir")
+    p_sq.add_argument("--workspace-root", default=None)
+    p_sq.add_argument("--query", required=True)
+    p_sq.add_argument("--page-from", type=int, default=None)
+    p_sq.add_argument("--page-to", type=int, default=None)
+    p_sq.add_argument("--limit", type=int, default=20)
+    p_sq.add_argument("--offset", type=int, default=0)
+    p_sq.set_defaults(handler=cmd_source_query)
+
+    p_aa = sub.add_parser("assets-annotate", help="write a text annotation for one indexed image asset")
+    p_aa.add_argument("run_dir")
+    p_aa.add_argument("--workspace-root", default=None)
+    p_aa.add_argument("--asset-id", required=True)
+    p_aa.add_argument("--annotation", required=True)
+    p_aa.set_defaults(handler=cmd_assets_annotate)
+
+    p_pp = sub.add_parser("plan-patch", help="apply typed ops to plan.json with base_digest + check_plan")
+    p_pp.add_argument("plan", help="path to plan.json (source of truth)")
+    p_pp.add_argument("--patch", required=True, help="JSON file: {base_digest?, ops: [...]}")
+    p_pp.add_argument("--base-digest", default=None)
+    p_pp.add_argument("--db", default=None, help="optional workspace .db path to verify evidence refs")
+    p_pp.set_defaults(handler=cmd_plan_patch)
 
     p_plan = sub.add_parser("plan-check", help="validate a plan.json without running the engine")
     p_plan.add_argument("plan")
