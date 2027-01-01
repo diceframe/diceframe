@@ -27,8 +27,9 @@ Epoch model: ``controller_epoch`` is an encounter-wide fence.  Any takeover
 bumps it, voids in-flight proposals/commits of the active session and syncs
 the session epoch, so an old AI response can never be settled after a human
 takes over (03.3).  An ``actor_ref`` takeover writes a *decision-point*
-override (``decision_overrides``) which is cleared when that session closes;
-it never rewrites the persistent ``actor_overrides`` config (02.2).
+override (``decision_overrides``) which is cleared when the root decision-point
+chain closes or is cancelled; it never rewrites the persistent
+``actor_overrides`` config (02.2).
 """
 
 from __future__ import annotations
@@ -66,17 +67,16 @@ TERMINAL_STATES = frozenset({"closed", "cancelled"})
 #: ``commit_transition``; ``cancelled`` only through ``cancel_session``.
 ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
     "open": frozenset({
-        "waiting_human", "planning", "waiting_human_after_failure", "cancelled",
+        "waiting_human", "planning", "waiting_human_after_failure",
     }),
     "waiting_human": frozenset({
-        "planning", "proposal_ready", "waiting_human_after_failure", "cancelled",
+        "planning", "proposal_ready", "waiting_human_after_failure",
     }),
     "planning": frozenset({
         "waiting_human", "proposal_ready", "waiting_human_after_failure",
-        "cancelled",
     }),
     "proposal_ready": frozenset({
-        "waiting_human", "planning", "waiting_human_after_failure", "cancelled",
+        "waiting_human", "planning", "waiting_human_after_failure",
     }),
     # Aborting an unsettled submission (e.g. explicit fallback to a human).
     "committing": frozenset({"waiting_human", "planning"}),
@@ -103,8 +103,10 @@ MAX_IDEMPOTENCY_RECORDS = 32
 MAX_SUSPENDED_SESSIONS = 4
 MAX_DECISION_OVERRIDES = MAX_SUSPENDED_SESSIONS + 1
 # Idempotency window: the last MAX_IDEMPOTENCY_RECORDS (32) keys. Beyond that
-# window, session_id uniqueness plus run/config/revision/epoch/choice fences
-# still prevent double-settling a closed or foreign session.
+# window, session_id uniqueness (checked against the live active/suspended
+# sessions and the last MAX_RECENT_SESSIONS closed sessions) plus
+# run/config/revision/epoch/choice fences still prevent double-settling a
+# live or recently closed session.
 
 #: Fields a legal choice set summary must expose (candidates themselves are
 #: derived data and live outside the canonical record).
@@ -323,11 +325,17 @@ def validate_control_state(control: Any) -> None:
         seen.add(str(active.get("session_id")))
     suspended = control.get("suspended_sessions")
     _require(isinstance(suspended, list), "invalid_control_state", "suspended_sessions")
+    assert isinstance(suspended, list)
     _require(
         len(suspended) <= MAX_SUSPENDED_SESSIONS,
         "invalid_control_state", "suspended_sessions exceeds bound",
     )
-    for row in suspended:
+    if not suspended:
+        _require(
+            active is None or active.get("parent_session_id") is None,
+            "invalid_control_state", "root session cannot have a parent",
+        )
+    for index, row in enumerate(suspended):
         _validate_session(row)
         _require(
             str(row.get("state")) in ACTIVE_STATES,
@@ -337,9 +345,26 @@ def validate_control_state(control: Any) -> None:
             int(row.get("controller_epoch", 0)) == int(epoch),
             "stale_epoch_in_state",
         )
+        expected_parent = (
+            str(suspended[index - 1]["session_id"]) if index > 0 else None
+        )
+        _require(
+            row.get("parent_session_id") == expected_parent,
+            "invalid_control_state", "suspended parent chain mismatch",
+        )
         session_id = str(row.get("session_id"))
         _require(session_id not in seen, "invalid_control_state", "duplicate session id")
         seen.add(session_id)
+    if suspended:
+        _require(
+            isinstance(active, Mapping),
+            "invalid_control_state", "suspended sessions require an active session",
+        )
+        assert isinstance(active, Mapping)
+        _require(
+            active.get("parent_session_id") == str(suspended[-1]["session_id"]),
+            "invalid_control_state", "active session parent mismatch",
+        )
     recent = control.get("recent_sessions")
     _require(isinstance(recent, list), "invalid_control_state", "recent_sessions")
     _require(
@@ -407,16 +432,28 @@ def takeover(
     after this point), records a *temporary* decision-point override for the
     actor (cleared when the session closes; ``actor_overrides`` is untouched),
     and returns the active session to a waiting state for the new controller.
+    ``decision_overrides`` is cleared when the root decision-point chain closes
+    or is cancelled.
     """
 
     updated = _copy_control(control)
     _require(isinstance(actor_ref, str) and bool(actor_ref.strip()), "invalid_actor_ref")
     new_mode = _validate_mode(mode)
     overrides = updated["decision_overrides"]
-    _require(
-        actor_ref in overrides or len(overrides) < MAX_DECISION_OVERRIDES,
-        "decision_override_limit",
-    )
+    if actor_ref not in overrides and len(overrides) >= MAX_DECISION_OVERRIDES:
+        # Make room by evicting non-chain entries first: a takeover for a live
+        # decision-chain actor must never be blocked by stale unrelated keys.
+        chain_actors = {
+            str(row.get("actor_ref"))
+            for row in (
+                ([updated["active_session"]] if isinstance(updated.get("active_session"), Mapping) else [])
+                + [r for r in (updated.get("suspended_sessions") or []) if isinstance(r, Mapping)]
+            )
+        }
+        evictable = next((k for k in overrides if k not in chain_actors), None)
+        _require(evictable is not None, "decision_override_limit")
+        assert evictable is not None
+        overrides.pop(evictable)
     updated["controller_epoch"] = int(updated["controller_epoch"]) + 1
     new_epoch = int(updated["controller_epoch"])
     overrides[actor_ref] = new_mode
@@ -567,6 +604,7 @@ def open_session(
     """
 
     updated = _copy_control(control)
+    validate_control_state(updated)
     _require(
         isinstance(session_id, str) and bool(session_id.strip()), "invalid_session_id",
     )
@@ -808,7 +846,11 @@ def _check_fences(
     if not isinstance(rebuilt, Mapping):
         raise DecisionContractError("stale_choice_set")
     _require(
-        rebuilt.get("id") == session["legal_choice_set"]["id"]
+        isinstance(rebuilt.get("id"), str)
+        and isinstance(rebuilt.get("digest"), str)
+        and isinstance(rebuilt.get("count"), int)
+        and not isinstance(rebuilt.get("count"), bool)
+        and rebuilt.get("id") == session["legal_choice_set"]["id"]
         and rebuilt.get("digest") == session["legal_choice_set"]["digest"]
         and rebuilt.get("count") == session["legal_choice_set"]["count"],
         "stale_choice_set",
@@ -824,14 +866,17 @@ def _check_fences(
     )
     assert isinstance(choice_id, str) and members is not None
     _require(choice_id in members, "choice_not_in_set")
-    intent_digest = str(request.get("intent_digest") or "")
-    _require(bool(intent_digest.strip()), "intent_digest_mismatch")
-    _require(intent_digest == members[choice_id], "intent_digest_mismatch")
+    raw_digest = request.get("intent_digest")
+    _require(
+        isinstance(raw_digest, str) and bool(raw_digest.strip()),
+        "intent_digest_mismatch",
+    )
+    _require(raw_digest == members[choice_id], "intent_digest_mismatch")
     proposal = session.get("proposal")
     if session["controller_mode"] in AI_MODES and isinstance(proposal, Mapping):
         _require(
             choice_id == proposal["choice_id"]
-            and intent_digest == proposal["intent_digest"],
+            and raw_digest == proposal["intent_digest"],
             "stale_proposal",
         )
 
@@ -1089,7 +1134,7 @@ def on_plan_failure(
         "invalid_session_state",
     )
     policy = session.get("fallback_policy")
-    if policy == "rules_auto" and fallback_available:
+    if policy == "rules_auto" and fallback_available is True:
         session["proposal"] = None
         session["state"] = "planning"
         return updated, {"exit": "deterministic_fallback", "session_id": session_id}
@@ -1155,6 +1200,16 @@ def _revalidate_live_session(
     if reasons:
         session["proposal"] = None
         _void_pending_commit(updated, session)
+        # Rebind the session context to the recovered world's run/config/
+        # revision/epoch (and to the rebuilt choice-set summary when available)
+        # so old-context requests can never pass _check_fences again, while an
+        # honest fresh submission at the recovered revision can proceed (M1).
+        session["run_id"] = run_id
+        session["config_fingerprint"] = config_fingerprint
+        session["combat_revision"] = int(combat_revision)
+        session["controller_epoch"] = int(updated["controller_epoch"])
+        if rebuilt is not None:
+            session["legal_choice_set"] = dict(rebuilt)
         session["state"] = "waiting_human_after_failure"
     return {
         "session_id": str(session.get("session_id")),
@@ -1196,6 +1251,10 @@ def recover_after_restore(
     _require(
         isinstance(combat_revision, int) and not isinstance(combat_revision, bool),
         "invalid_combat_revision",
+    )
+    _require(
+        rebuilt_choice_sets is None or isinstance(rebuilt_choice_sets, Mapping),
+        "invalid_rebuilt_choice_sets",
     )
     report: dict[str, Any] = {
         "status": "idle", "reason": "", "proposal_valid": False,
@@ -1267,7 +1326,7 @@ def project_can_control(
     """
 
     validate_control_state(control)
-    if not viewer_is_authorized:
+    if viewer_is_authorized is not True:
         return _redacted_projection(control)
     session = control.get("active_session")
     if not isinstance(session, Mapping):
@@ -1294,9 +1353,9 @@ def session_projection(
     """
 
     summary = project_can_control(
-        control, viewer_is_authorized=viewer_is_authorized,
+        control, viewer_is_authorized=viewer_is_authorized is True,
     )
-    if not viewer_is_authorized:
+    if viewer_is_authorized is not True:
         return summary
     session = control.get("active_session")
     if isinstance(session, Mapping):
