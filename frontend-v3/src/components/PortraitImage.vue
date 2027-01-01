@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { CharacterPortrait } from '@/api/types'
-import { apiBlob } from '@/api/client'
+import { apiBlob, getCurrentGameKey } from '@/api/client'
+import { gamePortraitAssetPath } from '@/api/sceneImages'
 import { builtinPortraits, inferSilhouetteGender, initials, resolveBuiltinPortrait, silhouettePortraitUrl } from '@/utils/portraits'
 
 const props = withDefaults(defineProps<{
@@ -10,10 +11,11 @@ const props = withDefaults(defineProps<{
   seed?: string
   name?: string
   size?: number
+  gameKey?: string
   fallbackMode?: 'builtin' | 'silhouette'
   gender?: string
   contextText?: string
-}>(), { size: 48, fallbackMode: 'builtin' })
+}>(), { size: 48, fallbackMode: 'builtin', gameKey: '' })
 
 const uploadUrl = ref('')
 const uploadFailed = ref(false)
@@ -66,8 +68,9 @@ watch(silhouetteImageUrl, () => {
 watch(
   () => {
     const p = props.portrait
-    if (p?.kind === 'plugin') return `plugin:${p.plugin_id || ''}:${p.path || ''}`
-    return ['upload', 'generated'].includes(String(p?.kind || '')) ? `${p?.kind}:${p?.asset_id || ''}` : ''
+    const effectiveGameKey = props.gameKey || getCurrentGameKey()
+    if (p?.kind === 'plugin') return `${effectiveGameKey}:plugin:${p.plugin_id || ''}:${p.path || ''}`
+    return ['upload', 'generated'].includes(String(p?.kind || '')) ? `${effectiveGameKey}:${p?.kind}:${p?.asset_id || ''}` : ''
   },
   async (key) => {
     const version = ++loadVersion
@@ -77,17 +80,8 @@ watch(
     if (!key || !p) return
     let nextUrl = ''
     try {
-      let path = ''
-      if (p.kind === 'plugin' && p.plugin_id && p.path) {
-        const clean = p.path.split('/').filter(Boolean).map(encodeURIComponent).join('/')
-        path = `/plugins/assets/${encodeURIComponent(p.plugin_id)}/${clean}`
-      } else if (p.kind === 'generated' && p.asset_id) {
-        path = `/generated-images/${encodeURIComponent(p.asset_id)}`
-      } else if (p.kind === 'upload' && p.asset_id) {
-        path = `/avatars/${encodeURIComponent(p.asset_id)}`
-      } else {
-        return
-      }
+      const path = gamePortraitAssetPath(props.gameKey || getCurrentGameKey(), p)
+      if (!path) return
       const res = await apiBlob(path)
       nextUrl = URL.createObjectURL(await res.blob())
       if (version !== loadVersion) {

@@ -72,6 +72,7 @@ from src.webui.services.game_preferences import (
     GamePreferenceDependencies,
     GamePreferenceService,
 )
+from src.plugin_host.portrait_refs import materialize_plugin_portrait_asset
 from src.webui.services.resource_recovery import RecoveryDependencies, RecoveryService
 from src.webui.services.run_story import RunStoryDependencies, RunStoryService
 
@@ -191,6 +192,52 @@ class GameDomainBundle:
     after_time_step: Callable[[Any], Any]
     # 营地走完就承载一次长休的规划器：旅行服务只负责写回，不认识「长休」。
     plan_camp_rests: Callable[..., dict[str, Any]]
+
+
+def _plugin_portrait_materializer(
+    deps: GameDomainDependencies,
+    get_plugin_host: Callable[[], Any],
+) -> Callable[[str, str], dict[str, Any] | None]:
+    """Bind declared plugin images into the local avatar store on write edges."""
+
+    def _materialize(plugin_id: str, relative_path: str) -> dict[str, Any] | None:
+        host = get_plugin_host()
+        if host is None:
+            return None
+        runtimes = getattr(host, "plugins", {})
+        runtime = runtimes.get(plugin_id) if isinstance(runtimes, dict) else None
+        if runtime is not None and (
+            str(getattr(runtime, "status", "") or "") in {"disabled", "failed"}
+            or (
+                isinstance(getattr(runtime, "config", None), dict)
+                and runtime.config.get("enabled") is False
+            )
+        ):
+            return None
+        portraits = (
+            deps.plugin_content_dependencies.portraits
+            if deps.plugin_content_dependencies is not None
+            else None
+        )
+        if portraits is not None:
+            plugin_asset_path = portraits.plugin_asset_path
+        else:
+            def plugin_asset_path(pid: str, rel: str) -> Any:
+                return host.public_asset_path(pid, rel)
+
+        save_avatar_upload = deps.save_avatar_upload or (
+            portraits.save_avatar_upload if portraits is not None else None
+        )
+        if save_avatar_upload is None:
+            return None
+        return materialize_plugin_portrait_asset(
+            plugin_id,
+            relative_path,
+            plugin_asset_path=plugin_asset_path,
+            save_avatar_upload=save_avatar_upload,
+        )
+
+    return _materialize
 
 
 def _build_mechanics_hook_service(get_plugin_host: Callable[[], Any]):
@@ -533,6 +580,7 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
             generated_image_file=generated_image_file,
             content_projection=getattr(handler, "content_projection", None),
             standing_portrait_file=standing_portrait_file,
+            materialize_plugin_portrait=_plugin_portrait_materializer(deps, get_plugin_host),
         ),
         voice_profile_exists=deps.voice_profile_exists or (lambda _voice: True),
         save_character_card=_save_character_card,

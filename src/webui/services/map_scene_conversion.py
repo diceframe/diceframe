@@ -158,6 +158,9 @@ async def convert_map_background_to_scene(
     *,
     intent: Any,
     broadcast: Broadcast | None = None,
+    resolve_background_asset: Callable[
+        [Any], tuple[dict[str, str], Path | None] | None,
+    ] | None = None,
 ) -> dict[str, Any]:
     """Create (or reuse) one Scene from the game's stored map background."""
 
@@ -174,16 +177,25 @@ async def convert_map_background_to_scene(
     except ModuleStateError:
         return _error(CODE_INVALID, "The scene state cannot be read safely.")
 
-    kind = selection.get("kind") if isinstance(selection, dict) else None
-    asset_id = str(selection.get("asset_id") or "") if isinstance(selection, dict) else ""
-    path = resolve_background_file(selection)
-    if path is None or kind not in _SOURCE_DIRS or ASSET_ID_RE.fullmatch(asset_id) is None:
-        # auto/none/builtin/plugin selections have no per-save image asset; the
-        # conversion is refused instead of guessing a reference.
-        return _error(CODE_UNRESOLVABLE, "The current map background does not resolve to a stored image asset.")
+    kind = str(selection.get("kind") or "") if isinstance(selection, dict) else ""
+    if resolve_background_asset is not None:
+        resolved = resolve_background_asset(selection)
+        if resolved is None:
+            return _error(CODE_UNRESOLVABLE, "The current map background does not resolve to a stored image asset.")
+        asset, path = resolved
+        asset_id = str(asset.get("asset_id") or "")
+        if not asset_id or path is None:
+            return _error(CODE_UNRESOLVABLE, "The current map background does not resolve to a stored image asset.")
+    else:
+        asset_id = str(selection.get("asset_id") or "") if isinstance(selection, dict) else ""
+        path = resolve_background_file(selection)
+        if path is None or kind not in _SOURCE_DIRS or ASSET_ID_RE.fullmatch(asset_id) is None:
+            # auto/none/builtin/plugin selections have no per-save image asset; the
+            # conversion is refused instead of guessing a reference.
+            return _error(CODE_UNRESOLVABLE, "The current map background does not resolve to a stored image asset.")
+        asset = _background_asset(kind, asset_id)
 
-    asset = _background_asset(str(kind), asset_id)
-    scene_id = map_background_scene_id(str(kind), asset_id)
+    scene_id = map_background_scene_id(kind, asset_id)
     try:
         existing, error = _existing_scene(instance, scene_id, asset_id)
     except ModuleStateError:

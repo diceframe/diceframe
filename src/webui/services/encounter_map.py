@@ -38,6 +38,11 @@ from src.tactical_scene.contract import TacticalSceneContractError
 from src.tactical_scene.ops import TacticalSceneOpError
 from src.tactical_scene.projection import project_tactical_scene_gm
 from src.webui.errors import error_payload
+from src.tactical_scene.portrait_textures import (
+    npc_portrait_texture,
+    player_portrait_texture,
+    portrait_asset_ref,
+)
 
 #: ``ConnectionPool.broadcast``-shaped notifier supplied by the composition
 #: root; this service never imports the scene write service to reach one.
@@ -205,6 +210,7 @@ def place_encounter_actors(
             cell=cell,
             footprint=footprint,
             cell_pixels=cell_pixels,
+            texture=entry.get("texture") if isinstance(entry.get("texture"), dict) else None,
         )
         placed.append({"actor_id": actor_id, "token_id": token_id, "cell": list(cell)})
 
@@ -329,6 +335,7 @@ def _token_document(
     cell: tuple[int, int],
     footprint: tuple[int, int],
     cell_pixels: int,
+    texture: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """One token in the one shape the scene contract accepts.
 
@@ -356,10 +363,9 @@ def _token_document(
         },
         "size": {"width": float(footprint[0]), "height": float(footprint[1])},
         "rotation": 0.0,
-        # Token art is the only way a seat tells one wolf from another; the
-        # projection delivers the name but never the picture.  None until the
-        # art lands, and the board draws initials meanwhile.
-        "texture": None,
+        # Only locally materialized portrait refs land here; None keeps the
+        # board's circle/initials fallback until art is bound.
+        "texture": dict(texture) if texture else None,
         "display": {"name": display_name[:80]},
         "disposition": 1 if kind in {"player", "companion"} else -1,
         "hidden": False,
@@ -555,6 +561,7 @@ def encounter_rosters(instance: Any, request: Mapping[str, Any]) -> dict[str, li
         {
             "actor_id": f"player:{uid}",
             "name": str((info or {}).get("character_name") or uid),
+            "texture": player_portrait_texture(instance, str(uid)),
         }
         for uid, info in sorted(players.items())
     ]
@@ -566,6 +573,7 @@ def encounter_rosters(instance: Any, request: Mapping[str, Any]) -> dict[str, li
         {
             "actor_id": f"companion:{companion_id}",
             "name": str((companion or {}).get("name") or companion_id),
+            "texture": portrait_asset_ref(companion.get("portrait")),
         }
         for companion_id, companion in sorted((raw_companions or {}).items())
         if isinstance(companion, dict) and companion.get("active", True)
@@ -582,6 +590,7 @@ def encounter_rosters(instance: Any, request: Mapping[str, Any]) -> dict[str, li
             "actor_id": f"enemy:{enemy_id}",
             "name": str(enemy.get("name") or enemy_id),
             "size": str(enemy.get("size") or ""),
+            "texture": npc_portrait_texture(instance, enemy_id),
         })
     return {"party": party, "companions": companions, "enemies": enemies}
 

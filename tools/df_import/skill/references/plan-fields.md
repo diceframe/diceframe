@@ -84,6 +84,7 @@
 | `content` | 是 | 条目正文；建议 150–500 字符，长资料拆成多条 |
 | `visibility` | 否 | 默认 `gm`；可选 `gm` / `public`。只有原文明确可给玩家看时才用 `public` |
 | `source_pages` | 否 | 来源页码数组，如 `[5, 6]`（缺省会报 `provenance_missing` warning） |
+| `portrait` | 否 | 立绘资产引用：写 `media.assets[]` 中某一项 `handling: "packaged"` 且 `role: "portrait"` 的 `asset_id`（字符串）。用于 `type: "npc"` 条目；引用不存在的 packaged portrait 会报 `plan_reference_unresolved`。build 写成 `{"kind":"asset","path":"assets/portraits/..."}`，导入/绑定时物化为本地头像 |
 
 至少 1 条 `visibility: "gm"` 条目，否则 `doctor` 报 `lorebook_not_bound`。
 

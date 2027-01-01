@@ -115,13 +115,7 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
     async def legal_document(self, document_name: str, language: str) -> dict[str, Any]:
         return await self._legal.document(document_name, language)
 
-    async def fetch_public_content_text(
-        self,
-        path: str,
-        *,
-        force_refresh: bool = False,
-        allow_cached: bool = True,
-    ) -> str:
+    async def fetch_public_content_text(self, path: str, *, force_refresh: bool = False, allow_cached: bool = True) -> str:
         return await self._content.fetch_text(
             path,
             force_refresh=force_refresh,
@@ -132,13 +126,7 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
         """公共内容磁盘缓存文件的年龄（秒）；无缓存返回 None。"""
         return self._content.disk_cache_age(path)
 
-    async def fetch_public_content_json(
-        self,
-        path: str,
-        *,
-        force_refresh: bool = False,
-        allow_cached: bool = True,
-    ) -> dict[str, Any] | None:
+    async def fetch_public_content_json(self, path: str, *, force_refresh: bool = False, allow_cached: bool = True) -> dict[str, Any] | None:
         return await self._content.fetch_json(
             path,
             force_refresh=force_refresh,
@@ -148,18 +136,10 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
     async def current_legal_documents(self) -> dict[str, Any]:
         return await self._legal.current_documents()
 
-    def legal_acceptance_payload(
-        self,
-        documents: dict[str, Any],
-        language: str,
-    ) -> dict[str, dict[str, str]]:
+    def legal_acceptance_payload(self, documents: dict[str, Any], language: str) -> dict[str, dict[str, str]]:
         return legal.acceptance_payload(documents, language)
 
-    def legal_accepted(
-        self,
-        state: dict[str, Any],
-        documents: dict[str, Any] | None = None,
-    ) -> bool:
+    def legal_accepted(self, state: dict[str, Any], documents: dict[str, Any] | None = None) -> bool:
         return legal.accepted(state, documents)
 
     def record_legal_acceptance(
@@ -1771,7 +1751,8 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
     ) -> dict[str, Any]:
         return await map_scene_conversion.convert_map_background_to_scene(
             self._tactical_scene_ops_dependencies, self.resolve_map_background_file,
-            game_key, viewer, intent=intent, broadcast=self._write_broadcast(broadcast))
+            game_key, viewer, intent=intent, broadcast=self._write_broadcast(broadcast),
+            resolve_background_asset=self.resolve_map_background_asset_ref)
 
     def foundry_import_preview(
         self, game_key: str, viewer: Viewer, scene: Any, *, source_version: Any,
@@ -3115,6 +3096,11 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
 
     def resolve_map_background_file(self, selection: Any) -> Path | None:
         return self._map_backgrounds.resolve_file(selection)
+
+    def resolve_map_background_asset_ref(
+        self, selection: Any,
+    ) -> tuple[dict[str, str], Path | None] | None:
+        return self._map_backgrounds.resolve_scene_asset_ref(selection)
 
     # ---- 剧情日志 ----
 

@@ -525,6 +525,10 @@ class PluginContentCatalog:
                     "ref": str(item.ref),
                 })
                 self._expose_packaged_portrait(data, item.plugin_id)
+                if kind == "lorebook" and isinstance(data.get("entries"), list):
+                    for entry in data["entries"]:
+                        if isinstance(entry, dict):
+                            self._expose_packaged_portrait(entry, item.plugin_id)
                 result.append(data)
             except (OSError, TypeError, json.JSONDecodeError) as exc:
                 raise ValueError(t("plugin_host.content.content_resource_read_failed", path=item.path, exc=exc)) from exc
@@ -820,6 +824,16 @@ class PluginContentCatalog:
                     continue
                 entry = dict(raw)
                 self._expose_packaged_portrait(entry, plugin_id)
+                # Lorebook rows persist ``extensions`` only, not top-level ``portrait``.
+                portrait = entry.pop("portrait", None)
+                if isinstance(portrait, dict):
+                    raw_ext = entry.get("extensions")
+                    extensions = dict(raw_ext) if isinstance(raw_ext, dict) else {}
+                    raw_dice = extensions.get("diceframe")
+                    dice = dict(raw_dice) if isinstance(raw_dice, dict) else {}
+                    dice["portrait"] = portrait
+                    extensions["diceframe"] = dice
+                    entry["extensions"] = extensions
                 entry["id"] = entry_id
                 entry["world_id"] = world_id
                 entry["source_plugin"] = plugin_id

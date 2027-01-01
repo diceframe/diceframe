@@ -145,9 +145,14 @@ class MapBackgroundService:
         self,
         backgrounds_dir: Path,
         generated_image_file: Callable[[str], Path | None],
+        *,
+        resolve_plugin_map_background: Callable[[str], tuple[str, str] | None] | None = None,
+        plugin_asset_path: Callable[[str, str], Path] | None = None,
     ) -> None:
         self._backgrounds_dir = backgrounds_dir
         self._generated_image_file = generated_image_file
+        self._resolve_plugin_map_background = resolve_plugin_map_background
+        self._plugin_asset_path = plugin_asset_path
 
     def validate(self, selection: Any) -> dict[str, str]:
         return validate_map_background_selection(
@@ -167,4 +172,76 @@ class MapBackgroundService:
     def resolve_file(self, selection: Any) -> Path | None:
         return resolve_map_background_file(
             self._backgrounds_dir, self._generated_image_file, selection,
+        )
+
+    def resolve_scene_asset_ref(
+        self,
+        selection: Any,
+    ) -> tuple[dict[str, str], Path | None] | None:
+        """Resolve a stored map background into a scene ``AssetRef`` and local file.
+
+        ``upload``/``generated`` selections point at their stored file. A
+        ``plugin`` map selection is materialized into the local ``map-backgrounds``
+        store (same webp/content-hash pipeline as uploads), so tactical scene
+        backgrounds are served to seats by the existing game-scoped route and
+        never embed plugin directory URLs. Any failure returns ``None``.
+        """
+
+        try:
+            normalized = self.validate(selection)
+        except ValueError:
+            return None
+        kind = normalized["kind"]
+        if kind in {"upload", "generated"}:
+            asset_id = normalized["asset_id"]
+            path = self.file(asset_id) if kind == "upload" else self._generated_image_file(asset_id)
+            if path is None:
+                return None
+            directory = "map-backgrounds" if kind == "upload" else "generated-images"
+            return (
+                {
+                    "asset_id": asset_id,
+                    "digest": asset_id,
+                    "source_path": f"{directory}/{asset_id}.webp",
+                    "mime": "image/webp",
+                },
+                path,
+            )
+        if kind != "plugin":
+            return None
+        if self._resolve_plugin_map_background is None or self._plugin_asset_path is None:
+            return None
+        pair = self._resolve_plugin_map_background(normalized["map_id"])
+        if not pair:
+            return None
+        plugin_id, relative_path = pair
+        try:
+            source = self._plugin_asset_path(plugin_id, relative_path)
+        except (KeyError, ValueError, OSError):
+            return None
+        if source is None or not source.is_file():
+            return None
+        try:
+            raw = source.read_bytes()
+        except OSError:
+            return None
+        if not raw or len(raw) > MAX_MAP_BACKGROUND_BYTES:
+            return None
+        saved = self.save_upload(
+            base64.b64encode(raw).decode("ascii"), Path(relative_path).name,
+        )
+        if not saved.get("ok") or not isinstance(saved.get("map_background"), dict):
+            return None
+        asset_id = str(saved["map_background"].get("asset_id") or "")
+        path = self.file(asset_id) if asset_id else None
+        if not asset_id or path is None:
+            return None
+        return (
+            {
+                "asset_id": asset_id,
+                "digest": asset_id,
+                "source_path": f"map-backgrounds/{asset_id}.webp",
+                "mime": "image/webp",
+            },
+            path,
         )

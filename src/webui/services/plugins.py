@@ -35,6 +35,7 @@ from src.webui.services.content_pack_export import (
     _world_to_template, _entry_to_lorebook_entry, _card_to_character_template,
     _rule_files, _legacy_rule_locale_overlay, _export_resource_id,
 )
+from src.plugin_host.portrait_refs import materialize_plugin_portrait_asset
 from src.localization.messages import t
 from src.plugin_host.mechanics.diagnostics import MechanicsRuntimeError
 from src.webui.errors import error_payload
@@ -521,6 +522,7 @@ def _autoimport_plugin_book(
             "内容包 %s 的资料册 %s 已被用户修改，跳过重新导入", plugin_id, book_id,
         )
         return
+    resource = _materialize_book_entry_portraits(dependencies.portraits, plugin_id, resource)
     book_id = materialize_module_book(lorebook, plugin_id, resource, target_world=target_world)
     _record_import_receipt(dependencies, plugin_id, "lorebook_book", book_id)
 
@@ -554,6 +556,7 @@ def materialize_module_book_binding(
     resource = declared_module_book_resource(host, str(source_id), str(book_id))
     if not resource:
         return False
+    resource = _materialize_book_entry_portraits(dependencies.portraits, str(source_id), resource)
     materialize_module_book(lorebook, str(source_id), resource)
     # 按需物化的书同样登记 receipt：卸载时才有「包写入基线」判断用户是否改过。
     _record_import_receipt(dependencies, str(source_id), "lorebook_book", str(book_id))
@@ -1299,6 +1302,70 @@ def _materialize_content_portrait(
     if not saved.get("ok") or not isinstance(saved.get("portrait"), dict):
         raise ValueError(str(saved.get("error") or "内容包头像导入失败"))
     result["portrait"] = saved["portrait"]
+    return result
+
+
+def _materialize_book_entry_portraits(
+    portraits: PluginPortraitDependencies,
+    plugin_id: str,
+    resource: dict[str, Any],
+) -> dict[str, Any]:
+    """Materialize lorebook entry portraits before Book import persistence.
+
+    The lorebook importer stores the entry's ``portrait`` under
+    ``extensions.diceframe.portrait`` (persisted by the store).
+
+    Canonical lorebook rows persist ``extensions`` and drop top-level ``portrait``;
+    storing an ``upload`` avatar reference there keeps the art after a reload and
+    lets seats fetch it through the game-scoped avatar route. One bad image drops
+    only its own portrait, never the text entry.
+    """
+
+    raw_entries = resource.get("entries")
+    if not isinstance(raw_entries, list):
+        return resource
+    result = dict(resource)
+    prepared_entries: list[Any] = []
+    for raw in raw_entries:
+        if not isinstance(raw, dict):
+            prepared_entries.append(raw)
+            continue
+        portrait = raw.get("portrait")
+        raw_ext = raw.get("extensions")
+        extensions_in: dict[str, Any] = raw_ext if isinstance(raw_ext, dict) else {}
+        raw_dice = extensions_in.get("diceframe")
+        dice_in: dict[str, Any] = raw_dice if isinstance(raw_dice, dict) else {}
+        if not isinstance(portrait, dict):
+            portrait = dice_in.get("portrait") if isinstance(dice_in.get("portrait"), dict) else None
+        if portrait is None:
+            prepared_entries.append(raw)
+            continue
+        resolved: dict[str, Any] | None = None
+        if str(portrait.get("kind") or "") == "plugin":
+            pid = str(portrait.get("plugin_id") or plugin_id)
+            resolved = materialize_plugin_portrait_asset(
+                pid, str(portrait.get("path") or ""),
+                plugin_asset_path=portraits.plugin_asset_path,
+                save_avatar_upload=portraits.save_avatar_upload,
+            )
+        else:
+            carrier = {
+                "plugin_id": str(raw.get("plugin_id") or plugin_id or ""),
+                "portrait": portrait,
+            }
+            try:
+                materialized = _materialize_content_portrait(portraits, carrier)
+            except ValueError:
+                materialized = {}
+            value = materialized.get("portrait")
+            resolved = value if isinstance(value, dict) else None
+        row = dict(raw)
+        if resolved:
+            row["portrait"] = resolved
+        else:
+            row.pop("portrait", None)
+        prepared_entries.append(row)
+    result["entries"] = prepared_entries
     return result
 
 

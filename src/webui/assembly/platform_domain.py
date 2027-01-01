@@ -254,9 +254,35 @@ def assemble_platform_domain(deps: PlatformDomainDependencies) -> PlatformDomain
             plugin_asset_path=plugin_asset_path,
         )
     )
+    def _resolve_plugin_map_background(map_id: str) -> tuple[str, str] | None:
+        from src.webui.map_domain.presentation import public_map_definition
+        from src.webui.map_domain.selection import select_plugin_map
+
+        host = get_plugin_host()
+        if host is None:
+            return None
+        assets = host.list_map_assets("")
+        definition = select_plugin_map(assets.get("maps", []), map_id)
+        if not definition:
+            return None
+        plugin_id = str(definition.get("plugin_id") or "")
+        runtimes = getattr(host, "plugins", {})
+        runtime = runtimes.get(plugin_id) if isinstance(runtimes, dict) else None
+        if runtime is None or str(getattr(runtime, "status", "") or "") in {"disabled", "failed"}:
+            return None
+        if isinstance(getattr(runtime, "config", None), dict) and not runtime.config.get("enabled"):
+            return None
+        public = public_map_definition(definition, assets)
+        background = (public or {}).get("background")
+        if not isinstance(background, dict) or not background.get("path"):
+            return None
+        return str(background.get("plugin_id") or plugin_id), str(background["path"])
+
     map_backgrounds_service = map_backgrounds.MapBackgroundService(
         deps.data_dir / "map-backgrounds",
         lambda asset_id: get_generated_image_file(asset_id),
+        resolve_plugin_map_background=_resolve_plugin_map_background,
+        plugin_asset_path=plugin_asset_path,
     )
     content_map_deps = content_pack_maps.ContentMapDependencies(
         resolve_background_file=map_backgrounds_service.resolve_file,

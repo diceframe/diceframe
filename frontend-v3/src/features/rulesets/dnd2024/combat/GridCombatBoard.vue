@@ -155,7 +155,7 @@ const effectiveFogEnabled = computed(() => (props.isGm ? fogEnabled.value : Arra
 watch(() => props.board.id, () => { fogEnabled.value = Array.isArray(props.board.visible_cells) })
 const previewIds = computed(() => new Set(props.previewAffected || []))
 
-const { urlFor } = useTokenPortraitUrls(() => props.tokens)
+const { urlFor } = useTokenPortraitUrls(() => props.tokens, () => props.gameKey || '')
 const floatersFor = (id: string): Floater[] => (props.floaters || []).filter(item => item.targetId === id)
 const tokenItems = computed(() => props.tokens.map(token => ({
   token,

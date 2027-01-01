@@ -314,6 +314,11 @@ def render_plugin_files(plan: dict[str, Any]) -> dict[str, Any]:
                 world_template["scene_images"] = scene_refs
         if isinstance(book, dict) and book.get("entries"):
             book_id = str(book["id"])
+            portrait_paths = {
+                spec["asset_id"]: spec["target_path"]
+                for spec in packaged_assets(normalized)
+                if spec["role"] == "portrait"
+            }
             # World schema v3: the World references its primary Book instead of
             # embedding entries.  Normal game creation resolves this declared
             # Book and binds it to the run without any private book_bindings.
@@ -325,7 +330,7 @@ def render_plugin_files(plan: dict[str, Any]) -> dict[str, Any]:
                 "id": book_id,
                 "name": str(book.get("name") or ""),
                 "language": str(template.get("language") or language),
-                "entries": _book_entries(book.get("entries") or []),
+                "entries": _book_entries(book.get("entries") or [], portrait_paths),
             }
         else:
             world_template["starter_lorebook"] = []
@@ -579,7 +584,11 @@ def _catalog_record(kind: str, record: dict[str, Any], plugin_id: str, id_field:
     return ordered
 
 
-def _book_entries(entries: list[Any]) -> list[dict[str, Any]]:
+def _book_entries(
+    entries: list[Any],
+    portrait_paths: dict[str, str] | None = None,
+) -> list[dict[str, Any]]:
+    paths = portrait_paths or {}
     rows: list[dict[str, Any]] = []
     for index, entry in enumerate(entries, start=1):
         if not isinstance(entry, dict):
@@ -594,6 +603,9 @@ def _book_entries(entries: list[Any]) -> list[dict[str, Any]]:
         row["keywords"] = [str(item) for item in entry.get("keywords") or []]
         row["content"] = str(entry.get("content") or "")
         row["visibility"] = str(entry.get("visibility") or "gm")
+        portrait_ref = str(entry.get("portrait") or "")
+        if portrait_ref and portrait_ref in paths:
+            row["portrait"] = {"kind": "asset", "path": paths[portrait_ref]}
         rows.append(row)
     return rows
 

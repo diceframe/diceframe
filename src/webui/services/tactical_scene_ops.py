@@ -28,6 +28,7 @@ from src.tactical_scene.contract import TacticalSceneContractError
 from src.tactical_scene.ops import TacticalSceneOpError
 from src.tactical_scene.projection import actor_ref_key, project_tactical_scene_gm, project_tactical_scene_player
 from src.webui.errors import error_payload
+from src.tactical_scene.portrait_textures import npc_portrait_texture, player_portrait_texture
 
 #: ``ConnectionPool.broadcast(game_key, data, exclude_uid=..., private_uid=...)``.
 Broadcast = Callable[..., Awaitable[None]]
@@ -276,6 +277,11 @@ _QUICK_DEFAULT_GRID: dict[str, Any] = {
 
 _DEFAULT_QUICK_DIMENSIONS: dict[str, int] = {"width": 1600, "height": 1200}
 ResolveBackgroundFile = Callable[[Any], Path | None]
+#: Optional richer seam resolving a stored selection into ``(asset_ref, file)``;
+#: when wired it also handles plugin map backgrounds (materialized locally).
+ResolveBackgroundAsset = Callable[
+    [Any], tuple[dict[str, str], Path | None] | None,
+]
 
 
 def _safe_token_id(prefix: str, raw: str, index: int) -> str:
@@ -301,10 +307,19 @@ def _read_image_dimensions(path: Path | None) -> dict[str, int]:
 def _optional_map_background(
     instance: Any,
     resolve_background_file: ResolveBackgroundFile | None = None,
+    resolve_background_asset: ResolveBackgroundAsset | None = None,
 ) -> tuple[dict[str, str] | None, dict[str, int]]:
     raw = media.map_background(instance)
     if not isinstance(raw, dict):
         return None, dict(_DEFAULT_QUICK_DIMENSIONS)
+    if resolve_background_asset is not None:
+        resolved = resolve_background_asset(raw)
+        if resolved is None:
+            return None, dict(_DEFAULT_QUICK_DIMENSIONS)
+        ref, bg_file = resolved
+        if not isinstance(ref, dict) or not ref.get("asset_id"):
+            return None, dict(_DEFAULT_QUICK_DIMENSIONS)
+        return dict(ref), _read_image_dimensions(bg_file)
     kind = str(raw.get("kind") or "").strip()
     asset_id = str(raw.get("asset_id") or "").strip()
     if kind not in _QUICK_SOURCE_DIRS or not _ASSET_ID_RE.fullmatch(asset_id):
@@ -335,6 +350,7 @@ def _build_quick_token(
     x: float,
     y: float,
     disposition: int,
+    texture: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     return {
         "schema_version": 1,
@@ -350,7 +366,7 @@ def _build_quick_token(
         "position": {"x": x, "y": y, "elevation": 0.0, "level": 0},
         "size": {"width": 1.0, "height": 1.0},
         "rotation": 0.0,
-        "texture": None,
+        "texture": texture,
         "display": {"name": display_name[:80]},
         "disposition": disposition,
         "hidden": False,
@@ -383,6 +399,7 @@ def _collect_quick_tokens(instance: Any, game_key: str) -> dict[str, dict[str, A
             x=200.0 + (idx // 6) * 100.0,
             y=200.0 + (idx % 6) * 100.0,
             disposition=1,
+            texture=player_portrait_texture(instance, str(uid)),
         )
 
     enemies: list[tuple[str, str]] = []
@@ -403,6 +420,7 @@ def _collect_quick_tokens(instance: Any, game_key: str) -> dict[str, dict[str, A
             x=1100.0 + (idx // 6) * 100.0,
             y=200.0 + (idx % 6) * 100.0,
             disposition=-1,
+            texture=npc_portrait_texture(instance, eid),
         )
     return tokens
 
@@ -414,6 +432,7 @@ async def create_quick_battle_scene(
     *,
     name: str = "",
     resolve_background_file: ResolveBackgroundFile | None = None,
+    resolve_background_asset: ResolveBackgroundAsset | None = None,
     broadcast: Broadcast | None = None,
 ) -> dict[str, Any]:
     """Atomically create a ready-to-play tactical scene with auto-bound tokens and activate it."""
@@ -439,7 +458,9 @@ async def create_quick_battle_scene(
             try:
                 before = tactical_scene.snapshot(instance)
                 expected = tactical_scene.revision(instance)
-                background, dimensions = _optional_map_background(instance, resolve_background_file)
+                background, dimensions = _optional_map_background(
+                    instance, resolve_background_file, resolve_background_asset,
+                )
             except ModuleStateError:
                 return _error("tactical_scene_invalid_payload")
 

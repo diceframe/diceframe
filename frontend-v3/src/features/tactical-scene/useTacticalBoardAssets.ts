@@ -1,7 +1,7 @@
 import { ref, watch } from 'vue'
 import { resolveAuthBlobUrl } from '@/api/sceneImages'
 import type { TacticalSceneProjection } from '@/api/types'
-import { resolveTacticalBackgroundUrl } from './tacticalBackground'
+import { resolveTacticalBackgroundUrl, tacticalTokenTextureAssetPath } from './tacticalBackground'
 
 /**
  * Resolves async board artwork (scene background + token portraits) for the
@@ -49,11 +49,11 @@ export function useTacticalBoardAssets(
         if (seq !== tokenPortraitSeq) return
         const tex = (tok as unknown as Record<string, unknown>).texture as Record<string, unknown> | null | undefined
         if (!tex || typeof tex !== 'object') continue
-        const assetId = String(tex.asset_id || '')
         const sourcePath = String(tex.source_path || '')
-        if (assetId && key) {
+        const path = tacticalTokenTextureAssetPath(key, tex as { asset_id?: string; source_path?: string })
+        if (path) {
           try {
-            const url = await resolveAuthBlobUrl(`/games/${encodeURIComponent(key)}/generated-images/${encodeURIComponent(assetId)}`)
+            const url = await resolveAuthBlobUrl(path)
             if (seq !== tokenPortraitSeq) return
             next[tok.canonical_id] = url
             continue
