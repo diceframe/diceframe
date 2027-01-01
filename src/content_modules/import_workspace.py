@@ -495,6 +495,23 @@ def _summary(db_path: Path, rebuilt: bool, conn: sqlite3.Connection) -> dict[str
     }
 
 
+@contextmanager
+def workspace_writer(db_path: Path) -> Iterator[None]:
+    """Serialize writers across processes on a stable sibling of the replaced DB."""
+    lock_path = db_path.with_suffix(".lock")
+    if lock_path.is_symlink():
+        raise WorkspaceError("unsafe_path", lock_path.name)
+    with _connect_rw(lock_path) as conn:
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+        except sqlite3.OperationalError as exc:
+            raise WorkspaceError("workspace_busy", db_path.name) from exc
+        try:
+            yield
+        finally:
+            conn.rollback()
+
+
 def build_workspace_index(
     run_dir: str | Path,
     *,
@@ -523,6 +540,11 @@ def build_workspace_index(
     if db_path.suffix.lower() != ".db":
         raise WorkspaceError("db_suffix_invalid", str(db_path))
 
+    with workspace_writer(db_path):
+        return _rebuild_locked(run_root, db_path)
+
+
+def _rebuild_locked(run_root: Path, db_path: Path) -> dict[str, Any]:
     index = _load_json_object(
         run_root / "source_index.json",
         missing_code="source_index_missing",
