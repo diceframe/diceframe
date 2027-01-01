@@ -502,3 +502,22 @@ def test_cli_workspace_command_builds_and_reports_idempotency(tmp_path: Path, ca
     assert cli.main(["workspace", str(bad)]) == 1
     err = json.loads(capsys.readouterr().out)
     assert err["ok"] is False and err["error"] == "source_index_missing"
+
+
+def test_rebuild_reserves_writer_until_database_swap(tmp_path, monkeypatch):
+    from contextlib import closing
+    import sqlite3
+
+    run = _extracted_run(tmp_path)
+    db = ws.workspace_db_path(run)
+    replace = ws.os.replace
+
+    def check_writer(src, dst):
+        if dst == db:
+            with closing(sqlite3.connect(str(db.with_suffix(".lock")), timeout=0)) as probe:
+                with pytest.raises(sqlite3.OperationalError, match="locked"):
+                    probe.execute("BEGIN IMMEDIATE")
+        return replace(src, dst)
+
+    monkeypatch.setattr(ws.os, "replace", check_writer)
+    ws.build_workspace_index(run)

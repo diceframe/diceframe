@@ -370,3 +370,50 @@ def test_cli_typed_source_annotate_patch_end_to_end(tmp_path: Path, capsys) -> N
     fail = json.loads(capsys.readouterr().out)
     assert fail["ok"] is False and fail["error"] == "plan_validation_failed" and fail["blockers"]
     assert plan_path.read_bytes() == before
+
+
+def test_patch_distinguishes_boolean_from_number(tmp_path):
+    path = _write_plan(tmp_path, {"flag": 1})
+    receipt = wsp.apply_plan_patch(
+        path, {"ops": [{"op": "set", "path": ["flag"], "value": True}]},
+        base_digest=wsp.current_plan_digest(path), validate_plan=None,
+    )
+    assert receipt["changed"]
+    assert wsp.load_plan_object(path)["flag"] is True
+    assert receipt["plan_digest"] == wsp.current_plan_digest(path)
+
+
+def test_annotation_waiting_for_rebuild_rechecks_digest(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor, TimeoutError
+    from threading import Event
+
+    run, db = _run_with_index(tmp_path)
+    digest = ws.workspace_digest(db)
+    page = run / "pages/page_001.txt"
+    page.write_text(page.read_text(encoding="utf8") + "new", encoding="utf8")
+    replace = ws.os.replace
+    swapping, release = Event(), Event()
+
+    def delay_swap(src, dst):
+        if dst == db:
+            swapping.set()
+            assert release.wait(5)
+        return replace(src, dst)
+
+    monkeypatch.setattr(ws.os, "replace", delay_swap)
+    with ThreadPoolExecutor(2) as pool:
+        build = pool.submit(ws.build_workspace_index, run)
+        assert swapping.wait(5)
+        update = pool.submit(
+            wsp.annotate_assets, db, [{"asset_id": "p01_map", "annotation": "edited"}],
+            expected_index_digest=digest,
+        )
+        try:
+            with pytest.raises(TimeoutError):
+                update.result(timeout=0.2)
+        finally:
+            release.set()
+        build.result()
+        with pytest.raises(ws.WorkspaceError) as exc:
+            update.result()
+        assert exc.value.code == "index_digest_mismatch"

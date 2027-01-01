@@ -652,3 +652,30 @@ async def test_patch_and_second_review_rejected_while_reviewing(tmp_path, monkey
         ready = await _wait_review(client, draft["draft_id"])
         assert ready["status"] == "ready"
         assert ready["base_digest"] == draft["base_digest"]
+
+
+@pytest.mark.asyncio
+async def test_install_result_stays_with_reviewed_revision(tmp_path, monkeypatch):
+    _patch_legacy_doctor(monkeypatch, _fake_doctor)
+    api = _FakeApi(tmp_path / "data")
+    async with TestClient(TestServer(_app(api))) as client:
+        draft = await _create_plan_draft(client, sample_plan())
+        url = f"/api/importer/workbench/drafts/{draft['draft_id']}"
+        assert (await client.post(url + "/review", json={}, headers=_CONFIRM)).status == 202
+        ready = await _wait_review(client, draft["draft_id"])
+        original = api.import_module
+
+        async def edit_during_install(payload, overwrite=False):
+            response = await client.post(url + "/patch", headers=_CONFIRM, json={
+                "base_digest": ready["base_digest"],
+                "ops": [{"op": "set", "path": ["module", "description"], "value": "Later edit"}],
+            })
+            assert response.status == 200
+            return await original(payload, overwrite=overwrite)
+
+        monkeypatch.setattr(api, "import_module", edit_during_install)
+        result = await (await client.post(url + "/install", headers=_CONFIRM)).json()
+        assert result["ok"]
+        assert result["draft"]["status"] == "draft"
+        assert result["draft"]["install"] is None
+        assert (await (await client.get(url)).json())["draft"]["install"] is None

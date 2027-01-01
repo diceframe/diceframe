@@ -732,26 +732,29 @@ class AdventureWorkbenchManager:
             archive_report = validate_package_archive(zip_path)
             if not archive_report.get("ok"):
                 raise WorkbenchError("package_invalid", "package archive failed validation", status=400)
+            installed_revision = meta["revision"]
             payload = zip_path.read_bytes()
 
         result = await api.import_module(payload, overwrite=overwrite)
         ok = bool(isinstance(result, Mapping) and result.get("ok"))
         with self._lock:
             meta = self._load_meta_locked(draft_id)
-            package_meta = meta.get("package")
-            plugin_id = (
-                str(package_meta.get("plugin_id") or "")
-                if isinstance(package_meta, dict)
-                else ""
-            )
-            meta["install"] = {
-                "ok": ok,
-                "at": _now(),
-                "plugin_id": plugin_id,
-                "overwrite": bool(overwrite),
-            }
-            meta["updated_at"] = _now()
-            self._persist_draft(meta)
+            # Installation consumed a snapshot. A later edit/review owns its own status.
+            if meta["revision"] == installed_revision:
+                package_meta = meta.get("package")
+                plugin_id = (
+                    str(package_meta.get("plugin_id") or "")
+                    if isinstance(package_meta, dict)
+                    else ""
+                )
+                meta["install"] = {
+                    "ok": ok,
+                    "at": _now(),
+                    "plugin_id": plugin_id,
+                    "overwrite": bool(overwrite),
+                }
+                meta["updated_at"] = _now()
+                self._persist_draft(meta)
             draft = self.get(draft_id)
         install_info: dict[str, Any] = {"ok": ok}
         if isinstance(result, Mapping):
