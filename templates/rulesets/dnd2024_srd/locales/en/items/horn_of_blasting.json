@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "horn_of_blasting"
+  },
+  "fields": {
+    "name": "Horn of Blasting",
+    "description": "Horn of Blasting: as a Magic action, blow the horn to emit a 30-foot Cone audible out to 600 feet; each creature in the Cone makes a DC 15 Constitution saving throw, taking 5d8 Thunder damage and having the Deafened condition for 1 minute on a failed save, or half as much damage only on a successful one."
+  }
+}

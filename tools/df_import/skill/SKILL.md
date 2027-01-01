@@ -32,7 +32,7 @@ description: 用 `df-import` CLI 把一份外部冒险模组 PDF 导入为 dicef
 
 ## 1. 引擎硬规则（写 Plan 前必须记住）
 
-1. **runtime 固定**：`module.runtime` 永远是 `core:dnd2024`（build 自动写死；不要写别的）。带遭遇、`rules.*` gate 或 `item_reward` 的包必须有它。
+1. **runtime 固定**：`module.runtime` 永远是 `core:dnd2024`（build 自动写死；不要写别的）。带遭遇或 `rules.*` gate 的包必须有它。Plan v1 不支持 `scene_ref`、`npc_refs` 或 `item_reward`，非空会被 `plan-check` 以 blocker 拒绝。
 2. **绝不写 `reference_policy`**：Plan 没有这个字段，build 也不会产出；`doctor` 见到就拒。
 3. **可见性只有两级**：`public` / `gm`。`public` 节点的 `description` 不得写 DM 实情、隐藏分支、未发生线索或未揭示的真相；这些放进 `gm` 节点或 `world.book` 的 `gm` 条目。
 4. **gate 求值顺序**：`complete_node` 先求值 gate 激活后继，再执行 `progress_events`。同一节点的 gate 只能依赖**进入该节点之前**已经存在的 world fact。需要「完成即放行」时，在节点 `on_complete` 写 `world_op: set_fact`，后继 transition 用 `world.fact_equals`；不要用 `adventure.objective_status` / `adventure.milestone` 指向本节点的完成。

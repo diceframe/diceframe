@@ -59,6 +59,24 @@ def test_sample_plan_is_clean() -> None:
             ),
             "plan_reference_unresolved",
         ),
+        (
+            lambda plan: node_by_id(plan, "arrival").update(
+                {"scene_ref": "scene:harbor_dock"},
+            ),
+            "plan_reference_unresolved",
+        ),
+        (
+            lambda plan: node_by_id(plan, "arrival").update(
+                {"npc_refs": ["npc:innkeeper_vale"]},
+            ),
+            "plan_reference_unresolved",
+        ),
+        (
+            lambda plan: node_by_id(plan, "quiet_shore")["on_complete"].append(
+                {"type": "item_reward", "ref": "item:silver_lantern"},
+            ),
+            "plan_reference_unresolved",
+        ),
         (lambda plan: plan.pop("world"), "plan_field_invalid"),
         (
             lambda plan: plan["adventure"]["nodes"][0].update(
@@ -75,6 +93,29 @@ def test_plan_check_reports_blockers(mutate, expected_code: str) -> None:
     issues = check_plan(plan)
     assert expected_code in _codes(issues)
     assert blocker_issues(issues)
+
+
+def test_plan_check_rejects_legacy_item_ref_alias() -> None:
+    plan = sample_plan()
+    node_by_id(plan, "quiet_shore")["on_complete"] = [
+        {"type": "item_reward", "item_ref": "item:silver_lantern"},
+    ]
+    issues = check_plan(plan)
+    assert "plan_field_invalid" in _codes(issues)
+    assert "item_ref" in issues[0]["path"]
+
+
+def test_plan_check_rejects_malformed_npc_refs_shape() -> None:
+    plan = sample_plan()
+    node_by_id(plan, "arrival")["npc_refs"] = "npc:innkeeper_vale"
+    issues = check_plan(plan)
+    assert "plan_field_invalid" in _codes(issues)
+
+
+def test_plan_accepts_empty_optional_reference_placeholders() -> None:
+    plan = sample_plan()
+    node_by_id(plan, "arrival").update({"scene_ref": "", "npc_refs": []})
+    assert check_plan(plan) == []
 
 
 def test_plan_accepts_ability_rules_variants_and_overrides() -> None:

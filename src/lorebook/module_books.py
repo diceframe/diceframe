@@ -180,6 +180,44 @@ def materialize_module_book(
     return book_id
 
 
+def primary_module_book_ref(world_template: dict[str, Any] | None) -> dict[str, str] | None:
+    """Return the module Book ContentRef declared by a v3 World template.
+
+    World schema v3 points at its primary Book instead of embedding entries.
+    A module-owned reference (``module:<plugin_id>:lorebook:<book_id>`` or the
+    ``plugin:`` spelling) resolves to the deterministic module Book id that
+    game creation materializes on demand.  References owned by anything else
+    (for example a local ``lorebook:<id>``) are not module defaults and yield
+    ``None``; a malformed module-owned reference fails closed.
+    """
+
+    if not isinstance(world_template, dict):
+        return None
+    ref = str(world_template.get("primary_lorebook_ref") or "").strip()
+    if not ref:
+        return None
+    if int(world_template.get("world_schema_version", 1) or 1) < 3:
+        return None
+    parts = ref.split(":")
+    if parts[0] not in {"module", "plugin"}:
+        return None
+    if (
+        len(parts) != 4
+        or parts[2] != "lorebook"
+        or not parts[1].strip()
+        or not parts[3].strip()
+    ):
+        raise ValueError(f"world primary_lorebook_ref is not a module Book ref: {ref!r}")
+    plugin_id = parts[1].strip()
+    return {
+        "source_kind": "module",
+        "source_id": plugin_id,
+        "kind": "lorebook",
+        "id": module_book_id(plugin_id, parts[3].strip()),
+        "digest": "",
+    }
+
+
 def declared_module_book_resource(
     host: Any,
     plugin_id: str,

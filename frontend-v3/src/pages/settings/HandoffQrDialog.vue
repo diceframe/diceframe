@@ -15,7 +15,7 @@ import { formatRuntimeBytes } from './settingsFormat'
 const props = defineProps<{ kind: QrShareOptions['kind'] }>()
 const emit = defineEmits<{ received: [file: File, preview: QrPreview | null] }>()
 const { t } = useAppLocale()
-const { mode, offer, state, remaining, video, busy, error, nativeAndroidScan, close, share, renew, scan, scanImage } =
+const { repairFirewall, repairing, repairResult, mode, offer, state, remaining, video, busy, error, nativeAndroidScan, close, share, renew, scan, scanImage } =
   useHandoffQr(props.kind, (file, preview) => emit('received', file, preview))
 const label = ref('')
 const detail = ref('')
@@ -62,6 +62,25 @@ defineExpose({ send, scan })
           :options="offer.addresses.map(value => ({ value, label: t('handoffQrNetwork') + ' · ' + value }))"
           @update:model-value="renew"
         />
+        <DfAlert v-if="offer.port && offer.ttl - remaining >= 10" variant="warning" class="space-y-2 text-left">
+          <p>{{ t('handoffQrWaitingNetwork', { host: offer.host, port: offer.port }) }}</p>
+          <template v-if="offer.firewall_command">
+            <p>{{ t('handoffQrWindowsFirewall') }}</p>
+            <details>
+              <summary class="cursor-pointer">{{ t('handoffQrReviewCommand') }}</summary>
+              <code class="block max-h-32 overflow-auto select-all break-all">{{ offer.firewall_command }}</code>
+            </details>
+            <DfButton
+              v-if="repairResult !== true" size="sm" variant="outline" data-testid="qr-firewall"
+              :disabled="repairing" :loading="repairing" @click="repairFirewall"
+            >
+              {{ t('handoffQrRepair') }}
+            </DfButton>
+            <p v-if="repairResult !== undefined" role="status">
+              {{ repairResult ? t('handoffQrRepaired') : t('handoffQrRepairSkipped') }}
+            </p>
+          </template>
+        </DfAlert>
       </template>
       <template v-else-if="offer">
         <CheckCircle2 v-if="state === 'sent'" class="size-10 mx-auto text-[var(--accent-strong)]" />

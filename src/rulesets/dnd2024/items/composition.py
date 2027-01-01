@@ -200,12 +200,12 @@ def validate_armor_overrides_declaration(
         )
     removals = raw["remove_properties"]
     if (
-        not isinstance(removals, list) or not removals
+        not isinstance(removals, list)
         or any(not isinstance(p, str) or p not in ARMOR_PROPERTY_REMOVALS for p in removals)
         or len(set(removals)) != len(removals)
     ):
         raise ItemActivationError(
-            "armor_overrides.remove_properties must be a non-empty list of "
+            "armor_overrides.remove_properties must be a list of "
             "strength_minimum or stealth_disadvantage without duplicates"
         )
     categories = raw["base_categories"]

@@ -278,6 +278,57 @@ def test_replace_rolls_again_excluding_the_current_row() -> None:
     ]
 
 
+def test_replace_syncs_adventure_gates_after_its_world_ops_land() -> None:
+    """新一场景的 world_ops 可能满足 gate：同步必须在它们写入世界之后跑。"""
+
+    instance = _travel_instance("u1")
+    _walk_to(instance, 80)
+    assert _fact(instance, "road.shrine_seen") is None
+    seen: list[object] = []
+
+    def follow(target):
+        seen.append(_fact(target, "road.shrine_seen"))
+        return None
+
+    request = {
+        "occurrence_id": _scene(instance)["occurrence_id"],
+        "operator": "gm",
+        "reason": "",
+    }
+    result = ruleset_scene.commit_scene_revision(
+        instance, RUNTIME, "replace", request, _Rolls(80, 89), TRAVEL,
+        advance_adventure_world=follow,
+    )
+
+    assert result["ok"], result
+    assert seen == [True]
+
+
+def test_replace_rolls_back_world_and_progress_when_the_gate_sync_fails() -> None:
+    instance = _travel_instance("u1")
+    _walk_to(instance, 80)
+    before_world = deepcopy(instance.world_state)
+
+    def follow(_target):
+        raise RuntimeError("gate sync failed")
+
+    request = {
+        "occurrence_id": _scene(instance)["occurrence_id"],
+        "operator": "gm",
+        "reason": "",
+    }
+    with pytest.raises(RuntimeError, match="gate sync failed"):
+        ruleset_scene.commit_scene_revision(
+            instance, RUNTIME, "replace", request, _Rolls(80, 89), TRAVEL,
+            advance_adventure_world=follow,
+        )
+
+    assert instance.world_state == before_world
+    # 事件批尚未应用：替换没有半落地。
+    assert _recorded_events(instance, "dnd2024.journey.scene.replaced") == []
+    assert _fact(instance, "road.shrine_seen") is None
+
+
 def test_replace_charges_the_new_rows_minutes_and_clears_the_old_request() -> None:
     instance = _travel_instance("u1")
     _walk_to(instance, 10)  # distant_smoke: 0 分钟、无 world_ops
@@ -683,3 +734,51 @@ def test_director_automatic_intents_never_emit_the_three() -> None:
     automatic = RUNTIME.next_automatic_intent(instance)
 
     assert not isinstance(automatic, dict) or automatic.get("type") not in FORBIDDEN_TYPES
+
+
+@pytest.mark.asyncio
+async def test_scene_live_hands_the_gate_sync_to_the_commit(monkeypatch) -> None:
+    """live 入口必须把域侧 gate 同步交给场景事务，与旅程 live 入口同款。"""
+
+    from types import SimpleNamespace
+
+    instance = _travel_instance("u1")
+    saved: list = []
+
+    async def save(target) -> None:
+        saved.append(target)
+
+    def follow(_instance) -> None:
+        return None
+
+    deps = ruleset_travel.TravelDependencies(
+        map_dependencies=SimpleNamespace(
+            parse_game_key=lambda key: key,
+            get_instance=lambda _key: instance,
+        ),
+        load_rule_for_game=lambda _instance: SimpleNamespace(template="dnd2024"),
+        ruleset_registry=SimpleNamespace(resolve=lambda _template: RUNTIME),
+        save_instance=save,
+        after_time_step=follow,
+    )
+    captured: dict = {}
+
+    monkeypatch.setattr(
+        ruleset_travel, "map_travel_context", lambda *_args, **_kwargs: None,
+    )
+
+    def fake_commit(instance, runtime, action, request, rng, travel=None, **kwargs):
+        captured.update(kwargs)
+        captured["action"] = action
+        return {"ok": True}
+
+    monkeypatch.setattr(ruleset_scene, "commit_scene_revision", fake_commit)
+
+    result = await ruleset_scene.replace_live(
+        deps, "g1", "gm", {"occurrence_id": "occ-1", "operator": "gm"},
+    )
+
+    assert result["ok"] is True
+    assert captured["advance_adventure_world"] is follow
+    assert captured["action"] == "replace"
+    assert saved == [instance]

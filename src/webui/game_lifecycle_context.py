@@ -77,6 +77,9 @@ class GameLifecycleDependencies:
     # issue #700：开局勾选 catalog 模块声明的资料册时按需物化。
     # None 表示组合根未接线（未启用插件宿主等），此时 module ref 按原样拒绝。
     materialize_module_book: Callable[[str, str, str], bool] | None = None
+    # Normal creation resolves a v3 World's declared primary module Book
+    # through this loader; None means no world-template lookup is available.
+    load_world_template: Callable[[str, str], dict[str, Any] | None] | None = None
     get_game_defaults: Callable[[], dict[str, Any]] = lambda: {}
     ai_seat_runtime: Any | None = None
     apply_created_ai_seats: Callable[..., dict[str, Any] | None] | None = None

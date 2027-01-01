@@ -78,6 +78,7 @@ SAME_DOMAIN_SERVICE_PAIRS: frozenset[tuple[str, str]] = frozenset({
     ("src.webui.services.portable_scene_import", "src.webui.services.tactical_scene_ops"),
     ("src.webui.services.resource_recovery", "src.webui.services.recovery_projection"),
     ("src.webui.services.characters", "src.webui.services.standing_portraits"),
+    ("src.webui.services.content_pack_lock", "src.webui.services.runtime_lock_digest"),
     ("src.webui.services.ruleset_gameplay", "src.webui.services.ruleset_transactions"),
     # 休息 / 仪式 / 旅行 / 战斗外 field 动作都必须走 ``advance_game_time``，但它
     # 已经下沉到 ``src.engine.world_events``（``commands`` 也要用同一个门，webui

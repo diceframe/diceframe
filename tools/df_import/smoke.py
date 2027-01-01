@@ -41,7 +41,6 @@ from tools.df_import.product_harness import (
     attach_adventure_resolver,
     combat_engine,
     resolve_plugin_adventure,
-    wire_module_books,
 )
 
 PARTY = (
@@ -127,7 +126,6 @@ def _make_api(data_dir: Path) -> tuple[WebAPI, PluginHost, LorebookStore]:
         save_config=lambda: None,
     )
     api.attach_package_hooks(host)
-    wire_module_books(api, host, lorebook)
     return api, host, lorebook
 
 
@@ -207,19 +205,8 @@ async def _run_smoke_async(
         runtime.set_module_content_sources(api.module_content_sources)
         players = _build_party(runtime, language)
 
-        book_bindings = None
-        if isinstance(book, dict) and book.get("id") and book_entries:
-            bind_book_id = module_book_id(plugin_id, str(book["id"]))
-            book_bindings = [{
-                "ref": {
-                    "source_kind": "module",
-                    "source_id": plugin_id,
-                    "kind": "lorebook",
-                    "id": bind_book_id,
-                },
-                "role": "runtime",
-                "order": 110,
-            }]
+        # Normal creation: never pass private book_bindings.  The module's
+        # world template declares its default Book and the product binds it.
         created = await api.create_game(
             world_id,
             game_name=f"{plugin_id} smoke",
@@ -229,7 +216,6 @@ async def _run_smoke_async(
             adventure_id=adventure_id,
             adventure_source_kind="plugin",
             adventure_source_id=plugin_id,
-            book_bindings=book_bindings,
         )
         if not created.get("ok"):
             step("create_game", False, message=str(created)[:400], result=created)
@@ -303,6 +289,12 @@ async def _run_smoke_async(
                 and str(item.get("scope_id") or "") == world_id
                 for item in (bindings or [])
             )
+            game_bound = any(
+                str(item.get("book_id") or "") == expected_book_id
+                and str(item.get("scope_kind") or "") == "game"
+                and str(item.get("scope_id") or "") == str(game_key or "")
+                for item in (bindings or [])
+            )
             book_entries_ok, entry_mismatches = check_materialized_book_entries(
                 book_entries, rows or [],
             )
@@ -310,6 +302,7 @@ async def _run_smoke_async(
                 stored is not None
                 and len(rows or []) == len(book_entries)
                 and world_bound
+                and game_bound
                 and book_entries_ok
             )
             book_detail = {
@@ -317,6 +310,7 @@ async def _run_smoke_async(
                 "stored": stored is not None,
                 "entries": len(rows or []),
                 "world_bound": world_bound,
+                "game_bound": game_bound,
                 "entries_ok": book_entries_ok,
             }
             if entry_mismatches:

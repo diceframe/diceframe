@@ -22,4 +22,9 @@ _register_module_catalog_validator("core:dnd2024", _validate_catalog_source)
 # kind)）；与上面的 catalog 注册同一模式——runtime 可用即表在。
 from src.rulesets.dnd2024.content import kind_contracts as _kind_contracts  # noqa: E402,F401
 
+# T02：本 runtime 自己声明并注册 legacy 导入 profile（Plan v1）到中立分派宿主
+# （``src.content_modules.import_profiles``）；公共宿主与 CLI/网页都不认识 D&D，
+# 只按 runtime/profile 身份解析。与上面同模式：runtime 可用即表在。
+from src.rulesets.dnd2024 import import_adapter as _import_adapter  # noqa: E402,F401
+
 __all__ = ["Dnd2024Runtime"]

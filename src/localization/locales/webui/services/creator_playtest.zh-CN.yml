@@ -1,7 +1,9 @@
 # Messages returned by src/webui/services/creator_playtest.py.
 "zh-CN":
-  install_failed: "安装内容包失败：%{detail}"
-  enable_failed: "启用内容包失败：%{detail}"
+  duplicate_adventure: "试玩工程内的每个冒险必须有不同的 ID。"
+  unknown_adventure: "所选冒险不在这个工程修订里。"
+  global_contributions: "隔离试玩支持冒险自带的内容。这个草稿声明了包级贡献，需要在单独的测试安装中试玩。"
+  snapshot_unavailable: "无法加载私有试玩快照。"
   no_adventure: "这个内容包没有可试玩的冒险"
   unsupported: "该规则没有快速建角预设，请用创建向导试玩"
   game_name: "试玩 · %{name}"

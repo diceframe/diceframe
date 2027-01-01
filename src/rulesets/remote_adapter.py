@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import secrets
 import json
+import logging
 from copy import deepcopy
 from typing import Any, Callable
 
@@ -26,6 +27,7 @@ MAX_EVENT_LEDGER_ROWS = remote_event_receipts.MAX_EVENT_LEDGER_ROWS
 MAX_EVENT_BATCH_ID_LENGTH = remote_event_receipts.MAX_EVENT_BATCH_ID_LENGTH
 MAX_SHEET_BRIDGE_ROWS = 64
 MAX_CHARACTER_SHEET_BYTES = 262_144
+logger = logging.getLogger(__name__)
 
 
 def _without_entropy(payload: dict[str, Any]) -> dict[str, Any]:
@@ -38,6 +40,21 @@ def _without_entropy(payload: dict[str, Any]) -> dict[str, Any]:
     """
 
     return strip_entropy(payload)
+
+
+def _safe_non_gm_result(result: dict[str, Any]) -> dict[str, Any]:
+    """Minimal viewer envelope for runtimes without result projection.
+
+    Raw apply results may carry GM-only state, so an undeclared runtime cannot
+    be trusted to shape what a player sees.  Only the application outcome
+    survives; richer public feedback requires ``intent_result_projection``.
+    """
+
+    return {
+        key: result[key]
+        for key in ("ok", "applied", "replayed")
+        if isinstance(result.get(key), bool)
+    }
 
 
 def _game_scope(instance: Any) -> str:
@@ -128,8 +145,15 @@ class RemoteRulesetRuntimeAdapter:
         live_state: Any = None,
         request_id: str | None = None,
         receipt_payload: dict[str, Any] | None = None,
-        receipt: bool = True,
+        receipt: bool = False,
     ) -> Any:
+        """Send one runtime RPC.
+
+        Only deterministic, replay-safe intent operations opt into durable
+        receipts.  Read/query calls use one-off request ids, so receipting them
+        would flood the bounded 256-entry cache and evict the receipts that
+        actually protect mutations.
+        """
         request = {
             "protocol_version": 1,
             "runtime_id": self.runtime_id,
@@ -360,6 +384,7 @@ class RemoteRulesetRuntimeAdapter:
                 "requester_id": requester_id,
                 "requester_is_gm": requester_is_gm,
             },
+            receipt=True,
         )
         if not isinstance(result, dict):
             raise RuntimeProbeError("remote prepare_intent_submission result must be an object")
@@ -383,6 +408,7 @@ class RemoteRulesetRuntimeAdapter:
                 "requester_id": requester_id,
                 "requester_is_gm": requester_is_gm,
             },
+            receipt=True,
         )
         if not isinstance(result, dict):
             raise RuntimeProbeError("remote sequential plan validation must be an object")
@@ -400,6 +426,7 @@ class RemoteRulesetRuntimeAdapter:
             request_id=(f"seq-resolve:{_game_scope(instance)}:{plan_id}:{step['step_id']}"
                         if isinstance(step.get("step_id"), str) and step["step_id"] else None),
             receipt_payload={"plan_id": plan_id, "step": deepcopy(step)},
+            receipt=True,
         )
 
     def resolve_intent(self, instance: Any, intent: dict[str, Any], rng: Any) -> dict[str, Any]:
@@ -409,6 +436,7 @@ class RemoteRulesetRuntimeAdapter:
             request_id=(f"intent:{_game_scope(instance)}:{intent['intent_id']}"
                         if isinstance(intent.get("intent_id"), str) and intent["intent_id"] else None),
             receipt_payload={"intent": _without_entropy(intent)},
+            receipt=True,
         )
 
     def preview_intent(self, instance: Any, intent: dict[str, Any], rng: Any) -> dict[str, Any]:
@@ -426,6 +454,42 @@ class RemoteRulesetRuntimeAdapter:
             {"instance": self._instance_dto(instance), "intent": intent, "rng": self._dto(rng, "rng")},
             receipt=False,
         )
+
+    def project_intent_result(
+        self, instance: Any, result: dict[str, Any], viewer_id: str, viewer_is_gm: bool,
+    ) -> dict[str, Any]:
+        """Project an intent/automation payload for one viewer.
+
+        ``apply_event_batch`` results and automation batches can contain
+        GM-only world truth, so a non-GM viewer must never receive them raw.
+        Runtimes that declare ``capabilities.intent_result_projection`` shape
+        their own public projection over an explicit RPC (read-only, never
+        receipted). If the RPC is unavailable, non-GMs receive the minimal
+        envelope and GM viewers keep the full payload.
+        """
+
+        if not isinstance(result, dict):
+            raise RuntimeProbeError("remote intent result must be an object")
+        if self.capabilities.intent_result_projection:
+            try:
+                projected = self._call(
+                    "project_intent_result",
+                    {
+                        "instance": self._instance_dto(instance),
+                        "result": deepcopy(result),
+                        "viewer_id": viewer_id,
+                        "viewer_is_gm": viewer_is_gm,
+                    },
+                    receipt=False,
+                )
+                if isinstance(projected, dict):
+                    return deepcopy(projected)
+            except RuntimeProbeError:
+                pass
+            logger.warning("Intent result projection unavailable for runtime %s", self.runtime_id)
+        if viewer_is_gm:
+            return deepcopy(result)
+        return _safe_non_gm_result(result)
 
     def resolve_narrative_checks(
         self,
@@ -472,6 +536,7 @@ class RemoteRulesetRuntimeAdapter:
             # A transport success is not an application receipt. After rollback
             # it may be reused only against the very same aggregate pre-image.
             receipt_payload={"batch": deepcopy(batch), "base": remote_event_receipts.digest(instance_dto)},
+            receipt=True,
         )
         if not isinstance(result, dict):
             raise RuntimeProbeError("remote apply_event_batch result must be an object")
