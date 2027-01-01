@@ -24,8 +24,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import sqlite3
+import tempfile
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
@@ -53,8 +55,6 @@ _EVIDENCE_KEYS = frozenset({
 _ASCII_HEADING_RE = re.compile(r"^[A-Z][A-Za-z '’-]{2,59}$")
 _NUMBERED_HEADING_RE = re.compile(r"^[0-9]{1,2}\.\s+\S.{0,100}$")
 _TERM_CLEAN_RE = re.compile(r'["*\x00-\x1f]')
-
-_FTS_TRIGGER_NAMES = ("blocks_ai", "blocks_ad", "blocks_au")
 
 _SCHEMA_STATEMENTS: tuple[str, ...] = (
     """
@@ -326,16 +326,6 @@ def _create_schema(conn: sqlite3.Connection) -> None:
         conn.execute(stmt)
 
 
-def _drop_owned_schema(conn: sqlite3.Connection) -> None:
-    for trigger in _FTS_TRIGGER_NAMES:
-        conn.execute(f"DROP TRIGGER IF EXISTS {trigger}")
-    conn.execute("DROP TABLE IF EXISTS blocks_fts")
-    conn.execute("DROP TABLE IF EXISTS blocks")
-    conn.execute("DROP TABLE IF EXISTS pages")
-    conn.execute("DROP TABLE IF EXISTS assets")
-    conn.execute("DROP TABLE IF EXISTS meta")
-
-
 def _read_meta(conn: sqlite3.Connection) -> dict[str, str]:
     try:
         rows = conn.execute("SELECT key, value FROM meta").fetchall()
@@ -514,8 +504,9 @@ def build_workspace_index(
 
     Re-runs are idempotent: when the extract inputs' ``input_digest`` and schema
     fingerprint match, nothing is written (``rebuilt=False``).  When inputs
-    change, rows and FTS entries are replaced atomically in one transaction;
-    prior asset annotations for unchanged ``(asset_id, sha256)`` survive.
+    change, a fresh schema and rows are written to a sibling temporary database
+    and atomically swapped into place; prior asset annotations for unchanged
+    ``(asset_id, sha256)`` survive and no schema DDL runs outside a fresh file.
     """
 
     run_root = Path(run_dir).resolve()
@@ -563,54 +554,66 @@ def build_workspace_index(
         ):
             return _summary(db_path, False, conn)
 
-        with conn:
-            annotations = _read_annotations(conn)
-            _drop_owned_schema(conn)
-            _create_schema(conn)
-            if asset_rows:
-                conn.executemany(
-                    "INSERT INTO assets("
-                    "asset_id, file, source_page, kind, bytes, width, height, sha256, bbox_json, "
-                    "purpose, annotation, present, digest_verified"
-                    ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    [
-                        (
-                            row[0], row[1], row[2], row[3], row[4], row[5], row[6],
-                            row[7], row[8], row[9],
-                            annotations.get((str(row[0]), str(row[7])), str(row[9] or "")),
-                            row[10], row[11],
-                        )
-                        for row in asset_rows
-                    ],
-                )
-            if page_rows:
-                conn.executemany(
-                    "INSERT INTO pages(page, text_path, text_chars) VALUES (?, ?, ?)",
-                    page_rows,
-                )
-            if block_rows:
-                conn.executemany(
-                    "INSERT INTO blocks("
-                    "block_id, page, block_index, char_start, char_end, heading, text, text_sha256"
-                    ") VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                    block_rows,
-                )
-            index_digest = _compute_index_digest(conn)
-            for key, value in (
-                ("schema_version", str(WORKSPACE_SCHEMA_VERSION)),
-                ("schema_fingerprint", _SCHEMA_FINGERPRINT),
-                ("input_digest", input_digest),
-                ("source_sha256", source_sha256),
-                ("index_digest", index_digest),
-            ):
-                conn.execute(
-                    "INSERT INTO meta(key, value) VALUES(?, ?) "
-                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                    (key, value),
-                )
-        summary = _summary(db_path, True, conn)
-        summary["index_digest"] = index_digest
+        annotations = _read_annotations(conn)
+
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_fd, tmp_name = tempfile.mkstemp(prefix=".workspace-rebuild-", suffix=".db", dir=db_path.parent)
+    os.close(tmp_fd)
+    tmp_path = Path(tmp_name)
+    try:
+        with _connect_rw(tmp_path) as rebuild_conn:
+            _create_schema(rebuild_conn)
+            with rebuild_conn:
+                if asset_rows:
+                    rebuild_conn.executemany(
+                        "INSERT INTO assets("
+                        "asset_id, file, source_page, kind, bytes, width, height, sha256, bbox_json, "
+                        "purpose, annotation, present, digest_verified"
+                        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        [
+                            (
+                                row[0], row[1], row[2], row[3], row[4], row[5], row[6],
+                                row[7], row[8], row[9],
+                                annotations.get((str(row[0]), str(row[7])), str(row[9] or "")),
+                                row[10], row[11],
+                            )
+                            for row in asset_rows
+                        ],
+                    )
+                if page_rows:
+                    rebuild_conn.executemany(
+                        "INSERT INTO pages(page, text_path, text_chars) VALUES (?, ?, ?)",
+                        page_rows,
+                    )
+                if block_rows:
+                    rebuild_conn.executemany(
+                        "INSERT INTO blocks("
+                        "block_id, page, block_index, char_start, char_end, heading, text, text_sha256"
+                        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        block_rows,
+                    )
+                index_digest = _compute_index_digest(rebuild_conn)
+                for key, value in (
+                    ("schema_version", str(WORKSPACE_SCHEMA_VERSION)),
+                    ("schema_fingerprint", _SCHEMA_FINGERPRINT),
+                    ("input_digest", input_digest),
+                    ("source_sha256", source_sha256),
+                    ("index_digest", index_digest),
+                ):
+                    rebuild_conn.execute(
+                        "INSERT INTO meta(key, value) VALUES(?, ?) "
+                        "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                        (key, value),
+                    )
+            summary = _summary(db_path, True, rebuild_conn)
+            summary["index_digest"] = index_digest
+        try:
+            os.replace(tmp_path, db_path)
+        except OSError as exc:
+            raise WorkspaceError("workspace_swap_failed", str(db_path.name)) from exc
         return summary
+    finally:
+        tmp_path.unlink(missing_ok=True)
 
 
 def workspace_digest(db_path: str | Path) -> str:
