@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import StoreCover from './StoreCover.vue'
 import { canApplyMarketVersion } from './marketActions'
-import { computed } from 'vue'
+import { computed, type ComponentPublicInstance } from 'vue'
+import { useGridColumnCount } from '@/composables/useGridColumnCount'
 import { ArrowRight, Clock, CloudDownload, Flame, Heart, Package, ScrollText, Star } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import { useAppLocale } from '@/lib/i18n'
@@ -22,8 +23,13 @@ const emit = defineEmits<{
 
 const { locale, t } = useAppLocale()
 
-const newestItems = computed(() => pickHotShelfItems(props.items, 'newest', locale.value, 3))
-const popularItems = computed(() => pickHotShelfItems(props.items, 'downloads', locale.value, 3))
+const { grid, columns } = useGridColumnCount()
+function bindGrid(element: Element | ComponentPublicInstance | null) {
+  grid.value = element instanceof HTMLElement ? element : null
+}
+
+const newestItems = computed(() => pickHotShelfItems(props.items, 'newest', locale.value, columns.value))
+const popularItems = computed(() => pickHotShelfItems(props.items, 'downloads', locale.value, columns.value))
 
 const shelves = computed(() => ([
   {
@@ -72,7 +78,7 @@ function shortDate(raw?: string): string {
         </DfButton>
       </header>
 
-      <div class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-3">
+      <div :ref="shelf.id === 'newest' ? bindGrid : undefined" class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-3">
         <article
           v-for="(item, idx) in shelf.items"
           :key="`${shelf.id}-${item.id}`"
