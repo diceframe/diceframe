@@ -178,7 +178,10 @@ def _v1_projection(raw: dict[str, Any]) -> dict[str, Any]:
         nodes = view["adventure"].get("nodes")
         if isinstance(nodes, list):
             view["adventure"]["nodes"] = [
-                {k: v for k, v in node.items() if k in _NODE_KEYS and k != "on_complete"}
+                {
+                    k: v for k, v in node.items()
+                    if k in _NODE_KEYS and k not in ("on_complete", "scene_ref", "npc_refs")
+                }
                 if isinstance(node, dict) else node
                 for node in nodes
             ]
