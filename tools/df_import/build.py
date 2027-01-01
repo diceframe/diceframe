@@ -133,7 +133,8 @@ def render_plugin_files(plan: dict[str, Any]) -> dict[str, Any]:
     if world:
         world_id = str(world.get("world_id") or "")
         template = world.get("template") or {}
-        files[f"content/worlds/{world_id}.json"] = {
+        book = world.get("book")
+        world_template: dict[str, Any] = {
             "id": world_id,
             "world_id": world_id,
             "world_name": str(template.get("world_name") or ""),
@@ -142,17 +143,25 @@ def render_plugin_files(plan: dict[str, Any]) -> dict[str, Any]:
             "world_setting": str(template.get("world_setting") or ""),
             "starter_scene": str(template.get("starter_scene") or ""),
             "default_rule": str(template.get("default_rule") or WORLD_RULE_DEFAULT),
-            "starter_lorebook": [],
         }
-        book = world.get("book")
         if isinstance(book, dict) and book.get("entries"):
             book_id = str(book["id"])
+            # World schema v3: the World references its primary Book instead of
+            # embedding entries.  Normal game creation resolves this declared
+            # Book and binds it to the run without any private book_bindings.
+            world_template["world_schema_version"] = 3
+            world_template["primary_lorebook_ref"] = (
+                f"module:{plugin_id}:lorebook:{book_id}"
+            )
             files[f"content/lorebooks/{book_id}.json"] = {
                 "id": book_id,
                 "name": str(book.get("name") or ""),
                 "language": str(template.get("language") or language),
                 "entries": _book_entries(book.get("entries") or []),
             }
+        else:
+            world_template["starter_lorebook"] = []
+        files[f"content/worlds/{world_id}.json"] = world_template
     return files
 
 

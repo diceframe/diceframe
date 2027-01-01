@@ -439,7 +439,35 @@ def _check_world(
     book: dict[str, Any] = raw_book if isinstance(raw_book, dict) else {}
     entries = book.get("entries") or []
     if entries:
+        plugin_id = str((plan.get("module") or {}).get("plugin_id") or "")
         book_id = str(book.get("id") or "")
+        if isinstance(template, dict):
+            version = int(template.get("world_schema_version", 1) or 1)
+            if version != 3 or "starter_lorebook" in template:
+                template_ok = False
+                _add(
+                    issues,
+                    "world_template_missing",
+                    "blocker",
+                    f"content/worlds/{world_id}.json",
+                    "world template with a declared Book must use world_schema_version 3",
+                    expected="world_schema_version 3 without starter_lorebook",
+                    actual=f"version={version} starter_lorebook={'starter_lorebook' in template}",
+                    fix="rebuild with df-import build",
+                )
+            expected_ref = f"module:{plugin_id}:lorebook:{book_id}"
+            if str(template.get("primary_lorebook_ref") or "") != expected_ref:
+                lore_ok = False
+                _add(
+                    issues,
+                    "lorebook_not_bound",
+                    "blocker",
+                    f"content/worlds/{world_id}.json.primary_lorebook_ref",
+                    "world template does not reference the module default Book",
+                    expected=expected_ref,
+                    actual=str(template.get("primary_lorebook_ref") or ""),
+                    fix="rebuild with df-import build",
+                )
         if "content/lorebooks/*.json" not in lore_patterns:
             lore_ok = False
             _add(

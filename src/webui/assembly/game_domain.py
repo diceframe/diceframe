@@ -1105,6 +1105,7 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
                 if deps.plugin_content_dependencies is not None
                 else None
             ),
+            load_world_template=load_world_template,
         )
     )
 
