@@ -30,6 +30,21 @@ const emit = defineEmits<{
 
 const { t } = useAppLocale()
 
+const runtimeStatusLabel = computed(() => {
+  const state = props.plugin.runtime_status?.state
+  if (state === 'registered') return t('pluginRuntimeRegistered')
+  if (state === 'failed') return t('pluginRuntimeRegistrationFailed')
+  if (state === 'disabled') return t('pluginRuntimeDisabled')
+  return t('pluginRuntimePending')
+})
+
+const runtimeStatusClass = computed(() => {
+  const state = props.plugin.runtime_status?.state
+  if (state === 'registered') return 'bg-[var(--accent-soft)] text-[var(--accent-strong)]'
+  if (state === 'failed') return 'bg-[var(--danger-soft)] text-[var(--danger)]'
+  return 'bg-[var(--bg-surface-2)] text-[var(--text-muted)]'
+})
+
 const moreItems = computed<DfMoreMenuItem[]>(() => {
   const items: DfMoreMenuItem[] = [
     { id: 'docs', label: t('pluginDocs'), icon: BookOpen, onSelect: () => emit('docs') },
@@ -87,6 +102,11 @@ const moreItems = computed<DfMoreMenuItem[]>(() => {
           <span v-if="plugin.plugin_type" class="text-[11px] px-2 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent-strong)]">{{ typeLabel }}</span>
         </div>
         <p class="text-xs text-[var(--text-muted)] mt-0.5">{{ plugin.description || plugin.id }}</p>
+        <div v-if="plugin.runtime_status" class="flex flex-wrap items-center gap-1.5 mt-1.5 text-[11px]">
+          <span class="text-[10px] px-1.5 py-0.5 rounded font-medium" :class="runtimeStatusClass">{{ runtimeStatusLabel }}</span>
+          <span v-if="plugin.runtime_status.runtime_id" class="font-mono text-[10px] text-[var(--text-muted)]">{{ plugin.runtime_status.runtime_id }}</span>
+          <span v-if="plugin.runtime_status.error" class="text-[10px] text-[var(--danger)] break-all">{{ plugin.runtime_status.error }}</span>
+        </div>
         <p v-if="updateInfo?.hasUpdate && updateInfo.needsCoreUpdate" class="text-[11px] text-[var(--warning)] mt-1">
           {{ t('pluginNeedsCoreUpdate', { version: updateInfo.minAppVersion || '' }) }}
         </p>

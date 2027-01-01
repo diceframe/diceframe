@@ -1,3 +1,10 @@
+export interface PluginRuntimeStatus {
+  runtime_id?: string
+  state?: 'registered' | 'failed' | 'disabled' | 'pending' | string
+  error?: string
+  checked_at?: number | null
+}
+
 export interface PluginInfo {
   id: string
   name: string
@@ -14,6 +21,7 @@ export interface PluginInfo {
   permissions?: string[]
   config?: Record<string, unknown>
   risk_level?: string
+  runtime_status?: PluginRuntimeStatus
   [key: string]: unknown
 }
 

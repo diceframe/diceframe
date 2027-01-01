@@ -43,6 +43,12 @@ logger = logging.getLogger("trpg")
 _RULESET_RUNTIME_PLUGIN_TYPE = "ruleset-runtime"
 
 
+def _runtime_status(runtime_id: str, state: str, error: str = "") -> dict[str, str]:
+    """Per-plugin registration snapshot surfaced in plugin views."""
+
+    return {"runtime_id": str(runtime_id or ""), "state": state, "error": error}
+
+
 class PluginRulesetRuntimeSource:
     """Keep the registry in sync with installed ruleset-runtime plugins."""
 
@@ -69,8 +75,8 @@ class PluginRulesetRuntimeSource:
         """
 
         if self._closed:
-            return {"registered": [], "removed": [], "failed": {}}
-        desired, collisions = self._collect_desired(plugin_host)
+            return {"registered": [], "removed": [], "failed": {}, "statuses": {}}
+        desired, collisions, statuses = self._collect_desired(plugin_host)
 
         removed = sorted(self._revoke_stale(desired))
         registered: list[str] = []
@@ -78,15 +84,17 @@ class PluginRulesetRuntimeSource:
         host_data_dir = Path(getattr(plugin_host, "data_dir", "") or "").resolve() if getattr(plugin_host, "data_dir", None) else None
         for runtime_id in sorted(desired):
             entry = desired[runtime_id]
-            fingerprint = self._fingerprint(entry["plugin_id"], entry["declaration"], entry["runtime"])
+            plugin_id = str(entry["plugin_id"])
+            fingerprint = self._fingerprint(plugin_id, entry["declaration"], entry["runtime"])
             existing = self._owned.get(runtime_id)
             if existing and existing[0] == fingerprint:
                 registered.append(runtime_id)
+                statuses[plugin_id] = _runtime_status(runtime_id, "registered")
                 continue
             new_adapter = None
             try:
                 new_adapter = self._build_adapter(
-                    entry["plugin_id"], entry["runtime"], entry["declaration"], host_data_dir,
+                    plugin_id, entry["runtime"], entry["declaration"], host_data_dir,
                 )
                 # 注册前探活：起不来的 runtime 不暴露给 resolve（fail closed）。
                 new_adapter.describe_experience({}, "zh-CN")
@@ -100,6 +108,7 @@ class PluginRulesetRuntimeSource:
                     except Exception:  # noqa: BLE001 - 清理失败不影响报告
                         logger.warning("外部规则 runtime %s 探活失败后清理子进程出错", runtime_id, exc_info=True)
                 failed[runtime_id] = str(exc)
+                statuses[plugin_id] = _runtime_status(runtime_id, "failed", str(exc))
                 logger.warning("外部规则 runtime %s 注册失败（fail closed）: %s", runtime_id, exc)
                 continue
             # 一致切换：只撤**本源拥有**的旧注册（幂等）。注册表里的外部条目
@@ -116,11 +125,13 @@ class PluginRulesetRuntimeSource:
                     new_adapter.close()
                 except Exception:  # noqa: BLE001
                     logger.warning("外部规则 runtime %s 注册失败后清理子进程出错", runtime_id, exc_info=True)
+                statuses[plugin_id] = _runtime_status(runtime_id, "failed", str(exc))
                 if existing is not None:
                     try:
                         self._registry.register(existing[1])
                         self._owned[runtime_id] = existing
                         registered.append(runtime_id)
+                        statuses[plugin_id] = _runtime_status(runtime_id, "registered")
                     except Exception:  # noqa: BLE001
                         logger.exception("外部规则 runtime %s 回退旧实现失败，进入不可用状态", runtime_id)
                 continue
@@ -128,33 +139,46 @@ class PluginRulesetRuntimeSource:
             if existing is not None:
                 existing[1].close()
             registered.append(runtime_id)
+            statuses[plugin_id] = _runtime_status(runtime_id, "registered")
         if removed:
             logger.info("外部规则 runtime 已撤销注册: %s", ", ".join(removed))
         if registered:
             logger.info("External ruleset runtime registered: %s", ", ".join(registered))
         if failed:
             logger.warning("外部规则 runtime 同步失败项: %s", failed)
-        return {"registered": registered, "removed": removed, "failed": failed}
+        return {"registered": registered, "removed": removed, "failed": failed, "statuses": statuses}
 
     def _collect_desired(
         self, plugin_host: Any,
-    ) -> tuple[dict[str, dict[str, Any]], dict[str, str]]:
+    ) -> tuple[dict[str, dict[str, Any]], dict[str, str], dict[str, dict[str, str]]]:
         desired: dict[str, dict[str, Any]] = {}
         owners: dict[str, list[str]] = {}
+        statuses: dict[str, dict[str, str]] = {}
         for plugin_id, runtime in plugin_host.plugins.items():
             manifest = getattr(runtime, "manifest", None) or {}
             if str(manifest.get("plugin_type") or "") != _RULESET_RUNTIME_PLUGIN_TYPE:
                 continue
+            declared = manifest.get("ruleset_runtime")
+            declared_id = (
+                str(declared.get("runtime_id") or "").strip()
+                if isinstance(declared, dict) else ""
+            )
             if not (getattr(runtime, "config", {}) or {}).get("enabled"):
+                statuses[plugin_id] = _runtime_status(declared_id, "disabled")
                 continue
             if getattr(runtime, "status", "") == "failed":
+                statuses[plugin_id] = _runtime_status(
+                    declared_id, "failed", str(getattr(runtime, "error", "") or ""),
+                )
                 continue
             try:
                 declaration = parse_ruleset_runtime_declaration(manifest)
             except ValueError as exc:
+                statuses[plugin_id] = _runtime_status(declared_id, "failed", str(exc))
                 logger.warning("插件 %s 的 ruleset_runtime 声明无效，保持未注册: %s", plugin_id, exc)
                 continue
             runtime_id = declaration["runtime_id"]
+            statuses[plugin_id] = _runtime_status(runtime_id, "failed")
             desired[runtime_id] = {
                 "plugin_id": plugin_id,
                 "runtime": runtime,
@@ -169,7 +193,9 @@ class PluginRulesetRuntimeSource:
                     "runtime_id 被多个启用的插件声明: " + ", ".join(sorted(owner_ids))
                 )
                 desired.pop(runtime_id, None)
-        return desired, collisions
+                for owner_id in owner_ids:
+                    statuses[owner_id] = _runtime_status(runtime_id, "failed", collisions[runtime_id])
+        return desired, collisions, statuses
 
     def close(self) -> None:
         """Shut down every adapter owned by this source and revoke registrations.

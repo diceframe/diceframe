@@ -75,6 +75,15 @@ class PluginContributionView(TypedDict):
     description: str
 
 
+class PluginRuntimeStatus(TypedDict):
+    """Registration snapshot for a ``ruleset-runtime`` plugin's runtime."""
+
+    runtime_id: str
+    state: str  # registered | failed | disabled | pending
+    error: str
+    checked_at: float | None
+
+
 class PluginPublicDetail(TypedDict, total=False):
     id: str
     name: object
@@ -107,6 +116,7 @@ class PluginPublicDetail(TypedDict, total=False):
     docs: object
     dependencies: list[dict[str, Any]]
     dependents: list[str]
+    runtime_status: PluginRuntimeStatus
 
 
 class ListedToolDescriptor(ToolDescriptor):

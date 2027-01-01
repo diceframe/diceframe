@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import secrets
+import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
@@ -45,6 +46,7 @@ from .contracts import (
     ListedToolDescriptor,
     PluginContributionView,
     PluginPublicDetail,
+    PluginRuntimeStatus,
     PluginStoppedCallback,
 )
 from .store_catalog import StoreSelection
@@ -183,6 +185,10 @@ class PluginHost(
         # Bumped whenever the mechanics catalog inputs change (discovery or
         # config), so the hook service can cache the parsed catalog.
         self._mechanics_revision = 0
+        # Latest ruleset-runtime sync report + timestamp; feeds the
+        # runtime_status field on ruleset-runtime plugin views.
+        self._ruleset_runtime_report: dict[str, Any] = {}
+        self._ruleset_runtime_checked_at: float | None = None
 
         self._auth = PluginApiAuth(
             self.data_dir,
@@ -505,7 +511,7 @@ class PluginHost(
         declared_contributions = [
             item.to_dict() for item in contribution_validation.contributions if item.source == "explicit"
         ]
-        return {
+        detail: PluginPublicDetail = {
             "id": plugin_id,
             "name": runtime.manifest.get("name", plugin_id),
             "version": runtime.manifest.get("version", ""),
@@ -540,6 +546,9 @@ class PluginHost(
             "dependencies": dependency_projection["dependencies"],
             "dependents": dependency_projection["dependents"],
         }
+        if detail["plugin_type"] == "ruleset-runtime":
+            detail["runtime_status"] = self._runtime_registration_status(plugin_id, runtime)
+        return detail
 
     def list_contributions(self, kind: str = "") -> list[PluginContributionView]:
         return [item.to_dict() for item in self.contributions.list(kind)]
@@ -698,16 +707,61 @@ class PluginHost(
         self._package_validator = package_validator
         self._content_module_guard = content_module_guard
 
-    def set_ruleset_runtime_listener(self, listener: Callable[[], None] | None) -> None:
+    def set_ruleset_runtime_listener(self, listener: Callable[[], Any] | None) -> None:
         """T3 组合根接线点：影响外部规则 runtime 可用性的插件变更后通知重同步。"""
         self._ruleset_runtime_listener = listener
 
-    def _notify_ruleset_runtime_changed(self) -> None:
+    def resync_ruleset_runtimes(self) -> Any:
+        """Run the injected ruleset-runtime sync and remember its report.
+
+        The report feeds ``runtime_status`` on ruleset-runtime plugin views so
+        an installed and enabled plugin can never be mistaken for a registered
+        runtime. Returns whatever the listener returned.
+        """
         listener = getattr(self, "_ruleset_runtime_listener", None)
         if listener is None:
+            return None
+        report = listener()
+        if isinstance(report, Mapping):
+            self._ruleset_runtime_report = {
+                "registered": list(report.get("registered") or []),
+                "removed": list(report.get("removed") or []),
+                "failed": dict(report.get("failed") or {}),
+                "statuses": {
+                    str(key): dict(value)
+                    for key, value in (report.get("statuses") or {}).items()
+                    if isinstance(value, Mapping)
+                },
+            }
+            self._ruleset_runtime_checked_at = time.time()
+        return report
+
+    def _runtime_registration_status(
+        self, plugin_id: str, runtime: PluginRuntime,
+    ) -> PluginRuntimeStatus:
+        statuses = self._ruleset_runtime_report.get("statuses")
+        entry = statuses.get(plugin_id) if isinstance(statuses, Mapping) else None
+        if isinstance(entry, Mapping):
+            return {
+                "runtime_id": str(entry.get("runtime_id") or ""),
+                "state": str(entry.get("state") or "pending"),
+                "error": str(entry.get("error") or ""),
+                "checked_at": self._ruleset_runtime_checked_at,
+            }
+        declared = (runtime.manifest or {}).get("ruleset_runtime")
+        runtime_id = str(declared.get("runtime_id") or "").strip() if isinstance(declared, dict) else ""
+        return {
+            "runtime_id": runtime_id,
+            "state": "pending",
+            "error": "",
+            "checked_at": self._ruleset_runtime_checked_at,
+        }
+
+    def _notify_ruleset_runtime_changed(self) -> None:
+        if getattr(self, "_ruleset_runtime_listener", None) is None:
             return
         try:
-            listener()
+            self.resync_ruleset_runtimes()
         except Exception:
             self.logger.exception("外部规则 runtime 注册表重同步失败")
 
@@ -716,11 +770,10 @@ class PluginHost(
         # Plugin lifecycle transitions (uninstall, stop, crash) may remove or
         # invalidate mechanics packages; always bump the catalog revision.
         self._mechanics_revision += 1
-        listener = getattr(self, "_ruleset_runtime_listener", None)
-        if listener is None:
+        if getattr(self, "_ruleset_runtime_listener", None) is None:
             return
         try:
-            await asyncio.to_thread(listener)
+            await asyncio.to_thread(self.resync_ruleset_runtimes)
         except Exception:
             self.logger.exception("外部规则 runtime 注册表重同步失败")
 

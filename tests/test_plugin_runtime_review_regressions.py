@@ -59,7 +59,7 @@ async def test_source_close_fences_late_host_notifications_and_cleanup(tmp_path)
     source.close()
     assert transport.process.poll() is not None
     await host.cleanup()
-    assert source.sync(host) == {"registered": [], "removed": [], "failed": {}}
+    assert source.sync(host) == {"registered": [], "removed": [], "failed": {}, "statuses": {}}
     with pytest.raises(UnknownRulesetRuntimeError):
         registry.get(RUNTIME_ID)
 
