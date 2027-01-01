@@ -17,6 +17,15 @@
   （运行时不递归整章——自动内联章节是 build 期职责）。
 - **去重**（§4.3 #6）：按 ref 聚合，正文只保留一份，但保留全部 role、via、
   条件与证据；不取"最强 role"。
+- **activation 过滤**（R1-3）：narration 属于节点入场 activation——本
+  activation 已呈现（``progress["narration_activations"]`` 中 ``presented``）
+  则不再逐轮 inline，留痕于 ``applicability.presented_narration``；合法重
+  激活（seq 递增、presented 复位）可再次呈现。gm_guidance 是 focus 持续
+  指示，不受呈现状态影响。
+- **组合预算**（R1 已裁决初值）：单块 ≤1200 字符、单 focus 内联 ≤3 块、
+  并行 resolution 每节点 ≤1 块；超窗抛
+  :class:`SceneProjectionBudgetError`——fail closed，暂停本轮，不静默截
+  断、不带病生成、不调用模型。
 - **see_also 一跳**：inline 块的 ``see_also_refs`` 生成目标标题/章节路径/
   via 索引，不递归带入目标自己的引用。
 - **确定性**（§4.3 #8）：focus 节点顺序（active_nodes 列表顺序）→ 节点内
@@ -33,13 +42,24 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from src.adventures.progress import activation_record
 from src.adventures.source_blocks import SOURCE_REFS_FIELD
 
-GateEvaluator = Callable[[list[dict[str, Any]]], bool]
+GateEvaluator = Callable[[list[dict[str, Any]],], bool]
 
 _MAX_RESOURCE_NAME_CHARS = 160
 _MAX_RESOURCE_DESC_CHARS = 300
 _RESOURCE_REF_FIELDS = ("scene_ref", "encounter_ref")
+
+# 组合预算（R1 已裁决初值；真实包校准后可按同一裁决口径微调）：fail closed，
+# 超窗明确报错暂停本轮，不静默截断、不带病生成。
+MAX_INLINE_BLOCK_CHARS = 1200
+MAX_INLINE_BLOCKS_PER_FOCUS = 3
+MAX_RESOLUTION_BLOCKS_PER_NODE = 1
+
+
+class SceneProjectionBudgetError(ValueError):
+    """The composed scene exceeds a frozen budget: pause the round, fail closed."""
 
 
 def _ids(value: Any) -> list[str]:
@@ -196,8 +216,16 @@ def _route_entry(
     sections: dict[str, dict[str, Any]], gate_evaluator: GateEvaluator | None,
     inline: dict[str, dict[str, Any]], resolution: dict[str, dict[str, Any]],
     references: dict[str, dict[str, Any]], excluded: list[dict[str, Any]],
-) -> None:
-    """Route one cleaned ``source_refs`` entry to its role buckets (§4.3)."""
+    *,
+    suppress_narration: bool = False,
+    presented_narration: list[dict[str, Any]] | None = None,
+) -> bool:
+    """Route one cleaned ``source_refs`` entry to its role buckets (§4.3).
+
+    返回 True 表示该条目以 resolution role 落到了一个 block 目标上（供
+    每节点 resolution 预算计数）；suppress_narration 为 True 时，已呈现
+    activation 的 narration 不再 inline，但留痕于 ``presented_narration``。
+    """
 
     ref = str(entry.get("ref") or "")
     role = str(entry.get("role") or "")
@@ -211,18 +239,25 @@ def _route_entry(
             record = {"ref": ref, "role": role, "via": via}
             if record not in excluded:  # focus 与 active 两轮遍历可能命中同一条目
                 excluded.append(record)
-            return
+            return False
+    if role == "narration" and suppress_narration:
+        # 入场 narration 已在本 activation 呈现：不逐轮重复；留痕可审计。
+        record = {"ref": ref, "role": role, "via": via}
+        if presented_narration is not None and record not in presented_narration:
+            presented_narration.append(record)
+        return False
     target = _source_target(ref, blocks, sections)
     if target is None:
-        return
+        return False
     if target.get("kind") == "source_block" and role in ("narration", "gm_guidance", "resolution"):
         if role == "resolution":
             _add_resolution(resolution, target, ref, via)
-        else:
-            _add_inline(inline, target, ref, role, via, conditions)
-        return
+            return True
+        _add_inline(inline, target, ref, role, via, conditions)
+        return False
     # source_section 引用（无正文可内联）与 reference role 一律只给索引。
     _add_reference(references, ref, target, via, entry.get("usage_hint"), sections)
+    return False
 
 
 def project_scene_sources(
@@ -250,16 +285,23 @@ def project_scene_sources(
     resolution: dict[str, dict[str, Any]] = {}
     references: dict[str, dict[str, Any]] = {}
     excluded: list[dict[str, Any]] = []
+    presented_narration: list[dict[str, Any]] = []
     resources: list[dict[str, Any]] = []
     present_refs: list[str] = []
 
     # 1) focus 节点与在场资源：场景本地 narration/guidance 与 reference。
+    #    narration 属于入场 activation（R1-3）：本 activation 已呈现则不再
+    #    逐轮 inline（gm_guidance 是 focus 持续指示，不受呈现状态影响）。
     for node_id in focused_node_ids:
         node = nodes[node_id]
+        record = activation_record(progress, node_id)
+        suppress = bool(record and record.get("presented"))
         for index, entry in enumerate(node.get(SOURCE_REFS_FIELD) or []):
             _route_entry(
                 entry, f"node:{node_id}", blocks, sections, gate_evaluator,
                 inline, resolution, references, excluded,
+                suppress_narration=suppress,
+                presented_narration=presented_narration,
             )
         for kind, ref, entity in _node_resources(node, entities):
             if ref in present_refs:
@@ -281,21 +323,31 @@ def project_scene_sources(
                 )
 
     # 2) 全部合法 active（含非焦点）的 resolution：完成评估不漏。
+    #    预算（R1 已裁决）：每节点 resolution 块 ≤1，超窗 fail closed。
     for node_id in active_node_ids:
         node = nodes[node_id]
+        node_resolution_refs: list[str] = []
         for entry in node.get(SOURCE_REFS_FIELD) or []:
             if str(entry.get("role") or "") == "resolution":
-                _route_entry(
+                if _route_entry(
                     entry, f"node:{node_id}", blocks, sections, gate_evaluator,
                     inline, resolution, references, excluded,
-                )
+                ):
+                    node_resolution_refs.append(str(entry.get("ref") or ""))
         for _, ref, entity in _node_resources(node, entities):
             for entry in entity.get(SOURCE_REFS_FIELD) or []:
                 if str(entry.get("role") or "") == "resolution":
-                    _route_entry(
+                    if _route_entry(
                         entry, ref, blocks, sections, gate_evaluator,
                         inline, resolution, references, excluded,
-                    )
+                    ):
+                        node_resolution_refs.append(str(entry.get("ref") or ""))
+        distinct = sorted(set(node_resolution_refs))
+        if len(distinct) > MAX_RESOLUTION_BLOCKS_PER_NODE:
+            raise SceneProjectionBudgetError(
+                f"node {node_id!r} declares {len(distinct)} resolution blocks"
+                f" (budget: {MAX_RESOLUTION_BLOCKS_PER_NODE}): {distinct}"
+            )
 
     # 3) inline 块的 see_also 一跳索引：目标标题/路径/via=来源块，不递归。
     for ref, entry in inline.items():
@@ -314,6 +366,22 @@ def project_scene_sources(
             "description": str(focused_scene.get("description") or ""),
         }
 
+    # 组合预算 fail closed（R1 已裁决）：单块正文 ≤1200 字符；单 focus 内联
+    # ≤3 块。超窗明确报错暂停本轮——不静默截断、不降级带病生成。
+    for ref, entry in inline.items():
+        if len(entry["text"]) > MAX_INLINE_BLOCK_CHARS:
+            raise SceneProjectionBudgetError(
+                f"inline block {ref!r} is {len(entry['text'])} characters"
+                f" (budget: {MAX_INLINE_BLOCK_CHARS})"
+            )
+    focus_budget = MAX_INLINE_BLOCKS_PER_FOCUS * max(1, len(focused_node_ids))
+    if len(inline) > focus_budget:
+        raise SceneProjectionBudgetError(
+            f"focus composes {len(inline)} inline blocks"
+            f" (budget: {focus_budget} = {MAX_INLINE_BLOCKS_PER_FOCUS} per focus"
+            f" x {max(1, len(focused_node_ids))} focus nodes)"
+        )
+
     return {
         "active_node_ids": list(active_node_ids),
         "focused_node_ids": list(focused_node_ids),
@@ -324,8 +392,17 @@ def project_scene_sources(
             "resolution": list(resolution.values()),
             "references": list(references.values()),
         },
-        "applicability": {"excluded_by_run_state": excluded},
+        "applicability": {
+            "excluded_by_run_state": excluded,
+            "presented_narration": presented_narration,
+        },
     }
 
 
-__all__ = ["project_scene_sources"]
+__all__ = [
+    "MAX_INLINE_BLOCKS_PER_FOCUS",
+    "MAX_INLINE_BLOCK_CHARS",
+    "MAX_RESOLUTION_BLOCKS_PER_NODE",
+    "SceneProjectionBudgetError",
+    "project_scene_sources",
+]
