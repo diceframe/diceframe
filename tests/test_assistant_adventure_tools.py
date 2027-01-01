@@ -133,6 +133,18 @@ def _call(tool, game, owner: str = GM_UID, **kwargs):
     return tool.handler(args, owner)
 
 
+def test_exact_reference_is_not_lost_when_another_source_exceeds_the_scan_budget(tmp_path, monkeypatch) -> None:
+    from src.webui.services import assistant_adventure_tools
+
+    monkeypatch.setattr(assistant_adventure_tools, "_MAX_CANDIDATES", 1)
+    store, game, tool, _lb, _reads = _make_tool(tmp_path)
+    try:
+        result = _call(tool, game, refs=["adventure:adv1:node:n_secret"])
+        assert [item["source_ref"] for item in result["items"]] == ["adventure:adv1:node:n_secret"]
+    finally:
+        store.close()
+
+
 def test_gm_queries_unprojected_gm_content_across_three_sources(tmp_path) -> None:
     store, game, tool, _lb, _reads = _make_tool(tmp_path)
     try:
