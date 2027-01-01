@@ -91,7 +91,7 @@ gm_notes(reference, gm, optional)   # start_node_ids 之一，常驻 GM 参考
 - 攻击加值 `attack_bonus`（-20..30）、射程/触及 `range`（5..600，单位尺，近战通常 5/10，远程按原文尺数）。
 - 多攻击动作：每条攻击一条记录；原文的「多重攻击」次数在 description 里说明即可（运行时按 attacks 结算），或按需要重复条目——以不编造为原则。
 - 原文有、契约未建模或支持矩阵未启用的能力（充能/动作型吐息、多重攻击、传奇动作、传奇抗性、施法、环境光照、区域几何、战前缩放等）→ 写进 `description`（文字），并在 `degradations` 登记：`target: "catalog:monster:<id>"`、`where: "description"`、`what` 说明降级了什么、`why` 写清缺哪个 trigger/效果/GAP。
-- NPC 属性块放 `catalogs.npcs`，主键 `statblock_id`；非战斗 NPC 若无完整数据卡，不要凭空补数值——可只放 Book 条目 / `scene_ref` 文字，或按原文最低限度建立（需登记 decision）。
+- NPC 属性块放 `catalogs.npcs`，主键 `statblock_id`；非战斗 NPC 若无完整数据卡，不要凭空补数值——可只放 Book 条目或节点描述，或按原文最低限度建立（需登记 decision）。Plan v1 不产通用 NPC 记录，不要写 `npc_refs`；也不产场景记录，不要用 `scene_ref` 指向文字地点。
 - 遭遇难度 `difficulty` 只能按原文/挑战等级合理选 `story` / `standard` / `challenging` / `lethal`；原文未给时按威胁程度判断并在 `decisions` 记一条。
 - 引用 SRD 怪物只能作为抄写参考（`catalog-lookup --kind monster --name ...`），**不能**在遭遇里直接引用；必须在本包 `catalogs.monsters` 建对应记录。原文数值与 SRD 不一致时以原文为准并记 `value_conflict` decision。
 

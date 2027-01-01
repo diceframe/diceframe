@@ -1,0 +1,10 @@
+# src/plugin_host/requirements.py ruleset_runtime.semantic_files validation.
+"en":
+  semantic_files_not_array: "ruleset_runtime.semantic_files must be an array of strings"
+  semantic_files_too_many: "ruleset_runtime.semantic_files cannot exceed %{max} entries"
+  semantic_files_item_not_string: "Every ruleset_runtime.semantic_files entry must be a string"
+  semantic_files_empty_path: "ruleset_runtime.semantic_files cannot contain an empty path"
+  semantic_files_relative_only: "ruleset_runtime.semantic_files entries must be relative paths"
+  semantic_files_parent_segment: "ruleset_runtime.semantic_files entries cannot contain parent segments"
+  semantic_files_locales_forbidden: "ruleset_runtime.semantic_files cannot target the locales directory"
+  semantic_files_docs_forbidden: "ruleset_runtime.semantic_files cannot target documentation files"

@@ -6,7 +6,10 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from src.rulesets.dnd2024.character.builder import ability_modifier
-from ..items.worn import worn_ability_check_bonus, worn_ignored_cover_source
+from ..items.worn import (
+    worn_ability_check_bonus, worn_critical_defense, worn_ignored_cover_source,
+)
+from .attack_crit import attack_hit_and_critical
 from src.engine.player_control import is_ai_controlled
 from src.rulesets.dnd2024.features.resources import (
     OVERCHANNEL_FEATURE_ID, OVERCHANNEL_OWNER, USAGE_SCOPE_LONG_REST, feature_usage_count,
@@ -889,6 +892,7 @@ class CombatSpellResolutionMixin:
                 target_ac = effective_armor_class(
                     target, self.catalog.conditions,
                 ) + cover_ac
+                crit_def = worn_critical_defense(target.get("worn"))
                 succeeded = roll != 1 and (roll == 20 or total >= target_ac)
                 if defer_seq is not None and len(defer_positions) == len(rolls):
                     self._deferred_after_check(
@@ -903,7 +907,7 @@ class CombatSpellResolutionMixin:
                             "check_bonus_rolls": check_bonus_rolls,
                             "total": total, "target": target_ac,
                             **({"revive_penalty": revive_penalty} if revive_penalty else {}),
-                            "success": succeeded, "critical": roll == 20,
+                            "success": succeeded, "critical": roll == 20 and not crit_def,
                         },
                         "spell_attack", defer_positions, defer_seq,
                         roll_id=self._roll_id(events, "spell_attack", actor_id),
@@ -925,14 +929,14 @@ class CombatSpellResolutionMixin:
                     total, revive_penalty = penalized_total(actor, total)
                     succeeded = roll != 1 and (roll == 20 or total >= target_ac)
                     seeking = {"before": first, "after": roll}
-                critical = roll == 20
-                if (
-                    succeeded and not critical
-                    and condition_flags(self.catalog.conditions, target["conditions"])["crit_on_hit_within_5"]
-                    and self._distance(strike_combat, strike_space_id, target_id) <= 5
-                ):
-                    # 法术攻击也是攻击检定：5 尺内命中麻痹/昏迷目标自动重击。
-                    critical = True
+                # 与武器共用同一命中/重击结论：精金甲剥重击但不动天然 20 必中。
+                _crit_hit, critical, _crit_up = attack_hit_and_critical(
+                    roll, total, target_ac, critical_defense=crit_def,
+                    crit_on_hit_eligible=(
+                        condition_flags(self.catalog.conditions, target["conditions"])["crit_on_hit_within_5"]
+                        and self._distance(strike_combat, strike_space_id, target_id) <= 5
+                    ),
+                )
                 if sundering_bonus and sundering_condition:
                     # 消费时机与武器路径一致：+5 已经加进这一掷，命中与否都算用过。
                     events.append({

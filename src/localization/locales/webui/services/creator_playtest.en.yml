@@ -1,7 +1,9 @@
 # Messages returned by src/webui/services/creator_playtest.py.
 en:
-  install_failed: "Could not install the pack: %{detail}"
-  enable_failed: "Could not enable the pack: %{detail}"
+  duplicate_adventure: "Each adventure in a playtest project must have a unique ID."
+  unknown_adventure: "The selected adventure is missing from this revision."
+  global_contributions: "Isolated playtests support adventure-local content. This draft declares package-wide contributions that require a separate test installation."
+  snapshot_unavailable: "The private playtest snapshot could not be loaded."
   no_adventure: "This pack has no adventure to playtest"
   unsupported: "This rule has no quick character preset; use the create wizard"
   game_name: "Playtest · %{name}"
