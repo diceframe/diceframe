@@ -4093,6 +4093,7 @@
   "playerView": "Player View",
   "players": "Players",
   "playtestProject": "Playtest",
+  "creatorPlaytestSelectAdventure": "Choose an adventure to playtest",
   "plotTracker": "Plot Tracker",
   "pluginAiProviderEmpty": "Add an OpenAI-compatible provider in Model Settings first",
   "pluginAiProviderSelect": "Select an AI provider from Model Settings",

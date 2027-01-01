@@ -35,6 +35,7 @@ AdventureResolver
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping
@@ -158,6 +159,8 @@ class AdventureResolver:
         cls,
         builtin_dir: Path | None,
         user_dir: Path | None,
+        *,
+        explicit_source: Callable[[str, str], AdventureSource | None] | None = None,
     ) -> "AdventureResolver":
         """Build the standard builtin+user resolver (disjoint sources).
 
@@ -166,7 +169,7 @@ class AdventureResolver:
         保证与发布包一致），否则回退到随应用发布的目录。
         """
 
-        registry = AdventureSourceRegistry()
+        registry = AdventureSourceRegistry(explicit_source=explicit_source)
         builtin_source = cls._builtin_source(builtin_dir, user_dir)
         if builtin_source is not None:
             root, directory_ids = builtin_source

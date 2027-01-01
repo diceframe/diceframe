@@ -22,7 +22,7 @@ plugin    content-pack module 贡献的冒险（MOD-03 接入）
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 import re
@@ -69,8 +69,11 @@ class AdventureSource:
 class AdventureSourceRegistry:
     """Aggregated, conflict-explicit view over all adventure sources."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self, *, explicit_source: Callable[[str, str], AdventureSource | None] | None = None,
+    ) -> None:
         self._sources: list[AdventureSource] = []
+        self._explicit_source = explicit_source
 
     # ---- 注册 ----------------------------------------------------------
 
@@ -106,7 +109,7 @@ class AdventureSourceRegistry:
         for source in self._sources:
             if source.kind == kind and source.source_id == (source_id or ""):
                 return source
-        return None
+        return self._explicit_source(kind, source_id) if self._explicit_source else None
 
     def sync_plugin_sources(self, sources: list["AdventureSource"]) -> None:
         """Replace every plugin-kind source with the given set (MOD-03).
