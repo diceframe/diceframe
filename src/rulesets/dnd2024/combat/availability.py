@@ -93,6 +93,7 @@ from .multiattack_parts import (
 from .spellcasting_intent import spell_choice_payload
 from .visibility import gm_pending_decisions, public_pending_decisions
 from .trigger_window_flow import automatic_trigger_window_intent
+from .rules_auto_policy import RulesAutoPolicy
 
 logger = logging.getLogger(__name__)
 
@@ -1133,6 +1134,17 @@ class CombatAvailabilityMixin:
         ]
 
     def next_automatic_intent(self, instance: Any) -> dict[str, Any] | None:
+        """Choose one bounded intent via the named ``rules_auto`` policy.
+
+        The ladder body lives in :meth:`rules_auto_intent`; the policy object
+        is a thin facade so later control-plane code has one name for the
+        deterministic path.  No control-mode routing happens here and default
+        behaviour is unchanged.
+        """
+
+        return RulesAutoPolicy(self).next_intent(instance)
+
+    def rules_auto_intent(self, instance: Any) -> dict[str, Any] | None:
         """Choose one bounded server-owned automatic operation.
 
         The method declares an intent only; validation, dice, events, and state
