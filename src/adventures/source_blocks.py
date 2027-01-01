@@ -359,11 +359,67 @@ def validate_bundle_source_refs(
                 raise SourceBlockError(f"{label} ref is missing in bundle: {entry!r}")
 
 
+# R1-2：可声明 source_refs 的目录资源 kind 白名单——这些资源有真实投影
+# 消费者（SceneProjection 把焦点场景/在场 NPC/遭遇的资源引用组合进 sources）。
+# 其余 kind 声明 source_refs 一律拒绝（引用不能只进 schema，§3.2）。
+RESOURCE_SOURCE_REF_KINDS = ("scene", "npc", "encounter_catalog")
+
+
+def validate_resource_source_refs(
+    entities: dict[str, dict[str, dict[str, Any]]],
+) -> None:
+    """Validate ``source_refs`` declared on catalog resources (closed set + targets).
+
+    白名单 kind（scene / npc / encounter_catalog）的顶层 ``source_refs`` 走
+    与节点相同的四字段闭集校验，且目标必须在包内；非白名单 kind（handout、
+    map_location、adventure 等）声明该字段 fail closed——没有真实消费者的
+    引用不能进入 schema。source 实体自身的闭集由 ``validate_source_entities``
+    负责，此处跳过。
+    """
+
+    for kind, bucket in entities.items():
+        if kind in (SOURCE_SECTION_KIND, SOURCE_BLOCK_KIND):
+            continue
+        if kind not in RESOURCE_SOURCE_REF_KINDS:
+            offenders = sorted(
+                entity_id for entity_id, entity in bucket.items()
+                if SOURCE_REFS_FIELD in entity
+            )
+            if offenders:
+                raise SourceBlockError(
+                    f"{kind} {offenders[0]!r} declares {SOURCE_REFS_FIELD} but has no "
+                    "projection consumer (allowed kinds: "
+                    f"{', '.join(RESOURCE_SOURCE_REF_KINDS)})"
+                )
+            continue
+        for entity_id, entity in bucket.items():
+            raw = entity.get(SOURCE_REFS_FIELD)
+            if raw is None:
+                continue
+            label = f"{kind} {entity_id} {SOURCE_REFS_FIELD}"
+            cleaned = [
+                validate_source_ref_entry(entry, f"{label}[{index}]")
+                for index, entry in enumerate(_bounded_refs(raw, label))
+            ]
+            for index, entry in enumerate(cleaned):
+                if not resolve_source_target(entry["ref"], entities):
+                    raise SourceBlockError(f"{label}[{index}] ref is missing: {entry['ref']!r}")
+
+
+def _bounded_refs(raw: Any, label: str) -> list[Any]:
+    if not isinstance(raw, list):
+        raise SourceBlockError(f"{label} must be an array")
+    if len(raw) > MAX_SOURCE_REFS_PER_NODE:
+        raise SourceBlockError(f"{label} exceeds {MAX_SOURCE_REFS_PER_NODE} entries")
+    return raw
+
+
 __all__ = [
     "MAX_SOURCE_BLOCKS",
     "MAX_SOURCE_REFS_PER_NODE",
     "MAX_SOURCE_SECTION_DEPTH",
     "MAX_SOURCE_SECTIONS",
+    "RESOURCE_SOURCE_REF_KINDS",
     "SOURCE_BLOCK_KIND",
     "SOURCE_BLOCK_PREFIX",
     "SOURCE_REF_ROLES",
@@ -374,6 +430,7 @@ __all__ = [
     "resolve_source_target",
     "validate_bundle_source_refs",
     "validate_node_source_refs",
+    "validate_resource_source_refs",
     "validate_source_entities",
     "validate_source_ref_entry",
 ]
