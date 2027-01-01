@@ -72,19 +72,19 @@ def test_remote_ruleset_adapter_can_reuse_receipts_after_restart(tmp_path: Path)
 
     def transport(request):
         calls.append(request)
-        return {"request_id": request["request_id"], "ok": True, "result": {"ok": True}}
+        return {"request_id": request["request_id"], "ok": True, "result": {"ok": True, "prepared": True}}
 
     ledger = tmp_path / "remote-receipts.json"
+    game = {"game_key": ["g"], "run_id": "r"}
+    intent = {"type": "demo.action", "intent_id": "i1"}
     first = RemoteRulesetRuntimeAdapter(
         "external:demo", 1, RulesetCapabilities(), transport, ledger_path=ledger,
-        request_id_factory=lambda: "fixed-request",
     )
-    first.describe_experience({}, "en")
+    first.prepare_intent_submission(intent, "alice", False, game)
     second = RemoteRulesetRuntimeAdapter(
         "external:demo", 1, RulesetCapabilities(), transport, ledger_path=ledger,
-        request_id_factory=lambda: "fixed-request",
     )
-    second.describe_experience({}, "en")
+    second.prepare_intent_submission(intent, "alice", False, game)
     assert ledger.exists()
     assert len(calls) == 1
 

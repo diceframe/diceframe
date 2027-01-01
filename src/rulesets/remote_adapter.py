@@ -145,8 +145,15 @@ class RemoteRulesetRuntimeAdapter:
         live_state: Any = None,
         request_id: str | None = None,
         receipt_payload: dict[str, Any] | None = None,
-        receipt: bool = True,
+        receipt: bool = False,
     ) -> Any:
+        """Send one runtime RPC.
+
+        Only deterministic, replay-safe intent operations opt into durable
+        receipts.  Read/query calls use one-off request ids, so receipting them
+        would flood the bounded 256-entry cache and evict the receipts that
+        actually protect mutations.
+        """
         request = {
             "protocol_version": 1,
             "runtime_id": self.runtime_id,
@@ -377,6 +384,7 @@ class RemoteRulesetRuntimeAdapter:
                 "requester_id": requester_id,
                 "requester_is_gm": requester_is_gm,
             },
+            receipt=True,
         )
         if not isinstance(result, dict):
             raise RuntimeProbeError("remote prepare_intent_submission result must be an object")
@@ -400,6 +408,7 @@ class RemoteRulesetRuntimeAdapter:
                 "requester_id": requester_id,
                 "requester_is_gm": requester_is_gm,
             },
+            receipt=True,
         )
         if not isinstance(result, dict):
             raise RuntimeProbeError("remote sequential plan validation must be an object")
@@ -417,6 +426,7 @@ class RemoteRulesetRuntimeAdapter:
             request_id=(f"seq-resolve:{_game_scope(instance)}:{plan_id}:{step['step_id']}"
                         if isinstance(step.get("step_id"), str) and step["step_id"] else None),
             receipt_payload={"plan_id": plan_id, "step": deepcopy(step)},
+            receipt=True,
         )
 
     def resolve_intent(self, instance: Any, intent: dict[str, Any], rng: Any) -> dict[str, Any]:
@@ -426,6 +436,7 @@ class RemoteRulesetRuntimeAdapter:
             request_id=(f"intent:{_game_scope(instance)}:{intent['intent_id']}"
                         if isinstance(intent.get("intent_id"), str) and intent["intent_id"] else None),
             receipt_payload={"intent": _without_entropy(intent)},
+            receipt=True,
         )
 
     def preview_intent(self, instance: Any, intent: dict[str, Any], rng: Any) -> dict[str, Any]:
@@ -525,6 +536,7 @@ class RemoteRulesetRuntimeAdapter:
             # A transport success is not an application receipt. After rollback
             # it may be reused only against the very same aggregate pre-image.
             receipt_payload={"batch": deepcopy(batch), "base": remote_event_receipts.digest(instance_dto)},
+            receipt=True,
         )
         if not isinstance(result, dict):
             raise RuntimeProbeError("remote apply_event_batch result must be an object")
