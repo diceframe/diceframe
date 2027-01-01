@@ -1,0 +1,10 @@
+# src/plugin_host/requirements.py ruleset_runtime.semantic_files 校验。
+"zh-CN":
+  semantic_files_not_array: "ruleset_runtime.semantic_files 必须是字符串数组"
+  semantic_files_too_many: "ruleset_runtime.semantic_files 不能超过 %{max} 项"
+  semantic_files_item_not_string: "ruleset_runtime.semantic_files 的每一项必须是字符串"
+  semantic_files_empty_path: "ruleset_runtime.semantic_files 不能包含空路径"
+  semantic_files_relative_only: "ruleset_runtime.semantic_files 必须是相对路径"
+  semantic_files_parent_segment: "ruleset_runtime.semantic_files 不能包含父目录段"
+  semantic_files_locales_forbidden: "ruleset_runtime.semantic_files 不能指向 locales 目录"
+  semantic_files_docs_forbidden: "ruleset_runtime.semantic_files 不能指向文档文件"

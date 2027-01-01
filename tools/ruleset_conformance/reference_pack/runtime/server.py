@@ -173,8 +173,19 @@ def handle(op, payload):
         return {
             "ok": True,
             "applied": True,
+            # GM-only world truth: non-GM viewers only see it after projection.
+            "gm_truth": {"hidden_dc": 14},
             "state": {**state, "version": result_version},
             "event_ledger": [*ledger, batch],
+        }
+    if op == "project_intent_result":
+        result = payload.get("result") if isinstance(payload.get("result"), dict) else {}
+        if payload.get("viewer_is_gm"):
+            return result
+        return {
+            key: result[key]
+            for key in ("ok", "applied", "replayed")
+            if key in result
         }
     if op == "memory_deltas_from_event_batch":
         return []

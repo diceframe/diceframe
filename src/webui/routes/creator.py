@@ -311,6 +311,7 @@ async def api_creator_project_playtest(request: web.Request) -> web.Response:
             expected_revision=body.get("expected_revision"),
             rule_id=str(body.get("rule_id") or ""),
             language=str(body.get("language") or ""),
+            adventure_id=str(body.get("adventure_id") or ""),
         )
     except (KeyError, ValueError, PermissionError) as exc:
         logger.warning("Creator playtest rejected: %s", exc)

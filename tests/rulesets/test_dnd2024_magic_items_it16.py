@@ -366,6 +366,7 @@ def test_attuned_bracers_project_scoped_damage_and_weapon_proficiency(bundle) ->
         "speed_grants", "difficult_terrain_immune", "speed_reduction_immune",
         "weapon_riders", "ability_check_bonus", "ignore_cover", "disadvantage",
         "skill_bonus", "darkvision",
+        "critical_defense",
     ]
     assert payload["weapon_damage_bonus"] == {"longbow": 2, "shortbow": 2}
 

@@ -5316,7 +5316,7 @@ QR 只是 transport / UX，最终 authority 仍在 access control 与 pairing se
 
 `src/webui/routes/handoff.py` 的 `/api/sync/handoff/qr/*` 只向有权管理接力的本机用户或已认证 owner 开放，要求确认头。前端以目录中的 `qr_transfer` 判断是否显示扫码入口。Android 优先调用 `scanQrCode`，浏览器通过按需加载的 jsQR 在本机识别摄像头画面或截图。图片不上传。
 
-`src/webui/handoff_qr.py` 仅在生成二维码后短暂监听选定的局域网 IPv4 地址和随机 TCP 端口。每个实例只保留一份内存快照，五分钟过期。领取票据和传输密钥独立生成，临时连接只交换票据、DFHE1 密文和协议控制数据。扫码不配对、不签发设备令牌。只向可信设备展示二维码。网络隔离、容器端口映射或防火墙阻止直连时使用文件导入。
+`src/webui/handoff_qr.py` 优先复用主服务可从局域网访问的 HTTP(S) 端口（DFQR2），否则在选定的私有 IPv4 地址上打开临时 TCP 端口（DFQR1）。容器或反向代理可通过 `TRPG_HANDOFF_LAN_URL` 明确指定手机可达的私有 IPv4 和发布端口，例如 `http://192.168.1.20:18000`。本机 Windows 发送端会显示实际端口和仅限专用网络同一子网的防火墙命令，用户点击修复后才请求 Windows 授权。仅允许本机直接访问，端口绑定当前等待领取的二维码，拒绝授权不影响继续扫码。每个实例只保留一份内存快照，五分钟过期。领取票据和传输密钥独立生成，领取只交换票据、DFHE1 密文和协议控制数据。扫码不配对、不签发设备令牌。只向可信设备展示二维码。无法直连时使用文件导入。
 
 收到的文件仍需用户确认。单档交由 `HandoffSyncService` 判定分叉，整机交由 `FullBackupService` 检查和恢复。包含密钥时仍需额外的备份口令。传输送达不代表已导入。
 
@@ -6032,6 +6032,8 @@ coc7:advanced
 
 `WebAPI` 保留内容源刷新入口及其调用顺序；`src/webui/content_sources.py` 从已加载的插件
 重建冒险来源和 D&D 模块目录，并将绑定冒险所属的模块排在其他目录之前。
+
+创作工坊试玩从通过包校验的项目修订生成私有快照，保存在 `data/creator_playtests/`。多冒险工程先返回候选项，确认选择时校验同一个修订。试玩存档用 `playtest` 来源和快照 ID 精确解析，快照不会进入冒险目录或插件注册。包级运行时贡献必须在独立测试安装中验证，工坊试玩只应用冒险自带的内容。
 `src/webui/rule_loading.py` 负责世界、规则与运行时查找以及 Agent 的规则域判定。
 冒险物品奖励由 `services/adventure_rewards.py` 转交既有提案权威，不直接修改物品栏。
 

@@ -1,6 +1,6 @@
 # Building DiceFrame plugins
 
-For worlds, reference material and adventures, [build your first pack](#build-your-first-pack).
+To make an adventure or package existing works in the app, follow the [authoring and packaging tutorial](https://diceframe.com/en/docs/guide#make-your-first-adventure). To work directly with files, [build your first pack](#build-your-first-pack).
 
 For other plugins, jump to [tools](#b-tool-plugin), [providers](#c-provider-capability), [chat extensions](#d-bot-extension), [rules engines](#e-ruleset-runtime-external-rules-engine) or [themes](#g-themes).
 
@@ -8,13 +8,15 @@ Every plugin needs a `plugin.json` file. Give the plugin a stable `id` and a dis
 
 ## A. Content Pack
 
-**Making your first pack?** Open **Content → Creator Studio** to edit, validate and playtest it. Export a `.dfplugin` file to share it. For a world or adventure, you can do all of this in the editor.
+A `.dfplugin` is an installable pack. A content pack can list one or more adventures in `adventure_packages` or provide resources such as worlds and lorebooks on their own. Players choose an adventure when starting a game. See the [Content Pack V2 format](https://diceframe.com/en/docs/content-pack-v2) for resource paths and locale overlays.
 
 If you prefer working with files, pick a starting point.
 
 | Goal | Where to start |
 |---|---|
 | Add a world, character or reference entry | Copy the [starter pack](../../plugins/examples/starter-content-v2/) and list file paths in `contributes` |
+| Package a playable adventure | Copy [Lantern Harbor](../../plugins/examples/starter-adventure/README.md) and list adventures in `adventure_packages` |
+| Assemble and validate content from a Plan | Use `doctor` and `package` in [`df_content`](../../tools/df_content/skill/SKILL.md) |
 | Give a relic a rarity and charges | See `content` in the [relic example](../../plugins/examples/views-demo/plugin.json) |
 | Show the relic on a character sheet | See `views` in the same example |
 | Spend a charge when a player acts | Check ruleset support before trying the [sandbox example](../../plugins/examples/mechanics-demo/) |
@@ -63,12 +65,14 @@ Replace `monster` with any of the following types to see its required fields, al
 | Monsters and NPC stat blocks | `monster`, `npc_statblock` |
 | Items and spells | `item`, `spell` |
 | Encounter profiles and event tables | `encounter_profile`, `event_table` |
+| Classes, subclasses and class features | `class`, `subclass`, `class_feature` |
+| Feats, species and backgrounds | `feat`, `species`, `background` |
 
-A `declared_only` type such as `class` reserves a name for future use. Importing an item or spell as a `lore-entry` adds text to the lorebook. Supply a ruleset catalog record for the engine to use it in play.
+A `declared_only` type such as `class_extension` reserves a name for future use. Importing an item or spell as a `lore-entry` adds text to the lorebook. Supply a ruleset catalog record for the engine to use it in play.
 
 This command describes the **top-level shape** of a record. An empty `{}` in `properties` leaves nested values to runtime validation. Variants of monsters and NPCs have separate checks for `base` and `overrides`.
 
-Maintainers can find the index and six schema files under [`docs/rulesets/dnd2024/content_pack/schema/`](../rulesets/dnd2024/content_pack/schema/). After changing a descriptor, regenerate the files and check the examples.
+Maintainers can find the type index and schema files under [`docs/rulesets/dnd2024/content_pack/schema/`](../rulesets/dnd2024/content_pack/schema/). After changing a descriptor, regenerate the files and check the examples.
 
 ```bash
 python scripts/content_contract.py describe-schema --write
@@ -147,7 +151,7 @@ Suppose you want a wolf with more hit points.
 - **Keep the wolf and add a stronger pack leader.** Create a record with `base` pointing to the wolf and list differences in `overrides`. Custom types use `variant` to declare allowed keys and overrides.
 - **Change the existing wolf.** Target its record with `definition_patch`. Disabling the patch restores the original definition. The source file stays intact.
 
-The host expands variants first and applies patches in dependency and priority order. All six built-in types above support patches. Custom types opt in through `composition` with `patch_fields`, `patch_operations` and an optional `target`.
+The host expands variants first and applies patches in dependency and priority order. For each built-in type, its composition contract defines the permitted fields and operations. Custom types opt in through `composition` with `patch_fields`, `patch_operations` and an optional `target`.
 
 #### What goes in a patch?
 

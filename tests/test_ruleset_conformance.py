@@ -58,6 +58,7 @@ def test_reference_pack_passes_conformance_suite():
     # Undeclared optional capabilities are reported as skipped, never passed.
     assert by_id["capabilities.narrative_checks"]["status"] == "skipped"
     assert by_id["capabilities.automatic_intents"]["status"] == "skipped"
+    assert by_id["capabilities.intent_result_projection"]["status"] == "passed"
 
 
 def test_conformance_reports_identity_mismatch(tmp_path):

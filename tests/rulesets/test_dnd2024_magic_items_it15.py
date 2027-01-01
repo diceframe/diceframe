@@ -363,6 +363,7 @@ def test_staff_of_power_aggregates_every_held_bonus(bundle) -> None:
         "speed_grants", "difficult_terrain_immune", "speed_reduction_immune",
         "weapon_riders", "ability_check_bonus", "ignore_cover", "disadvantage",
         "skill_bonus", "darkvision",
+        "critical_defense",
     ]
 
 

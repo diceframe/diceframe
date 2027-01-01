@@ -137,7 +137,7 @@ def test_playtest_character_uses_the_rules_quick_preset():
             return {"ok": True, "choices": {"quick_presets": [{"name": "游侠", "draft": {"class_ref": "class:ranger"}}]}}
 
         def ruleset_builder_finalize(self, rule_id, draft, language):
-            assert draft == {"class_ref": "class:ranger"}
+            assert draft == {"class_ref": "class:ranger", "name": "游侠"}
             return {"ok": True, "character": {"ruleset_character": {"build": {"level": 1}}}}
 
     result = creator_playtest.starter_character(Stub(), 'dnd2024_srd', 'zh-CN')
@@ -157,20 +157,15 @@ def test_playtest_character_reports_unsupported_without_a_preset():
 
 
 @pytest.mark.asyncio
-async def test_playtest_installs_enables_and_creates_a_game():
+async def test_playtest_requires_selection_and_uses_private_adventure_source():
     calls = {}
 
     class Host:
-        async def install_creator_project(self, owner_id, project_id, *, expected_revision):
-            calls["install"] = (owner_id, project_id, expected_revision)
-            return {"ok": True, "install": {"ok": True, "id": "harbor", "enabled": False}}
-
-        async def control_plugin(self, module_id, action):
-            calls["control"] = (module_id, action)
-            return {"ok": True, "enabled": True}
-
-        def module_detail(self, module_id):
-            return {"ok": True, "module": {"adventures": [{"adventure_id": "a1"}]}}
+        def prepare_creator_playtest(self, owner_id, project_id, *, expected_revision, adventure_id, language):
+            calls["prepare"] = (owner_id, project_id, expected_revision, adventure_id)
+            rows = [{"adventure_id": "a1", "name": "First"}, {"adventure_id": "a2", "name": "Second"}]
+            return {"ok": True, "adventures": rows, "source_id": "draft",
+                    "manifest": {"id": "harbor"}, "revision": expected_revision}
 
         def read_creator_project(self, owner_id, project_id):
             return {"project": {"name": "Harbor", "files": {"plugin.json": '{"default_locale":"zh-CN"}'}}}
@@ -185,29 +180,35 @@ async def test_playtest_installs_enables_and_creates_a_game():
             calls["create"] = (world_id, kwargs)
             return {"ok": True, "game_key": "web_g1"}
 
-    result = await creator_playtest.playtest(
+    selection = await creator_playtest.playtest(
         Host(), "alice", "project-harbor", expected_revision=3,
         rule_id="dnd2024_srd", language="zh-CN",
     )
+    assert selection["selection_required"] is True
+    assert [row["adventure_id"] for row in selection["adventures"]] == ["a1", "a2"]
+    assert "create" not in calls
+    result = await creator_playtest.playtest(
+        Host(), "alice", "project-harbor", expected_revision=3,
+        rule_id="dnd2024_srd", language="zh-CN", adventure_id="a2",
+    )
     assert result["ok"] is True and result["game_key"] == "web_g1"
-    assert calls["install"] == ("alice", "project-harbor", 3)
-    assert calls["control"] == ("harbor", "start")
+    assert calls["prepare"] == ("alice", "project-harbor", 3, "a2")
     world_id, create = calls["create"]
     assert world_id.startswith("custom_")
-    assert create["adventure_source_kind"] == "plugin"
-    assert create["adventure_source_id"] == "harbor"
-    assert create["adventure_id"] == "a1"
+    assert create["adventure_source_kind"] == "playtest"
+    assert create["adventure_source_id"] == "draft"
+    assert create["adventure_id"] == "a2"
     assert "control" not in create["players"][0]
 
 
 @pytest.mark.asyncio
 async def test_creator_playtest_route_is_owner_and_confirmation_bound(creator_app, monkeypatch):
     """试玩：需要确认头，透传规则/语言并返回可直接进入的游戏键。"""
-    async def fake_playtest(api, owner_id, project_id, *, expected_revision, rule_id="", language=""):
+    async def fake_playtest(api, owner_id, project_id, *, expected_revision, rule_id="", language="", adventure_id=""):
         return {
             "ok": True, "owner": owner_id, "project_id": project_id,
             "game_key": "web_g1", "playtest": True,
-            "rule_id": rule_id, "language": language,
+            "rule_id": rule_id, "language": language, "adventure_id": adventure_id,
         }
 
     monkeypatch.setattr(creator_playtest, "playtest", fake_playtest)
@@ -216,13 +217,15 @@ async def test_creator_playtest_route_is_owner_and_confirmation_bound(creator_ap
                                    json={"expected_revision": 2})
         assert denied.status == 403
         result = await client.post("/api/creator/projects/project-harbor/playtest",
-                                   json={"expected_revision": 2, "rule_id": "dnd2024_srd", "language": "zh-CN"},
+                                   json={"expected_revision": 2, "rule_id": "dnd2024_srd", "language": "zh-CN",
+                                         "adventure_id": "a2"},
                                    headers={"X-TRPG-Confirm": "true"})
         assert result.status == 200
         body = await result.json()
         assert body["ok"] is True and body["owner"] == "alice"
         assert body["game_key"] == "web_g1" and body["playtest"] is True
         assert body["rule_id"] == "dnd2024_srd" and body["language"] == "zh-CN"
+        assert body["adventure_id"] == "a2"
 
 
 @pytest.mark.asyncio

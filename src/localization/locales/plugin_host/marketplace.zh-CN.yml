@@ -1,6 +1,6 @@
 # src/plugin_host/marketplace.py 返回给请求方的提示。
 "zh-CN":
-  bundled_plugin: "该插件随 DiceFrame 提供，不需要从商店安装"
+  bundled_plugin: "该插件随 DiceFrame 提供，无需另行安装"
   commit_response_invalid: "GitHub commit 响应无效：%{exc}"
   index_invalid: "插件市场 JSON 无效：%{exc}"
   index_not_array: "插件市场 JSON 必须是数组"

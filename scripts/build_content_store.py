@@ -1,4 +1,7 @@
-"""Build an independent HTTPS content store. Run from the root with python -m scripts.build_content_store."""
+"""Reference catalog builder used by DiceFrame integration tests.
+
+For an independent deployment, use https://github.com/diceframe/diceframe-bazaar.
+"""
 from __future__ import annotations
 
 import argparse

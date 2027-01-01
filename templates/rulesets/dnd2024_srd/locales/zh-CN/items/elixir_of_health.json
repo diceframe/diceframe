@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "elixir_of_health"
+  },
+  "fields": {
+    "name": "健康灵药",
+    "description": "健康灵药：以附赠动作解除目标的目盲、耳聋、麻痹与中毒状态；使用后消耗。"
+  }
+}
