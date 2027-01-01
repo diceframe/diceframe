@@ -46,6 +46,7 @@ from src.adventures.bundle import (
 )
 from src.adventures.registry import (
     SOURCE_KINDS,
+    is_playtest_source,
     AdventureSource,
     AdventureSourceConflict,
     AdventureSourceRegistry,
@@ -110,7 +111,11 @@ def binding_uses_source(
     """For a matching adventure id, protect all candidates if the origin is unknown."""
 
     kind, owner = binding_source(binding)
-    if not source_kind or kind not in SOURCE_KINDS or (kind == "plugin" and not owner):
+    if not source_kind:
+        return True
+    if is_playtest_source(kind, owner):
+        return (kind, owner) == (source_kind, source_id)
+    if kind not in SOURCE_KINDS or (kind == "plugin" and not owner):
         return True
     return (kind, owner) == (source_kind, source_id)
 

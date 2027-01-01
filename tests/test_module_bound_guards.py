@@ -263,3 +263,24 @@ def test_module_usages_groups_games_by_adventure(tmp_path: Path) -> None:
 
     result = module_usages(deps, "nope")
     assert result == {"ok": False, "error_code": "MODULE_NOT_FOUND"}
+
+
+@pytest.mark.parametrize("snapshot, protects", [("c" * 64, False), ("", True), ("invalid", True)])
+def test_playtest_binding_is_private_only_with_a_valid_snapshot(tmp_path, snapshot, protects):
+    from src.engine.game_instance import GameInstance, GameRegistry
+    from src.engine.persistence import scan_save_metadata
+
+    host, registry = _make_module(tmp_path)
+    binding = {"adventure_id": "plugin:castle-quest", "source_kind": "playtest", "source_id": snapshot}
+    game = GameInstance(game_key=("web", "active", "bot"))
+    game.adventure_binding = binding
+    deps = _Deps(host, registry, [game])
+    saves = GameRegistry(tmp_path / "saves")
+    path = saves.save_dir / "web,paused,bot"
+    path.mkdir(parents=True)
+    (path / "state.json").write_text(json.dumps({"adventure_binding": binding}), encoding="utf-8")
+    deps.list_save_metadata = lambda: scan_save_metadata(saves)
+    rows = module_bound_games(deps, "castle-module")
+    assert len(rows) == (2 if protects else 0)
+    if not protects:
+        assert_module_action_allowed(deps, "castle-module", "uninstall")
