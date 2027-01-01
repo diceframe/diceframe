@@ -271,6 +271,50 @@ def test_a_downed_ally_wakes_on_the_road_and_then_keeps_the_rest() -> None:
     assert "stable" not in _sheet(instance)["conditions"]
 
 
+def test_the_landing_is_followed_by_one_more_gate_sync() -> None:
+    """落地位置与已知道路写在时钟推进之后：末尾必须再同步一次 gate。"""
+
+    engine, instance = _rig(hp=5)
+    key = actor_location_fact_key(UID)
+    seen: list[object] = []
+
+    def follow(target: Any) -> None:
+        facts = getattr(target, "world_state", {}).get("facts") or {}
+        seen.append((facts.get(key) or {}).get("value"))
+        return None
+
+    result = _walk(instance, 40, advance_adventure_world=follow)
+
+    assert result["ok"], result
+    landed = ((instance.world_state.get("facts") or {}).get(key) or {}).get("value")
+    assert landed and landed != "a"
+    # 中途的时钟推进只看到旧位置；最后一次重估是写入落地事实之后的新位置。
+    assert seen[0] == "a"
+    assert seen[-1] == landed
+
+
+def test_a_failing_landing_sync_rolls_the_walk_back() -> None:
+    from src.engine.modules import adventure_runtime_state
+
+    engine, instance = _rig(hp=5)
+    before_world = deepcopy(instance.world_state)
+    before_progress = {"active_nodes": ["gate"], "completed_nodes": []}
+    adventure_runtime_state.replace_progress(instance, deepcopy(before_progress))
+    key = actor_location_fact_key(UID)
+
+    def follow(target: Any) -> None:
+        facts = getattr(target, "world_state", {}).get("facts") or {}
+        if ((facts.get(key) or {}).get("value")) != "a":
+            adventure_runtime_state.progress(target)["active_nodes"].append("vault")
+            raise RuntimeError("gate sync failed")
+
+    with pytest.raises(RuntimeError, match="gate sync failed"):
+        _walk(instance, 40, advance_adventure_world=follow)
+
+    assert instance.world_state == before_world
+    assert adventure_runtime_state.progress(instance) == before_progress
+
+
 def test_a_dead_member_is_skipped_and_never_healed() -> None:
     engine, instance = _rig(hp=0)
     canonical = _sheet(instance)

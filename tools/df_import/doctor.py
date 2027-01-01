@@ -66,6 +66,7 @@ from tools.df_import.doctor_graph import (
 )
 from tools.df_import.doctor_world import (
     _check_catalogs,
+    _check_runtime_references,
     _check_smoke_issues,
     _check_world,
 )
@@ -827,6 +828,10 @@ def doctor(
                 smoke_result = {"ok": False, "assembly": {"steps": [], "ok": False}, "combat": [], "errors": [f"smoke crashed: {exc}"]}
         return _finalize(issues, checks, plan=plan, build_path=build_path,
                          smoke_result=smoke_result, smoke_required=run_smoke_checks)
+
+    checks["runtime_references"] = _check_runtime_references(
+        bundle, graph, catalog, plugin_id, issues,
+    )
 
     # --- world / book
     template_ok, world_ok, lore_ok = _check_world(

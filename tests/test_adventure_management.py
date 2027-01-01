@@ -295,6 +295,28 @@ def _plugin_dependencies(api: SimpleNamespace, tmp_path: Path):
     return deps, plugin_root, user_dir
 
 
+def test_catalog_counts_saves_by_source_and_protects_legacy_bindings(tmp_path: Path) -> None:
+    api = _api(tmp_path)
+    deps, plugin_root, user_dir = _plugin_dependencies(api, tmp_path)
+    _copy_package(plugin_root, user_dir / "local", PLUGIN_ID)
+    local = GameInstance(game_key=("web", "local", "bot"), world_id="greymoor")
+    resolution = deps.adventure_resolver.resolve_with_source(PLUGIN_ID, source_kind="user")
+    assert local.bind_adventure(resolution.binding("greymoor"))
+    api._reg.register(local)
+    deps = replace(deps, list_save_metadata=lambda: [
+        {"adventure_id": PLUGIN_ID, "game_key": "web|legacy|bot"},
+        {"adventure_id": PLUGIN_ID, "game_key": "web|other|bot",
+         "source_kind": "plugin", "source_id": "other-module"},
+    ])
+
+    counts = {
+        item["source_kind"]: item["in_use"]
+        for item in adventures.list_adventures(deps)["adventures"]
+        if item["adventure_id"] == PLUGIN_ID
+    }
+    assert counts == {"user": 2, "plugin": 1}
+
+
 def test_plugin_adventure_is_not_editable_or_deletable(tmp_path: Path) -> None:
     api = _api(tmp_path)
     deps, plugin_root, _user_dir = _plugin_dependencies(api, tmp_path)
@@ -373,6 +395,23 @@ def test_plugin_adventure_can_be_exported_and_forked_into_a_writable_user_packag
         "ok": True, "deleted": "user:shared_fork",
     }
     assert plugin_root.is_dir()
+
+
+def test_missing_source_id_protects_the_only_resolvable_user_package(tmp_path: Path) -> None:
+    from src.engine.persistence import scan_save_metadata
+
+    api = _api(tmp_path)
+    deps, _, user_dir = _plugin_dependencies(api, tmp_path)
+    adventures.create_adventure(deps, {"directory_id": "mine", "name": "Mine"}, "en")
+    binding = {"adventure_id": "user:mine", "source_kind": "builtin"}
+    assert deps.adventure_resolver.resolve_binding(binding).source_kind == "user"
+    path = api._reg.save_dir / "web,paused,bot"
+    path.mkdir(parents=True)
+    (path / "state.json").write_text(json.dumps({"adventure_binding": binding}), encoding="utf-8")
+    deps = replace(deps, list_save_metadata=lambda: scan_save_metadata(api._reg))
+    with pytest.raises(PermissionError, match="bound to a save"):
+        adventures.delete_adventure(deps, "user:mine")
+    assert (user_dir / "mine").is_dir()
 
 
 def test_user_adventure_stays_editable_until_a_save_binds_it(tmp_path: Path) -> None:

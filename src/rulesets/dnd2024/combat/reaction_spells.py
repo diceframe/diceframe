@@ -492,7 +492,7 @@ class CombatReactionSpellsMixin:
             {
                 "spell_ref": str(s.get("spell_ref") or ""),
                 "new_ac": armor_class + int(s.get("armor_class_bonus", 0) or 0),
-                "blocks_hit": (not is_critical) and (attack_total < armor_class + int(s.get("armor_class_bonus", 0) or 0)),
+                "blocks_hit": (int(check.get("natural", 0) or 0) != 20) and (attack_total < armor_class + int(s.get("armor_class_bonus", 0) or 0)),
             }
             for s in spells
         ]
@@ -532,6 +532,7 @@ class CombatReactionSpellsMixin:
             "attack_total": attack_total,
             "armor_class": armor_class,
             "critical": is_critical,
+            "natural": int(check.get("natural", 0) or 0),
             "damage_event": deepcopy(damage_event),
             "outcome_preview": {
                 "attack_total": attack_total,
@@ -624,7 +625,7 @@ class CombatReactionSpellsMixin:
                 "reason": "parry",
             })
             armor_class += bonus
-            hit = bool(decision.get("critical")) or int(
+            hit = int(decision.get("natural", 0) or 0) == 20 or int(
                 decision["attack_total"]
             ) >= armor_class
             events.append({
@@ -805,7 +806,7 @@ class CombatReactionSpellsMixin:
                 slot_level=slot_level, base_level=int(spell.get("level") or 0), rng=rng,
             ))
             armor_class += bonus
-            hit = bool(decision.get("critical")) or int(decision["attack_total"]) >= armor_class
+            hit = int(decision.get("natural", 0) or 0) == 20 or int(decision["attack_total"]) >= armor_class
             events.append({
                 "type": "check.resolved", "kind": "reaction_defense",
                 "actor_id": str(decision["attacker_id"]), "target_id": defender_id,
@@ -1408,7 +1409,7 @@ class CombatReactionSpellsMixin:
         # 否则有减伤特性就代为使用（不花法术位），都没有才放弃。
         useful = [
             row for row in decision.get("spells") or []
-            if not decision.get("critical")
+            if int(decision.get("natural", 0) or 0) != 20
             and int(decision["attack_total"]) < int(decision["armor_class"]) + int(row["armor_class_bonus"])
         ]
         if useful:

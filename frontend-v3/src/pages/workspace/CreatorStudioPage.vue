@@ -17,6 +17,7 @@ import CreatorAddModuleModal from './studio/CreatorAddModuleModal.vue'
 import CreatorAssetsGallery from './studio/CreatorAssetsGallery.vue'
 import CreatorBlueprintRail from './studio/CreatorBlueprintRail.vue'
 import CreatorOverviewDashboard from './studio/CreatorOverviewDashboard.vue'
+import CreatorPlaytestPicker, { type PlaytestSelection } from './studio/CreatorPlaytestPicker.vue'
 import CreatorDraftPreviewPanel from './studio/CreatorDraftPreviewPanel.vue'
 import CreatorRuleDesigner from './studio/CreatorRuleDesigner.vue'
 import CreatorSceneFlowCanvas from './studio/CreatorSceneFlowCanvas.vue'
@@ -73,6 +74,7 @@ const addModuleOpen = ref(false)
 const submissionOpen = ref(false)
 const validation = ref<CreatorValidation | null>(null)
 const playtestedOk = ref(false)
+const playtestSelection = ref<PlaytestSelection | null>(null)
 const copilotRef = ref<InstanceType<typeof CreatorCopilotPane> | null>(null)
 watch(aiOpen, open => { if (open) copilotRef.value?.scrollToBottom() }, { flush: 'post' })
 const { projectFiles, blueprint, projectKind, manifestContent, manifestMeta, assetsContent, assetsFilePath } =
@@ -256,19 +258,28 @@ async function deleteProjectFile(path: string) {
   }
 }
 
-async function runAction(action: 'compile' | 'validate' | 'preview' | 'build' | 'install' | 'playtest' | 'undo' | 'submission') {
+async function runAction(action: 'compile' | 'validate' | 'preview' | 'build' | 'install' | 'playtest' | 'undo' | 'submission', adventureId?: string, selectedRevision?: number) {
   if (!projectId.value || runningAction.value) return
   if (isDirty.value && action !== 'undo' && !(await saveCurrentFile())) return
   runningAction.value = action
   try {
     const rev = typeof project.value?.revision === 'number' ? project.value.revision : undefined
+    const activeProject = projectId.value
     if (action === 'build') {
       const resp = await catalogApi.buildCreatorProject(projectId.value, rev)
       await downloadResponse(resp, manifestMeta.value.fileName)
       toast.success(t('buildProject'))
       return
     }
-    const res = await catalogApi.creatorAction(projectId.value, action, rev !== undefined ? { expected_revision: rev } : {})
+    const res = await catalogApi.creatorAction(activeProject, action, {
+      expected_revision: selectedRevision ?? rev, adventure_id: adventureId,
+    })
+    if (activeProject !== projectId.value) return
+    if (action === 'playtest' && res.selection_required && res.adventures && res.revision !== undefined) {
+      playtestSelection.value = { projectId: activeProject, revision: res.revision, adventures: res.adventures }
+      return
+    }
+    if (action === 'playtest') playtestSelection.value = null
     lastResult.value = { action, ...res }
     outputOpen.value = true
     if (action === 'submission') { submissionOpen.value = true; return }
@@ -291,14 +302,12 @@ async function runAction(action: 'compile' | 'validate' | 'preview' | 'build' | 
     runningAction.value = ''
   }
 }
-
 function onGlobalKeydown(e: KeyboardEvent) {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
     e.preventDefault()
     if (isDirty.value) void saveCurrentFile()
   }
 }
-
 watch(projectId, () => {
   recentlyAiUpdated.value = new Set()
   lastAiChange.value = null
@@ -447,7 +456,12 @@ usePageRefresh(() => load(true, true))
         />
       </div>
     </div>
-
+    <CreatorPlaytestPicker
+      :selection="playtestSelection?.projectId === projectId ? playtestSelection : null"
+      :busy="Boolean(runningAction)"
+      @close="playtestSelection = null"
+      @select="(id, revision) => runAction('playtest', id, revision)"
+    />
     <CreatorAddModuleModal
       :open="addModuleOpen"
       :busy="Boolean(runningAction)"
@@ -458,7 +472,6 @@ usePageRefresh(() => load(true, true))
       @import-character="handleImportCharacter"
       @import-batch="handleImportBatch"
     />
-
     <DfModal :open="createFileOpen" :title="t('creatorAddFileTitle')" width="max-w-md" @close="createFileOpen = false">
       <div class="space-y-2 text-xs">
         <label class="text-[var(--text-secondary)] font-medium">{{ t('creatorFilePathLabel') }}</label>
@@ -469,7 +482,6 @@ usePageRefresh(() => load(true, true))
         <DfButton variant="primary" :loading="runningAction === 'save'" :disabled="!newFilePath.trim()" @click="createNewFile">{{ t('create') }}</DfButton>
       </template>
     </DfModal>
-
     <DfModal :open="submissionOpen" :title="t('creatorSubmissionBtn')" width="max-w-2xl" @close="submissionOpen = false">
       <SubmissionWizard
         :plugin-id="manifestMeta.id"

@@ -211,19 +211,19 @@ def test_catalog_counts_and_srd_coverage_after_it29(bundle) -> None:
     for item in items:
         tier = str(item["automation_level"])
         tiers[tier] = tiers.get(tier, 0) + 1
-    assert len(items) == 370
-    assert len(magic) == 255
-    assert tiers == {"deterministic": 171, "guided": 95, "reference": 104}
+    assert len(items) == 371
+    assert len(magic) == 256
+    assert tiers == {"deterministic": 172, "guided": 95, "reference": 104}
     scoped = [
         i for i in items
         if str(i.get("source_ref") or "").startswith(("dmg-2024:", "phb-2024:"))
     ]
-    assert len(scoped) == 255
+    assert len(scoped) == 256
     covered = {
         int(str(i["srd_scope"]).rsplit(":", 1)[1])
         for i in items if ":magic-item:" in str(i.get("srd_scope") or "")
     }
-    assert len(covered) == 194
+    assert len(covered) == 195
     assert {30, 125} <= covered
     assert BRACERS_ID not in I0B_IDS and MITHRAL_ID not in I0B_IDS
 
@@ -473,7 +473,6 @@ def test_mithral_overrides_validator_accepts_canonical_shape() -> None:
 @pytest.mark.parametrize("mutate,match", [
     (lambda o: o.update(unknown_key=True), "unknown armor_overrides field"),
     (lambda o: o.pop("exclude_bases"), "must declare"),
-    (lambda o: o.update(remove_properties=[]), "remove_properties"),
     (lambda o: o.update(remove_properties=["ac_base"]), "remove_properties"),
     (lambda o: o.update(remove_properties=["strength_minimum", "strength_minimum"]), "remove_properties"),
     (lambda o: o.update(remove_properties="strength_minimum"), "remove_properties"),

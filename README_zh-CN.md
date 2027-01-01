@@ -86,7 +86,7 @@ python web_server.py
 | Docker 部署 | [Docker 部署](https://diceframe.com/docs/docker) | [Docker deployment](https://diceframe.com/en/docs/docker) |
 | 独立部署 WebUI | [独立部署 WebUI](https://diceframe.com/docs/standalone) | [Standalone WebUI](https://diceframe.com/en/docs/standalone) |
 | 应用更新 | [应用更新](docs/zh/updates.md) | [Application updates](docs/en/updates.md) |
-| 插件、商店与群聊 | [插件开发](https://diceframe.com/docs/plugin-dev) · [索引与审核](https://diceframe.com/docs/plugin-registry) · [社区商店](https://diceframe.com/docs/community-store) | [Plugin development](https://diceframe.com/en/docs/plugin-dev) · [Registry](https://diceframe.com/en/docs/plugin-registry) · [Community store](https://diceframe.com/en/docs/community-store) |
+| 插件、集市与群聊 | [插件开发](https://diceframe.com/docs/plugin-dev) · [索引与审核](https://diceframe.com/docs/plugin-registry) · [社区集市](https://diceframe.com/docs/community-store) | [Plugin development](https://diceframe.com/en/docs/plugin-dev) · [Registry](https://diceframe.com/en/docs/plugin-registry) · [Community store](https://diceframe.com/en/docs/community-store) |
 | 玩家直连（实验性） | [玩家直连](docs/zh/direct-connect.md) | [Player Direct Connect](docs/en/direct-connect.md) |
 | 翻译维护 | [翻译维护](docs/zh/translations.md) | [Translation policy](docs/en/translations.md) |
 

@@ -272,10 +272,10 @@ def test_bundles_validate_and_counts_after_it27a(runtime, bundle) -> None:
     tiers: dict[str, int] = {}
     for item in items:
         tiers[item["automation_level"]] = tiers.get(item["automation_level"], 0) + 1
-    assert len(items) == 370
-    assert len(magic) == 255
-    assert len(scoped) == 255
-    assert tiers == {"deterministic": 171, "guided": 95, "reference": 104}
+    assert len(items) == 371
+    assert len(magic) == 256
+    assert len(scoped) == 256
+    assert tiers == {"deterministic": 172, "guided": 95, "reference": 104}
     assert len(I0B_IDS) == 88
     for converted in (*WAND_IDS, STONE_ID, ELVEN_ID):
         assert converted not in I0B_IDS
@@ -734,8 +734,9 @@ def test_combat_actor_view_has_no_untrained_armor_disadvantage_for_elven_chain(
 
 def test_worn_effects_payload_keeps_fixed_twenty_keys(bundle) -> None:
     payload = WornEffects().as_payload()
-    assert list(payload)[-5:] == [
+    assert list(payload)[-6:] == [
         "ability_check_bonus", "ignore_cover", "disadvantage", "skill_bonus", "darkvision",
+        "critical_defense",
     ]
     assert payload["ability_check_bonus"] == 0
     assert payload["ignore_cover"] == {}
