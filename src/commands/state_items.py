@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import logging
+import math
 import re
 from typing import Any, Iterable
 
@@ -118,6 +119,21 @@ def append_unique_equipment(character_sheet: dict, item_name: str) -> None:
     equipment.append(entry)
 
 
+def _validated_unit_value(value: Any) -> int | float | None:
+    """Validate optional rule-neutral per-unit value metadata on a backpack row."""
+
+    if value is None:
+        return None
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+        or value < 0
+    ):
+        raise ValueError("unit_value must be a non-negative finite number")
+    return value
+
+
 def append_inventory_item(
     character_sheet: dict,
     item_name: str,
@@ -127,6 +143,7 @@ def append_inventory_item(
     qty: int = 1,
     item_ref: str = "",
     base_item_ref: str = "",
+    unit_value: int | float | None = None,
 ) -> None:
     """Append a new inventory row carrying its own instance identity.
 
@@ -134,12 +151,14 @@ def append_inventory_item(
     item definitions carry per-instance ruleset state, and merging two grants
     would collapse two state slots into one.  A single grant of ``qty=N`` is
     one stack instance that keeps ``qty``; display-level aggregation by name
-    (``item_counts``) is unaffected.
+    (``item_counts``) is unaffected.  ``unit_value`` is opaque metadata (omitted
+    from the row when not provided); this layer does not interpret its unit.
     """
 
     qty = max(1, int(qty or 1))
     item_ref = str(item_ref or "")
     base_item_ref = str(base_item_ref or "")
+    clean_value = _validated_unit_value(unit_value)
     ensure_item_instance_ids(character_sheet)
     inventory = character_sheet.setdefault("inventory", [])
     new_item = {
@@ -155,6 +174,8 @@ def append_inventory_item(
         new_item["item_ref"] = item_ref
     if base_item_ref:
         new_item["base_item_ref"] = base_item_ref
+    if clean_value is not None:
+        new_item["unit_value"] = clean_value
     inventory.append(new_item)
 
 
@@ -166,6 +187,7 @@ def add_owned_equipment_to_inventory(
     qty: int = 1,
     item_ref: str = "",
     base_item_ref: str = "",
+    unit_value: int | float | None = None,
 ) -> None:
     """Record an equipment item as owned but not currently equipped.
 
@@ -182,6 +204,7 @@ def add_owned_equipment_to_inventory(
         qty=qty,
         item_ref=item_ref,
         base_item_ref=base_item_ref,
+        unit_value=unit_value,
     )
 
 
@@ -190,18 +213,50 @@ def append_key_item(
     item_name: str,
     note: str = "",
     category: str = "key_item",
+    *,
+    qty: int | None = None,
+    item_ref: str = "",
+    base_item_ref: str = "",
+    unit_value: int | float | None = None,
 ) -> None:
+    """Keep legacy notes unique while preserving metadata on counted grants."""
+    value = _validated_unit_value(unit_value)
+    count = max(1, int(qty)) if qty is not None else None
     key_items = character_sheet.setdefault("key_items", [])
     for item in key_items:
-        if item.get("name") == item_name:
-            if note and not item.get("note"):
-                item["note"] = note
-            if category and not item.get("category"):
-                item["category"] = category
-            return
-    new_item = {"name": item_name, "category": category}
+        if count is None:
+            same_item = item.get("name") == item_name
+        else:
+            same_identity = (
+                item.get("item_ref") == item_ref if item_ref
+                else not item.get("item_ref") and item.get("name") == item_name
+            )
+            same_item = (
+                same_identity and item.get("category") == category
+                and (item.get("base_item_ref") or "") == base_item_ref
+                and item.get("unit_value") == value
+            )
+        if not same_item:
+            continue
+        if count is not None:
+            stored_count = item.get("qty")
+            item["qty"] = (stored_count if type(stored_count) is int and stored_count > 0 else 1) + count
+        if note and not item.get("note"):
+            item["note"] = note
+        if category and not item.get("category"):
+            item["category"] = category
+        return
+    new_item: dict[str, Any] = {"name": item_name, "category": category}
     if note:
         new_item["note"] = note
+    if count is not None:
+        new_item["qty"] = count
+    if item_ref:
+        new_item["item_ref"] = item_ref
+    if base_item_ref:
+        new_item["base_item_ref"] = base_item_ref
+    if value is not None:
+        new_item["unit_value"] = value
     key_items.append(new_item)
 
 
@@ -212,6 +267,7 @@ def grant_classified_item(
     qty: int = 1,
     item_ref: str = "",
     base_item_ref: str = "",
+    unit_value: int | float | None = None,
 ) -> None:
     """Grant one already-classified item to a character sheet."""
     item_name = str(item_name or "").strip()
@@ -226,10 +282,14 @@ def grant_classified_item(
         # from silently replacing the weapon currently in hand.
         add_owned_equipment_to_inventory(
             character_sheet, item_name, qty=qty, item_ref=item_ref,
-            base_item_ref=base_item_ref,
+            base_item_ref=base_item_ref, unit_value=unit_value,
         )
     elif category in ("key_item", "quest", "clue", "credential", "artifact"):
-        append_key_item(character_sheet, item_name, category=category)
+        counted = qty != 1 or item_ref or base_item_ref or unit_value is not None
+        append_key_item(
+            character_sheet, item_name, category=category, qty=qty if counted else None,
+            item_ref=item_ref, base_item_ref=base_item_ref, unit_value=unit_value,
+        )
     elif category == "cyberware":
         cyberware = character_sheet.setdefault("cyberware", [])
         if not any(item.get("name") == item_name for item in cyberware):
@@ -237,12 +297,12 @@ def grant_classified_item(
     elif category == "pills":
         append_inventory_item(
             character_sheet, item_name, category="丹药", qty=qty, item_ref=item_ref,
-            base_item_ref=base_item_ref,
+            base_item_ref=base_item_ref, unit_value=unit_value,
         )
     else:
         append_inventory_item(
             character_sheet, item_name, qty=qty, item_ref=item_ref,
-            base_item_ref=base_item_ref,
+            base_item_ref=base_item_ref, unit_value=unit_value,
         )
 
 

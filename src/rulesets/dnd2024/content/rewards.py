@@ -16,7 +16,8 @@ Adventure outcome: reward ContentRef (item:castle_sigil)
 - FREE_GRANT / 付费 proposal 的既有闸门（``filter_unconfirmed_purchase_grants``）
   原样生效：本模块产出的 intent 只是把"给什么"结构化，"是否给、怎么给"仍由
   权威结算路径决定（母方案 §26 / ADR-0002）。
-- item 数量不在这里：数量语义归 character/economy authority（母方案 §189）。
+- item 数量与标称价值只作为声明透传（`quantity` / `unit_value`）：本模块不写状态、
+  不做货币或数量结算，实际发放归 character/economy authority（母方案 §189）。
 """
 
 from __future__ import annotations
@@ -37,6 +38,7 @@ _REWARD_CATEGORY_BY_ITEM_CATEGORY = {
     "key_item": "key_item",
 }
 _MAX_DESCRIPTION_CHARS = 500
+_MAX_ITEM_QUANTITY = 999
 
 
 class RewardIntentError(ValueError):
@@ -86,6 +88,10 @@ def reward_intent_from_ref(
     ruleset_item_ref = str(record.get("ruleset_item_ref") or "")
     if ruleset_item_ref:
         intent["item_ref"] = ruleset_item_ref
+    # 标称价值元数据透传为规则中立背包价值位 unit_value；本层不解释或结算它。
+    value_gp = record.get("value_gp")
+    if value_gp is not None:
+        intent["unit_value"] = value_gp
     description = str(record.get("description") or "").strip()
     if description:
         intent["description"] = description[:_MAX_DESCRIPTION_CHARS]
@@ -101,7 +107,7 @@ def reward_intents_from_outcome(
 ) -> list[dict[str, Any]]:
     """Resolve every reward ref in one adventure outcome; empty when none.
 
-    ``outcome["rewards"]`` 形如 ``[{"ref": ..., "recipient_uid"?}, ...]``；
+    ``outcome["rewards"]`` 形如 ``[{"ref": ..., "recipient_uid"?, "quantity"?}, ...]``；
     未知字段 fail closed。
     """
 
@@ -116,15 +122,27 @@ def reward_intents_from_outcome(
     for entry in rewards:
         if not isinstance(entry, dict):
             raise RewardIntentError("adventure reward entry must be an object")
-        extra = sorted(set(entry) - {"ref", "recipient_uid"})
+        extra = sorted(set(entry) - {"ref", "recipient_uid", "quantity"})
         if extra:
             raise RewardIntentError(f"adventure reward entry has unknown field: {extra[0]!r}")
-        intents.append(reward_intent_from_ref(
+        intent = reward_intent_from_ref(
             catalog,
             entry.get("ref"),
             default_source=default_source,
             recipient_uid=str(entry.get("recipient_uid") or recipient_uid),
-        ))
+        )
+        if "quantity" in entry:
+            quantity = entry["quantity"]
+            if (
+                isinstance(quantity, bool)
+                or not isinstance(quantity, int)
+                or not 1 <= quantity <= _MAX_ITEM_QUANTITY
+            ):
+                raise RewardIntentError(
+                    f"adventure reward quantity must be an integer in 1..{_MAX_ITEM_QUANTITY}"
+                )
+            intent["quantity"] = quantity
+        intents.append(intent)
     return intents
 
 

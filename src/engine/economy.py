@@ -1185,6 +1185,7 @@ def resolve_proposal(
     actor_uid: str,
     accepted: bool,
     grant_reward: Callable[[dict[str, Any], dict[str, Any]], None] | None = None,
+    on_currency_change: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     """Resolve one proposal. Caller must hold the aggregate lock and persist."""
 
@@ -1327,6 +1328,8 @@ def resolve_proposal(
             }
         before = current
         after = apply_currency_delta(payer, -charge_amount)
+        if on_currency_change is not None:
+            on_currency_change(payer)
         instance.set_character_sheet(payer_uid, payer)
         entries.append({"account": f"character:{payer_uid}", "delta": -charge_amount, "before": before, "after": after})
         entries.append({
@@ -1355,6 +1358,8 @@ def resolve_proposal(
             currency = recipient.get("currency") if isinstance(recipient.get("currency"), dict) else {}
             before = int(currency.get("amount", recipient.get("gold", 0)) or 0)
             after = apply_currency_delta(recipient, amount)
+            if on_currency_change is not None:
+                on_currency_change(recipient)
             instance.set_character_sheet(recipient_uid, recipient)
             entries.append({"account": f"character:{recipient_uid}", "delta": amount, "before": before, "after": after})
             entries.append({
