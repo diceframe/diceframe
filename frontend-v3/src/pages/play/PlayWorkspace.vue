@@ -15,6 +15,7 @@ import PlayOppositePartyDock from './PlayOppositePartyDock.vue'
 import type { CurrencySystem } from '@/lib/currency'
 import { rollRoundChecks } from '@/features/play/dice/rollRoundChecks'
 import PlayerRollPrompt from '@/features/play/dice/PlayerRollPrompt.vue'
+import PlayWaitingNotice from './PlayWaitingNotice.vue'
 import PlayPendingBanner from './PlayPendingBanner.vue'
 import PlayRoundFailureBanner from './PlayRoundFailureBanner.vue'
 import PlaySidebar from './PlaySidebar.vue'
@@ -448,6 +449,7 @@ watch([() => props.gameKey, rulesetEncounterDock], () => {
       />
       <PlayPendingBanner :game-key="gameKey" :game="game" :actor-id="authenticatedActorId || activeUserId" :is-gm="isGm" :readonly="viewerReadonly" :push-quick-confirm="game?.push_quick_confirm !== false" @refresh="emit('refresh')" />
 
+      <PlayWaitingNotice v-if="!combatActive && !lifecycleLocked && !isPreview && !pendingDecisions.length && !liveNarration" :game="game" />
       <PlayerRollPrompt v-if="game?.pending_player_roll && !viewerReadonly" :pending="game.pending_player_roll" :busy="submitting" dock @roll="handlePlayerRoll" />
 
       <div
