@@ -207,7 +207,7 @@ def test_manager_rejects_jobs_when_active_limit_is_reached(tmp_path, monkeypatch
     gate = threading.Event()
     started = threading.Event()
 
-    def fake_run(job_id, raw):
+    def fake_run(job_id, raw, files):
         started.set()
         gate.wait(2)
 
@@ -261,3 +261,36 @@ def test_manager_hides_raw_exception_details_from_job_message(tmp_path, monkeypa
     assert current["error_code"] == "import_failed"
     assert current["message"]
     assert "secret" not in current["message"]
+
+
+@pytest.mark.parametrize("member", ["other.png", "media/extra.png", "media/../extra.png", "media/CON.png"])
+def test_archive_rejects_invalid_or_undeclared_files(tmp_path, member):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as archive:
+        assets = [] if member == "media/extra.png" else [{"handling": "packaged", "path": member}]
+        archive.writestr("plan.json", json.dumps({"media": {"assets": assets}}))
+        archive.writestr(member, b"image")
+    with pytest.raises(ValueError):
+        AdventureImporterManager(tmp_path).submit(buf.getvalue(), archive=True)
+    assert not (tmp_path / "adventure_imports").exists()
+
+
+@pytest.mark.parametrize("case", ["missing", "duplicate", "size", "count", "corrupt"])
+def test_plan_archive_requires_complete_bounded_media(monkeypatch, case):
+    names = ["media/a.png"]
+    if case == "duplicate":
+        names.append("media/A.png")
+    assets = [{"handling": "packaged", "path": name} for name in names]
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("plan.json", json.dumps({"media": {"assets": assets}}))
+        if case != "missing":
+            for name in names:
+                archive.writestr(name, b"x" * 2048)
+    if case == "size":
+        assert len(buf.getvalue()) < 1024
+        monkeypatch.setattr(adventure_importer, "MAX_ARCHIVE_BYTES", 1024)
+    if case == "count":
+        monkeypatch.setattr(adventure_importer, "MAX_ARCHIVE_ENTRIES", 1)
+    with pytest.raises(ValueError):
+        adventure_importer.decode_plan_archive(b"invalid" if case == "corrupt" else buf.getvalue())

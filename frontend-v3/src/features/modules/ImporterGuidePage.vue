@@ -286,7 +286,7 @@ onBeforeUnmount(stopPolling)
     <section v-if="pageMode === 'wizard'" class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-5 space-y-3 text-xs">
       <h2 class="text-sm font-semibold text-[var(--text-primary)]">{{ t('importerGuideStep3Title') }}</h2>
       <p class="text-[var(--text-secondary)]">{{ t('importerGuideStep3Desc') }}</p>
-      <DfFilePicker :file="planFile" accept=".json,application/json" @update:file="onPickPlan" />
+      <DfFilePicker :file="planFile" accept=".json,.zip,application/json,application/zip" @update:file="onPickPlan" />
       <div class="flex flex-wrap items-center gap-2.5">
         <DfButton size="sm" variant="primary" :loading="submitting" :disabled="!planFile || Boolean(job && !terminalStatus(job.status))" @click="submitPlan">
           <FileJson class="h-3.5 w-3.5" />

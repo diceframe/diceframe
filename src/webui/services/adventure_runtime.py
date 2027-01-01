@@ -24,6 +24,7 @@ import logging
 from collections.abc import Awaitable, Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from src.adventures.graph_v2 import (
@@ -82,6 +83,38 @@ class AdventureRuntimeDependencies:
     # 规则中立的里程碑生命周期回调：instance -> listener(event) | None
     milestone_hook: Callable[[Any], Callable[[dict[str, Any]], None] | None] | None = None
     save_instance: Callable[[Any], Awaitable[None]] | None = None
+    # 便携场景实体 background_asset（bundle 内相对路径）→ 本地背景 AssetRef 的可选接缝。
+    materialize_scene_background: Callable[[Path], dict[str, str] | None] | None = None
+
+
+def _materialize_scene_background_ref(
+    dependencies: AdventureRuntimeDependencies,
+    entities: Mapping[str, Any],
+    bundle: Any,
+    entity_id: str,
+) -> dict[str, str] | None:
+    hook = dependencies.materialize_scene_background
+    if hook is None:
+        return None
+    scene_entities = entities.get("scene")
+    if not isinstance(scene_entities, Mapping):
+        return None
+    entity = scene_entities.get(entity_id)
+    if not isinstance(entity, Mapping):
+        return None
+    relative = entity.get("background_asset")
+    bundle_root_raw = getattr(bundle, "root", None)
+    if not isinstance(relative, str) or not relative.strip() or bundle_root_raw is None:
+        return None
+    try:
+        bundle_root = Path(bundle_root_raw).resolve()
+        source = (bundle_root / relative).resolve()
+        if not source.is_relative_to(bundle_root) or not source.is_file():
+            return None
+    except OSError:
+        return None
+    resolved = hook(source)
+    return dict(resolved) if resolved else None
 
 
 def adventure_graph(resolution: Any) -> dict[str, Any] | None:
@@ -139,6 +172,7 @@ def restore_completion_before_image(instance: Any, before: dict[str, Any]) -> No
 
 def _materialize_node_scenes(
     instance: Any, resolution: Any, graph: dict[str, Any], node_ids: Any,
+    *, dependencies: AdventureRuntimeDependencies | None = None,
 ) -> list[str]:
     """Idempotently materialize portable ``scene_ref`` templates of active nodes.
 
@@ -183,6 +217,12 @@ def _materialize_node_scenes(
         if isinstance(tactical_scene.scenes(instance).get(scene_id), dict):
             continue
         clean_payload, _scrubbed = sanitize_scene_document(payload)
+        if dependencies is not None and clean_payload.get("background") is None:
+            background = _materialize_scene_background_ref(
+                dependencies, entities, bundle, entity_id,
+            )
+            if background is not None:
+                clean_payload["background"] = background
         document = build_materialized_scene_document(
             clean_payload,
             scene_id=scene_id,
@@ -246,7 +286,9 @@ def initialize_adventure_run(
     before_ruleset_state = deepcopy(ruleset_runtime.read_state(instance))
     try:
         adventure_runtime_state.replace_progress(instance, progress)
-        _materialize_node_scenes(instance, resolution, graph, progress["active_nodes"])
+        _materialize_node_scenes(
+            instance, resolution, graph, progress["active_nodes"], dependencies=dependencies,
+        )
         if dependencies.milestone_hook is not None:
             listener = dependencies.milestone_hook(instance)
             if listener is not None:
@@ -471,7 +513,9 @@ def complete_adventure_node(
             if intents["reward_intents"] and dependencies.queue_reward_intents
             else []
         )
-        _materialize_node_scenes(instance, resolution, graph, activated)
+        _materialize_node_scenes(
+            instance, resolution, graph, activated, dependencies=dependencies,
+        )
         if reached_milestones and dependencies.milestone_hook is not None:
             listener = dependencies.milestone_hook(instance)
             if listener is not None:
@@ -636,7 +680,9 @@ def _reevaluate_gates(
         before_scenes = tactical_scene.snapshot(instance)
         progress["active_nodes"] = active
         try:
-            _materialize_node_scenes(instance, resolution, graph, opened)
+            _materialize_node_scenes(
+                instance, resolution, graph, opened, dependencies=dependencies,
+            )
         except Exception:
             adventure_runtime_state.replace_progress(instance, before_progress)
             tactical_scene.restore(instance, before_scenes)

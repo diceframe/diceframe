@@ -6,6 +6,7 @@ content import/export/review/recovery, and Creator project/worker stores.
 
 from __future__ import annotations
 
+import base64
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -36,6 +37,7 @@ from src.webui.services import (
     knowledge,
     lorebook_usage,
     lorebooks,
+    map_backgrounds,
     modules,
     plugins,
     rules,
@@ -431,6 +433,28 @@ def assemble_content_creator_domain(
         deps.queue_adventure_reward_intents
         or adventure_rewards.queue_adventure_reward_intents
     )
+
+    def materialize_scene_background(source: Path) -> dict[str, str] | None:
+        backgrounds_dir = deps.data_dir / "map-backgrounds"
+        try:
+            raw = source.read_bytes()
+        except OSError:
+            return None
+        saved = map_backgrounds.save_map_background_upload(
+            backgrounds_dir, base64.b64encode(raw).decode("ascii"), source.name,
+        )
+        if not saved.get("ok") or not isinstance(saved.get("map_background"), dict):
+            return None
+        asset_id = str(saved["map_background"].get("asset_id") or "")
+        if not asset_id or map_backgrounds.map_background_file(backgrounds_dir, asset_id) is None:
+            return None
+        return {
+            "asset_id": asset_id,
+            "digest": asset_id,
+            "source_path": f"map-backgrounds/{asset_id}.webp",
+            "mime": "image/webp",
+        }
+
     adventure_runtime_deps = adventure_runtime.AdventureRuntimeDependencies(
         resolve_binding=lambda instance: get_adventure_resolver().resolve_binding(
             getattr(instance, "adventure_binding", None) or {},
@@ -448,6 +472,7 @@ def assemble_content_creator_domain(
             load_runtime_for_game, instance, "adventure_milestone_hook",
         ),
         save_instance=deps.registry.save,
+        materialize_scene_background=materialize_scene_background,
     )
 
     avatar_file = (
