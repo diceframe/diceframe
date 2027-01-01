@@ -206,14 +206,14 @@ def test_dwarven_pair_lands_as_two_guided_magic_items(runtime, bundle) -> None:
         tier = item["automation_level"]
         tiers[tier] = tiers.get(tier, 0) + 1
 
-    assert len(items) == 373
-    assert len(magic) == 258
-    assert tiers == {"deterministic": 175, "guided": 94, "reference": 104}
+    assert len(items) == 375
+    assert len(magic) == 260
+    assert tiers == {"deterministic": 177, "guided": 94, "reference": 104}
     scoped = [
         item for item in items
         if str(item.get("source_ref") or "").startswith(("dmg-2024:", "phb-2024:"))
     ]
-    assert len(scoped) == 258
+    assert len(scoped) == 260
     covered = {
         int(item["srd_scope"].rsplit(":", 1)[1])
         for item in items

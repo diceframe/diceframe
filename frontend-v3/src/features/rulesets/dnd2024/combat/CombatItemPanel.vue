@@ -39,6 +39,7 @@ const { t } = useAppLocale()
 // Magic Item state
 const selectedItemKey = ref('')
 const selectedItemTargetId = ref('')
+const chosenIds = ref<string[]>([])
 const selectedItemSpellRef = ref('')
 const removeCondition = ref('')
 const itemAngle = ref<string | number>('')
@@ -47,6 +48,20 @@ const wishState = ref<WishBranchState>(initialWishBranchState())
 const itemList = computed(() => props.action?.items || [])
 const selectedItem = computed(() => itemList.value.find(it => itemDockRef(it) === selectedItemKey.value) || itemList.value[0] || null)
 const legalItemTargets = computed(() => itemTargetsFor(props.action?.targets, selectedItem.value))
+const multiTarget = computed(() => selectedItem.value?.target === 'creatures')
+
+watch([selectedItemKey, () => props.action?.actor_id], () => { chosenIds.value = [] })
+watch(legalItemTargets, targets => {
+  const ids = new Set(targets.map(t => t.actor_id))
+  chosenIds.value = chosenIds.value.filter(id => ids.has(id))
+})
+
+function toggleCreature(id: string) {
+  chosenIds.value = chosenIds.value.includes(id)
+    ? chosenIds.value.filter(value => value !== id)
+    : [...chosenIds.value, id]
+}
+
 const selectedItemSpells = computed(() => itemSpells(selectedItem.value))
 const selectedItemSpell = computed(() => itemSpellFor(selectedItem.value, selectedItemSpellRef.value))
 const hasWishBranches = computed(() => Boolean(selectedItemSpell.value?.branches?.length))
@@ -84,6 +99,7 @@ watch([selectedItemKey, selectedItemSpellRef], () => {
 })
 
 const canStageItem = computed(() => {
+  if (multiTarget.value && !chosenIds.value.length) return false
   if (needsAim.value && direction.value === undefined) return false
   if (hasWishBranches.value) {
     const row = selectedItemSpell.value
@@ -119,6 +135,7 @@ function stageItem(): void {
     itemRef: itemDockRef(item),
     needsTarget: !hasWishBranches.value && itemTakesTarget(item, selectedItemSpellRef.value),
     targetId: selectedItemTargetId.value,
+    targetIds: multiTarget.value ? chosenIds.value : undefined,
     spell: chosenSpell?.spell,
     slotLevel: chosenSpell?.slot_level,
     branch: branchFields?.branch || null,
@@ -163,6 +180,16 @@ function stageItem(): void {
       :actor-id="String(action?.actor_id || '')"
       :busy="busy"
     />
+
+    <fieldset v-if="multiTarget" class="flex flex-wrap gap-1.5">
+      <legend class="mb-1 text-xs">{{ t('rulesetSelectTarget') }}</legend>
+      <DfButton
+        v-for="target in legalItemTargets" :key="target.actor_id"
+        size="xs" :variant="chosenIds.includes(target.actor_id) ? 'primary' : 'outline'"
+        :aria-pressed="chosenIds.includes(target.actor_id)" :disabled="busy"
+        @click="toggleCreature(target.actor_id)"
+      >{{ target.name }}</DfButton>
+    </fieldset>
 
     <DfField
       v-if="!hasWishBranches && itemTakesTarget(selectedItem, selectedItemSpellRef)"

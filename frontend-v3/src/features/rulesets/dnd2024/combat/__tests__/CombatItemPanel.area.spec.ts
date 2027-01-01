@@ -24,3 +24,31 @@ describe('combat item area aim', () => {
     })
   })
 })
+
+it('requires living targets and stages multiple creatures in selection order', async () => {
+  const wrapper = mount(CombatItemPanel, {
+    global: { plugins: [i18n] },
+    props: {
+      action: {
+        type: 'activate_item', actor_id: 'p1',
+        items: [{ item_ref: 'item:mace_of_terror', name: 'Mace', target: 'creatures' }],
+        targets: [
+          { actor_id: 'a', name: 'A', side: 'enemy' },
+          { actor_id: 'b', name: 'B', side: 'enemy' },
+          { actor_id: 'c', name: 'C', side: 'enemy', is_dead: true },
+        ],
+      },
+    },
+  })
+  const activate = wrapper.findAll('button').find(b => b.text().includes(i18n.global.t('combatActivateItemBtn')))!
+  expect(activate.attributes('disabled')).toBeDefined()
+  const targets = wrapper.findAll('button[aria-pressed]')
+  expect(targets).toHaveLength(2)
+  await targets[1]!.trigger('click')
+  await targets[0]!.trigger('click')
+  await activate.trigger('click')
+  expect(wrapper.emitted('stage')?.[0]?.[0]).toEqual({
+    type: 'activate_item', actor_id: 'p1', item_ref: 'item:mace_of_terror', target_ids: ['b', 'a'],
+  })
+  wrapper.unmount()
+})

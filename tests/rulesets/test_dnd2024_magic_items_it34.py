@@ -288,7 +288,7 @@ def _area_declaration(**overrides: Any) -> dict[str, Any]:
 
 
 def test_vocabularies_and_key_sets() -> None:
-    assert ACTIVATION_TARGETS == {"self", "ally", "creature", "area"}
+    assert ACTIVATION_TARGETS == {"self", "ally", "creature", "area", "creatures"}
     assert SAVE_EFFECT_KEYS == {
         "ability", "dc", "condition", "duration_minutes", "repeat_save",
         "damage", "damage_type", "damage_on_success", "range_ft",
@@ -357,7 +357,7 @@ def test_area_damage_on_success_closed_set(on_success: str) -> None:
     pytest.param(_area_effect(include_self=0), "include_self must be a boolean", id="self-zero"),
     pytest.param(_area_effect(include_self=None), "include_self must be a boolean", id="self-none"),
     pytest.param(_without(_area_effect(), "include_self"), "include_self must be a boolean", id="self-missing"),
-    pytest.param(_area_effect(range_ft=30), "range_ft is only allowed when target is creature", id="range-on-area"),
+    pytest.param(_area_effect(range_ft=30), "range_ft is only allowed when target is creature or creatures", id="range-on-area"),
     pytest.param(_area_effect(damage_on_success="quarter"), "must be none, full or half", id="on-success-unknown"),
     pytest.param(_without(_area_effect(), "duration_minutes"), "duration_minutes must be 1 or 60", id="duration-missing"),
     pytest.param(_area_effect(duration_minutes=99), "duration_minutes must be 1 or 60", id="duration-bad"),
@@ -405,7 +405,7 @@ def test_area_target_only_allowed_on_save_mode() -> None:
 
 
 def test_save_area_rejects_unsupported_target() -> None:
-    with pytest.raises(ItemActivationError, match="requires target self, creature or area"):
+    with pytest.raises(ItemActivationError, match="requires target self, creature, area or creatures"):
         validate_activation_declaration(
             _area_item(_area_effect(), target="ally"), condition_ids=["deafened"],
         )
@@ -455,21 +455,21 @@ def test_counts_and_srd_coverage_after_it34(runtime, bundle) -> None:
         i for i in items
         if str(i.get("source_ref") or "").startswith(("dmg-2024:", "phb-2024:"))
     ]
-    assert len(items) == 373
-    assert len(magic) == 258
-    assert len(scoped) == 258
+    assert len(items) == 375
+    assert len(magic) == 260
+    assert len(scoped) == 260
     tiers: dict[str, int] = {}
     for item in items:
         tier = str(item["automation_level"])
         tiers[tier] = tiers.get(tier, 0) + 1
-    assert tiers == {"deterministic": 175, "guided": 94, "reference": 104}
+    assert tiers == {"deterministic": 177, "guided": 94, "reference": 104}
     assert len(I0B_IDS) == 87
     assert HORN_ID not in I0B_IDS
     covered = {
         int(str(i["srd_scope"]).rsplit(":", 1)[1])
         for i in items if ":magic-item:" in str(i.get("srd_scope") or "")
     }
-    assert len(covered) == 197
+    assert len(covered) == 199
     assert {71, 102, 189} <= covered
     horn = bundle.get("item", HORN_ID)
     assert horn["automation_level"] == "deterministic"

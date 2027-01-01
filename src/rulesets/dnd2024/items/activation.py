@@ -17,11 +17,13 @@ logger = logging.getLogger(__name__)
 POTION_ITEM_TYPE = "potion"
 ACTIVATION_COSTS = frozenset({"action", "bonus_action"})
 #: 单效果物品的目标轴：``self`` 只对自己，``ally`` 只能给队友；``creature``
-#: （IT-28 起）与 ``area``（IT-34 起）只对 ``save`` 效果开放：前者供 Wand of
-#: Paralysis 这类指定一只可见生物的豁免射线，射程写在 ``range_ft``；后者是从
-#: 使用者发出的区域（``shape`` / ``size_ft`` / ``include_self``），几何与校验
-#: 复用法术的 ``area_placement``/``apex``，目标由几何枚举而不是点名。
-ACTIVATION_TARGETS = frozenset({"self", "ally", "creature", "area"})
+#: （IT-28 起）、``area``（IT-34 起）与 ``creatures``（IT-35 起）只对 ``save``
+#: 效果开放：``creature`` 供 Wand of Paralysis 这类指定一只可见生物的豁免射线，
+#: 射程写在 ``range_ft``；``area`` 是从使用者发出的区域（``shape`` / ``size_ft``
+#: / ``include_self``），几何与校验复用法术的 ``area_placement``/``apex``，目标
+#: 由几何枚举而不是点名；``creatures`` 是使用者点选的多个目标（``target_ids`` /
+#: 单个 ``target_id``），逐个过同一套单体门槛与结算。
+ACTIVATION_TARGETS = frozenset({"self", "ally", "creature", "area", "creatures"})
 _ACTIVATION_KEYS = frozenset({
     "cost", "target", "effect", "charge_cost", "spells", "cast_fixed",
     "deactivate",
@@ -1176,7 +1178,7 @@ def validate_activation_declaration(
     target = declaration.get("target")
     if target not in ACTIVATION_TARGETS:
         raise ItemActivationError(
-            "activation.target must be self, ally, creature or area"
+            "activation.target must be self, ally, creature, area or creatures"
         )
     if deactivate_raw is not None:
         # 重新显形的是自己：目标轴不是自己能决定的就不是这条规则。
@@ -1207,7 +1209,7 @@ def validate_activation_declaration(
             "activation.effect.mode must be healing, temp_hp, resistance, condition, "
             "set_ability, weapon_state, remove_condition or save"
         )
-    if mode != "save" and target in {"creature", "area"}:
+    if mode != "save" and target in {"creature", "area", "creatures"}:
         raise ItemActivationError(
             f"activation.target {target} is only allowed on a save effect"
         )

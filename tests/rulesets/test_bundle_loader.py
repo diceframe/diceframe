@@ -275,7 +275,8 @@ def test_builtin_dnd2024_inventory_and_locale_presentation_are_complete() -> Non
         # IT-32 adds adamantine_armor.
         # IT-33 adds elixir_of_health.
         # IT-34 adds horn_of_blasting.
-        "item": 373,
+        # IT-35 adds mace_of_terror and pipes_of_haunting.
+        "item": 375,
         "tool": 32,
         "quick_character_preset": 6,
     }

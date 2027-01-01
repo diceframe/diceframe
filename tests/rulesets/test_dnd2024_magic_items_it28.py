@@ -271,10 +271,10 @@ def test_layer_counts_move_exactly_for_two_new_deterministic_items(bundle) -> No
     magic = [i for i in items if i.get("rarity") != "none"]
     scoped = [i for i in magic if str(i.get("srd_scope") or "").startswith("srd-5.2.1:")]
     tiers = {t: sum(1 for i in items if i["automation_level"] == t) for t in ("deterministic", "guided", "reference")}
-    assert len(items) == 373
-    assert len(magic) == 258
-    assert len(scoped) == 258
-    assert tiers == {"deterministic": 175, "guided": 94, "reference": 104}
+    assert len(items) == 375
+    assert len(magic) == 260
+    assert len(scoped) == 260
+    assert tiers == {"deterministic": 177, "guided": 94, "reference": 104}
 
 
 # --------------------------------------------------------------------------
@@ -349,7 +349,7 @@ def test_valid_creature_damage_only_save() -> None:
     (_base_save(range_ft=0), "creature", "range_ft must be"),
     (_base_save(range_ft=601), "creature", "range_ft must be"),
     (_base_save(range_ft=True), "creature", "range_ft must be"),
-    (_base_save(), "ally", "requires target self, creature or area"),
+    (_base_save(), "ally", "requires target self, creature, area or creatures"),
 ])
 def test_invalid_save_declarations_raise(effect: dict[str, Any], target: str, match: str) -> None:
     with pytest.raises(ItemActivationError, match=match):
