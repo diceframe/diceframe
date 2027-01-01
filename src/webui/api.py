@@ -477,7 +477,7 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
                 save_lorebook_entry=self.save_lorebook_entry,
                 list_adventures=self.list_adventures,
                 copy_adventure=self.copy_adventure,
-                adventure_detail=self.adventure_detail,
+                adventure_detail=self.adventure_detail, resolve_adventure_bundle=lambda inst: adventure_runtime.resolve_instance_adventure(self._adventure_runtime_dependencies, inst),
                 list_character_cards=self.list_character_cards,
                 update_character_card=self.update_character_card,
                 list_rules=self.list_rules,
