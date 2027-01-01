@@ -5,21 +5,19 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
-import re
 import shutil
 import tempfile
 import time
 from typing import Any
 
 from src.adventures.bundle import AdventureBundleLoader
-from src.adventures.registry import AdventureSource
+from src.adventures.registry import AdventureSource, PLAYTEST_SOURCE_KIND, is_playtest_source
 from src.engine.language import normalize_language
 from src.localization.messages import t
 from src.plugin_host.manifest_validation import validate_adventure_packages
 from src.webui.errors import error_payload
 
-SOURCE_KIND = "playtest"
-_SNAPSHOT_ID = re.compile(r"[0-9a-f]{64}")
+SOURCE_KIND = PLAYTEST_SOURCE_KIND
 
 
 def _fail(key: str, code: str, **params: object) -> dict[str, Any]:
@@ -36,7 +34,7 @@ def _loader(directory: Path, manifest: dict[str, Any]) -> AdventureBundleLoader 
 
 def snapshot_source(data_dir: Path, kind: str, source_id: str) -> AdventureSource | None:
     """Resolve only an exact private binding. Drafts are absent from catalogue searches."""
-    if kind != SOURCE_KIND or _SNAPSHOT_ID.fullmatch(source_id) is None:
+    if not is_playtest_source(kind, source_id):
         return None
     directory = data_dir / "creator_playtests" / source_id
     if directory.is_symlink():
@@ -77,7 +75,7 @@ def prepare_snapshot(
         isinstance(contributes, dict) and any(contributes.values())
     ):
         return _fail("global_contributions", "playtest_global_contributions")
-    if _SNAPSHOT_ID.fullmatch(source_id) is None:
+    if not is_playtest_source(SOURCE_KIND, source_id):
         raise ValueError("invalid playtest artifact identity")
     parent = data_dir / "creator_playtests"
     parent.mkdir(parents=True, exist_ok=True)
