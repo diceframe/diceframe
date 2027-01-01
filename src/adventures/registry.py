@@ -25,6 +25,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
+import re
 
 from src.adventures.bundle import (
     AdventureBundleError,
@@ -33,6 +34,12 @@ from src.adventures.bundle import (
 )
 
 SOURCE_KINDS = ("builtin", "user", "plugin")
+# Private snapshots are resolved explicitly and must never enter the public catalogue.
+PLAYTEST_SOURCE_KIND = "playtest"
+
+
+def is_playtest_source(kind: str, source_id: str) -> bool:
+    return kind == PLAYTEST_SOURCE_KIND and re.fullmatch(r"[0-9a-f]{64}", source_id) is not None
 
 
 class AdventureSourceConflict(ValueError):
@@ -185,6 +192,8 @@ class AdventureSourceRegistry:
 
 __all__ = [
     "SOURCE_KINDS",
+    "PLAYTEST_SOURCE_KIND",
+    "is_playtest_source",
     "AdventureSource",
     "AdventureSourceConflict",
     "AdventureSourceRegistry",
