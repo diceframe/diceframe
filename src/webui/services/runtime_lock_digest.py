@@ -175,6 +175,8 @@ def runtime_semantic_digest(
         )
     entrypoint = m.get("entrypoint")
     entrypoint_list = [str(item) for item in entrypoint] if isinstance(entrypoint, list) else []
+    capabilities = dict(decl.get("capabilities") or {})
+    capability_signature = json.dumps(capabilities, sort_keys=True, separators=(",", ":"))
     stat_sig: list[tuple[str, int, int]] = []
     total_bytes = 0
     for rel, path in files:
@@ -188,7 +190,7 @@ def runtime_semantic_digest(
         raise RuntimeLockError("ruleset runtime semantic files are too large")
     key = (
         str(root), str(m.get("version") or ""), decl.get("runtime_version"),
-        decl.get("contract_version"), tuple(entrypoint_list), tuple(stat_sig),
+        decl.get("contract_version"), capability_signature, tuple(entrypoint_list), tuple(stat_sig),
     )
     cached = _DIGEST_CACHE.get(key)
     if cached is not None:
@@ -203,6 +205,7 @@ def runtime_semantic_digest(
         "version": str(m.get("version") or ""),
         "runtime_version": decl.get("runtime_version"),
         "contract_version": decl.get("contract_version"),
+        "capabilities": capabilities,
         "entrypoint": entrypoint_list,
         "files": rows,
     }

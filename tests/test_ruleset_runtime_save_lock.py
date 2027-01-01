@@ -193,6 +193,23 @@ def test_runtime_version_and_plugin_version_changes_lock(tmp_path: Path) -> None
     assert version_changed["diffs"][0]["actual_version"] == "1.1.0"
 
 
+def test_runtime_capability_changes_lock_without_a_version_bump(tmp_path: Path) -> None:
+    rt = _make_runtime(tmp_path / "wild-rt")
+    _setup([rt])
+    inst = _instance()
+    lock_mod.ensure_stamped(inst)
+    assert lock_mod.evaluate(inst)["locked"] is False
+
+    capabilities = rt.manifest["ruleset_runtime"]["capabilities"]
+    capabilities["authoritative_intents"] = False
+    changed = lock_mod.evaluate(inst)
+    assert changed["locked"] is True
+    assert changed["diffs"][0]["change"] == "digest_changed"
+
+    capabilities["authoritative_intents"] = True
+    assert lock_mod.evaluate(inst)["locked"] is False
+
+
 def test_disabled_or_uninstalled_runtime_locks_and_reenable_unlocks(tmp_path: Path) -> None:
     root = tmp_path / "wild-rt"
     rt = _make_runtime(root)
