@@ -856,7 +856,7 @@ class Dnd2024CombatEngine(
             ruleset_runtime.replace_event_ledger(instance, ledger)
         if not duplicate:
             from src.rulesets.dnd2024.combat import turn_control as turn_bridge
-            turn_bridge.after_batch(self, instance)
+            turn_bridge.after_batch(self, instance, result_batch.get("batch_id"))
         return {
             "ok": True,
             "applied": not duplicate,

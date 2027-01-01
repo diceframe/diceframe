@@ -23,6 +23,8 @@ Core rules (02.1, 05.4):
 
 from __future__ import annotations
 
+import hashlib
+import json
 from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping, Protocol, Sequence, runtime_checkable
@@ -228,4 +230,44 @@ def submit_validated_choice(
             break
     _require(selected is not None, "invalid_choice_id", choice_id)
     assert selected is not None
+    expected_digests = context.get("choice_digests")
+    if expected_digests is not None:
+        _require(isinstance(expected_digests, Mapping), "stale_choice_set")
+        current_digests = [
+            (candidate_id, choice_intent_digest(row))
+            for candidate_id, row in candidates
+        ]
+        expected_set_digest = context.get("choice_set_digest")
+        if expected_set_digest is not None:
+            _require(
+                expected_set_digest == _set_digest(current_digests),
+                "stale_choice_set",
+            )
+        digest_map = dict(current_digests)
+        _require(
+            expected_digests.get(choice_id) == digest_map.get(choice_id),
+            "intent_digest_mismatch",
+        )
     return resolve_intent(deepcopy(dict(selected)))
+
+
+def choice_intent_digest(intent: Mapping[str, Any]) -> str:
+    """Deterministic digest of one server candidate (excluding transport id)."""
+
+    body = {key: value for key, value in dict(intent).items() if key != "intent_id"}
+    raw = json.dumps(body, sort_keys=True, ensure_ascii=True, default=str)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _set_digest(pairs: Sequence[tuple[str, str]]) -> str:
+    text = "\n".join(f"{cid}:{digest}" for cid, digest in pairs)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def candidate_choice_digests(
+    candidates: Sequence[tuple[str, Mapping[str, Any]]],
+) -> tuple[dict[str, str], str]:
+    """Return per-choice digests and the ordered candidate-set digest."""
+
+    pairs = [(cid, choice_intent_digest(row)) for cid, row in candidates]
+    return {cid: digest for cid, digest in pairs}, _set_digest(pairs)

@@ -13,7 +13,7 @@ scope alongside its ``run_id`` and ``config_fingerprint`` binding.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Collection, Mapping
 from copy import deepcopy
 from typing import Any
 from uuid import uuid4
@@ -162,11 +162,90 @@ def takeover_actor(
     entry = read_entry(instance, scope)
     _require(entry is not None, "control_not_configured")
     assert entry is not None
+    control: dict[str, Any] = deepcopy(entry["control"])
+    overrides = dict(control.get("decision_overrides") or {})
+    active = control.get("active_session")
+    protected = entry.get("synced_actor_ref")
+    if not isinstance(protected, str) or not protected:
+        protected = (
+            str(active.get("actor_ref") or "")
+            if isinstance(active, Mapping) else ""
+        )
+    chain_actors = {
+        str(row.get("actor_ref"))
+        for row in (
+            ([active] if isinstance(active, Mapping) else [])
+            + [
+                row for row in (control.get("suspended_sessions") or [])
+                if isinstance(row, Mapping)
+            ]
+        )
+    }
+    # Protect the current actor's live temporary override from eviction by
+    # unrelated future pre-arrangements; dc.takeover would otherwise evict the
+    # oldest key first when no decision chain is open.
+    if actor_ref not in overrides and len(overrides) >= dc.MAX_DECISION_OVERRIDES:
+        evictable = next(
+            (
+                key for key in overrides
+                if key != protected and key not in chain_actors
+            ),
+            None,
+        )
+        _require(evictable is not None, "decision_override_limit")
+        working = dict(overrides)
+        working.pop(evictable)
+        control["decision_overrides"] = working
     entry["control"] = dc.takeover(
-        entry["control"], actor_ref=actor_ref, mode=mode,
+        control, actor_ref=actor_ref, mode=mode,
     )
     _write_entry(instance, scope, entry)
     return deepcopy(entry["control"])
+
+
+def write_control(
+    instance: Any, *, scope_id: str, control: Mapping[str, Any],
+) -> bool:
+    """Persist an already-validated control record into an existing entry."""
+
+    scope = _validate_non_empty(scope_id, "invalid_scope_id")
+    entry = read_entry(instance, scope)
+    if entry is None:
+        return False
+    dc.validate_control_state(control)
+    updated_control = deepcopy(dict(control))
+    if updated_control == entry["control"]:
+        return False
+    entry["control"] = updated_control
+    _write_entry(instance, scope, entry)
+    return True
+
+
+def restore_persistent_mode(
+    instance: Any, *,
+    scope_id: str,
+    actor_ref: str,
+    mode: str,
+) -> dict[str, Any]:
+    """Set a persistent actor mode without dropping a temporary hold on others.
+
+    Keeps the entry's existing run/config binding and clears any temporary
+    override for the same actor so the persistent choice takes effect at once.
+    """
+
+    scope = _validate_non_empty(scope_id, "invalid_scope_id")
+    actor = _validate_non_empty(actor_ref, "invalid_actor_ref")
+    entry = read_entry(instance, scope)
+    _require(entry is not None, "control_not_configured")
+    assert entry is not None
+    control = dc.set_actor_mode(entry["control"], actor_ref=actor, mode=mode)
+    remaining = dict(control.get("decision_overrides") or {})
+    remaining.pop(actor, None)
+    control["decision_overrides"] = remaining
+    dc.validate_control_state(control)
+    entry["control"] = control
+    _write_entry(instance, scope, entry)
+    return deepcopy(control)
 
 
 def _choice_summary(value: Mapping[str, Any]) -> dict[str, Any]:
@@ -205,14 +284,20 @@ def sync_waiting_session(
     stable_normal_point: bool,
     managed_actor: bool,
     combat_revision: int,
-    legal_choice_set: Mapping[str, Any],
+    legal_choice_set: Mapping[str, Any] | Callable[[], Mapping[str, Any]],
     decision_ref: str = "actor_turn",
+    receipt_ref: str | None = None,
+    retain_override_actors: Collection[str] | None = None,
 ) -> None:
     """Reconcile the persisted waiting session with the current decision point.
 
     No-op when the scope was never explicitly configured. The caller supplies
     the ruleset facts (stable point flag, actor ownership flag, revision and
     derived choice-set summary); this function never mutates during pure reads.
+    A ``committing`` active session is closed through ``dc.commit_transition``
+    with the applied batch's ``receipt_ref`` before opening/reusing the next
+    waiting session. ``legal_choice_set`` may be a lazy factory so candidate
+    rebuilds run against the already-committed active session fences.
     """
 
     entry = read_entry(instance, scope_id)
@@ -245,7 +330,30 @@ def sync_waiting_session(
         overrides.pop(prev_actor, None)
     if not current_actor_ref:
         overrides.clear()
+    if retain_override_actors is not None:
+        for key in list(overrides):
+            if key != current_actor_ref and key not in retain_override_actors:
+                overrides.pop(key, None)
     control["decision_overrides"] = dict(overrides)
+
+    # Atomic settlement of a staged decision commit: commit_transition closes
+    # the committing session with the applied receipt and clears root-chain
+    # temporary overrides, so restore the surviving overrides right after.
+    if (
+        isinstance(active, Mapping)
+        and active.get("state") == "committing"
+        and receipt_ref
+    ):
+        control = dc.commit_transition(
+            control,
+            session_id=str(active["session_id"]),
+            idempotency_key=str(active.get("idempotency_key") or ""),
+            receipt_ref=str(receipt_ref),
+            run_id=str(active.get("run_id") or run_id),
+            config_fingerprint=str(active.get("config_fingerprint") or fingerprint),
+            combat_revision=int(active["combat_revision"]),
+        )
+        control["decision_overrides"] = dict(overrides)
 
     want_session = (
         bool(stable_normal_point)
@@ -254,7 +362,76 @@ def sync_waiting_session(
     )
     active = control.get("active_session")
 
+    if not want_session and active is not None:
+        keep_for_window = (
+            not stable_normal_point
+            and active.get("actor_ref") == current_actor_ref
+            and active.get("state") in dc.ACTIVE_STATES
+        )
+        if not keep_for_window:
+            control = _cancel_preserving_overrides(control, overrides)
+
+    control["decision_overrides"] = dict(overrides)
+    dc.validate_control_state(control)
+
+    if callable(legal_choice_set):
+        if want_session:
+            provisional = {
+                "id": f"{scope_id}:provisional:{combat_revision}",
+                "digest": "0" * 64,
+                "count": 0,
+            }
+            active = control.get("active_session")
+            reusable = (
+                isinstance(active, Mapping)
+                and active.get("state") in dc.AWAITING_HUMAN_STATES
+                and active.get("actor_ref") == current_actor_ref
+                and active.get("controller_mode") == "human"
+                and active.get("controller_epoch") == control["controller_epoch"]
+                and active.get("run_id") == run_id
+                and active.get("config_fingerprint") == fingerprint
+            )
+            if reusable and isinstance(control.get("active_session"), dict):
+                session = control["active_session"]
+                session["combat_revision"] = int(combat_revision)
+                session["legal_choice_set"] = provisional
+            else:
+                control = _cancel_preserving_overrides(control, overrides)
+                control, _ = dc.open_session(
+                    control,
+                    session_id=f"turn_{uuid4().hex}",
+                    actor_ref=current_actor_ref,
+                    decision_ref=decision_ref,
+                    combat_revision=int(combat_revision),
+                    run_id=run_id,
+                    config_fingerprint=fingerprint,
+                    legal_choice_set=provisional,
+                    mode="human",
+                )
+            control["decision_overrides"] = dict(overrides)
+            dc.validate_control_state(control)
+            entry["control"] = control
+            entry["synced_actor_ref"] = current_actor_ref
+            _write_entry(instance, scope_id, entry)
+
+            summary = _choice_summary(legal_choice_set())
+            session = control["active_session"]
+            session["legal_choice_set"] = summary
+            dc.validate_control_state(control)
+            entry["control"] = control
+            _write_entry(instance, scope_id, entry)
+        elif (
+            control != entry["control"]
+            or entry.get("synced_actor_ref") != current_actor_ref
+        ):
+            entry["control"] = control
+            entry["synced_actor_ref"] = current_actor_ref
+            _write_entry(instance, scope_id, entry)
+        return
+
+    summary = _choice_summary(legal_choice_set)
     if want_session:
+        active = control.get("active_session")
         reusable = (
             isinstance(active, Mapping)
             and active.get("state") in dc.AWAITING_HUMAN_STATES
@@ -264,7 +441,6 @@ def sync_waiting_session(
             and active.get("run_id") == run_id
             and active.get("config_fingerprint") == fingerprint
         )
-        summary = _choice_summary(legal_choice_set)
         if reusable and isinstance(control.get("active_session"), dict):
             session = control["active_session"]
             session["combat_revision"] = int(combat_revision)
@@ -282,17 +458,9 @@ def sync_waiting_session(
                 legal_choice_set=summary,
                 mode="human",
             )
-    elif active is not None:
-        keep_for_window = (
-            not stable_normal_point
-            and active.get("actor_ref") == current_actor_ref
-            and active.get("state") in dc.ACTIVE_STATES
-        )
-        if not keep_for_window:
-            control = _cancel_preserving_overrides(control, overrides)
+        control["decision_overrides"] = dict(overrides)
+        dc.validate_control_state(control)
 
-    control["decision_overrides"] = dict(overrides)
-    dc.validate_control_state(control)
     if (
         control != entry["control"]
         or entry.get("synced_actor_ref") != current_actor_ref
@@ -416,7 +584,11 @@ def assert_session_fences(
     control = entry.get("control") if isinstance(entry, Mapping) else None
     active = control.get("active_session") if isinstance(control, Mapping) else None
     _require(
-        isinstance(active, Mapping) and active.get("state") in dc.AWAITING_HUMAN_STATES,
+        isinstance(active, Mapping)
+        and (
+            active.get("state") in dc.AWAITING_HUMAN_STATES
+            or active.get("state") == "committing"
+        ),
         "no_active_session",
     )
     assert isinstance(active, Mapping) and isinstance(control, Mapping)
