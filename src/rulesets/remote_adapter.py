@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import secrets
 import json
+import logging
 from copy import deepcopy
 from typing import Any, Callable
 
@@ -26,6 +27,7 @@ MAX_EVENT_LEDGER_ROWS = remote_event_receipts.MAX_EVENT_LEDGER_ROWS
 MAX_EVENT_BATCH_ID_LENGTH = remote_event_receipts.MAX_EVENT_BATCH_ID_LENGTH
 MAX_SHEET_BRIDGE_ROWS = 64
 MAX_CHARACTER_SHEET_BYTES = 262_144
+logger = logging.getLogger(__name__)
 
 
 def _without_entropy(payload: dict[str, Any]) -> dict[str, Any]:
@@ -49,9 +51,9 @@ def _safe_non_gm_result(result: dict[str, Any]) -> dict[str, Any]:
     """
 
     return {
-        key: deepcopy(result[key])
+        key: result[key]
         for key in ("ok", "applied", "replayed")
-        if key in result
+        if isinstance(result.get(key), bool)
     }
 
 
@@ -451,28 +453,29 @@ class RemoteRulesetRuntimeAdapter:
         GM-only world truth, so a non-GM viewer must never receive them raw.
         Runtimes that declare ``capabilities.intent_result_projection`` shape
         their own public projection over an explicit RPC (read-only, never
-        receipted); undeclared runtimes fail closed to the minimal envelope for
-        non-GMs, while GM viewers keep the full payload.
+        receipted). If the RPC is unavailable, non-GMs receive the minimal
+        envelope and GM viewers keep the full payload.
         """
 
         if not isinstance(result, dict):
             raise RuntimeProbeError("remote intent result must be an object")
         if self.capabilities.intent_result_projection:
-            projected = self._call(
-                "project_intent_result",
-                {
-                    "instance": self._instance_dto(instance),
-                    "result": deepcopy(result),
-                    "viewer_id": viewer_id,
-                    "viewer_is_gm": viewer_is_gm,
-                },
-                receipt=False,
-            )
-            if not isinstance(projected, dict):
-                raise RuntimeProbeError(
-                    "remote project_intent_result result must be an object"
+            try:
+                projected = self._call(
+                    "project_intent_result",
+                    {
+                        "instance": self._instance_dto(instance),
+                        "result": deepcopy(result),
+                        "viewer_id": viewer_id,
+                        "viewer_is_gm": viewer_is_gm,
+                    },
+                    receipt=False,
                 )
-            return deepcopy(projected)
+                if isinstance(projected, dict):
+                    return deepcopy(projected)
+            except RuntimeProbeError:
+                pass
+            logger.warning("Intent result projection unavailable for runtime %s", self.runtime_id)
         if viewer_is_gm:
             return deepcopy(result)
         return _safe_non_gm_result(result)

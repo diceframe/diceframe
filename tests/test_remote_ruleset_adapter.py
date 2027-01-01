@@ -1010,16 +1010,20 @@ def test_remote_adapter_projects_intent_result_via_declared_rpc(tmp_path: Path):
     assert not ledger.exists()
 
 
-def test_remote_adapter_rejects_non_object_projected_intent_result():
+@pytest.mark.parametrize("failed_rpc", [False, True])
+def test_remote_adapter_falls_back_to_safe_envelope_on_projection_failure(failed_rpc):
     def transport(request):
+        if failed_rpc:
+            raise TimeoutError("projection timed out")
         return {"request_id": request["request_id"], "ok": True, "result": ["bad"]}
 
     runtime = RemoteRulesetRuntimeAdapter(
         "external:demo", 1,
         RulesetCapabilities(intent_result_projection=True), transport,
     )
-    with pytest.raises(RuntimeProbeError, match="project_intent_result"):
-        runtime.project_intent_result({}, {"ok": True}, "alice", False)
+    raw = {"ok": True, "applied": True, "automatic_results": [{"note": "private"}]}
+    assert runtime.project_intent_result({}, raw, "alice", False) == {"ok": True, "applied": True}
+    assert runtime.project_intent_result({}, raw, "gm", True) == raw
 
 
 @pytest.mark.asyncio
