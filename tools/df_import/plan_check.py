@@ -394,6 +394,38 @@ def check_plan(raw: Any) -> list[dict[str, str]]:
                     "node visibility must be public or gm",
                     expected="public|gm", actual=repr(visibility),
                 ))
+            scene_ref = node.get("scene_ref")
+            if scene_ref is not None:
+                if not isinstance(scene_ref, str):
+                    issues.append(issue(
+                        "plan_field_invalid", "blocker", f"{path}.scene_ref",
+                        "scene_ref must be a string", actual=repr(scene_ref),
+                    ))
+                elif scene_ref.strip():
+                    issues.append(issue(
+                        "plan_reference_unresolved", "blocker", f"{path}.scene_ref",
+                        "scene_ref cannot be resolved: this importer does not package scene records",
+                        expected="omit scene_ref",
+                        actual=scene_ref,
+                        fix="remove scene_ref; describe the location in the node or Book until scene packaging is supported",
+                    ))
+            npc_refs = node.get("npc_refs")
+            if npc_refs is not None:
+                if not isinstance(npc_refs, list) or any(
+                    not isinstance(ref, str) or not ref.strip() for ref in npc_refs
+                ):
+                    issues.append(issue(
+                        "plan_field_invalid", "blocker", f"{path}.npc_refs",
+                        "npc_refs must be a list of non-empty strings", actual=repr(npc_refs),
+                    ))
+                elif npc_refs:
+                    issues.append(issue(
+                        "plan_reference_unresolved", "blocker", f"{path}.npc_refs",
+                        "npc_refs cannot be resolved: this importer does not package generic npc records",
+                        expected="omit npc_refs or use []",
+                        actual=", ".join(npc_refs),
+                        fix="remove npc_refs; use the node description or Book until NPC profiles are supported",
+                    ))
             node_chapter_id = node.get("chapter_id")
             if node_chapter_id is not None:
                 if not isinstance(node_chapter_id, str) or node_chapter_id not in chapter_ids:
@@ -481,11 +513,33 @@ def check_plan(raw: Any) -> list[dict[str, str]]:
                             "plan_field_invalid", "blocker", f"{o_path}.id",
                             "progress_event requires an id",
                         ))
-                elif outcome_type == "item_reward" and not (outcome.get("ref") or outcome.get("item_ref")):
-                    issues.append(issue(
-                        "plan_field_invalid", "blocker", f"{o_path}.ref",
-                        "item_reward requires a ref",
-                    ))
+                elif outcome_type == "item_reward":
+                    extra = sorted(set(outcome) - {"type", "ref", "recipient_uid"})
+                    ref = outcome.get("ref")
+                    if extra:
+                        issues.append(issue(
+                            "plan_field_invalid", "blocker", f"{o_path}.{extra[0]}",
+                            "item_reward has an unknown field", actual=repr(extra[0]),
+                            fix="use only type, ref and optional recipient_uid",
+                        ))
+                    elif not ref:
+                        issues.append(issue(
+                            "plan_field_invalid", "blocker", f"{o_path}.ref",
+                            "item_reward requires a ref",
+                        ))
+                    elif not isinstance(ref, (str, dict)):
+                        issues.append(issue(
+                            "plan_field_invalid", "blocker", f"{o_path}.ref",
+                            "item_reward ref must be a string or ContentRef object", actual=repr(ref),
+                        ))
+                    else:
+                        issues.append(issue(
+                            "plan_reference_unresolved", "blocker", f"{o_path}.ref",
+                            "item_reward cannot be resolved: Plan v1 packages no item catalog",
+                            expected="omit item_reward",
+                            actual=str(ref),
+                            fix="remove item_reward; item catalogs and rewards are not supported by this importer version",
+                        ))
 
         starts = _list(adventure.get("start_node_ids"), "adventure.start_node_ids", issues)
         if nodes and not starts:

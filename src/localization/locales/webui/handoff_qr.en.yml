@@ -1,4 +1,5 @@
 "en":
+  published_url: "TRPG_HANDOFF_LAN_URL must be an HTTP(S) URL with a private IPv4 address and an explicit port."
   invalid: "Invalid QR code or wrong transfer type. Scan from the matching receive panel."
   network: "No LAN address available. Connect to Wi-Fi or Ethernet and retry."
   unreachable: "Could not retrieve the file. Check the local network and firewall, then generate a new code."

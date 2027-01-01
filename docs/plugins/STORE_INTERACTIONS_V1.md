@@ -1,8 +1,8 @@
-# Community store interactions v1 · 第三方商店在线互动
+# Community store interactions v1 · 社区集市在线互动
 
-Optional extension to the [static catalog](COMMUNITY_STORE_V1.md). [OpenAPI 3.1](STORE_INTERACTIONS_V1.openapi.yml) defines the shop-facing HTTP interface. See the [operator guide](https://github.com/diceframe/diceframe-content/blob/main/docs/en/community-store.md) and [reference service](../../scripts/serve_content_store.py).
+Optional extension to the [static catalog](COMMUNITY_STORE_V1.md). [OpenAPI 3.1](STORE_INTERACTIONS_V1.openapi.yml) defines the shop-facing HTTP interface. See the [operator guide](https://diceframe.com/en/docs/community-store) and [reference service](../../scripts/serve_content_store.py).
 
-本扩展由店方单独启用。[开店教程](https://github.com/diceframe/diceframe-content/blob/main/docs/zh/community-store.md)介绍部署与设备配对。普通静态商店无需运行服务或修改目录。
+本扩展由运营方单独启用。[社区集市架设指南](https://diceframe.com/docs/community-store)介绍部署与设备配对。普通静态集市无需运行服务或修改目录。
 
 ## Discovery · 能力声明
 
@@ -39,7 +39,7 @@ All paths below are relative to `base_path`. The DiceFrame backend contacts the 
 | DELETE session | Revoke this device and its outstanding code. Disconnecting the last device can make the identity unreachable. |
 | DELETE identity | After confirmation, erase the identity, interactions, codes and linked devices. Local installations and saves remain. |
 
-示例为匿名浏览时的 `GET status` 响应。零人评分时均分为 null。下载量由店主在静态目录中另行提供。收藏记录为私有数据，不进入公共计数。
+示例为匿名浏览时的 `GET status` 响应。零人评分时均分为 null。下载量由运营者在静态目录中另行提供。收藏记录为私有数据，不进入公共计数。
 
 ```json
 {
@@ -50,6 +50,12 @@ All paths below are relative to `base_path`. The DiceFrame backend contacts the 
 }
 ```
 
-每个实例的管理员共用本实例在本店的身份。首次创建或配对须明确同意。配对码与长期凭据都应视为隐私数据。收藏同步单独开启，不上传原有本机书签。在线收藏按店方快照展示，刷新时拉取，写入失败不自动覆盖。关闭同步后恢复原有本机书签。移除订阅仅忘记本机连接，清除店方数据应先调用删除身份接口。
+每个实例的管理员共用本实例在此集市的身份。首次创建或配对须明确同意。配对码与长期凭据都应视为隐私数据。收藏同步单独开启，不上传原有本机书签。在线收藏按运营方快照展示，刷新时拉取，写入失败不自动覆盖。关闭同步后恢复原有本机书签。移除订阅仅忘记本机连接，清除运营方数据应先调用删除身份接口。
 
 Invalid payloads return 400, invalid credentials or pairing codes 401, withdrawn packages or unavailable features 404, conflicting writes or capacity limits 409 and rate limits 429. A failed request must never imply that remote data was deleted. Consent, origin isolation, pairing, conflicts, deletion and fallback are exercised in the [integration suite](../../tests/test_store_interactions.py).
+
+## Deployment tools · 部署工具
+
+Use the [DiceFrame Bazaar template](https://github.com/diceframe/diceframe-bazaar) to deploy an interactive store. The DiceFrame test suite exercises the [reference service](../../scripts/serve_content_store.py).
+
+可用 [DiceFrame Bazaar 模板](https://github.com/diceframe/diceframe-bazaar)架设互动集市。DiceFrame 测试套件继续使用[参考服务](../../scripts/serve_content_store.py)。

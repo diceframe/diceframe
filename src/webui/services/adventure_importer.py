@@ -21,12 +21,14 @@ import io
 import json
 import logging
 import shutil
+import stat
 import threading
 import time
 import uuid
 import zipfile
+import zlib
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from scripts.package_plugin import make_zip
@@ -34,6 +36,7 @@ from scripts.validate_content_module import validate_package_archive
 from src.content_modules.import_profiles import ImportProfileError
 from tools.df_import.dispatch import resolve_import_adapter
 from tools.df_import.plan import blocker_issues
+from tools.df_import.plan_schema import MEDIA_IMAGE_SUFFIXES
 from tools.df_import.report import (
     artifact_entry,
     build_import_record,
@@ -46,6 +49,8 @@ from src.localization.messages import t
 logger = logging.getLogger("trpg")
 
 MAX_PLAN_BYTES = 8 * 1024 * 1024
+MAX_ARCHIVE_BYTES = 20 * 1024 * 1024
+MAX_ARCHIVE_ENTRIES = 128
 MAX_ACTIVE_JOBS = 4
 MAX_RETAINED_JOBS = 16
 JOB_RETENTION_SECONDS = 24 * 60 * 60
@@ -84,6 +89,57 @@ def decode_plan(payload: bytes) -> dict[str, Any]:
     return raw
 
 
+def _archive_files(payload: bytes) -> dict[str, bytes]:
+    """Read bounded regular files only. Never extract arbitrary ZIP members."""
+    files: dict[str, bytes] = {}
+    seen: set[str] = set()
+    total = 0
+    if len(payload) > MAX_ARCHIVE_BYTES:
+        raise ValueError
+    with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+        if len(archive.infolist()) > MAX_ARCHIVE_ENTRIES:
+            raise ValueError
+        for info in archive.infolist():
+            name = info.filename
+            parts = name.removesuffix("/").split("/")
+            if (name != info.orig_filename or name.casefold() in seen or info.flag_bits & 1
+                    or info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
+                    or any(part in ("", ".", "..") or part.endswith((" ", "."))
+                           or any(c in part for c in '\\:*?"<>|') or PureWindowsPath(part).is_reserved()
+                           for part in parts)):
+                raise ValueError
+            seen.add(name.casefold())
+            kind = stat.S_IFMT(info.external_attr >> 16)
+            if info.is_dir():
+                if parts[0] != "media" or kind not in (0, stat.S_IFDIR) or info.file_size:
+                    raise ValueError
+                continue
+            total += info.file_size
+            if kind not in (0, stat.S_IFREG) or total > MAX_ARCHIVE_BYTES or info.file_size > MAX_PLAN_BYTES:
+                raise ValueError
+            if name != "plan.json" and (not name.startswith("media/") or Path(name).suffix.lower() not in MEDIA_IMAGE_SUFFIXES):
+                raise ValueError
+            files[name] = archive.read(info)
+    return files
+
+
+def decode_plan_archive(payload: bytes) -> tuple[dict[str, Any], dict[str, bytes]]:
+    try:
+        files = _archive_files(payload)
+        raw = decode_plan(files.pop("plan.json"))
+        media = raw.get("media") or {}
+        assets = media.get("assets", []) if isinstance(media, dict) else []
+        expected = {
+            str(asset.get("path") or "").replace("\\", "/").strip()
+            for asset in assets if isinstance(asset, dict) and asset.get("handling") == "packaged"
+        }
+        if set(files) != expected:
+            raise ValueError
+        return raw, files
+    except (ValueError, KeyError, TypeError, OSError, RuntimeError, EOFError, zipfile.BadZipFile, zlib.error) as exc:
+        raise ValueError(t("webui.routes.importer.plan_invalid")) from exc
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -111,8 +167,8 @@ class AdventureImporterManager:
 
     # ---- public API -----------------------------------------------------
 
-    def submit(self, payload: bytes) -> dict[str, Any]:
-        raw = decode_plan(payload)
+    def submit(self, payload: bytes, *, archive: bool = False) -> dict[str, Any]:
+        raw, files = decode_plan_archive(payload) if archive else (decode_plan(payload), {})
         job_id = uuid.uuid4().hex
         now = _now()
         with self._lock:
@@ -137,7 +193,7 @@ class AdventureImporterManager:
             }
         thread = threading.Thread(
             target=self._run,
-            args=(job_id, raw),
+            args=(job_id, raw, files),
             name=f"adventure-import-{job_id[:8]}",
             daemon=True,
         )
@@ -171,12 +227,12 @@ class AdventureImporterManager:
 
     # ---- worker ---------------------------------------------------------
 
-    def _run(self, job_id: str, raw: dict[str, Any]) -> None:
+    def _run(self, job_id: str, raw: dict[str, Any], files: dict[str, bytes]) -> None:
         with self._run_lock:
             self._update(job_id, status="running", stage="validating")
             job_dir = self.root / job_id
             try:
-                job_dir.mkdir(parents=True, exist_ok=True)
+                job_dir.mkdir(parents=True, exist_ok=False)
                 write_json(job_dir / "private" / "plan.json", raw)
                 try:
                     _, adapter = resolve_import_adapter(raw)
@@ -188,6 +244,12 @@ class AdventureImporterManager:
                     self._mark_issues(job_id, "validating", issues)
                     return
                 plan = adapter.normalize_plan(raw)
+                for name, data in files.items():
+                    target = job_dir / name
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    with target.open("xb") as output:
+                        output.write(data)
+                files.clear()
                 plugin_id = str(plan["module"]["plugin_id"])
                 version = str(plan["module"]["version"])
                 build_dir = job_dir / "build" / plugin_id
@@ -361,11 +423,13 @@ def _public_report(report: dict[str, Any]) -> dict[str, Any]:
 
 
 __all__ = [
+    "MAX_ARCHIVE_BYTES",
     "MAX_PLAN_BYTES",
     "SKILL_ARCHIVE_NAME",
     "SKILL_ARCHIVE_ROOT",
     "SKILL_DIR",
     "AdventureImporterManager",
     "decode_plan",
+    "decode_plan_archive",
     "skill_archive",
 ]

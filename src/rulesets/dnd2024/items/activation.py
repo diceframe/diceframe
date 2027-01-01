@@ -17,9 +17,13 @@ logger = logging.getLogger(__name__)
 POTION_ITEM_TYPE = "potion"
 ACTIVATION_COSTS = frozenset({"action", "bonus_action"})
 #: 单效果物品的目标轴：``self`` 只对自己，``ally`` 只能给队友；``creature``
-#: （IT-28 起）只对 ``save`` 效果开放，供 Wand of Paralysis 这类指定一只可见
-#: 生物的豁免射线使用，射程写在效果的 ``range_ft`` 并由战斗校验强制。
-ACTIVATION_TARGETS = frozenset({"self", "ally", "creature"})
+#: （IT-28 起）、``area``（IT-34 起）与 ``creatures``（IT-35 起）只对 ``save``
+#: 效果开放：``creature`` 供 Wand of Paralysis 这类指定一只可见生物的豁免射线，
+#: 射程写在 ``range_ft``；``area`` 是从使用者发出的区域（``shape`` / ``size_ft``
+#: / ``include_self``），几何与校验复用法术的 ``area_placement``/``apex``，目标
+#: 由几何枚举而不是点名；``creatures`` 是使用者点选的多个目标（``target_ids`` /
+#: 单个 ``target_id``），逐个过同一套单体门槛与结算。
+ACTIVATION_TARGETS = frozenset({"self", "ally", "creature", "area", "creatures"})
 _ACTIVATION_KEYS = frozenset({
     "cost", "target", "effect", "charge_cost", "spells", "cast_fixed",
     "deactivate",
@@ -47,13 +51,14 @@ CAST_FIXED_BOUNDS: dict[str, tuple[int, int]] = {
 #: 一条 ``spell.cast``，读的一侧只能挑一个。
 ACTIVATION_EFFECT_MODES = frozenset({
     "healing", "temp_hp", "resistance", "condition", "set_ability",
-    "weapon_state", "save",
+    "weapon_state", "remove_condition", "save",
 })
 _EFFECT_KEYS = frozenset({
     "mode", "healing", "temp_hp", "resistance", "duration_minutes",
-    "condition", "ends_on", "while_worn", "ability", "score", "state",
-    "bright_light_radius", "dim_light_beyond",
+    "condition", "conditions", "ends_on", "while_worn", "ability", "score",
+    "state", "bright_light_radius", "dim_light_beyond",
     "dc", "repeat_save", "damage", "damage_type", "damage_on_success", "range_ft",
+    "shape", "size_ft", "include_self",
 })
 #: 每个 mode 的**载荷键闭集**。``resistance`` 是唯一的两键 mode：抗什么与抗
 #: 多久必须一起给——只给一个，读的一方就得替数据编一个默认值，而"默认抗 1 小时"
@@ -64,6 +69,7 @@ _EFFECT_PAYLOAD_KEYS: dict[str, frozenset[str]] = {
     "temp_hp": frozenset({"temp_hp"}),
     "resistance": frozenset({"resistance", "duration_minutes"}),
     "set_ability": frozenset({"ability", "score", "duration_minutes"}),
+    "remove_condition": frozenset({"conditions"}),
 }
 #: ``condition`` 的载荷是可选的组合（时长 / 摘除即止 / 触发即止），所以不放进
 #: 严格等值的 ``_EFFECT_PAYLOAD_KEYS``：键闭集在这里，必填与至少一种结束方式
@@ -235,7 +241,8 @@ def validate_worn_declaration(
         normalise_set_ability, normalise_worn_speed_grant,
         validate_advantage_row, validate_armor_proficiency_row,
         validate_darkvision_row, validate_disadvantage_row,
-        validate_skill_bonus_row, weapon_scope_target,
+        validate_skill_bonus_row, validate_unarmored_base_ac_row,
+        weapon_scope_target,
     )
 
     if not isinstance(item, Mapping):
@@ -423,6 +430,9 @@ def validate_worn_declaration(
                 raise ItemActivationError(
                     "worn.unarmored_ac_bonus is only allowed on non-armor items"
                 )
+            key = (str(mode), "")
+        elif mode == "unarmored_base_ac":
+            validate_unarmored_base_ac_row(row, item_type)
             key = (str(mode), "")
         elif mode == "speed_grant":
             # 同一速度类型只能授予一次；飞行与游泳可同时写。
@@ -1167,7 +1177,9 @@ def validate_activation_declaration(
         raise ItemActivationError("activation.cast_fixed requires spells")
     target = declaration.get("target")
     if target not in ACTIVATION_TARGETS:
-        raise ItemActivationError("activation.target must be self, ally or creature")
+        raise ItemActivationError(
+            "activation.target must be self, ally, creature, area or creatures"
+        )
     if deactivate_raw is not None:
         # 重新显形的是自己：目标轴不是自己能决定的就不是这条规则。
         if target != "self":
@@ -1195,11 +1207,11 @@ def validate_activation_declaration(
     if not isinstance(mode, str) or mode not in ACTIVATION_EFFECT_MODES:
         raise ItemActivationError(
             "activation.effect.mode must be healing, temp_hp, resistance, condition, "
-            "set_ability, weapon_state or save"
+            "set_ability, weapon_state, remove_condition or save"
         )
-    if target == "creature" and mode != "save":
+    if mode != "save" and target in {"creature", "area", "creatures"}:
         raise ItemActivationError(
-            "activation.target creature is only allowed on a save effect"
+            f"activation.target {target} is only allowed on a save effect"
         )
     payload_keys = frozenset(set(effect) - {"mode"})
     unknown = sorted(payload_keys - _EFFECT_MODE_KEYS[mode])
@@ -1341,6 +1353,14 @@ def validate_activation_declaration(
             "activation.effect must declare exactly the payload of its mode "
             f"{mode}: {sorted(_EFFECT_PAYLOAD_KEYS[mode])}"
         )
+    elif mode == "remove_condition":
+        from ..spells.removal import normalise_remove_condition_codes
+
+        try:
+            codes = normalise_remove_condition_codes(effect.get("conditions"))
+        except ValueError as exc:
+            raise ItemActivationError(str(exc)) from None
+        normalised = {"mode": "remove_condition", "conditions": codes}
     elif mode == "healing":
         healing = effect.get("healing")
         from ..combat.catalog import DICE_RE

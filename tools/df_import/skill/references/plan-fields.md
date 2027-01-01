@@ -121,8 +121,8 @@
 | `transitions` | 否 | `[]` | 见 §5.2；`ending` 节点必须为空 |
 | `on_complete` | 否 | `[]` | 见 §5.3 |
 | `encounter_ref` | 否 | — | `type: encounter` 时必填 `encounter_profile:<id>`；其他类型不要写（写了是 warning） |
-| `scene_ref` | 否 | — | 可选场景引用字符串（原样写入） |
-| `npc_refs` | 否 | — | 可选字符串数组（原样写入） |
+| `scene_ref` | 否 | — | **Plan v1 不支持非空值**：导入器不产场景记录；写了会被 `plan_reference_unresolved` 拒绝 |
+| `npc_refs` | 否 | — | **Plan v1 不支持非空值**：导入器不产通用 `npc` 记录；写了会被 `plan_reference_unresolved` 拒绝 |
 | `choice_mode` | 否 | `parallel` | `parallel` / `exclusive`；`exclusive` 节点离开时必须用 `choice_id` 选一条分支 |
 
 **图结构约束（doctor）：**
@@ -132,7 +132,7 @@
 - `ending` 节点仅当原文真有结局且 `invent_endings: false` 才能存在；否则 `ending_unexpected`。
 - `forced_opening: true`：公共起始节点的唯一出边必须是无条件指向 encounter 节点，且不能有绕过它的公共路径（`forced_entry_bypassable`）。
 - 产品图上限（doctor 经 `validate_graph_v2` 校验）：chapters ≤32、nodes ≤256、objectives ≤64、milestones ≤64、每节点 transitions ≤16、outcomes ≤16、refs ≤16、start ≤16、seed entities/relations/facts ≤128、processes ≤32。
-- `scene_ref` / `npc_refs` / `item_reward` 若被 doctor 对应检查发现引用不可解析会按对应 issue 报出；能不用就不用。
+- `scene_ref` / `npc_refs` / `item_reward` 在 Plan v1 中都没有可解析的打包目标：分别缺场景记录、通用 NPC 记录、物品目录。不要靠“写了之后等 doctor 检查”；`plan-check` 会直接按 `plan_reference_unresolved` 阻断。
 
 ### 5.2 `transitions[]`
 
@@ -155,7 +155,7 @@
 
 1. `{"type": "world_op", "op": {...}}`：世界 op，常见 `{"op": "set_fact", "key": "...", "value": ..., "visibility": "public"|"gm"}`；也支持 `register_entity` / `add_relation` / `start_process`（需与 world_state 契约一致）。`value` 用 JSON 标量（字符串/数字/布尔）；`key` 必须是字符串。op 被世界状态拒绝时 doctor 报 `chapter_progress_sim_failed`。
 2. `{"type": "progress_event", "kind": "objective_completed"|"milestone_reached"|"node_completed", "id": "..."}`：`objective_completed`/`milestone_reached` 的 `id` 必须在 `adventure.objectives` / `milestones` 里声明。
-3. `{"type": "item_reward", "ref": "..."}`（或 `item_ref`）：需要 `core:dnd2024` runtime；引用不存在的物品/来源可能导致装配/结算失败，非必要不要写。
+3. `{"type": "item_reward", "ref": "..."}`：**Plan v1 不支持**。导入器不产物品目录，包内没有可解析的物品；不要写 `item_ref` 别名。物品和奖励接入前只能把非机械性的战利品写进节点描述或 Book。
 
 ### 5.4 `adventure.world_seed`
 
@@ -372,7 +372,7 @@ v2 在 `adventure` 下增加 4 个**编译专用 Plan 键**（`plan-check` 校�
   - `item_reward`：**只认 `ref`**（写 `item_ref` 别名是未知字段 blocker）；`ref` 写 `"item:<item_id>"`（或 `source` 为 `module:<plugin_id>` 的 ContentRef dict），`<item_id>` 必须在 `catalogs.items` 中；`quantity` 可选整数 `1..999`；
   - `currency_reward`：`amount` 整数 `1..10000000`；
   - `progress_event`：`kind` 为 `node_completed` / `objective_completed` / `milestone_reached`，`id` 非空且分别存在于图 `nodes` / `objectives` / `milestones`；
-  - `reveal`：`kind` 为 `handout`（`ref: "handout:<id>"` 须声明于 `handouts`）或 `fact`（`ref` 须来自 `world_seed.facts` 或某节点 `world_op` 的 `set_fact`）；`audience` 默认 `"party"` 或 1..16 个去重 uid 字符串。
+  - `reveal`：`kind` 为 `handout`（`ref: "handout:<id>"` 须声明于 `handouts`）或 `fact`（`ref` 须来自 `world_seed.facts` 或某节点 `world_op` 的 `set_fact`）。`audience` 默认 `"party"`。仅 `handout` 可指定 1..16 个去重 uid 字符串，`fact` 只允许全队公开。
 - `world` 与 `world.template`、`world.book`（含非空 `entries`）在 tactical profile 下必填；`world.world_id` 非空；`source.files` 与 `source.sections` 非空；`adventure.milestones` 至少 1 条。
 - 非 `ending` 且非 `reference` 节点不得是无出边叶子（否则报 `plan_leaf_node_forbidden`；`reference` 叶子允许）；`start_node_ids` 必须至少可达一个 `ending`（否则报 `plan_ending_unreachable`）。
 - 静态检查零 blocker 时会投影 `graph_v2_from_plan` 并跑真实 `validate_graph_v2` 预演（失败报 `plan_graph_v2_invalid`）：例如 `choice_mode: "exclusive"` 的每条 transition 必须有唯一 `choice_id` 与 1..256 字符 `choice_label`，非 `exclusive` 不得带 `choice_id`/`choice_label`，`ending` 不能有 transitions 或 `node_completed` outcome，`public` 节点不能挂 `gm` 章节、`public` objective/milestone 不能引用 `gm` 节点。`source_pages` 保留在归一化 Plan 供 provenance 使用，但不进入 bundle 图实体。

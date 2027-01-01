@@ -341,6 +341,8 @@ async def test_resolve_payment_settles_qty_unit_value_and_currency_with_idempote
         {"kind": "item_grant", "name": "Potion of Healing", "category": "consumable",
          "quantity": 2, "unit_value": 50, "recipient_uid": "p1"},
         {"kind": "item_grant", "name": "Plain Pebble", "category": "misc", "recipient_uid": "p1"},
+        {"kind": "item_grant", "name": "Archive Key", "category": "key_item",
+         "quantity": 3, "unit_value": 12, "recipient_uid": "p1"},
         {"kind": "currency_grant", "amount": 40, "recipient_uid": "p1"},
     ])
     assert len(queued) == 1
@@ -357,6 +359,8 @@ async def test_resolve_payment_settles_qty_unit_value_and_currency_with_idempote
     assert len(potion_rows) == 1 and potion_rows[0]["qty"] == 2 and potion_rows[0]["unit_value"] == 50
     pebble_rows = [r for r in sheet["inventory"] if r["name"] == "Plain Pebble"]
     assert pebble_rows[0]["qty"] == 1 and "unit_value" not in pebble_rows[0]
+    key_row = next(item for item in sheet["key_items"] if item["name"] == "Archive Key")
+    assert key_row["qty"] == 3 and key_row["unit_value"] == 12
 
     # Confirming twice never double-credits.
     again = await characters.resolve_payment(

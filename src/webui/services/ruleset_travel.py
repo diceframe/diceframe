@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 from uuid import uuid4
 
-from src.engine.modules import ruleset_runtime
+from src.engine.modules import adventure_runtime_state, ruleset_runtime
 from src.engine.world.read import fact_value
 from src.engine.world_events import advance_game_time
 from src.engine.world_legality import actor_location_fact_key, edge_known_fact_key
@@ -429,6 +429,7 @@ def commit_travel(
             "error": "travel produced no leg",
         }
     before_world = deepcopy(getattr(instance, "world_state", None))
+    rollback_progress = adventure_runtime_state.capture_progress_rollback(instance)
     # 营地长休要改 sheet，而回滚只还原世界：两者必须同时快照，否则失败会留下
     # 「时钟退回去了、人还在营地恢复后的状态」。与休息服务同款 before-image。
     party = [str(item) for item in getattr(instance, "players", {})]
@@ -436,8 +437,7 @@ def commit_travel(
     ops = _event_ops(leg)
     if ops:
         # 干跑一次：事件 op 是内容写的，坏内容必须在时钟移动之前被拒绝，
-        # 否则留下"时钟走了、人还在原地"的半程（回滚只还原世界，还原不了
-        # 冒险进度已经跟着推进的那部分）。
+        # 否则留下半程：回滚能还原世界、角色与冒险进度，但退不回事件账本。
         apply_ops_to_state(getattr(instance, "world_state", None), ops)
     # 上一个停点欠下的场景时间在这一程开始时补扣。取值放在快照之后、写入之前：
     # 先读快照不改变世界，扣费失败或走路失败都会连这笔账一起回滚。
@@ -458,6 +458,7 @@ def commit_travel(
         instance.world_state = before_world
         for member, sheet in before_sheets.items():
             instance.set_character_sheet(member, sheet)
+        rollback_progress()
         raise
     return {
         **resolved,
@@ -750,6 +751,7 @@ def commit_resume(
     if not isinstance(leg, Mapping):  # pragma: no cover - resolve always emits it
         return _failure("travel_unresolved", "travel produced no leg")
     before_world = deepcopy(getattr(instance, "world_state", None))
+    rollback_progress = adventure_runtime_state.capture_progress_rollback(instance)
     # 营地恢复改的是 sheet，回滚世界带不回它：两张快照必须一起拍。
     party = [str(item) for item in getattr(instance, "players", {})]
     before_sheets = {member: deepcopy(instance.get_character_sheet(member)) for member in party}
@@ -775,6 +777,7 @@ def commit_resume(
         instance.world_state = before_world
         for member, sheet in before_sheets.items():
             instance.set_character_sheet(member, sheet)
+        rollback_progress()
         raise
     if applied.get("applied"):
         _write_travel_request(instance, None)
@@ -986,6 +989,11 @@ def _write_world(
             for member in party
         ],
     ])
+    # 落地位置与已知道路也是 gate 可读的世界事实，而且写在行程中途那次
+    # ``advance_game_time`` 之后；不回估一次，这些新事实要等到下一个时间
+    # 钩子才会被 gate 看到。
+    if advance_adventure_world is not None:
+        advance_adventure_world(instance)
 
 
 def _event_ops(leg: Mapping[str, Any]) -> list[dict[str, Any]]:
