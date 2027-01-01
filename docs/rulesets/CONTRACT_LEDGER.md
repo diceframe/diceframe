@@ -238,7 +238,7 @@ python scripts/ruleset_contract_ledger.py --write
 <!-- BEGIN GENERATED INVENTORY -->
 ### 数量快照（自动生成）
 
-- `contracts.py` 类：40 个，其中 Protocol 37 个（方法合计 70 个），dataclass 3 个（RulesetCapabilities、RulesetBinding、RulesetRuntimeMetadata）
+- `contracts.py` 类：47 个，其中 Protocol 44 个（方法合计 78 个），dataclass 3 个（RulesetCapabilities、RulesetBinding、RulesetRuntimeMetadata）
 - `RulesetCapabilities` 字段：21 个
 - `RemoteRulesetRuntimeAdapter` JSON RPC operation：24 个
 - 核心源码直接 import dnd2024 的文件：9 个
@@ -286,6 +286,13 @@ python scripts/ruleset_contract_ledger.py --write
 | `CharacterItemConditionRuntime` | extension/character | `mark_item_broken`, `repair_item` | — | 2/2 | — | — |
 | `CharacterWorkbenchRuntime` | extension/character | `workbench_plan`, `workbench_evaluate`, `workbench_sheet`, `workbench_roll`, `workbench_commit` | character_workbench | 5/5 | — | — |
 | `CharacterItemPreparationRuntime` | extension/character | `prepare_owned_items` | — | 1/1 | — | — |
+| `DecisionPointRuntime` | extension/decision | `decision_point` | — | — | — | — |
+| `DecisionChoiceRuntime` | extension/decision | `decision_choices`, `decision_choice_intent` | — | — | — | — |
+| `DecisionContextRuntime` | extension/decision | `decision_context` | — | — | — | — |
+| `DecisionOutcomeRuntime` | extension/decision | `decision_outcome` | — | — | — | — |
+| `DecisionRoutingRuntime` | extension/decision | `decision_demand` | — | — | — | — |
+| `EncounterObjectiveRuntime` | extension/decision | `encounter_objective` | — | — | — | — |
+| `DecisionFallbackPolicy` | extension/decision | `fallback_choice` | — | — | — | — |
 
 ### RulesetCapabilities 字段（自动生成）
 
