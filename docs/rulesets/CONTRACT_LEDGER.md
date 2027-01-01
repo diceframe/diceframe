@@ -289,7 +289,7 @@ python scripts/ruleset_contract_ledger.py --write
 | `DecisionPointRuntime` | extension/decision | `decision_point` | — | — | — | — |
 | `DecisionChoiceRuntime` | extension/decision | `decision_choices`, `decision_choice_intent` | — | — | — | — |
 | `DecisionContextRuntime` | extension/decision | `decision_context` | — | — | — | — |
-| `DecisionOutcomeRuntime` | extension/decision | `decision_outcome` | — | — | — | — |
+| `DecisionOutcomeRuntime` | extension/decision | `decision_outcome` | — | 1/1 | — | — |
 | `DecisionRoutingRuntime` | extension/decision | `decision_demand` | — | — | — | — |
 | `EncounterObjectiveRuntime` | extension/decision | `encounter_objective` | — | — | — | — |
 | `DecisionFallbackPolicy` | extension/decision | `fallback_choice` | — | — | — | — |

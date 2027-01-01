@@ -15,6 +15,7 @@ from dataclasses import replace
 from inspect import isawaitable
 from typing import Any
 
+from src.engine import decision_control as dc
 from src.engine.modules import ruleset_runtime
 from src.engine.staged_transaction import StagedGameTransaction
 from src.rulesets.automation import advance_automatic_intents
@@ -107,8 +108,23 @@ async def recover_turn_control_transaction(
         async with instance._lock:
             transaction = StagedGameTransaction(instance)
         staged = transaction.staged
-        raw_repair = repair(staged)
-        repair_result = await raw_repair if isawaitable(raw_repair) else raw_repair
+        try:
+            raw_repair = repair(staged)
+            repair_result = (
+                await raw_repair if isawaitable(raw_repair) else raw_repair
+            )
+        except dc.DecisionContractError as exc:
+            # Corrupt stored slot fails closed as a structured report, never
+            # leaking an exception or writing/saving the broken stage.
+            code = exc.code or "invalid_control_state"
+            return {
+                "ok": False,
+                "committed": False,
+                "changed": False,
+                "code": code,
+                "error": str(exc),
+                "recovery": {"status": "error", "code": code, "changed": False},
+            }
         if not isinstance(repair_result, dict):
             repair_result = {"status": "invalid_report", "changed": False}
         recovery_report = {

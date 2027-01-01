@@ -543,6 +543,7 @@ def controlled_actor_context(
         stable_normal_point
         and managed_actor
         and is_mapping
+        and mode == "human"
         and active.get("state") in dc.AWAITING_HUMAN_STATES
         and active.get("controller_mode") == "human"
         and active.get("actor_ref") == current_actor_ref
