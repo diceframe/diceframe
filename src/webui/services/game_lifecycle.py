@@ -508,10 +508,15 @@ async def create_game(
     # The gameplay package owns the progression contract; the lifecycle only
     # installs the declared capability and never branches on a concrete mode.
     progression_state.set_mode(instance, gameplay.progression_mode)
-    # An adventure may define its own advancement policy during initialization.
+    # Apply creation-requested advancement defaults before module initialization so a
+    # module-owned run_initialized hook can establish its own policy afterwards.
     if isinstance(runtime, LiveAdvancementPolicyRuntime):
         try:
-            runtime.configure_live_advancement(instance, advancement_mode, advancement_authority)
+            runtime.configure_live_advancement(
+                instance,
+                advancement_mode,
+                advancement_authority,
+            )
         except ValueError as exc:
             transaction.rollback()
             return {
@@ -532,6 +537,7 @@ async def create_game(
                 "error_code": "ADVENTURE_RUNTIME_INIT_FAILED",
                 "error": t("webui.services.game_lifecycle.adventure_init_failed", exc=exc),
             }
+    transaction.advance(CreationPhase.INSTANCE_CONFIGURED)
     instance.set_scene_image(selected_scene_image)
     instance.set_map_background(selected_map_background)
     # 房间密码三态：字段缺失(None) 且 多人局 → 生成随机密码回显（安全默认，
@@ -545,7 +551,6 @@ async def create_game(
     instance.set_gm_style_override(normalized_gm_style)
     game_preferences.apply(instance, {key: defaults[key] for key in ('push_enabled', 'quick_actions_enabled', 'dice_reveal_mode', 'luck_timeout_seconds')})
     game_preferences.apply(instance, {'player_roll_mode': player_roll_mode if solo else 'off'})
-    transaction.advance(CreationPhase.INSTANCE_CONFIGURED)
 
     try:
         lorebook_binding_id = game_creation_phases.copy_lorebook_entries(
