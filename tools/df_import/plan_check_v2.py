@@ -1,0 +1,685 @@
+"""Offline Plan v2 static validation for the D&D ``tactical`` import profile.
+
+Plan v1 ``check_plan`` is never branched by version (legacy stays byte-for-byte
+compatible).  ``check_plan_v2`` reuses ``check_plan`` on a v1-compatible view of
+the shared sections and runs the v2-only rules on the original payload: exact
+identity, closed key sets, all five ``on_complete`` outcome types through
+``src.adventures.outcomes.validate_outcome`` plus target resolution, the four
+compile-only ``adventure`` declarations, leaf/ending invariants and a full
+``validate_graph_v2`` rehearsal when static blockers are clear.
+"""
+
+from __future__ import annotations
+
+import copy
+import math
+from typing import Any
+
+from src.adventures.graph_v2 import (
+    MAX_GM_NOTES_CHARS,
+    MAX_OUTCOMES_PER_NODE,
+    MAX_REFS_PER_NODE,
+)
+from src.adventures.outcomes import OutcomeError, validate_outcome
+from src.adventures.reveals import handout_entity_id
+from src.content_modules.refs import parse_content_ref
+from tools.df_import.plan_check import check_plan
+from tools.df_import.plan_schema import (
+    ADVENTURE_KEYS_V2,
+    HANDOUT_MEDIA_ROLE,
+    ID_RE,
+    MAX_MILESTONE_ADVANCEMENT,
+    MAX_SCENE_PLAN_RECORDS,
+    MAX_SCENE_TOKENS,
+    MAX_SCENE_WALLS,
+    NODE_KEYS_V2,
+    PACKAGED_ASSET_ID_RE,
+    PLAN_VERSION_V2,
+    TACTICAL_PROFILE_ID,
+    TACTICAL_RUNTIME_ID,
+    TOP_KEYS_V2,
+    _ADVENTURE_KEYS,
+    _HANDOUT_PLAN_KEYS,
+    _MILESTONE_ADVANCEMENT_KEYS,
+    _MODULE_KEYS,
+    _NODE_KEYS,
+    _NPC_ENTITY_PLAN_KEYS,
+    _SCENE_PLAN_KEYS,
+    _SCENE_TOKEN_KEYS,
+    _SCENE_WALL_KEYS,
+    issue,
+)
+
+_MAX_ID_CHARS = 120
+_FIELD_FIX = "fix the value per the tactical Plan v2 field contract"
+
+
+def _items(value: Any) -> list[Any]:
+    return value if isinstance(value, list) else []
+
+
+def _records(value: Any) -> list[dict[str, Any]]:
+    return [item for item in _items(value) if isinstance(item, dict)]
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _is_int_in(value: Any, minimum: int, maximum: int) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and minimum <= value <= maximum
+
+
+def _err(
+    code: str, path: str, message: str, issues: list[dict[str, str]],
+    *, expected: str = "", actual: str = "", fix: str = _FIELD_FIX,
+) -> None:
+    issues.append(issue(code, "blocker", path, message, expected=expected, actual=actual, fix=fix))
+
+
+def _check_extra_keys(
+    row: dict[str, Any], allowed: tuple[str, ...], path: str, issues: list[dict[str, str]],
+) -> None:
+    extra = sorted(set(row) - set(allowed))
+    if extra:
+        where = f"{path}.{extra[0]}" if path else f"$.{extra[0]}"
+        _err("plan_unknown_field", where, f"unknown field {extra[0]!r}", issues)
+
+
+def _check_id(value: Any, path: str, issues: list[dict[str, str]]) -> str:
+    if not isinstance(value, str) or not value.strip():
+        _err("plan_field_invalid", path, "required id is missing", issues)
+        return ""
+    if not ID_RE.fullmatch(value) or len(value) > _MAX_ID_CHARS:
+        _err(
+            "plan_id_rule_invalid", path,
+            "id must be a lowercase ASCII slug of at most 120 characters", issues,
+            expected="^[a-z0-9][a-z0-9_.-]*$ (<=120 chars)", actual=value,
+        )
+        return ""
+    return value
+
+
+def _check_text(value: Any, path: str, label: str, issues: list[dict[str, str]]) -> None:
+    if not isinstance(value, str) or not value.strip():
+        _err("plan_field_invalid", path, f"{label} must be a non-empty string", issues)
+
+
+def _check_local_ref(
+    value: Any, prefix: str, known_ids: set[str], path: str, issues: list[dict[str, str]],
+) -> None:
+    if not isinstance(value, str) or not value.startswith(f"{prefix}:"):
+        _err("plan_field_invalid", path, f"reference must be {prefix}:<id>", issues, actual=repr(value))
+        return
+    ref_id = value.split(":", 1)[1]
+    if not ID_RE.fullmatch(ref_id) or len(ref_id) > _MAX_ID_CHARS:
+        _err("plan_field_invalid", path, f"reference {prefix}:<id> has an invalid id", issues, actual=value)
+        return
+    if ref_id not in known_ids:
+        target_key = {"scene": "scenes", "npc": "npc_entities", "handout": "handouts"}[prefix]
+        _err(
+            "plan_reference_unresolved", path,
+            f"{prefix} reference does not resolve to a declared record", issues,
+            actual=value, fix=f"declare it in adventure.{target_key}",
+        )
+
+
+def _check_item_reward_ref(
+    raw_ref: Any, plugin_id: str, item_ids: set[str], path: str, issues: list[dict[str, str]],
+) -> None:
+    owner_source = f"module:{plugin_id}" if plugin_id else ""
+    if not isinstance(raw_ref, (str, dict)) or (isinstance(raw_ref, str) and not raw_ref.strip()):
+        _err(
+            "plan_field_invalid", path,
+            "item_reward ref must be a kind:id string or a content ref object", issues,
+            actual=repr(raw_ref),
+        )
+        return
+    try:
+        parsed = parse_content_ref(raw_ref, default_source=owner_source)
+    except ValueError as exc:
+        _err("plan_field_invalid", path, str(exc), issues)
+        return
+    if parsed.kind != "item":
+        _err(
+            "plan_field_invalid", path, "item_reward ref must point at an item", issues,
+            actual=parsed.canonical(),
+        )
+        return
+    if not owner_source or parsed.source != owner_source or parsed.id not in item_ids:
+        _err(
+            "plan_reference_unresolved", path,
+            "item_reward ref does not resolve to an item in catalogs.items", issues,
+            expected=f"item:<item_id> under {owner_source}", actual=parsed.canonical(),
+            fix="declare the item in catalogs.items and reference item:<item_id>",
+        )
+
+
+def _v1_projection(raw: dict[str, Any]) -> dict[str, Any]:
+    """View passed to ``check_plan`` so shared sections are checked once.
+
+    V2-only keys and ``on_complete`` are stripped here because the v2 checks
+    validate them on the original payload; packaged ``handout_image`` roles are
+    mapped to ``scene_image`` only to reuse v1 path/suffix/asset_id rules.
+    """
+
+    view = copy.deepcopy(raw)
+    view.pop("runtime", None)
+    view.pop("profile", None)
+    view["plan_version"] = 1
+
+    module = view.get("module")
+    if isinstance(module, dict):
+        view["module"] = {k: v for k, v in module.items() if k in _MODULE_KEYS}
+
+    adventure = view.get("adventure")
+    if isinstance(adventure, dict):
+        view["adventure"] = {k: v for k, v in adventure.items() if k in _ADVENTURE_KEYS}
+        nodes = view["adventure"].get("nodes")
+        if isinstance(nodes, list):
+            view["adventure"]["nodes"] = [
+                {
+                    k: v for k, v in node.items()
+                    if k in _NODE_KEYS and k not in ("on_complete", "scene_ref", "npc_refs")
+                }
+                if isinstance(node, dict) else node
+                for node in nodes
+            ]
+
+    media = view.get("media")
+    if isinstance(media, dict) and isinstance(media.get("assets"), list):
+        for asset in media["assets"]:
+            if (
+                isinstance(asset, dict)
+                and asset.get("handling") == "packaged"
+                and asset.get("role") == HANDOUT_MEDIA_ROLE
+            ):
+                asset["role"] = "scene_image"
+    return view
+
+
+def _check_milestone_advancement(
+    adv: dict[str, Any], milestone_ids: set[str], issues: list[dict[str, str]],
+) -> None:
+    rows = adv.get("milestone_advancement", [])
+    path = "adventure.milestone_advancement"
+    if not isinstance(rows, list):
+        _err("plan_field_invalid", path, "must be an array", issues)
+        return
+    if len(rows) > MAX_MILESTONE_ADVANCEMENT:
+        _err("plan_field_invalid", path, "exceeds maximum binding count", issues, actual=str(len(rows)))
+    seen: set[str] = set()
+    for index, row in enumerate(rows):
+        row_path = f"{path}[{index}]"
+        if not isinstance(row, dict):
+            _err("plan_field_invalid", row_path, "binding must be an object", issues)
+            continue
+        _check_extra_keys(row, _MILESTONE_ADVANCEMENT_KEYS, row_path, issues)
+        milestone_id = row.get("milestone_id")
+        if not isinstance(milestone_id, str) or not milestone_id:
+            _err("plan_field_invalid", f"{row_path}.milestone_id", "milestone_id is required", issues)
+        else:
+            if milestone_id in seen:
+                _err("plan_duplicate_id", f"{row_path}.milestone_id", "duplicate milestone_id", issues, actual=milestone_id)
+            seen.add(milestone_id)
+            if milestone_id not in milestone_ids:
+                _err(
+                    "plan_reference_unresolved", f"{row_path}.milestone_id",
+                    "milestone_advancement references an undeclared milestone", issues,
+                    actual=milestone_id, fix="reference an id in adventure.milestones",
+                )
+        if not _is_int_in(row.get("target_level"), 1, 20):
+            _err(
+                "plan_field_invalid", f"{row_path}.target_level",
+                "target_level must be an integer 1..20", issues, actual=repr(row.get("target_level")),
+            )
+
+
+def _check_scene_tokens(
+    tokens: Any, path: str, npc_ids: set[str], issues: list[dict[str, str]],
+) -> None:
+    if not isinstance(tokens, list):
+        _err("plan_field_invalid", path, "must be an array", issues)
+        return
+    if len(tokens) > MAX_SCENE_TOKENS:
+        _err("plan_field_invalid", path, "token count exceeds maximum", issues, actual=str(len(tokens)))
+    seen: set[str] = set()
+    for index, token in enumerate(tokens):
+        t_path = f"{path}[{index}]"
+        if not isinstance(token, dict):
+            _err("plan_field_invalid", t_path, "token must be an object", issues)
+            continue
+        _check_extra_keys(token, _SCENE_TOKEN_KEYS, t_path, issues)
+        token_id = _check_id(token.get("token_id"), f"{t_path}.token_id", issues)
+        if token_id:
+            if token_id in seen:
+                _err("plan_duplicate_id", f"{t_path}.token_id", "duplicate token_id in scene", issues, actual=token_id)
+            seen.add(token_id)
+        for axis in ("x", "y"):
+            if not _is_number(token.get(axis)):
+                _err("plan_field_invalid", f"{t_path}.{axis}", "must be a finite number", issues, actual=repr(token.get(axis)))
+        if "npc_ref" in token and token["npc_ref"] not in (None, ""):
+            _check_local_ref(token["npc_ref"], "npc", npc_ids, f"{t_path}.npc_ref", issues)
+        if "disposition" in token and (
+            not isinstance(token["disposition"], int) or isinstance(token["disposition"], bool)
+        ):
+            _err("plan_field_invalid", f"{t_path}.disposition", "must be an integer", issues, actual=repr(token["disposition"]))
+        if "hidden" in token and not isinstance(token["hidden"], bool):
+            _err("plan_field_invalid", f"{t_path}.hidden", "must be a boolean", issues, actual=repr(token["hidden"]))
+
+
+def _check_scene_walls(walls: Any, path: str, issues: list[dict[str, str]]) -> None:
+    if not isinstance(walls, list):
+        _err("plan_field_invalid", path, "must be an array", issues)
+        return
+    if len(walls) > MAX_SCENE_WALLS:
+        _err("plan_field_invalid", path, "wall count exceeds maximum", issues, actual=str(len(walls)))
+    seen: set[str] = set()
+    for index, wall in enumerate(walls):
+        w_path = f"{path}[{index}]"
+        if not isinstance(wall, dict):
+            _err("plan_field_invalid", w_path, "wall must be an object", issues)
+            continue
+        _check_extra_keys(wall, _SCENE_WALL_KEYS, w_path, issues)
+        wall_id = _check_id(wall.get("wall_id"), f"{w_path}.wall_id", issues)
+        if wall_id:
+            if wall_id in seen:
+                _err("plan_duplicate_id", f"{w_path}.wall_id", "duplicate wall_id in scene", issues, actual=wall_id)
+            seen.add(wall_id)
+        for coord in ("x0", "y0", "x1", "y1"):
+            if not _is_number(wall.get(coord)):
+                _err("plan_field_invalid", f"{w_path}.{coord}", "must be a finite number", issues, actual=repr(wall.get(coord)))
+        for flag in ("door", "door_state"):
+            if flag in wall and not _is_int_in(wall[flag], 0, 2):
+                _err("plan_field_invalid", f"{w_path}.{flag}", "must be an integer 0..2", issues, actual=repr(wall[flag]))
+
+
+def _check_scenes(
+    adv: dict[str, Any], npc_ids: set[str], scene_asset_ids: set[str],
+    issues: list[dict[str, str]],
+) -> None:
+    rows = adv.get("scenes", [])
+    path = "adventure.scenes"
+    if not isinstance(rows, list):
+        _err("plan_field_invalid", path, "must be an array", issues)
+        return
+    if len(rows) > MAX_SCENE_PLAN_RECORDS:
+        _err("plan_field_invalid", path, "scene count exceeds maximum", issues, actual=str(len(rows)))
+    seen_scenes: set[str] = set()
+    for index, scene in enumerate(rows):
+        s_path = f"{path}[{index}]"
+        if not isinstance(scene, dict):
+            _err("plan_field_invalid", s_path, "scene must be an object", issues)
+            continue
+        _check_extra_keys(scene, _SCENE_PLAN_KEYS, s_path, issues)
+        scene_id = _check_id(scene.get("scene_id"), f"{s_path}.scene_id", issues)
+        if scene_id:
+            if scene_id in seen_scenes:
+                _err("plan_duplicate_id", f"{s_path}.scene_id", "duplicate scene_id", issues, actual=scene_id)
+            seen_scenes.add(scene_id)
+        _check_text(scene.get("name"), f"{s_path}.name", "scene name", issues)
+        asset_id = scene.get("asset_id")
+        if not isinstance(asset_id, str) or not PACKAGED_ASSET_ID_RE.fullmatch(asset_id):
+            _err("plan_field_invalid", f"{s_path}.asset_id", "scene asset_id must be a packaged asset id", issues, actual=repr(asset_id))
+        elif asset_id not in scene_asset_ids:
+            _err(
+                "plan_reference_unresolved", f"{s_path}.asset_id",
+                "scene asset_id does not resolve to a packaged scene_image asset", issues,
+                actual=asset_id, fix="set a media.assets entry handling='packaged' and role='scene_image'",
+            )
+        _check_scene_tokens(scene.get("tokens", []), f"{s_path}.tokens", npc_ids, issues)
+        _check_scene_walls(scene.get("walls", []), f"{s_path}.walls", issues)
+
+
+def _check_npcs_and_handouts(
+    adv: dict[str, Any], handout_asset_ids: set[str], issues: list[dict[str, str]],
+) -> None:
+    npc_rows = adv.get("npc_entities", [])
+    if not isinstance(npc_rows, list):
+        _err("plan_field_invalid", "adventure.npc_entities", "must be an array", issues)
+    else:
+        if len(npc_rows) > MAX_SCENE_PLAN_RECORDS:
+            _err("plan_field_invalid", "adventure.npc_entities", "count exceeds maximum", issues, actual=str(len(npc_rows)))
+        seen_npcs: set[str] = set()
+        for index, row in enumerate(npc_rows):
+            path = f"adventure.npc_entities[{index}]"
+            if not isinstance(row, dict):
+                _err("plan_field_invalid", path, "npc entity must be an object", issues)
+                continue
+            _check_extra_keys(row, _NPC_ENTITY_PLAN_KEYS, path, issues)
+            npc_id = _check_id(row.get("npc_id"), f"{path}.npc_id", issues)
+            if npc_id:
+                if npc_id in seen_npcs:
+                    _err("plan_duplicate_id", f"{path}.npc_id", "duplicate npc_id", issues, actual=npc_id)
+                seen_npcs.add(npc_id)
+            _check_text(row.get("name"), f"{path}.name", "npc name", issues)
+            if "description" in row and not isinstance(row["description"], str):
+                _err("plan_field_invalid", f"{path}.description", "must be a string", issues)
+
+    handout_rows = adv.get("handouts", [])
+    if not isinstance(handout_rows, list):
+        _err("plan_field_invalid", "adventure.handouts", "must be an array", issues)
+        return
+    if len(handout_rows) > MAX_SCENE_PLAN_RECORDS:
+        _err("plan_field_invalid", "adventure.handouts", "count exceeds maximum", issues, actual=str(len(handout_rows)))
+    seen_handouts: set[str] = set()
+    for index, row in enumerate(handout_rows):
+        path = f"adventure.handouts[{index}]"
+        if not isinstance(row, dict):
+            _err("plan_field_invalid", path, "handout must be an object", issues)
+            continue
+        _check_extra_keys(row, _HANDOUT_PLAN_KEYS, path, issues)
+        handout_id = _check_id(row.get("handout_id"), f"{path}.handout_id", issues)
+        if handout_id:
+            if handout_id in seen_handouts:
+                _err("plan_duplicate_id", f"{path}.handout_id", "duplicate handout_id", issues, actual=handout_id)
+            seen_handouts.add(handout_id)
+        _check_text(row.get("name"), f"{path}.name", "handout name", issues)
+        if "description" in row and not isinstance(row["description"], str):
+            _err("plan_field_invalid", f"{path}.description", "must be a string", issues)
+        if "asset_id" in row and row["asset_id"] not in (None, ""):
+            asset_id = row["asset_id"]
+            if not isinstance(asset_id, str) or asset_id not in handout_asset_ids:
+                _err(
+                    "plan_reference_unresolved", f"{path}.asset_id",
+                    "handout asset_id does not resolve to a packaged handout_image asset", issues,
+                    actual=repr(asset_id), fix="set a media.assets entry handling='packaged' and role='handout_image'",
+                )
+
+
+def _fact_keys_available(adventure: dict[str, Any]) -> set[str]:
+    keys: set[str] = set()
+    seed = adventure.get("world_seed")
+    if isinstance(seed, dict):
+        for fact in _records(seed.get("facts")):
+            key = fact.get("key")
+            if isinstance(key, str) and key:
+                keys.add(key)
+    for node in _records(adventure.get("nodes")):
+        for outcome in _records(node.get("on_complete")):
+            if outcome.get("type") != "world_op":
+                continue
+            op = outcome.get("op")
+            if isinstance(op, dict) and op.get("op") == "set_fact":
+                key = op.get("key")
+                if isinstance(key, str) and key:
+                    keys.add(key)
+    return keys
+
+
+def _check_outcomes(
+    node: dict[str, Any], node_path: str, target_maps: dict[str, set[str]],
+    plugin_id: str, item_ids: set[str], handout_ids: set[str], fact_keys: set[str],
+    issues: list[dict[str, str]],
+) -> None:
+    outcomes = node.get("on_complete", [])
+    oc_path = f"{node_path}.on_complete"
+    if outcomes is None:
+        return
+    if not isinstance(outcomes, list):
+        _err("plan_field_invalid", oc_path, "must be an array", issues)
+        return
+    if len(outcomes) > MAX_OUTCOMES_PER_NODE:
+        _err("plan_field_invalid", oc_path, f"on_complete exceeds {MAX_OUTCOMES_PER_NODE} entries", issues, actual=str(len(outcomes)))
+    for o_index, outcome in enumerate(outcomes):
+        o_path = f"{oc_path}[{o_index}]"
+        try:
+            normalized = validate_outcome(outcome)
+        except OutcomeError as exc:
+            _err("plan_field_invalid", o_path, str(exc), issues)
+            continue
+        outcome_type = normalized["type"]
+        if outcome_type == "item_reward":
+            _check_item_reward_ref(normalized.get("ref"), plugin_id, item_ids, f"{o_path}.ref", issues)
+        elif outcome_type == "progress_event":
+            event_kind = str(normalized.get("kind") or "")
+            ref_id = normalized.get("id")
+            target_ids = target_maps.get(event_kind, set())
+            if not ref_id:
+                _err("plan_field_invalid", f"{o_path}.id", "progress_event requires a non-empty id", issues)
+            elif ref_id not in target_ids:
+                _outcome_ref_missing(event_kind, str(ref_id), f"{o_path}.id", issues)
+        elif outcome_type == "reveal":
+            ref = str(normalized.get("ref") or "")
+            if normalized.get("kind") == "handout":
+                if handout_entity_id(ref) not in handout_ids:
+                    _err(
+                        "plan_reference_unresolved", f"{o_path}.ref",
+                        "handout reveal target is not declared in adventure.handouts", issues,
+                        actual=ref, fix="add a matching entry to adventure.handouts",
+                    )
+            elif ref not in fact_keys:
+                _err(
+                    "plan_reference_unresolved", f"{o_path}.ref",
+                    "fact reveal target is neither a seed fact nor a declared set_fact op", issues,
+                    actual=ref, fix="seed the fact in world_seed.facts or set it via a world_op set_fact",
+                )
+
+
+def _outcome_ref_missing(event_kind: str, ref_id: str, path: str, issues: list[dict[str, str]]) -> None:
+    _err(
+        "plan_reference_unresolved", path,
+        f"{event_kind} target does not exist in the graph", issues,
+        actual=ref_id, fix="reference a declared node/objective/milestone id",
+    )
+
+
+def _collect_ids(rows: Any) -> set[str]:
+    result: set[str] = set()
+    for row in _records(rows):
+        value = row.get("id")
+        if isinstance(value, str) and value:
+            result.add(value)
+    return result
+
+
+def _collect_key(rows: Any, key: str) -> set[str]:
+    result: set[str] = set()
+    for row in _records(rows):
+        value = row.get(key)
+        if isinstance(value, str) and value:
+            result.add(value)
+    return result
+
+
+def _check_nodes(
+    adv: dict[str, Any], npc_ids: set[str], scene_ids: set[str], handout_ids: set[str],
+    item_ids: set[str], plugin_id: str, issues: list[dict[str, str]],
+) -> None:
+    raw_nodes = adv.get("nodes")
+    target_maps = {
+        "node_completed": _collect_ids(raw_nodes),
+        "objective_completed": _collect_ids(adv.get("objectives")),
+        "milestone_reached": _collect_ids(adv.get("milestones")),
+    }
+    fact_keys = _fact_keys_available(adv)
+
+    if isinstance(raw_nodes, list):
+        for index, raw_node in enumerate(raw_nodes):
+            if not isinstance(raw_node, dict):
+                continue
+            path = f"adventure.nodes[{index}]"
+            _check_extra_keys(raw_node, NODE_KEYS_V2, path, issues)
+            if "gm_notes" in raw_node:
+                gm_notes = raw_node["gm_notes"]
+                if not isinstance(gm_notes, str) or len(gm_notes) > MAX_GM_NOTES_CHARS:
+                    _err(
+                        "plan_field_invalid", f"{path}.gm_notes",
+                        f"gm_notes must be a string of at most {MAX_GM_NOTES_CHARS} characters", issues,
+                    )
+            _check_outcomes(
+                raw_node, path, target_maps, plugin_id, item_ids, handout_ids, fact_keys, issues,
+            )
+            scene_ref = raw_node.get("scene_ref")
+            if scene_ref is not None and scene_ref != "":
+                _check_local_ref(scene_ref, "scene", scene_ids, f"{path}.scene_ref", issues)
+            npc_refs = raw_node.get("npc_refs")
+            if npc_refs is not None:
+                if not isinstance(npc_refs, list):
+                    _err("plan_field_invalid", f"{path}.npc_refs", "npc_refs must be an array", issues)
+                else:
+                    if len(npc_refs) > MAX_REFS_PER_NODE:
+                        _err("plan_field_invalid", f"{path}.npc_refs", f"npc_refs exceeds {MAX_REFS_PER_NODE} entries", issues)
+                    for r_index, ref in enumerate(npc_refs):
+                        _check_local_ref(ref, "npc", npc_ids, f"{path}.npc_refs[{r_index}]", issues)
+            if raw_node.get("type") not in ("ending", "reference") and not raw_node.get("transitions"):
+                _err(
+                    "plan_leaf_node_forbidden", f"{path}.transitions",
+                    "non-ending, non-reference nodes must declare at least one outgoing transition", issues,
+                    fix="add a transition to a declared node, set type='reference', or set type='ending'",
+                )
+
+    adjacency: dict[str, list[str]] = {}
+    for node in _records(raw_nodes):
+        nid = node.get("id")
+        if isinstance(nid, str) and nid:
+            adjacency[nid] = [
+                str(tr["to"]) for tr in _records(node.get("transitions"))
+                if isinstance(tr.get("to"), str) and tr["to"]
+            ]
+    reachable: set[str] = set()
+    queue: list[str] = [s for s in _items(adv.get("start_node_ids")) if isinstance(s, str)]
+    while queue:
+        current = queue.pop(0)
+        if current in reachable:
+            continue
+        reachable.add(current)
+        for nxt in adjacency.get(current, []):
+            if nxt not in reachable:
+                queue.append(nxt)
+    endings = {
+        str(n["id"]) for n in _records(raw_nodes)
+        if n.get("type") == "ending" and isinstance(n.get("id"), str)
+    }
+    if not (reachable & endings):
+        message = (
+            "adventure must declare at least one reachable ending node"
+            if not endings else "no ending node is reachable from adventure.start_node_ids"
+        )
+        _err("plan_ending_unreachable", "adventure.nodes", message, issues)
+
+
+def _check_world_and_source(raw: dict[str, Any], issues: list[dict[str, str]]) -> None:
+    source = raw.get("source")
+    if isinstance(source, dict):
+        if isinstance(source.get("files"), list) and not source["files"]:
+            _err("plan_field_invalid", "source.files", "tactical profile requires at least one source file", issues)
+        elif source.get("files") is None:
+            _err("plan_field_invalid", "source.files", "source.files must be declared", issues)
+        if isinstance(source.get("sections"), list) and not source["sections"]:
+            _err("plan_field_invalid", "source.sections", "tactical profile requires at least one source section", issues)
+        elif source.get("sections") is None:
+            _err("plan_field_invalid", "source.sections", "source.sections must be declared", issues)
+    else:
+        _err("plan_field_invalid", "source", "tactical profile requires a source object", issues)
+
+    world = raw.get("world")
+    if not isinstance(world, dict):
+        _err("plan_field_invalid", "world", "tactical profile requires a world object", issues)
+        return
+    _check_text(world.get("world_id"), "world.world_id", "world_id", issues)
+    if not isinstance(world.get("template"), dict) or not world["template"]:
+        _err("plan_field_invalid", "world.template", "tactical profile requires a non-empty world.template", issues)
+    if not isinstance(world.get("book"), dict):
+        _err("plan_field_invalid", "world.book", "tactical profile requires a non-empty world.book lorebook", issues)
+
+
+def _rehearse_graph_v2(raw: dict[str, Any], issues: list[dict[str, str]]) -> None:
+    from src.adventures.graph_v2 import AdventureGraphV2Error, validate_graph_v2
+
+    from tools.df_import.plan_schema import PlanError
+    from tools.df_import.plan_v2 import graph_v2_from_plan, normalize_plan_v2
+
+    try:
+        graph = graph_v2_from_plan(normalize_plan_v2(raw))
+        validate_graph_v2(graph)
+    except (AdventureGraphV2Error, OutcomeError, PlanError) as exc:
+        _err(
+            "plan_graph_v2_invalid", "adventure",
+            f"projected adventure graph fails validate_graph_v2: {exc}", issues,
+            fix="fix the graph fields reported by validate_graph_v2",
+        )
+
+
+def check_plan_v2(raw: Any) -> list[dict[str, str]]:
+    """Return all structural, reference and graph issues for a Plan v2 payload."""
+
+    if not isinstance(raw, dict):
+        return [issue(
+            "plan_invalid", "blocker", "$", "plan root must be an object",
+            expected="JSON object", actual=type(raw).__name__, fix="rewrite plan.json as an object",
+        )]
+
+    own: list[dict[str, str]] = []
+    _check_extra_keys(raw, TOP_KEYS_V2, "", own)
+    if raw.get("runtime") != TACTICAL_RUNTIME_ID:
+        _err(
+            "plan_field_invalid", "runtime", "tactical profile requires runtime='core:dnd2024'", own,
+            actual=repr(raw.get("runtime")),
+        )
+    if raw.get("profile") != TACTICAL_PROFILE_ID:
+        _err(
+            "plan_field_invalid", "profile", "tactical profile requires profile='tactical'", own,
+            actual=repr(raw.get("profile")),
+        )
+    version = raw.get("plan_version")
+    if not isinstance(version, int) or isinstance(version, bool) or version != PLAN_VERSION_V2:
+        _err(
+            "plan_version_unsupported", "plan_version", "unsupported plan_version for tactical profile", own,
+            expected=str(PLAN_VERSION_V2), actual=repr(version), fix="set plan_version to 2",
+        )
+
+    module = raw.get("module")
+    if isinstance(module, dict) and "runtime" in module and module.get("runtime") != TACTICAL_RUNTIME_ID:
+        _err("plan_field_invalid", "module.runtime", "module.runtime must equal top-level runtime", own, actual=repr(module.get("runtime")))
+
+    _check_world_and_source(raw, own)
+
+    media = raw.get("media")
+    scene_asset_ids: set[str] = set()
+    handout_asset_ids: set[str] = set()
+    for asset in _records(media.get("assets") if isinstance(media, dict) else None):
+        if asset.get("handling") != "packaged":
+            continue
+        aid = asset.get("asset_id")
+        if not isinstance(aid, str):
+            continue
+        if asset.get("role") == "scene_image":
+            scene_asset_ids.add(aid)
+        elif asset.get("role") == HANDOUT_MEDIA_ROLE:
+            handout_asset_ids.add(aid)
+
+    adv = raw.get("adventure")
+    if isinstance(adv, dict):
+        _check_extra_keys(adv, ADVENTURE_KEYS_V2, "adventure", own)
+        milestone_ids = _collect_ids(adv.get("milestones"))
+        if not milestone_ids:
+            _err("plan_field_invalid", "adventure.milestones", "tactical profile requires at least one milestone", own)
+        catalogs = raw.get("catalogs")
+        item_ids = _collect_key(catalogs.get("items") if isinstance(catalogs, dict) else None, "item_id")
+        plugin_id = str(module.get("plugin_id") or "") if isinstance(module, dict) else ""
+
+        npc_ids = _collect_key(adv.get("npc_entities"), "npc_id")
+        scene_ids = _collect_key(adv.get("scenes"), "scene_id")
+        handout_ids = _collect_key(adv.get("handouts"), "handout_id")
+        _check_milestone_advancement(adv, milestone_ids, own)
+        _check_scenes(adv, npc_ids, scene_asset_ids, own)
+        _check_npcs_and_handouts(adv, handout_asset_ids, own)
+        _check_nodes(adv, npc_ids, scene_ids, handout_ids, item_ids, plugin_id, own)
+    else:
+        _err("plan_field_invalid", "adventure", "required adventure object is missing", own)
+
+    merged: list[dict[str, str]] = list(check_plan(_v1_projection(raw)))
+    seen_keys = {(item["code"], item["path"]) for item in merged}
+    for item in own:
+        key = (item["code"], item["path"])
+        if key not in seen_keys:
+            merged.append(item)
+            seen_keys.add(key)
+
+    if not any(item["severity"] == "blocker" for item in merged):
+        _rehearse_graph_v2(raw, merged)
+    return merged
+
+
+__all__ = ["check_plan_v2"]
