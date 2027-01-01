@@ -12,7 +12,7 @@
   泄露防护在投影层（``project_graph_v2`` 玩家视图剥离 ``source_refs``）。
 
 全部校验 fail closed：未知 role/ref 前缀/字段、悬空引用、章节环、
-证据缺失与乱序都拒绝加载。本模块只依赖 generic 契约（gates、stdlib），
+证据缺失与乱序都拒绝加载。本模块只依赖 generic 契约（gate_syntax、stdlib），
 不得 import 任何 ruleset。
 
 预算分工（§10 已裁决初值）：静态校验只管结构与绝对上限（防滥用），
@@ -25,7 +25,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from src.adventures.gates import GateError, validate_gates
+from src.adventures.gate_syntax import GateError, validate_gates
 
 SOURCE_SECTION_KIND = "source_section"
 SOURCE_BLOCK_KIND = "source_block"
