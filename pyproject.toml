@@ -244,6 +244,7 @@ files = [
     "src/content_modules/kind_contract_export.py",
     "src/content_modules/snapshot.py",
     "src/content_modules/version_requirements.py",
+    "src/content_modules/import_profiles.py",
     "src/content_modules/kind_contracts.py",
     "src/rulesets/dnd2024/content/conformance.py",
     "src/rulesets/dnd2024/content/core_sources.py",
