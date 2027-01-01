@@ -1,4 +1,4 @@
-"""IT-28: settle and validate ``activation.effect.mode == "save"`` in combat.
+"""IT-28/IT-34: settle and validate ``activation.effect.mode == "save"`` in combat.
 
 Kept out of ``combat/activation_effects.py``'s ``_MODE_BUILDERS`` on purpose:
 that factory is pure and shared with exploration (which has no authoritative
@@ -8,8 +8,15 @@ the only entry from combat activation is ``resolution._activate_item_events``
 through ``ENGINE_ACTIVATION_EFFECT_HANDLERS`` (a table, not a mode literal
 chain). Exploration refuses ``save`` via ``SUPPORTED_ACTIVATION_MODES``.
 
-Both target validation and effect settlement read only explicit parameters
-(never ``intent``), so no new ``intent_switch`` coupling debt is created.
+IT-34 widens ``save`` from one target to an area (``target == "area"``: a
+self-originated cone or emanation). Geometry is the single implementation the
+area spells already use -- ``area_placement.area_from_intent`` for the origin,
+``obscurement.zone_members`` for membership and
+``line_of_effect.within_line_of_effect`` for walls -- and this module only asks
+it who is inside, then settles each member with the same single-target routine
+in a stable order. The intent is read *only* for the placement fields geometry
+already owns (``direction_deg`` / ``area_origin``) and for guard refusals;
+every other decision stays an explicit parameter.
 """
 
 from __future__ import annotations
@@ -18,6 +25,15 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from ..items.activation_save import activation_save_effect_item
+from .apex import needs_direction, needs_point_apex, require_turned_apex
+from .area_placement import area_from_intent
+from .spatial import (
+    SpatialError,
+    has_placement_input,
+    is_grid,
+    require_area_placement,
+    require_area_side,
+)
 from .effect_items import (
     ORDER_ITEM_SAVE,
     EffectSource,
@@ -26,19 +42,80 @@ from .effect_items import (
     stamp_turn_duration_events,
 )
 from .environment import wall_cover_row
-from .primitives import CombatIntentError, world_minutes
+from .line_of_effect import within_line_of_effect
+from .obscurement import zone_members
+from .primitives import CombatIntentError, save_action_target_ids, world_minutes
 from .swallows import swallow_total_cover_row
+
+_AREA_TARGET = "area"
+
+
+def _area_shape_effect(declaration: Mapping[str, Any]) -> dict[str, Any]:
+    """The shape fields ``area_from_intent`` / ``apex`` read, from a declaration."""
+
+    effect = declaration.get("effect") or {}
+    return {
+        "shape": str(effect.get("shape") or ""),
+        "size_ft": int(effect.get("size_ft") or 0),
+        "origin_mode": "center",
+    }
+
+
+def _validate_item_area_save_target(
+    combat: dict[str, Any], actor: Mapping[str, Any],
+    declaration: Mapping[str, Any], intent: Mapping[str, Any], *,
+    target_id: str, explicit_target: bool,
+) -> None:
+    """Check the placement of one ``target: "area"`` activation.
+
+    Same gates the spell path applies to a self-originated area: owner-facing
+    shapes cannot be moved elsewhere, turned ones need a board angle, and a
+    cone's explicit apex must be one of the caster's footprint apexes.
+    """
+
+    actor_id = str(actor["actor_id"])
+    named = save_action_target_ids(intent)
+    if explicit_target and target_id != actor_id:
+        raise CombatIntentError(
+            "an area activation originates from its user and takes no other target"
+        )
+    if named and (len(named) > 1 or not explicit_target):
+        raise CombatIntentError("an area activation takes no target_ids")
+    shape_effect = _area_shape_effect(declaration)
+    has_point, _has_direction = has_placement_input(intent)
+    if has_point and not needs_point_apex(shape_effect):
+        raise CombatIntentError(
+            "an area that originates from you cannot be placed elsewhere"
+        )
+    try:
+        point, direction = require_area_placement(combat, actor_id, intent, 0)
+        require_turned_apex(combat, actor_id, shape_effect, point, direction)
+        require_area_side(intent, shape_effect)
+    except SpatialError as exc:
+        raise CombatIntentError(str(exc)) from None
+    if (
+        needs_direction(shape_effect) and direction is None
+        and is_grid(combat)
+    ):
+        raise CombatIntentError("an area that turns needs direction_deg on a board")
 
 
 def validate_item_save_target(
     engine: Any, instance: Any, combat: dict[str, Any], actor: Mapping[str, Any],
     declaration: Mapping[str, Any], *, target_id: str, explicit_target: bool,
+    intent: Mapping[str, Any] | None = None,
 ) -> None:
-    """Validate the target of one ``save`` activation (self or creature)."""
+    """Validate the target of one ``save`` activation (self, creature or area)."""
 
     effect = declaration.get("effect") or {}
     target_mode = str(declaration.get("target") or "self")
     actor_id = str(actor["actor_id"])
+    if target_mode == _AREA_TARGET:
+        _validate_item_area_save_target(
+            combat, actor, declaration, intent or {},
+            target_id=target_id, explicit_target=explicit_target,
+        )
+        return
     if target_mode == "self":
         if target_id != actor_id:
             raise CombatIntentError("this item can only target its user")
@@ -66,19 +143,29 @@ def validate_item_save_target(
         raise CombatIntentError("you cannot see the creature you are targeting")
 
 
-def item_save_effect_events(
+def _area_save_targets(
+    engine: Any, combat: dict[str, Any], source_actor_id: str,
+    declaration: Mapping[str, Any], intent: Mapping[str, Any],
+) -> list[str]:
+    """Who is inside the self-originated area, in the engine's stable order."""
+
+    effect = declaration["effect"]
+    area = area_from_intent(
+        engine, combat, _area_shape_effect(declaration), intent,
+        source_actor_id, [],
+    )
+    members = within_line_of_effect(combat, area, zone_members(combat, area))
+    if effect.get("include_self") is not True:
+        members = [actor_id for actor_id in members if actor_id != source_actor_id]
+    return members
+
+
+def _item_save_events_for_target(
     engine: Any, instance: Any, combat: dict[str, Any],
     declaration: Mapping[str, Any], *, item_ref: str, target_id: str,
     source_actor_id: str, target: Mapping[str, Any], rng: Any,
 ) -> list[dict[str, Any]]:
-    """Roll the save once and emit save-gated damage and/or condition events.
-
-    Order: ``check.resolved`` (saving_throw) -> ``resource.changed`` (if damage
-    applies; critical=False, resistance applied once inside the shared builder,
-    followed by concentration events when damage lands) -> ``condition.applied``
-    (only on a failed save and never blocked by condition immunity; immunity
-    annotations go on the check event, exactly like weapon-rider saves).
-    """
+    """One creature's save: check -> damage -> condition, in that order."""
 
     effect = declaration["effect"]
     ability = str(effect["ability"])
@@ -103,7 +190,7 @@ def item_save_effect_events(
             return out
         dmg_event, dealt = engine._damage_instance_event(
             str(effect["damage"]), str(effect["damage_type"]), target_view,
-            False, rng,
+            False, rng, half=(success and on_success == "half"),
         )
         if dmg_event is not None:
             dmg_event["source_actor_id"] = source_actor_id
@@ -169,6 +256,44 @@ def item_save_effect_events(
     stamp_turn_duration_events(rendered, now_minute=now_minute)
     out.extend(rendered)
     return out
+
+
+def item_save_effect_events(
+    engine: Any, instance: Any, combat: dict[str, Any],
+    declaration: Mapping[str, Any], *, item_ref: str, target_id: str,
+    source_actor_id: str, target: Mapping[str, Any], rng: Any,
+    intent: Mapping[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Roll the save(s) and emit save-gated damage and/or condition events.
+
+    Single target order: ``check.resolved`` (saving_throw) -> ``resource.changed``
+    (if damage applies; critical=False, resistance applied once inside the
+    shared builder, followed by concentration events when damage lands) ->
+    ``condition.applied`` (only on a failed save and never blocked by condition
+    immunity; immunity annotations go on the check event, exactly like
+    weapon-rider saves).
+
+    For ``target == "area"`` every creature the geometry reaches gets that same
+    sequence, in the roster's stable order; ``target`` / ``target_id`` describe
+    the activator and are not used as the victim.
+    """
+
+    if str(declaration.get("target") or "") == _AREA_TARGET:
+        out: list[dict[str, Any]] = []
+        for member_id in _area_save_targets(
+            engine, combat, source_actor_id, declaration, intent or {},
+        ):
+            out.extend(_item_save_events_for_target(
+                engine, instance, combat, declaration, item_ref=item_ref,
+                target_id=member_id, source_actor_id=source_actor_id,
+                target=engine._actor_view(instance, combat, member_id), rng=rng,
+            ))
+        return out
+    return _item_save_events_for_target(
+        engine, instance, combat, declaration, item_ref=item_ref,
+        target_id=target_id, source_actor_id=source_actor_id,
+        target=target, rng=rng,
+    )
 
 
 ENGINE_ACTIVATION_EFFECT_HANDLERS: dict[str, Callable[..., list[dict[str, Any]]]] = {

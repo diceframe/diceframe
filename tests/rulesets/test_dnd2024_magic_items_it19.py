@@ -166,14 +166,14 @@ def test_reference_drop_leaves_guided_and_mechanics_counts_unchanged(bundle) -> 
     tiers: dict[str, int] = {}
     for item in items:
         tiers[item["automation_level"]] = tiers.get(item["automation_level"], 0) + 1
-    assert len(items) == 372
-    assert len(magic) == 257
-    assert tiers == {"deterministic": 174, "guided": 94, "reference": 104}
+    assert len(items) == 373
+    assert len(magic) == 258
+    assert tiers == {"deterministic": 175, "guided": 94, "reference": 104}
     scoped = [
         item for item in items
         if str(item.get("source_ref") or "").startswith(("dmg-2024:", "phb-2024:"))
     ]
-    assert len(scoped) == 257
+    assert len(scoped) == 258
     reference_magic = [
         item for item in magic if item["automation_level"] == "reference"
     ]

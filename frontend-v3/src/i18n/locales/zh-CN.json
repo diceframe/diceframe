@@ -1573,6 +1573,7 @@
   "combatSideAllies": "我方小队",
   "combatSideEnemies": "敌方单位",
   "combatSpellAimAt": "朝向点",
+  "combatItemAimAngle": "瞄准角度（°）",
   "combatSpellAnchorFallback": "未点选落点时将以 {name} 为中心施放。",
   "combatSpellBeamCount": "射线 / 飞弹数量",
   "combatSpellBeamSlot": "第 {index} 道",

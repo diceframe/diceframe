@@ -190,10 +190,11 @@ def test_vocabularies_and_key_sets() -> None:
     assert SAVE_EFFECT_KEYS == {
         "ability", "dc", "condition", "duration_minutes", "repeat_save",
         "damage", "damage_type", "damage_on_success", "range_ft",
+        "shape", "size_ft", "include_self",
     }
     assert ACTIVATION_SAVE_DURATION_MINUTES == {1, 60}
     assert ACTIVATION_SAVE_DURATION_LIFETIME == {1: "1_minute", 60: "1_hour"}
-    assert ACTIVATION_SAVE_DAMAGE_ON_SUCCESS == {"none", "full"}
+    assert ACTIVATION_SAVE_DAMAGE_ON_SUCCESS == {"none", "full", "half"}
     assert "save" not in SUPPORTED_ACTIVATION_MODES
     assert "save" in ENGINE_ACTIVATION_EFFECT_HANDLERS
     assert len(ORDER_ITEM_SAVE) == len(set(ORDER_ITEM_SAVE))
@@ -270,10 +271,10 @@ def test_layer_counts_move_exactly_for_two_new_deterministic_items(bundle) -> No
     magic = [i for i in items if i.get("rarity") != "none"]
     scoped = [i for i in magic if str(i.get("srd_scope") or "").startswith("srd-5.2.1:")]
     tiers = {t: sum(1 for i in items if i["automation_level"] == t) for t in ("deterministic", "guided", "reference")}
-    assert len(items) == 372
-    assert len(magic) == 257
-    assert len(scoped) == 257
-    assert tiers == {"deterministic": 174, "guided": 94, "reference": 104}
+    assert len(items) == 373
+    assert len(magic) == 258
+    assert len(scoped) == 258
+    assert tiers == {"deterministic": 175, "guided": 94, "reference": 104}
 
 
 # --------------------------------------------------------------------------
@@ -341,14 +342,14 @@ def test_valid_creature_damage_only_save() -> None:
     (_base_save(damage="1d3", damage_type="fire"), "creature", "dice formula"),
     (_base_save(damage=True, damage_type="fire"), "creature", "dice formula"),
     (_base_save(damage="2d6", damage_type="slashing_fake"), "creature", "damage_type"),
-    (_base_save(damage="2d6", damage_type="fire", damage_on_success="half"), "creature", "must be none or full"),
+    (_base_save(damage="2d6", damage_type="fire", damage_on_success="quarter"), "creature", "must be none, full or half"),
     (_base_save(damage_type="fire"), "creature", "require damage"),
     (_base_save(damage_on_success="full"), "creature", "require damage"),
     (_base_save(range_ft=None), "creature", "range_ft must be"),
     (_base_save(range_ft=0), "creature", "range_ft must be"),
     (_base_save(range_ft=601), "creature", "range_ft must be"),
     (_base_save(range_ft=True), "creature", "range_ft must be"),
-    (_base_save(), "ally", "requires target self or creature"),
+    (_base_save(), "ally", "requires target self, creature or area"),
 ])
 def test_invalid_save_declarations_raise(effect: dict[str, Any], target: str, match: str) -> None:
     with pytest.raises(ItemActivationError, match=match):
