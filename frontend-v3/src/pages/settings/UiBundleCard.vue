@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DfProgressBar from '@/components/ui/DfProgressBar.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { AlertTriangle, CheckCircle2, CloudDownload, History, Package, RefreshCw, RotateCcw, Upload } from 'lucide-vue-next'
@@ -281,11 +282,12 @@ watch(() => route.query.focus, () => {
     <div v-if="updateStore.isUiBusy" class="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)]/45 p-3 space-y-1.5 text-xs">
       <div class="flex items-center justify-between gap-2 text-[var(--accent-strong)] font-medium">
         <span>{{ remoteDl.state === 'verifying' ? t('updateVerifying') : t('updateDownloading') }}</span>
-        <span class="font-mono tabular-nums">{{ updateStore.uiDownloadPercent }}%</span>
+        <span v-if="remoteDl.total_bytes" class="font-mono tabular-nums">{{ updateStore.uiDownloadPercent }}%</span>
       </div>
-      <div class="h-1.5 rounded-full bg-[var(--bg-surface-2)] overflow-hidden">
-        <div class="h-full rounded-full bg-[var(--accent)] transition-all duration-300" :style="{ width: `${updateStore.uiDownloadPercent}%` }" />
-      </div>
+      <DfProgressBar
+        :label="remoteDl.state === 'verifying' ? t('updateVerifying') : t('updateDownloading')"
+        :percent="remoteDl.total_bytes ? updateStore.uiDownloadPercent : undefined"
+      />
     </div>
 
     <!-- Staged Conflict Waiting for User Backup Confirmation -->

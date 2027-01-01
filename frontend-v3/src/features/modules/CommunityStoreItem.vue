@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import MarketInstallProgress from '@/components/MarketInstallProgress.vue'
+import { storeTransferKey } from '@/composables/marketTransfer'
 import { ref } from 'vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import StoreCover from './StoreCover.vue'
@@ -58,6 +60,7 @@ defineEmits<{ bookmark: []; vote: [stars?: number]; install: [] }>()
           </DfBadge>
         </div>
       </div>
+      <MarketInstallProgress v-if="installing" class="relative z-10" :transfer-key="storeTransferKey(storeId, row.id)" :label="t(row.state === 'update' ? 'updateInProgress' : 'installInProgress')" />
       <p v-if="row.description" class="line-clamp-3 break-words text-sm text-[var(--text-secondary)]">{{ row.description }}</p>
       <div class="mt-auto flex flex-wrap items-center gap-x-4 gap-y-1 text-xs tabular-nums text-[var(--text-secondary)]">
         <span v-if="stats.downloads_total != null" class="inline-flex items-center gap-1.5" :title="t('hubDownloads')">

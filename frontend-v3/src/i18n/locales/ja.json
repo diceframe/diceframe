@@ -2799,6 +2799,7 @@
   "inputLimit": "入力上限",
   "install": "インストール",
   "installPluginHelp": ".dfplugin ファイルをインストールします。オープンソースのプラグインはプラグインマーケットからインストールしてください。",
+  "marketDownloading": "ダウンロード中",
   "installInProgress": "インストール中…",
   "installPluginTitle": "プラグインをインストール",
   "installProject": "Install Locally",

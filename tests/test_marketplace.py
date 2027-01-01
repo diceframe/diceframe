@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from src.plugin_host.marketplace import PluginMarketplace, _normalize_market_item
+from src.net.transfer import Transfer, current_transfer
 from src.net.downloads import streaming_timeout
 from src.net.mirrors import FetchResult, MirrorManager
 
@@ -37,6 +38,8 @@ class FakeMirrors:
     async def download_bytes(self, url, *, mirror_id="", max_bytes=None, on_progress=None, resolve=True):
         self.max_bytes = max_bytes
         self.download_url = url
+        if on_progress:
+            on_progress(len(self.payload), len(self.payload))
         return FetchResult(ok=True, data=self.payload, url=url, status=200)
 
 
@@ -216,7 +219,13 @@ async def test_marketplace_downloads_latest_release_at_resolved_commit():
         return {"ok": True, "plugins": [item]}
 
     marketplace.list_plugins = listing
-    result = await marketplace.package_for_plugin("demo-pack")
+    transfer = Transfer()
+    token = current_transfer.set(transfer)
+    try:
+        result = await marketplace.package_for_plugin("demo-pack")
+    finally:
+        current_transfer.reset(token)
+    assert transfer == Transfer("installing", len(payload), len(payload))
 
     assert result["ok"] is True
     assert result["payload"] == payload

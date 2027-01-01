@@ -8,6 +8,7 @@ from aiohttp.resolver import ThreadedResolver
 from yarl import URL
 
 from src.localization.messages import t
+from .transfer import archive_progress
 from .downloads import read_response_bytes, small_fetch_timeout, store_archive_timeout
 from .public_urls import is_non_public_ip, validate_public_http_url
 
@@ -42,7 +43,8 @@ async def fetch_store_bytes(url: str, *, max_bytes: int, archive: bool = False) 
             if response.status != 200 or (response.content_length or 0) > max_bytes:
                 raise aiohttp.ClientError(t("plugin_host.store_catalog.fetch"))
             try:
-                return await read_response_bytes(response, max_bytes=max_bytes)
+                with archive_progress(archive) as report:
+                    return await read_response_bytes(response, max_bytes=max_bytes, on_progress=report)
             except ValueError as exc:
                 raise aiohttp.ClientError(t("plugin_host.store_catalog.fetch")) from exc
 

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import MarketInstallProgress from '@/components/MarketInstallProgress.vue'
 import StoreCover from './StoreCover.vue'
 import { canApplyMarketVersion } from './marketActions'
 import { computed } from 'vue'
@@ -143,6 +144,7 @@ function shortDate(raw?: string): string {
               <span>{{ item.installed ? (item.update_available ? t('update') : t('installed')) : t('install') }}</span>
             </DfButton>
           </div>
+          <MarketInstallProgress v-if="busyIds.includes(item.id)" class="relative z-10" :transfer-key="item.id" :label="t(item.installed ? 'updateInProgress' : 'installInProgress')" />
         </article>
       </div>
     </section>

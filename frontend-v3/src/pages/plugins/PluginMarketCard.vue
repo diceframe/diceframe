@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { CloudDownload, Star } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
-import DfProgressBar from '@/components/ui/DfProgressBar.vue'
+import MarketInstallProgress from '@/components/MarketInstallProgress.vue'
 import { useAppLocale } from '@/lib/i18n'
 import type { MarketplaceItem } from '@/api/types'
 import type { PluginUpdateInfo } from './pluginCatalog'
@@ -73,8 +73,7 @@ const displayVersion = computed(() => props.updateInfo?.latestVersion || props.i
       <DfButton size="xs" variant="outline" @click="emit('detail', item)">{{ t('open') }}</DfButton>
     </div>
     <div v-if="taskRunning" class="space-y-1">
-      <span class="text-[11px] font-medium text-[var(--accent-strong)]">{{ t(isInstalled ? 'updateInProgress' : 'installInProgress') }}</span>
-      <DfProgressBar :label="t(isInstalled ? 'updateInProgress' : 'installInProgress')" />
+      <MarketInstallProgress :transfer-key="item.id" :label="t(isInstalled ? 'updateInProgress' : 'installInProgress')" />
     </div>
   </article>
 </template>

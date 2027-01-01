@@ -22,6 +22,7 @@ from .support import (
     normalize_ruleset_label,
     plugin_type_support,
 )
+from src.net.transfer import archive_progress
 from src.net.mirrors import (
     DEFAULT_MARKETPLACE_BRANCH,
     DEFAULT_MARKETPLACE_FILE,
@@ -281,10 +282,12 @@ class PluginMarketplace:
                     plugin_version=str(item.get("version") or ""),
                 )
             archive_url = validate_public_http_url(str(item.get("archive_url") or ""))
-            fetched = await self.mirrors.download_bytes(
-                archive_url,
-                max_bytes=MAX_PLUGIN_PACKAGE_BYTES,
-            )
+            with archive_progress() as report:
+                fetched = await self.mirrors.download_bytes(
+                    archive_url,
+                    max_bytes=MAX_PLUGIN_PACKAGE_BYTES,
+                    **({"on_progress": report} if report else {}),
+                )
             if not fetched.ok or not isinstance(fetched.data, bytes):
                 return {"ok": False, "error": fetched.error or t("plugin_host.marketplace.snapshot_download_failed"), "plugin": item, "source": fetched.to_dict()}
             source = fetched.to_dict()

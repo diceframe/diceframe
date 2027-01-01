@@ -4,7 +4,7 @@ import { BookOpen, CloudDownload, Puzzle, RefreshCw, Settings2, Shield, Trash2 }
 import DfButton from '@/components/ui/DfButton.vue'
 import DfMoreMenu from '@/components/ui/DfMoreMenu.vue'
 import type { DfMoreMenuItem } from '@/components/ui/moreMenu'
-import DfProgressBar from '@/components/ui/DfProgressBar.vue'
+import MarketInstallProgress from '@/components/MarketInstallProgress.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
 import { useAppLocale } from '@/lib/i18n'
 import type { PluginInfo } from '@/api/types'
@@ -119,8 +119,7 @@ const moreItems = computed<DfMoreMenuItem[]>(() => {
       <DfMoreMenu :items="moreItems" size="xs" icon-only width="w-44" :busy="busy" />
     </div>
     <div v-if="taskRunning" class="w-full space-y-1">
-      <span class="text-[11px] font-medium text-[var(--accent-strong)]">{{ t('updateInProgress') }}</span>
-      <DfProgressBar :label="t('updateInProgress')" />
+      <MarketInstallProgress :transfer-key="plugin.id" :label="t('updateInProgress')" />
     </div>
   </article>
 </template>
