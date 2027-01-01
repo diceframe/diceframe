@@ -45,6 +45,9 @@ from src.webui.services.assistant_agent_application import (
     AgentApplicationDependencies,
     application_tools,
 )
+from src.webui.services.assistant_adventure_tools import (
+    AdventureQueryToolDependencies, adventure_query_tools,
+)
 from src.webui.services.assistant_authoring import AuthoringDependencies, authoring_tools
 from src.webui.services.assistant_content import AgentContentDependencies, AgentContentTools
 from src.webui.services.assistant_foundry_tools import FoundryToolDependencies, foundry_tools
@@ -466,6 +469,7 @@ class AssistantAgentAssemblyDependencies:
     max_tokens: int = 4096
     task_max_tokens: int = DEFAULT_TASK_MAX_TOKENS
     get_fold_llm_client: Callable[[], Any] | None = None
+    resolve_adventure_bundle: Callable[[Any], Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -585,6 +589,13 @@ def assemble_assistant_agent(deps: AssistantAgentAssemblyDependencies) -> Assist
                 instance, user_id=owner, owner_authenticated=True, player_preview=False,
             ),
             save_instance=deps.save_instance,
+        )
+    )
+    agent_tools += adventure_query_tools(
+        AdventureQueryToolDependencies(
+            get_game=deps.get_game_instance,
+            lorebook=deps.lorebook,
+            resolve_adventure=deps.resolve_adventure_bundle,
         )
     )
     agent_tools += build_library_actions(
