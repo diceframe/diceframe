@@ -15,7 +15,7 @@ import { formatRuntimeBytes } from './settingsFormat'
 const props = defineProps<{ kind: QrShareOptions['kind'] }>()
 const emit = defineEmits<{ received: [file: File, preview: QrPreview | null] }>()
 const { t } = useAppLocale()
-const { mode, offer, state, remaining, video, busy, error, nativeAndroidScan, close, share, renew, scan, scanImage } =
+const { repairFirewall, repairing, repairResult, mode, offer, state, remaining, video, busy, error, nativeAndroidScan, close, share, renew, scan, scanImage } =
   useHandoffQr(props.kind, (file, preview) => emit('received', file, preview))
 const label = ref('')
 const detail = ref('')
@@ -66,7 +66,19 @@ defineExpose({ send, scan })
           <p>{{ t('handoffQrWaitingNetwork', { host: offer.host, port: offer.port }) }}</p>
           <template v-if="offer.firewall_command">
             <p>{{ t('handoffQrWindowsFirewall') }}</p>
-            <code class="block select-all break-all">{{ offer.firewall_command }}</code>
+            <details>
+              <summary class="cursor-pointer">{{ t('handoffQrReviewCommand') }}</summary>
+              <code class="block max-h-32 overflow-auto select-all break-all">{{ offer.firewall_command }}</code>
+            </details>
+            <DfButton
+              v-if="repairResult !== true" size="sm" variant="outline" data-testid="qr-firewall"
+              :disabled="repairing" :loading="repairing" @click="repairFirewall"
+            >
+              {{ t('handoffQrRepair') }}
+            </DfButton>
+            <p v-if="repairResult !== undefined" role="status">
+              {{ repairResult ? t('handoffQrRepaired') : t('handoffQrRepairSkipped') }}
+            </p>
           </template>
         </DfAlert>
       </template>

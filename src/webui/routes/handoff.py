@@ -9,14 +9,13 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import sys
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
 from aiohttp import web
 
-from src.webui import handoff_qr
+from src.webui import handoff_qr, handoff_windows
 from src.webui.cors import parse_cors_origins
 from src.webui.first_run_setup import is_strict_loopback_request
 from src.webui.handoff_common import DFHE1_MAGIC, HandoffError
@@ -463,18 +462,9 @@ async def _share_qr(
     uses_published = published is not None and host == published[0]
     endpoint = published[1:] if published and uses_published else _resolve_http_qr_endpoint(request, host)
     result = await transfer.share(kind, payload, host, http_endpoint=endpoint, addresses=addresses)
-    if (
-        sys.platform == "win32" and endpoint and not uses_published
-        and os.environ.get("TRPG_INSTALL_MODE") != "docker-managed"
-        and is_strict_loopback_request(request) and sys.executable
-    ):
-        port = endpoint[1]
-        program = sys.executable.replace("'", "''")
-        result["firewall_command"] = (
-            f"New-NetFirewallRule -DisplayName 'DiceFrame LAN transfer (TCP {port})' "
-            f"-Direction Inbound -Action Allow -Protocol TCP -LocalPort {port} "
-            f"-Profile Private -RemoteAddress LocalSubnet -Program '{program}'"
-        )
+    if endpoint and not published and is_strict_loopback_request(request) and handoff_windows.available():
+        transfer.firewall_port = endpoint[1]
+        result["firewall_command"] = handoff_windows.command(endpoint[1])
     return result
 
 
@@ -551,6 +541,17 @@ async def api_handoff_qr(request: web.Request) -> web.Response:
             raise failure("owner", 403)
         action = request.match_info["action"]
         body = await _read_json_body(request)
+        if action == "firewall":
+            if not is_strict_loopback_request(request) or not handoff_windows.available():
+                raise failure("owner", 403)
+            if set(body) != {"id"}:
+                raise failure("invalid")
+            port = transfer.firewall_port
+            if not port or body["id"] != transfer.offer_id or transfer.state != "waiting" or transfer.lock.locked():
+                raise failure("busy", 409)
+            async with transfer.lock:
+                repaired = await asyncio.to_thread(handoff_windows.repair, port)
+            return web.json_response({"ok": True, "repaired": repaired}, headers=headers)
         if action in ("status", "cancel"):
             current = bool(transfer.offer_id and body.get("id") == transfer.offer_id)
             if current and action == "cancel" and transfer.state == "waiting":
@@ -605,7 +606,7 @@ def register_handoff(app: web.Application, *, data_dir: Path) -> None:
     app[_QR_KEY] = QrTransfer()
     app.on_cleanup.append(_close_qr)
     app.router.add_post("/api/sync/handoff/qr/claim", api_handoff_qr_claim)
-    app.router.add_post("/api/sync/handoff/qr/{action:share|receive|status|cancel}", api_handoff_qr)
+    app.router.add_post("/api/sync/handoff/qr/{action:share|receive|status|cancel|firewall}", api_handoff_qr)
     app.router.add_get("/api/sync/handoff/catalog", api_handoff_catalog)
     app.router.add_get("/api/sync/handoff/packages/{sync_id}", api_handoff_export)
     app.router.add_post("/api/sync/handoff/packages/import", api_handoff_import)

@@ -15,6 +15,7 @@ import aiohttp
 
 from src.localization.messages import t
 from src.web_transport.local_addresses import local_ip_addresses
+from src.webui import handoff_windows
 from src.webui.handoff_common import (
     DFHE1_MAGIC, HandoffError, decrypt_handoff_payload, encrypt_handoff_payload,
 )
@@ -39,7 +40,10 @@ def is_lan(host: str) -> bool:
 
 
 def lan_addresses() -> list[str]:
-    return [str(ip) for ip in local_ip_addresses() if is_lan(str(ip))]
+    addresses = [str(ip) for ip in local_ip_addresses() if is_lan(str(ip))]
+    if len(addresses) > 1 and handoff_windows.available():
+        return handoff_windows.filter_addresses(addresses)
+    return addresses
 
 
 def published_lan_endpoint(value: str) -> tuple[str, str, int] | None:
@@ -83,6 +87,7 @@ class QrTransfer:
 
     def __init__(self) -> None:
         self.lock = asyncio.Lock()
+        self.firewall_port: int | None = None
         self._server: asyncio.Server | None = None
         self._timer: asyncio.TimerHandle | None = None
         self._ticket = b""
@@ -101,6 +106,7 @@ class QrTransfer:
         if self._timer:
             self._timer.cancel()
             self._timer = None
+        self.firewall_port = None
         self._payload = self._ticket = b""
         self.state = state
 

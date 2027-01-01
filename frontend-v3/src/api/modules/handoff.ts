@@ -137,6 +137,11 @@ export const handoffApi = {
       method: 'POST', body: JSON.stringify({ ...options, host }),
     }),
 
+  repairQrFirewall: (id: string) =>
+    api<{ repaired: boolean }>('/sync/handoff/qr/firewall', {
+      method: 'POST', body: JSON.stringify({ id }), timeoutMs: 95000,
+    }),
+
   qrStatus: (id: string, cancel = false) =>
     api<{ state: QrState }>(cancel ? '/sync/handoff/qr/cancel' : '/sync/handoff/qr/status', {
       method: 'POST', body: JSON.stringify({ id }), keepalive: cancel, timeoutMs: 6000,
