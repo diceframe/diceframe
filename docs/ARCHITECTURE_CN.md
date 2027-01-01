@@ -6032,6 +6032,8 @@ coc7:advanced
 
 `WebAPI` 保留内容源刷新入口及其调用顺序；`src/webui/content_sources.py` 从已加载的插件
 重建冒险来源和 D&D 模块目录，并将绑定冒险所属的模块排在其他目录之前。
+
+创作工坊试玩从通过包校验的项目修订生成私有快照，保存在 `data/creator_playtests/`。多冒险工程先返回候选项，确认选择时校验同一个修订。试玩存档用 `playtest` 来源和快照 ID 精确解析，快照不会进入冒险目录或插件注册。包级运行时贡献必须在独立测试安装中验证，工坊试玩只应用冒险自带的内容。
 `src/webui/rule_loading.py` 负责世界、规则与运行时查找以及 Agent 的规则域判定。
 冒险物品奖励由 `services/adventure_rewards.py` 转交既有提案权威，不直接修改物品栏。
 

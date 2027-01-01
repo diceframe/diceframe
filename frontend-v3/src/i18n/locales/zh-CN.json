@@ -4093,6 +4093,7 @@
   "playerView": "玩家视角",
   "players": "玩家",
   "playtestProject": "试玩测试",
+  "creatorPlaytestSelectAdventure": "选择要试玩的冒险",
   "plotTracker": "剧情追踪",
   "pluginAiProviderEmpty": "请先在“模型接口”中添加 OpenAI 兼容服务商",
   "pluginAiProviderSelect": "选择模型设置中的 AI 服务商",

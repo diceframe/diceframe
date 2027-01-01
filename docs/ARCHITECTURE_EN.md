@@ -6143,6 +6143,9 @@ The current direction is:
 `WebAPI` retains the content refresh entry points and their call order. `src/webui/content_sources.py`
 rebuilds adventure sources and D&D module catalogs from installed plugin runtimes and puts the
 module that owns the bound adventure first in the catalog source list.
+
+Creator Studio playtests use a validated private snapshot of the selected project revision under `data/creator_playtests/`. Projects with multiple adventures return choices first and check the same revision again when the author confirms. The save resolves its adventure by the exact `playtest` source and snapshot ID. Snapshots stay outside the adventure catalogue and plugin registry. Studio playtests apply adventure-local content. Package-wide runtime contributions require a separate test installation.
+
 `src/webui/rule_loading.py` handles world, rule, and runtime lookups and agent ruleset scope.
 `services/adventure_rewards.py` sends adventure item rewards to the existing proposal authority
 instead of writing inventories directly.
