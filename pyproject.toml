@@ -60,6 +60,8 @@ files = [
     "tools/df_import/smoke.py",
     "src/webui/routes/importer.py",
     "src/webui/services/adventure_importer.py",
+    "src/webui/services/adventure_workbench.py",
+    "src/webui/routes/workbench.py",
     "src/commands/round_checks.py",
     "src/commands/round_media.py",
     "src/commands/state_mutation_settlement.py",
