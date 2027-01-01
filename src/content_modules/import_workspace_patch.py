@@ -30,6 +30,7 @@ from src.content_modules.import_workspace import (
     resolve_evidence,
     search_blocks,
     workspace_digest,
+    workspace_writer,
 )
 
 PlanValidator = Callable[[dict[str, Any]], Sequence[Mapping[str, Any]] | None]
@@ -161,35 +162,36 @@ def annotate_assets(
         seen.add(asset_id)
         cleaned.append((asset_id, annotation))
 
-    if expected_index_digest is not None:
-        if not isinstance(expected_index_digest, str) or not expected_index_digest:
-            raise WorkspaceError("invalid_digest", "expected_index_digest must be a non-empty string")
-        actual_index_digest = workspace_digest(db_path)
-        if actual_index_digest != expected_index_digest:
-            raise WorkspaceError("index_digest_mismatch", "workspace index changed")
-
     db_file = Path(db_path)
     if db_file.is_symlink():
         raise WorkspaceError("unsafe_path", "database must not be a symlink")
     if db_file.suffix.lower() != ".db" or not db_file.is_file():
         raise WorkspaceError("workspace_db_missing", str(db_file))
 
-    with _connect_rw(db_file) as conn:
-        with conn:
-            try:
-                existing = {
-                    str(row[0])
-                    for row in conn.execute("SELECT asset_id FROM assets").fetchall()
-                }
-            except sqlite3.OperationalError as exc:
-                raise WorkspaceError("workspace_db_corrupt", "assets table missing") from exc
-            missing = sorted({asset_id for asset_id, _ in cleaned if asset_id not in existing})
-            if missing:
-                raise WorkspaceError("asset_not_found", ", ".join(missing[:5]))
-            conn.executemany(
-                "UPDATE assets SET annotation = ? WHERE asset_id = ?",
-                [(annotation, asset_id) for asset_id, annotation in cleaned],
-            )
+    with workspace_writer(db_file):
+        if expected_index_digest is not None:
+            if not isinstance(expected_index_digest, str) or not expected_index_digest:
+                raise WorkspaceError("invalid_digest", "expected_index_digest must be a non-empty string")
+            actual_index_digest = workspace_digest(db_path)
+            if actual_index_digest != expected_index_digest:
+                raise WorkspaceError("index_digest_mismatch", "workspace index changed")
+
+        with _connect_rw(db_file) as conn:
+            with conn:
+                try:
+                    existing = {
+                        str(row[0])
+                        for row in conn.execute("SELECT asset_id FROM assets").fetchall()
+                    }
+                except sqlite3.OperationalError as exc:
+                    raise WorkspaceError("workspace_db_corrupt", "assets table missing") from exc
+                missing = sorted({asset_id for asset_id, _ in cleaned if asset_id not in existing})
+                if missing:
+                    raise WorkspaceError("asset_not_found", ", ".join(missing[:5]))
+                conn.executemany(
+                    "UPDATE assets SET annotation = ? WHERE asset_id = ?",
+                    [(annotation, asset_id) for asset_id, annotation in cleaned],
+                )
     return {
         "ok": True,
         "updated": len(cleaned),
@@ -428,8 +430,8 @@ def apply_plan_patch(
                 blockers=blockers,
             )
 
-        changed = candidate != original_plan
         new_digest = plan_content_digest(candidate)
+        changed = new_digest != actual_base
         if changed:
             # Re-check optimistic lock immediately before atomic replace.
             latest = load_plan_object(path)
