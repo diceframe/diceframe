@@ -515,6 +515,34 @@ def test_b01_refuses_unimplemented_ai_modes() -> None:
     assert generic_tc.MODULE_KEY not in instance.modules
 
 
+def test_combat_end_clears_session_and_ability_check_is_gated() -> None:
+    _, engine, instance = _table()
+    bridge.configure_enemy_mode(instance, engine, actor_ref="enemy:goblin-1", mode="human")
+    assert _context(instance, engine)["can_control"] is True
+
+    # Non-standard normal turn action type still passes the normal-turn fence.
+    ability = {
+        "intent_id": "ab-check", "type": "ability_check", "actor_id": "enemy:goblin-1",
+        "expected_version": _version(instance), "submitted_by": "gm", "ability": "dex", "dc": 12,
+    }
+    va = engine.validate_intent(instance, ability)
+    assert va["ok"] is False and va["code"] == "session_required"
+
+    ended = engine.resolve_intent(
+        instance,
+        {
+            "intent_id": "combat-end-1", "type": "combat.end",
+            "expected_version": _version(instance), "submitted_by": "gm",
+        },
+        FixedRng(12),
+    )
+    assert ended["ok"] is True, ended.get("error")
+    assert engine.apply_batch(instance, ended["event_batch"])["applied"] is True
+    scope = bridge.encounter_scope_id(instance)
+    assert generic_tc.read_control(instance, scope)["active_session"] is None
+    assert _context(instance, engine)["can_control"] is False
+
+
 def test_non_gm_viewer_gets_redacted_projection_and_cannot_submit_enemy() -> None:
     runtime, engine, instance = _table()
     manual = "enemy:goblin-1"

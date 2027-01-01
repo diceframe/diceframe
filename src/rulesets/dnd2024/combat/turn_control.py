@@ -108,6 +108,21 @@ def sync_instance(instance: Any, engine: Any) -> None:
     if not scope or generic_tc.read_entry(instance, scope) is None:
         return
     combat = _combat_read(instance)
+    if combat.get("status") != "active":
+        current_actor = ""
+        stable = False
+        managed = False
+        generic_tc.sync_waiting_session(
+            instance,
+            scope_id=scope,
+            current_actor_ref="",
+            stable_normal_point=False,
+            managed_actor=False,
+            combat_revision=_version_of(instance),
+            legal_choice_set={"id": f"{scope}:ended", "digest": "0" * 64, "count": 0},
+            decision_ref="dnd2024.actor_turn",
+        )
+        return
     try:
         current_actor = str(engine._current_actor(combat))
     except CombatIntentError:
