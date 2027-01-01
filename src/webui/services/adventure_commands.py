@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from collections.abc import Callable, Awaitable
 from typing import Any
 
-from src.engine.modules import adventure_runtime_state, economy_state
+from src.engine.modules import adventure_runtime_state, economy_state, tactical_scene
 from src.localization.messages import t
 
 logger = logging.getLogger('trpg')
@@ -91,6 +91,7 @@ async def execute(deps: AdventureCommandDependencies, instance: Any, body: dict,
             "world_state": deepcopy(instance.world_state),
             "adventure_progress": deepcopy(adventure_runtime_state.progress(instance)),
             "economy": deepcopy(economy_state.state(instance)),
+            "tactical_scene": tactical_scene.snapshot(instance),
         }
         try:
             if kind == 'adventure.node.complete':
@@ -103,6 +104,7 @@ async def execute(deps: AdventureCommandDependencies, instance: Any, body: dict,
             instance.world_state = before["world_state"]
             adventure_runtime_state.replace_progress(instance, before["adventure_progress"])
             economy_state.replace_state(instance, before["economy"])
+            tactical_scene.restore(instance, before["tactical_scene"])
             if isinstance(exc, asyncio.CancelledError) or not isinstance(exc, Exception):
                 raise
             if isinstance(exc, (ValueError, KeyError, TypeError)):

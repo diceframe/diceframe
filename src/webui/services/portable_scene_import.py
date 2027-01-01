@@ -17,9 +17,16 @@ before another scene is created. Nothing here guesses tokens, walls or routes.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Mapping
 from typing import Any
 
+from src.adventures.scene_templates import (
+    build_materialized_scene_document,
+    lookup_node_scene_template,
+    scene_source_identity,
+    stable_portable_scene_id,
+)
 from src.compat.foundry.import_plan import FoundryImportPlanError, sanitize_scene_document
 from src.content_modules.plan import content_digest
 from src.content_modules.refs import PORTABLE_SCENE_SCHEMA
@@ -29,10 +36,12 @@ from src.engine.participant_view import Viewer
 from src.tactical_scene.codec import decode_tactical_scene_document
 from src.tactical_scene.contract import TacticalSceneContractError
 from src.tactical_scene.projection import project_tactical_scene_gm
+from src.webui.errors import error_payload
 from src.webui.services.tactical_scene_ops import (
     Broadcast,
     TacticalSceneOpDependencies,
     apply_tactical_scene_op,
+    scene_notifier,
 )
 
 CODE_FORBIDDEN = "scene_import_forbidden"
@@ -216,6 +225,134 @@ async def import_scene_definition(
     return result
 
 
+_READ_NS = "webui.services.tactical_scene_read"
+
+
+def _scene_read_error(kind: str) -> dict[str, Any]:
+    return error_payload(f"{_READ_NS}.{kind}", code=kind)
+
+
+async def materialize_adventure_scene(
+    scene_dependencies: TacticalSceneOpDependencies,
+    resolve_binding: Any,
+    game_key: str,
+    viewer: Viewer,
+    *,
+    scene_ref: Any,
+    activate: bool = True,
+    broadcast: Broadcast | None = None,
+) -> dict[str, Any]:
+    """GM-triggered materialization of a bundle ``scene:`` template in this game.
+
+    Idempotent create-if-missing: an already materialized map instance (with
+    any GM edits, moved tokens or opened doors) is reused verbatim.  ``activate``
+    switches ``active_scene_ref`` through the normal slot op inside the same
+    atomic save; it never touches combat enemies or rewards.
+    """
+
+    if not viewer.is_gm:
+        return _scene_read_error("tactical_scene_forbidden")
+    instance = scene_dependencies.get_instance(game_key)
+    if instance is None:
+        return _scene_read_error("tactical_scene_not_found")
+    if not isinstance(activate, bool):
+        return _scene_read_error("tactical_scene_invalid_payload")
+    try:
+        resolution = resolve_binding(instance)
+    except ValueError:
+        return _scene_read_error("tactical_scene_invalid_payload")
+    bundle = getattr(resolution, "bundle", None)
+    manifest = getattr(bundle, "manifest", None)
+    entities = getattr(bundle, "entities", None)
+    if resolution is None or manifest is None or not isinstance(entities, Mapping):
+        return _scene_read_error("tactical_scene_not_found")
+    adventure_id = str(getattr(manifest, "adventure_id", "") or "")
+    default_source = f"adventure:{adventure_id[:119] or 'local'}"
+    try:
+        found = lookup_node_scene_template(
+            entities, scene_ref, default_source=default_source,
+        )
+    except ValueError:
+        return _scene_read_error("tactical_scene_invalid_payload")
+    if found is None:
+        return _scene_read_error("tactical_scene_not_found")
+    entity_id, payload, fallback_name = found
+    source_identity = scene_source_identity(resolution, default_source)
+    scene_id = stable_portable_scene_id(source_identity, entity_id)
+
+    async with instance.authoritative_write() as entered:
+        if not entered:
+            return _error("rewrite_in_progress", "A historical rewrite is in progress.")
+        if scene_dependencies.get_instance(game_key) is not instance:
+            return _error("stale_run", "The game run was replaced.")
+        async with instance._lock:
+            try:
+                before = tactical_scene.snapshot(instance)
+                existing = scene_id in tactical_scene.scenes(instance)
+            except ModuleStateError:
+                return _scene_read_error("tactical_scene_invalid_payload")
+
+            summary: dict[str, Any] = {
+                "scene_id": scene_id,
+                "revision": tactical_scene.revision(instance),
+                "active_scene_ref": tactical_scene.active_scene_ref(instance),
+            }
+            changed = False
+            try:
+                if not existing:
+                    clean_payload, _scrubbed = sanitize_scene_document(payload)
+                    document = build_materialized_scene_document(
+                        clean_payload,
+                        scene_id=scene_id,
+                        fallback_name=fallback_name,
+                        instance=instance,
+                        game_key=str(game_key),
+                    )
+                    summary = tactical_scene.apply_op(
+                        instance,
+                        {"kind": "tactical_scene_create", "scene": document},
+                        expected_revision=tactical_scene.revision(instance),
+                    )
+                    changed = True
+                if activate and tactical_scene.active_scene_ref(instance) != scene_id:
+                    summary = tactical_scene.apply_op(
+                        instance,
+                        {"kind": "tactical_scene_set_active", "scene_id": scene_id},
+                        expected_revision=tactical_scene.revision(instance),
+                    )
+                    changed = True
+            except ValueError:
+                tactical_scene.restore(instance, before)
+                return _scene_read_error("tactical_scene_invalid_payload")
+            if changed:
+                try:
+                    await scene_dependencies.save_instance(instance)
+                except asyncio.CancelledError:
+                    tactical_scene.restore(instance, before)
+                    raise
+                except Exception:
+                    tactical_scene.restore(instance, before)
+                    return _error("save_failed", "The scene could not be saved.")
+            document_after = tactical_scene.scenes(instance).get(scene_id)
+
+    notify = scene_notifier(broadcast)
+    if changed and notify is not None and isinstance(document_after, dict):
+        await notify(game_key, instance, summary, document_after)
+    return {
+        "ok": True,
+        "scene_id": scene_id,
+        "created": not existing,
+        "activated": tactical_scene.active_scene_ref(instance) == scene_id,
+        "active_scene_ref": tactical_scene.active_scene_ref(instance),
+        "revision": tactical_scene.revision(instance),
+        "scene": (
+            project_tactical_scene_gm(document_after)
+            if isinstance(document_after, dict)
+            else None
+        ),
+    }
+
+
 __all__ = [
     "CODE_CONFLICT",
     "CODE_FORBIDDEN",
@@ -224,6 +361,7 @@ __all__ = [
     "CODE_NOT_FOUND",
     "CODE_UNCONFIRMED",
     "import_scene_definition",
+    "materialize_adventure_scene",
     "preview_scene_import",
     "scene_payload",
 ]

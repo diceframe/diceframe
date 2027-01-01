@@ -42,7 +42,14 @@ from src.adventures.progress import (
     new_progress,
     validate_choice_state,
 )
-from src.engine.modules import adventure_runtime_state, economy_state
+from src.adventures.scene_templates import (
+    build_materialized_scene_document,
+    lookup_node_scene_template,
+    scene_source_identity,
+    stable_portable_scene_id,
+)
+from src.compat.foundry.import_plan import sanitize_scene_document
+from src.engine.modules import adventure_runtime_state, economy_state, tactical_scene
 
 logger = logging.getLogger("trpg")
 
@@ -103,6 +110,70 @@ def restore_completion_before_image(instance: Any, before: dict[str, Any]) -> No
     instance.world_state = before["world_state"]
     adventure_runtime_state.replace_progress(instance, before["adventure_progress"])
     economy_state.replace_state(instance, before["economy"])
+    if isinstance(before.get("tactical_scene"), dict):
+        tactical_scene.restore(instance, before["tactical_scene"])
+
+
+def _materialize_node_scenes(
+    instance: Any, resolution: Any, graph: dict[str, Any], node_ids: Any,
+) -> list[str]:
+    """Idempotently materialize portable ``scene_ref`` templates of active nodes.
+
+    Runs inside the caller's authority transaction (no save, no lock of its
+    own).  Existing instances are never rewritten, ``active_scene_ref`` is
+    never switched here, and non-portable prose scene entities are skipped.
+    Declared portable templates that fail sanitization or contract validation
+    raise ``ValueError`` so the enclosing transaction rolls back.
+    """
+
+    bundle = getattr(resolution, "bundle", None)
+    entities = getattr(bundle, "entities", None)
+    if not isinstance(entities, dict) or not isinstance(node_ids, list):
+        return []
+    manifest = getattr(bundle, "manifest", None)
+    adventure_id = str(getattr(manifest, "adventure_id", "") or graph.get("id") or "bundle")
+    default_source = f"adventure:{adventure_id[:119]}"
+    source_identity = scene_source_identity(resolution, default_source)
+    nodes_by_id = {
+        str(node["id"]): node
+        for node in graph.get("nodes", [])
+        if isinstance(node, dict) and node.get("id")
+    }
+    created: list[str] = []
+    seen_nodes: set[str] = set()
+    for raw_node_id in node_ids:
+        node_id = str(raw_node_id or "")
+        if not node_id or node_id in seen_nodes:
+            continue
+        seen_nodes.add(node_id)
+        node = nodes_by_id.get(node_id)
+        scene_ref = node.get("scene_ref") if node else None
+        if not scene_ref:
+            continue
+        found = lookup_node_scene_template(
+            entities, scene_ref, default_source=default_source,
+        )
+        if found is None:
+            continue
+        entity_id, payload, fallback_name = found
+        scene_id = stable_portable_scene_id(source_identity, entity_id)
+        if isinstance(tactical_scene.scenes(instance).get(scene_id), dict):
+            continue
+        clean_payload, _scrubbed = sanitize_scene_document(payload)
+        document = build_materialized_scene_document(
+            clean_payload,
+            scene_id=scene_id,
+            fallback_name=fallback_name,
+            instance=instance,
+            game_key=str(getattr(instance, "game_key", "") or ""),
+        )
+        tactical_scene.apply_op(
+            instance,
+            {"kind": "tactical_scene_create", "scene": document},
+            expected_revision=tactical_scene.revision(instance),
+        )
+        created.append(scene_id)
+    return created
 
 
 def discard_completion_suggestion(instance: Any, node_id: str) -> None:
@@ -147,7 +218,15 @@ def initialize_adventure_run(
     receipt = dependencies.materialize_world_seed(instance, resolution.bundle)
     if initial:
         instance.modules.update(initial)
-    adventure_runtime_state.replace_progress(instance, progress)
+    before_progress = deepcopy(adventure_runtime_state.progress(instance))
+    before_scenes = tactical_scene.snapshot(instance)
+    try:
+        adventure_runtime_state.replace_progress(instance, progress)
+        _materialize_node_scenes(instance, resolution, graph, progress["active_nodes"])
+    except Exception:
+        adventure_runtime_state.replace_progress(instance, before_progress)
+        tactical_scene.restore(instance, before_scenes)
+        raise
     return {
         "ok": True,
         "initialized": True,
@@ -273,6 +352,7 @@ def complete_adventure_node(
     # this aggregate transaction: a failed queue must not leave a pending
     # proposal behind after the graph/world changes have been compensated.
     before_economy = deepcopy(economy_state.state(instance))
+    before_scenes = tactical_scene.snapshot(instance)
     activated: list[str] = []
     try:
         # ② 节点完成的后果先落世界（§6.4/§6.7）：gate 评估必须看到本次完成的
@@ -298,6 +378,7 @@ def complete_adventure_node(
             if intents["reward_intents"] and dependencies.queue_reward_intents
             else []
         )
+        _materialize_node_scenes(instance, resolution, graph, activated)
         adventure_runtime_state.replace_progress(instance, progress)
     except (ProgressError, OutcomeError, AdventureRuntimeError):
         adventure_runtime_state.replace_progress(instance, before_progress)
@@ -305,6 +386,7 @@ def complete_adventure_node(
             instance.world_state = before_world
         if before_economy is not None:
             economy_state.replace_state(instance, before_economy)
+        tactical_scene.restore(instance, before_scenes)
         raise
     except Exception:
         adventure_runtime_state.replace_progress(instance, before_progress)
@@ -312,6 +394,7 @@ def complete_adventure_node(
             instance.world_state = before_world
         if before_economy is not None:
             economy_state.replace_state(instance, before_economy)
+        tactical_scene.restore(instance, before_scenes)
         raise
 
     return {
@@ -450,7 +533,15 @@ def _reevaluate_gates(
                 "kind": "node_activated", "id": target, "reason": "gate_satisfied",
             })
     if opened:
+        before_progress = deepcopy(progress)
+        before_scenes = tactical_scene.snapshot(instance)
         progress["active_nodes"] = active
+        try:
+            _materialize_node_scenes(instance, resolution, graph, opened)
+        except Exception:
+            adventure_runtime_state.replace_progress(instance, before_progress)
+            tactical_scene.restore(instance, before_scenes)
+            raise
     return {"ok": True, "advanced": True, "activated_nodes": opened}
 
 
