@@ -60,7 +60,7 @@ from .errors import ExplorationIntentError
 #: 零伤害"——比拒绝更糟。要能脱战放法术，得先有一个脱战可结算的载体。
 SUPPORTED_ACTIVATION_MODES = frozenset({
     "healing", "temp_hp", "resistance", "condition", "set_ability",
-    "weapon_state",
+    "weapon_state", "remove_condition",
 })
 
 

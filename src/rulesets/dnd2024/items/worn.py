@@ -47,8 +47,8 @@ WORN_MODES = frozenset({
     "advantage", "weapon_proficiency", "speed_grant",
     "difficult_terrain_immune", "speed_reduction_immune",
     "ability_check_bonus", "ignore_cover", "armor_proficiency",
-    "unarmored_ac_bonus", "disadvantage", "skill_bonus", "darkvision",
-    "critical_defense",
+    "unarmored_ac_bonus", "unarmored_base_ac", "disadvantage", "skill_bonus",
+    "darkvision", "critical_defense",
 })
 # IT-30：守方劣势轴——掷骰者不是佩戴者本人，而是把骰子投向佩戴者的人。
 # 本片只开两个有真实消费者的闭集作用域：法术攻击对佩戴者劣势（法术守卫之盾）、
@@ -89,6 +89,10 @@ WORN_MODE_KEYS: dict[str, frozenset[str]] = {
     # 也不进 ``WornEffects`` payload：唯一消费者是 AC 唯一公式
     # ``derive_armor_class``，它直接读解析后物品的 ``worn`` 行。
     "unarmored_ac_bonus": frozenset({"mode", "value"}),
+    # IT-33（大法师长袍）：未着护甲时把基础 AC 替换为 value + 敏捷调整值。
+    # 与 ``unarmored_ac_bonus`` 同定位：不进 ``VALUE_MODES``、不进
+    # ``WornEffects`` payload，唯一消费者是 ``derive_armor_class_parts``。
+    "unarmored_base_ac": frozenset({"mode", "value"}),
     # IT-31：按技能限定的检定加值（盗贼手套 +5 巧手）。键闭集与值域都不同于
     # ``ability_check_bonus``，且刻意不进 ``VALUE_MODES``（防落 ``save_bonus``）。
     "skill_bonus": frozenset({"mode", "skill", "value"}),
@@ -109,6 +113,10 @@ ADVANTAGE_SKILL_PREFIX = "skill:"
 #: IT-31：按「本次豁免要避免或结束的条件码」匹配的优势轴（健康护身符对中毒）。
 #: 与物种 ``save_advantage.against_condition`` 读同一个 ``purpose`` 口径。
 ADVANTAGE_SAVE_CONDITION_PREFIX = "save_condition:"
+#: IT-33：无甲基础 AC 的值域。10 + 敏捷是无甲基线，替换值低于基线没有意义；
+#: 30 是「替代基础」的防呆上界（不是属性域的硬顶，只是拒绝离谱内容）。
+MIN_UNARMORED_BASE_AC = 10
+MAX_UNARMORED_BASE_AC = 30
 MIN_SKILL_BONUS = 1
 MAX_SKILL_BONUS = 10
 MIN_WORN_DARKVISION_FT = 1
@@ -564,6 +572,26 @@ def validate_darkvision_row(row: Mapping[str, Any]) -> int:
             "worn.darkvision range_ft must be an integer between 1 and 600"
         )
     return feet
+
+
+def validate_unarmored_base_ac_row(
+    row: Mapping[str, Any], item_type: str,
+) -> int:
+    """Load-boundary check for ``worn.unarmored_base_ac``; returns its value."""
+
+    value = row.get("value")
+    if (
+        isinstance(value, bool) or not isinstance(value, int)
+        or not MIN_UNARMORED_BASE_AC <= value <= MAX_UNARMORED_BASE_AC
+    ):
+        raise ItemActivationError(
+            "worn.unarmored_base_ac value must be an integer between 10 and 30"
+        )
+    if item_type in {"armor", "shield"}:
+        raise ItemActivationError(
+            "worn.unarmored_base_ac is only allowed on non-armor items"
+        )
+    return value
 
 
 def advantage_skill_id(scope: str) -> str:

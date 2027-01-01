@@ -47,12 +47,12 @@ CAST_FIXED_BOUNDS: dict[str, tuple[int, int]] = {
 #: 一条 ``spell.cast``，读的一侧只能挑一个。
 ACTIVATION_EFFECT_MODES = frozenset({
     "healing", "temp_hp", "resistance", "condition", "set_ability",
-    "weapon_state", "save",
+    "weapon_state", "remove_condition", "save",
 })
 _EFFECT_KEYS = frozenset({
     "mode", "healing", "temp_hp", "resistance", "duration_minutes",
-    "condition", "ends_on", "while_worn", "ability", "score", "state",
-    "bright_light_radius", "dim_light_beyond",
+    "condition", "conditions", "ends_on", "while_worn", "ability", "score",
+    "state", "bright_light_radius", "dim_light_beyond",
     "dc", "repeat_save", "damage", "damage_type", "damage_on_success", "range_ft",
 })
 #: 每个 mode 的**载荷键闭集**。``resistance`` 是唯一的两键 mode：抗什么与抗
@@ -64,6 +64,7 @@ _EFFECT_PAYLOAD_KEYS: dict[str, frozenset[str]] = {
     "temp_hp": frozenset({"temp_hp"}),
     "resistance": frozenset({"resistance", "duration_minutes"}),
     "set_ability": frozenset({"ability", "score", "duration_minutes"}),
+    "remove_condition": frozenset({"conditions"}),
 }
 #: ``condition`` 的载荷是可选的组合（时长 / 摘除即止 / 触发即止），所以不放进
 #: 严格等值的 ``_EFFECT_PAYLOAD_KEYS``：键闭集在这里，必填与至少一种结束方式
@@ -235,7 +236,8 @@ def validate_worn_declaration(
         normalise_set_ability, normalise_worn_speed_grant,
         validate_advantage_row, validate_armor_proficiency_row,
         validate_darkvision_row, validate_disadvantage_row,
-        validate_skill_bonus_row, weapon_scope_target,
+        validate_skill_bonus_row, validate_unarmored_base_ac_row,
+        weapon_scope_target,
     )
 
     if not isinstance(item, Mapping):
@@ -423,6 +425,9 @@ def validate_worn_declaration(
                 raise ItemActivationError(
                     "worn.unarmored_ac_bonus is only allowed on non-armor items"
                 )
+            key = (str(mode), "")
+        elif mode == "unarmored_base_ac":
+            validate_unarmored_base_ac_row(row, item_type)
             key = (str(mode), "")
         elif mode == "speed_grant":
             # 同一速度类型只能授予一次；飞行与游泳可同时写。
@@ -1195,7 +1200,7 @@ def validate_activation_declaration(
     if not isinstance(mode, str) or mode not in ACTIVATION_EFFECT_MODES:
         raise ItemActivationError(
             "activation.effect.mode must be healing, temp_hp, resistance, condition, "
-            "set_ability, weapon_state or save"
+            "set_ability, weapon_state, remove_condition or save"
         )
     if target == "creature" and mode != "save":
         raise ItemActivationError(
@@ -1341,6 +1346,14 @@ def validate_activation_declaration(
             "activation.effect must declare exactly the payload of its mode "
             f"{mode}: {sorted(_EFFECT_PAYLOAD_KEYS[mode])}"
         )
+    elif mode == "remove_condition":
+        from ..spells.removal import normalise_remove_condition_codes
+
+        try:
+            codes = normalise_remove_condition_codes(effect.get("conditions"))
+        except ValueError as exc:
+            raise ItemActivationError(str(exc)) from None
+        normalised = {"mode": "remove_condition", "conditions": codes}
     elif mode == "healing":
         healing = effect.get("healing")
         from ..combat.catalog import DICE_RE
