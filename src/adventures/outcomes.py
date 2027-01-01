@@ -86,11 +86,14 @@ def validate_outcome(raw: Any) -> dict[str, Any]:
             raise OutcomeError(f"handout reveal ref is invalid: {ref!r}")
         if kind == "fact" and not _FACT_KEY_RE.fullmatch(ref):
             raise OutcomeError(f"fact reveal ref is invalid: {ref!r}")
+        audience = _validate_reveal_audience(raw.get("audience", "party"))
+        if kind == "fact" and audience != "party":
+            raise OutcomeError("fact reveals require the party audience")
         return {
             "type": outcome_type,
             "kind": kind,
             "ref": ref,
-            "audience": _validate_reveal_audience(raw.get("audience", "party")),
+            "audience": audience,
         }
     extra = sorted(set(raw) - {"type", "kind", "id"})
     if extra:
