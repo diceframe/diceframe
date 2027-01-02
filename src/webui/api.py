@@ -3296,14 +3296,14 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
         if self._adventure_source_registry is None or self._plugins is None:
             return
         content_sources.sync_plugin_adventure_sources(
-            self._adventure_source_registry, self._plugins.plugins.values(),
+            self._adventure_source_registry, self._plugins.global_scope_plugins(),
         )
 
     def _sync_module_catalogs(self) -> None:
         if self._plugins is None:
             return
         self._dnd_module_catalogs, self._composed_core_catalogs = content_sources.composed_catalog_sources(
-            self._plugins.plugins.values(), ruleset_registry=self._ruleset_registry,
+            self._plugins.global_scope_plugins(), ruleset_registry=self._ruleset_registry,
         )
 
     def module_catalog(self) -> Any:
@@ -3436,12 +3436,15 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
         )
 
     def game_creation_preview(self, payload: dict[str, Any]) -> dict[str, Any]:
-        from src.webui.services import module_composition
-        return module_composition.preview_game_creation_from_api(
+        from src.webui.assembly.creation_preview import preview_game_creation_from_api
+        return preview_game_creation_from_api(
             load_rule=self._load_rule_by_id, ruleset_registry=self._ruleset_registry,
             adventure_dependencies=getattr(self, "_adventure_dependencies", None), plugins=self._plugins,
             load_world_template=self._load_world_template, payload=payload,
         )
+
+    def set_plugin_availability_scope(self, plugin_id: str, scope: str) -> dict[str, Any]:
+        return plugins.set_availability_scope_response(self._plugins, self.refresh_content_sources, plugin_id, scope)
 
     async def create_game(self, world_id: str, game_name: str = "",
                            group_name: str = "Web端", rule_id: str = "",
