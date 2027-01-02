@@ -358,6 +358,18 @@ WorldState v1 already has facts / clock / scheduled events, but that does not me
 
 ---
 
+## 0.8 Per-Game Module Content Scope
+
+Current mainline adds an explicit scope for which installed content packages one game actually uses, separate from installation and host-wide enablement (full rationale in [ADR-0020](adr/0020-module-content-scope.md)):
+
+- **Selection closure**: `src/content_modules/module_selection.py` resolves the hard-dependency closure, ordered modules and stable blockers from explicit roots and the adventure owner; `src/content_modules/game_context.py` holds immutable per-game content contexts.
+- **Availability scope**: `src/plugin_host/availability_scope.py` lets static catalog content packs opt into `explicit_games_only`; legacy game catalogs, adventure sources, lock domains, view projection and map assets never consume candidates, while the default `global` scope preserves legacy behavior.
+- **Explicit saves and locks**: `src/engine/modules/module_selection.py` persists the versioned selection record and cross-checks it with `content_pack_lock` via `selection_digest`; instance schema 49 is a reader fence (no inferred selection for old saves); half-written or contradictory records (`protected_invalid`) fail closed.
+- **Runtime scope**: `src/webui/content_scope.py` resolves allowed runtimes for explicit games and BuilderContexts; ruleset catalogs, L5b composition, advancement/rest/ritual/workbench/travel-camp/character projection read only the game's closure and raise `ModuleStateError` on missing/disabled/failed packages or composition, while legacy games keep the global/SRD paths. Lorebook module books, map assets/backgrounds, adventure bindings and AI retrieval are filtered and validated by the game scope; module guards fail closed when save scanning fails.
+- **Preview and creation**: `src/webui/services/game_preview.py` provides a negotiation-gated read-only preview and a language-independent `selection_revision`; `src/webui/services/builder_context.py` provides a server-side builder context re-checked per call; explicit creation (`ExplicitSelectionCoordinator` + `ExplicitCreationReceipts`) is behind a default-off gate, requires a non-empty idempotency key, writes the record and lock pair before the first persist and uses precise transaction rollback.
+
+---
+
 ## 1. Document Goals
 
 DiceFrame is no longer “a TRPG page that calls an LLM.” It is a self-hosted TRPG system that includes:

@@ -1,0 +1,9 @@
+# src/webui/services/game_preview.py 返回给请求方的提示（B04 只读开局预览）。
+"zh-CN":
+  adventure_source_invalid: "冒险来源无法解析；未创建任何对局，也未改动任何数据。"
+  module_selection_invalid: "module_selection 必须是 {\"schema_version\": 1, \"requested\": [\"包 ID\"]} 形式的对象，且 ID 为非空字符串。"
+  module_selection_schema_unsupported: "module_selection 的 schema_version 不受支持；本服务器支持 %{supported}。"
+  preview_requires_negotiation: "该预览接口需要携带协商过的 module_selection 对象。"
+  rule_not_found: "未找到规则 %{rule_id}；系统不会猜测默认规则。"
+  rule_required: "请先选择规则，再预览本局。"
+  runtime_missing: "该规则的运行时不可用；预览被阻断，而不是静默回退。"

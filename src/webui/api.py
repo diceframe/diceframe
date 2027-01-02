@@ -3435,7 +3435,13 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
             self._world_dependencies, world_id,
         )
 
-    # ---- 创建游戏 ----
+    def game_creation_preview(self, payload: dict[str, Any]) -> dict[str, Any]:
+        from src.webui.services import module_composition
+        return module_composition.preview_game_creation_from_api(
+            load_rule=self._load_rule_by_id, ruleset_registry=self._ruleset_registry,
+            adventure_dependencies=getattr(self, "_adventure_dependencies", None), plugins=self._plugins,
+            load_world_template=self._load_world_template, payload=payload,
+        )
 
     async def create_game(self, world_id: str, game_name: str = "",
                            group_name: str = "Web端", rule_id: str = "",

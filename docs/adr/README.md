@@ -26,6 +26,8 @@ DF Agent 的统一应用动作目录、动态 descriptor、有限服务端授权
 
 [ADR-0019：内容机制沙箱与作者扩展 ABI](0019-content-mechanics-sandbox.md) — `Accepted (L1–L4 implemented; L5 pending)`；统一 mod 贡献模型下的 `mechanics` 贡献、WASM 确定性沙箱（`wasmtime-py` 可选依赖）与 host ABI v1（hooks / 两层状态 / 单一 RNG import / effect envelope / 预算与版本）、信任三档、声明式呈现边界与版权红线。已落地 L1 贡献模型与结构校验、L2 自定义内容 kind、L3 服务端 WASM 沙箱与事务/事件桥接、L4 声明式视图契约与 V3 只读投影；L5（包签名、人工审核、可撤回下架与 `migrate` 钩子）待落地。细化 ADR-0014 的贡献模型与外部运行时事务边界。
 
+[ADR-0020：按局模块内容作用域与显式存档选择](0020-module-content-scope.md) — `Accepted (local implementation; unreleased)`；安装/宿主启用/单局选择三分离，`module_selection` 记录与 `content_pack_lock` 交叉凭据成对落档（schema 49 reader fence），`availability_scope` 隔离旧局全局环境，`content_scope` 使规则目录/组合/升级/休息/仪式/工作台/旅行与资料册/地图/冒险绑定/检索按本局闭包 fail-closed；只读开局预览、确认 revision 与原子显式创建入口默认关闭。
+
 以下记录仍是提案：
 
 - [ADR-0014：扩展包统一贡献模型、定义组合与运行时权威边界](0014-ruleset-mod-layers.md) — `Proposed`（2026-12-29 精简总纲提案）；锁定统一 `.dfplugin` 贡献三轴（`kind`/`target`/`trust`）、确定性定义组合边界与宿主权威边界；更远期规则程序阶段机与完整外部规则集二次扩展协议留待专题 ADR。

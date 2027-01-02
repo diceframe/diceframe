@@ -27,6 +27,7 @@ from src.content_modules.version_requirements import (
     normalize_plugin_requirements, normalize_ruleset_requirements,
 )
 from src.plugin_host.manifest_validation import validate_ruleset_catalogs
+from src.plugin_host.runtime_attribution import attribution_runtime_id, derive_runtime_attribution
 from src.rulesets.module_catalogs import load_declared_module_catalog, validate_module_catalog_sources
 
 
@@ -97,7 +98,13 @@ def load_package_material(
     blockers = list(validation.blockers)
     legacy_sources: list[Any] = []
     requires_rulesets = tuple(normalize_ruleset_requirements(manifest_data))
-    ruleset_runtime_id = str(requires_rulesets[0]["id"]) if requires_rulesets else default_runtime_id
+    # B01: legacy ruleset_catalogs attribution is classified in one place
+    # (plugin_host.runtime_attribution).  The composition loader keeps its
+    # historical first-entry / default behavior on the old path; ambiguous
+    # multi-runtime packs keep loading via attribution_runtime_id, while the
+    # per-game selection path must treat the diagnostics as blocking.
+    attribution = derive_runtime_attribution(manifest_data, default_runtime_id=default_runtime_id)
+    ruleset_runtime_id = attribution_runtime_id(attribution)
     declared_catalogs = manifest_data.get("ruleset_catalogs")
     if load_catalogs and declared_catalogs and directory is not None and manifest_data.get("plugin_type") == "content-pack":
         try:
@@ -337,3 +344,37 @@ __all__ = [
     "ModuleCompositionContext", "PackageMaterial", "build_composition_provider", "compose_materials_strict",
     "has_l5b_composition", "load_package_material", "run_local_validation_composition", "runtime_is_enabled",
 ]
+
+def preview_game_creation_from_api(
+    *, load_rule: Callable[..., Any], ruleset_registry: Any,
+    adventure_dependencies: Any, plugins: Any,
+    load_world_template: Callable[..., Any], payload: dict[str, Any],
+) -> dict[str, Any]:
+    """Wire B04 preview dependencies from explicit WebAPI-provided callables."""
+    from src.content_modules.module_selection import SelectionRevisionStore
+    from src.webui.services import adventures, game_preview
+
+    def _resolve_binding(
+        adventure_id: str, runtime: Any, world_id: str, language: str,
+        source_kind: str = "", source_id: str = "", rule_id: str = "",
+    ) -> Any:
+        if adventure_dependencies is None:
+            return None
+        return adventures.resolve_binding_for_runtime(
+            adventure_dependencies, adventure_id, runtime, world_id, language,
+            source_kind=source_kind, source_id=source_id, rule_id=rule_id,
+        )
+
+    from src.webui.services import content_pack_lock as content_pack_lock_service
+
+    deps = game_preview.GamePreviewDependencies(
+        load_rule=load_rule, ruleset_registry=ruleset_registry,
+        resolve_adventure_binding=_resolve_binding,
+        get_runtimes=lambda: list(plugins.plugins.values()) if plugins else (),
+        revision_provider=lambda: getattr(plugins, "mechanics_revision", None) if plugins is not None else None,
+        mechanics_available=lambda: plugins is not None,
+        package_digest=content_pack_lock_service.package_semantic_digest,
+        revision_store=SelectionRevisionStore(),
+        load_world_template=load_world_template,
+    )
+    return game_preview.preview_game_creation(deps, **payload)

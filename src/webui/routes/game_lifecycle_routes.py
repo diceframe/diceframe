@@ -20,6 +20,36 @@ from src.engine.difficulty import STANDARD, difficulty_code
 from src.localization.messages import t
 
 
+async def api_preview_game(request: web.Request) -> web.Response:
+    """B04: read-only pre-game preview (negotiated DTO; never creates a game)."""
+    try:
+        body = await request.json()
+    except Exception:
+        body = None
+    if not isinstance(body, dict):
+        return web.json_response(
+            {
+                "ok": False,
+                "error_code": "module_selection_invalid",
+                "error": t("webui.services.module_selection_creation.selection_invalid"),
+            },
+            status=400,
+        )
+    result = _get_api(request).game_creation_preview({
+        "rule_id": body.get("rule_id", ""),
+        "language": body.get("language", ""),
+        "world_id": body.get("world_id", ""),
+        "adventure_id": body.get("adventure_id", ""),
+        "adventure_source_kind": body.get("adventure_source_kind", ""),
+        "adventure_source_id": body.get("adventure_source_id", ""),
+        "module_selection": body.get("module_selection"),
+        # GM detail visibility follows the existing owner-authentication gate.
+        "viewer_is_gm": bool(request.get("owner_authenticated")),
+    })
+    status = 200 if result.get("ok") else 400
+    return web.json_response(result, status=status)
+
+
 async def api_create_game(request: web.Request) -> web.Response:
     body = await request.json()
     if len(str(body.get("description", ""))) > MAX_SEED_CHARS:
