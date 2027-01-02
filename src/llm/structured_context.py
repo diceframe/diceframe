@@ -503,6 +503,7 @@ async def build_structured_context(
     context_recent_rounds: int = 0,
     perception_actions: list[dict[str, Any]] | None = None,
     projection_error: str = "",
+    meta_out: dict[str, Any] | None = None,
 ) -> str:
     """Assemble the structured recipe for one main-narrative turn."""
     from src.llm.context_builder import (
@@ -653,6 +654,14 @@ async def build_structured_context(
         execution=execution,
     )
     module_hooks.record(instance, module_hooks.TABLE_CHRONICLE_TRACE, trace.to_dict(_estimate_tokens))
+    if meta_out is not None:
+        meta_out.update({
+            "recipe": "structured",
+            "projection": projection,
+            "profile": profile,
+            "capabilities": capabilities,
+            "execution": execution,
+        })
     return context
 
 

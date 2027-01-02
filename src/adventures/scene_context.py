@@ -14,6 +14,7 @@ from src.adventures.graph_v2 import ADVENTURE_GRAPH_FORMAT_V2, project_graph_v2,
 from src.adventures.progress import ending_node_id
 from src.adventures.resolver import AdventureResolution, binding_matches
 from src.adventures.scene_projection import SceneProjectionBudgetError, project_scene_sources
+from src.adventures.source_reading import AdventureSourceReader
 from src.engine.game_instance import GameInstance
 from src.engine.language import localized_text
 from src.engine.modules import adventure_runtime_state
@@ -297,6 +298,7 @@ class AdventureSceneContext:
                 "recipe": "structured",
                 "projection": projection,
                 "scene_view": scene_view,
+                "source_reader": AdventureSourceReader(resolution.bundle),
             }
         except ValueError:
             logger.warning("Adventure turn context unavailable: game=%s", instance.game_key)

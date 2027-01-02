@@ -405,8 +405,13 @@ class PromptComposer:
         perception_actions: list[dict] | None = None,
         provider_capabilities: Any = None,
         execution_tier: str | None = None,
+        meta: dict[str, Any] | None = None,
     ) -> str:
-        """调用 context_builder / structured recipe 生成本轮 user context。"""
+        """调用 context_builder / structured recipe 生成本轮 user context。
+
+        ``meta`` 仅在 structured recipe 下填充本轮解析出的执行档位、work profile、
+        能力与只读读取器（供主叙事只读源文查阅使用），legacy 保持空。
+        """
         state_view = None
         runtime = self.runtime(instance)
         if runtime is not None:
@@ -421,7 +426,8 @@ class PromptComposer:
         turns_context = self.turn_context_view(instance)
         if turns_context.get("recipe") == "structured":
             structured_scene = turns_context.get("scene_view")
-            return await build_structured_context(
+            structured_meta: dict[str, Any] = {}
+            text = await build_structured_context(
                 instance,
                 gm_prompt,
                 lorebook_matches,
@@ -444,7 +450,12 @@ class PromptComposer:
                 context_recent_rounds=self.context_recent_rounds,
                 perception_actions=perception_actions,
                 projection_error=str(turns_context.get("error_code") or ""),
+                meta_out=structured_meta,
             )
+            structured_meta["source_reader"] = turns_context.get("source_reader")
+            if meta is not None:
+                meta.update(structured_meta)
+            return text
         return await build_context(
             instance,
             gm_prompt,
