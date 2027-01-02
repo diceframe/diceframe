@@ -42,6 +42,7 @@ from src.webui.rest_api import RestApiMixin
 from src.webui.services import adventures, character_cards, characters, content_pack_maps, game_queries, generation, kp_questions, lorebooks, maps, turns, worlds, rules, ruleset_advancement, ruleset_builder, ruleset_gameplay, ruleset_rest, plugins, modules, tunnel, assistant, legal
 from src.webui.services import lorebook_usage
 from src.webui.services import foundry_import as foundry_import_service
+from src.webui.services import builder_context as builder_context_service
 from src.webui.services import tactical_scene_read as tactical_scene_read_service
 from src.webui.services import tactical_scene_ops as tactical_scene_ops_service
 from src.webui.services import tactical_scene_proposal as tactical_scene_proposal_service
@@ -443,6 +444,13 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
         self._turn_dependencies = game_domain.turn_dependencies
         self._map_dependencies = game_domain.map_dependencies
         self._game_lifecycle = game_domain.game_lifecycle
+        from src.webui.services import content_pack_lock as _content_pack_lock_service
+        self._builder_coordinator = builder_context_service.BuilderContextCoordinator(
+            store=builder_context_service.BuilderContextStore(), preview=self.game_creation_preview,
+            get_runtimes=lambda: list(self._plugins.plugins.values()) if self._plugins else (),
+            digest_of=_content_pack_lock_service.package_semantic_digest,
+            plugin_host=lambda: self._plugins, refresh_sources=self.refresh_content_sources,
+        )
 
         agent_bundle = assemble_assistant_agent(
             AssistantAgentAssemblyDependencies(
@@ -3152,42 +3160,27 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
             self._ruleset_builder_dependencies, rule_id, language
         )
 
-    def ruleset_builder_choices(
-        self, rule_id: str, draft: Any, language: str = "",
-    ) -> dict[str, Any]:
-        return ruleset_builder.choices(
-            self._ruleset_builder_dependencies, rule_id, draft, language
-        )
+    def _builder_call(self, op: str, rule_id: str, draft: Any, language: str, owner_uid: str) -> dict[str, Any]:
+        try:
+            instance = self._builder_coordinator.resolve(draft, owner_uid, rule_id)
+        except builder_context_service.BuilderContextRejected as rejected:
+            return rejected.payload
+        return getattr(ruleset_builder, op)(self._ruleset_builder_dependencies, rule_id, draft, language, instance=instance)
 
-    def ruleset_builder_validate(
-        self, rule_id: str, draft: Any, language: str = "",
-    ) -> dict[str, Any]:
-        return ruleset_builder.validate(
-            self._ruleset_builder_dependencies, rule_id, draft, language
-        )
+    def ruleset_builder_choices(self, rule_id: str, draft: Any, language: str = "", owner_uid: str = "") -> dict[str, Any]:
+        return self._builder_call("choices", rule_id, draft, language, owner_uid)
 
-    def ruleset_builder_derive(
-        self, rule_id: str, draft: Any, language: str = "",
-    ) -> dict[str, Any]:
-        return ruleset_builder.derive(
-            self._ruleset_builder_dependencies, rule_id, draft, language
-        )
+    def ruleset_builder_validate(self, rule_id: str, draft: Any, language: str = "", owner_uid: str = "") -> dict[str, Any]:
+        return self._builder_call("validate", rule_id, draft, language, owner_uid)
 
-    def ruleset_builder_finalize(
-        self, rule_id: str, draft: Any, language: str = "",
-    ) -> dict[str, Any]:
-        return ruleset_builder.finalize(
-            self._ruleset_builder_dependencies, rule_id, draft, language
-        )
+    def ruleset_builder_derive(self, rule_id: str, draft: Any, language: str = "", owner_uid: str = "") -> dict[str, Any]:
+        return self._builder_call("derive", rule_id, draft, language, owner_uid)
 
-    def ruleset_progression(
-        self, rule_id: str, class_ref: str, start_level: int = 1,
-        end_level: int = 20, language: str = "",
-    ) -> dict[str, Any]:
-        return ruleset_advancement.progression(
-            self._ruleset_advancement_dependencies,
-            rule_id, class_ref, start_level, end_level, language,
-        )
+    def ruleset_builder_finalize(self, rule_id: str, draft: Any, language: str = "", owner_uid: str = "") -> dict[str, Any]:
+        return self._builder_call("finalize", rule_id, draft, language, owner_uid)
+
+    def ruleset_progression(self, rule_id: str, class_ref: str, start_level: int = 1, end_level: int = 20, language: str = "") -> dict[str, Any]:
+        return ruleset_advancement.progression(self._ruleset_advancement_dependencies, rule_id, class_ref, start_level, end_level, language)
 
     def ruleset_advancement_preview(
         self, rule_id: str, body: dict[str, Any], language: str = "",
@@ -3469,17 +3462,23 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
             revision_store=SelectionRevisionStore(),
             load_world_template=self._load_world_template,
         )
-        return game_preview_service.preview_game_creation(deps, **payload)
+        return game_preview_service.preview_game_creation(
+            deps,
+            rule_id=str(payload.get("rule_id") or ""),
+            language=str(payload.get("language") or ""),
+            world_id=str(payload.get("world_id") or ""),
+            adventure_id=str(payload.get("adventure_id") or ""),
+            adventure_source_kind=str(payload.get("adventure_source_kind") or ""),
+            adventure_source_id=str(payload.get("adventure_source_id") or ""),
+            module_selection=payload.get("module_selection"),
+            viewer_is_gm=bool(payload.get("viewer_is_gm", False)),
+        )
+
+    def open_builder_context(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return self._builder_coordinator.open(payload)
 
     def set_plugin_availability_scope(self, plugin_id: str, scope: str) -> dict[str, Any]:
-        if self._plugins is None:
-            return {"ok": False, "error_code": "plugin_host_disabled"}
-        try:
-            resolved = self._plugins.set_availability_scope(plugin_id, scope)
-        except ValueError as exc:
-            return {"ok": False, "error_code": "availability_scope_rejected", "error": str(exc)}
-        self.refresh_content_sources()
-        return {"ok": True, "plugin_id": plugin_id, "availability_scope": resolved}
+        return self._builder_coordinator.set_availability_scope(plugin_id, scope)
 
     async def create_game(self, world_id: str, game_name: str = "",
                            group_name: str = "Web端", rule_id: str = "",

@@ -109,6 +109,7 @@ files = [
     "src/engine/modules/content_pack_lock.py",
     "src/content_modules/module_selection.py",
     "src/webui/services/game_preview.py",
+    "src/webui/services/builder_context.py",
     "src/webui/services/content_pack_lock.py",
     "src/engine/modules/game_config.py",
     "src/engine/modules/narration_preferences.py",

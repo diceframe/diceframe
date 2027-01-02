@@ -201,12 +201,20 @@ def _attach_composed_core_sources(registry: Any, provider: Any) -> None:
 def _spell_bundle_provider(plugin_host: Any, ruleset_registry: Any) -> Any:
     from src.rulesets.dnd2024.content.composed_bundle import make_dnd_bundle_provider
 
+    def _instance_runtimes(instance: Any) -> Any:
+        allowed = getattr(instance, "allowed_package_ids", None)
+        if allowed is None:
+            return None
+        plugins = getattr(plugin_host, "plugins", {}) if plugin_host is not None else {}
+        return tuple(plugins[pid] for pid in allowed if pid in plugins)
+
     return make_dnd_bundle_provider(
         lambda: tuple(getattr(plugin_host, "plugins", {}).values()) if plugin_host is not None else (),
         lambda runtimes, *, ruleset_registry=None: content_sources.build_composed_dnd_sources(
             runtimes, ruleset_registry=ruleset_registry, raise_on_composition_failure=True,
         ),
         ruleset_registry,
+        instance_runtimes_provider=_instance_runtimes,
     )
 
 

@@ -1,0 +1,8 @@
+# src/webui/services/builder_context.py（C02 服务端建卡上下文）。
+"en":
+  context_expired: "This builder session expired; review the highlighted options and reopen the context (your draft is preserved)."
+  context_not_found: "This builder session no longer exists; reopen it to continue (your draft is preserved)."
+  context_owner_mismatch: "This builder session belongs to another user."
+  context_stale: "The packages in this builder session changed since it opened; review the differences and reopen the context (your draft is preserved)."
+  context_blockers: "This selection cannot be used yet; review the blockers below."
+  context_rule_mismatch: "This builder session was opened for a different rule."

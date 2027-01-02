@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 from typing import Any
 
@@ -120,9 +121,18 @@ async def _ruleset_builder_action(request: web.Request, action: str) -> web.Resp
     if isinstance(body, web.Response):
         return body
     method = getattr(_get_api(request), f"ruleset_builder_{action}")
+    # The owner thread (C02 server-side contexts) is optional so alternative
+    # API shims without the parameter keep the legacy behavior.
+    kwargs: dict[str, Any] = {}
+    try:
+        if "owner_uid" in inspect.signature(method).parameters:
+            kwargs["owner_uid"] = request.get("user_id", "")
+    except (TypeError, ValueError):
+        pass
     try:
         result = method(
             request.match_info["rule_id"], body, request.query.get("language", ""),
+            **kwargs,
         )
     except ValueError as exc:
         result = {"ok": False, "code": "INVALID_DRAFT", "error_code": "INVALID_DRAFT", "error": str(exc)}
@@ -137,6 +147,18 @@ async def _ruleset_builder_action(request: web.Request, action: str) -> web.Resp
 
 async def api_ruleset_builder_choices(request: web.Request) -> web.Response:
     return await _ruleset_builder_action(request, "choices")
+
+
+async def api_open_builder_context(request: web.Request) -> web.Response:
+    """C02: negotiate a server-side builder context (read-only resolution)."""
+    body = await _builder_body(request)
+    if isinstance(body, web.Response):
+        return body
+    result = _get_api(request).open_builder_context({
+        **body,
+        "owner_uid": request.get("user_id", ""),
+    })
+    return web.json_response(result, status=200 if result.get("ok") else 422)
 
 
 async def api_ruleset_builder_validate(request: web.Request) -> web.Response:
@@ -408,6 +430,7 @@ def register_rules(app: web.Application) -> None:
     app.router.add_post("/api/rules", api_rule_create)
     app.router.add_get("/api/rules/{rule_id}/character-schema", api_rule_character_schema)
     app.router.add_get("/api/rules/{rule_id}/experience", api_ruleset_experience)
+    app.router.add_post("/api/rules/{rule_id}/builder-context", api_open_builder_context)
     app.router.add_post("/api/rules/{rule_id}/builder/choices", api_ruleset_builder_choices)
     app.router.add_post("/api/rules/{rule_id}/builder/validate", api_ruleset_builder_validate)
     app.router.add_post("/api/rules/{rule_id}/builder/derive", api_ruleset_builder_derive)

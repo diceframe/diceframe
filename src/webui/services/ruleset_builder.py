@@ -78,11 +78,12 @@ def choices(
     rule_id: str,
     draft: Any,
     language: str = "",
+    instance: Any = None,
 ) -> dict[str, Any]:
     rule, runtime, draft, error = _context(dependencies, rule_id, language, draft)
     if error:
         return error
-    return {"ok": True, "rule_id": rule.rule_id, "choices": runtime.builder_choices(rule, draft)}
+    return {"ok": True, "rule_id": rule.rule_id, "choices": runtime.builder_choices(rule, draft, instance=instance)}
 
 
 def validate(
@@ -90,11 +91,12 @@ def validate(
     rule_id: str,
     draft: Any,
     language: str = "",
+    instance: Any = None,
 ) -> dict[str, Any]:
     rule, runtime, draft, error = _context(dependencies, rule_id, language, draft)
     if error:
         return error
-    errors = runtime.validate_character(rule, draft)
+    errors = runtime.validate_character(rule, draft, instance=instance)
     return {"ok": True, "rule_id": rule.rule_id, "valid": not errors, "errors": errors}
 
 
@@ -103,14 +105,15 @@ def derive(
     rule_id: str,
     draft: Any,
     language: str = "",
+    instance: Any = None,
 ) -> dict[str, Any]:
     rule, runtime, draft, error = _context(dependencies, rule_id, language, draft)
     if error:
         return error
-    errors = runtime.validate_character(rule, draft)
+    errors = runtime.validate_character(rule, draft, instance=instance)
     if errors:
         return {"ok": False, "code": "INVALID_CHARACTER_DRAFT", "errors": errors}
-    return {"ok": True, "rule_id": rule.rule_id, "character": runtime.derive_character(rule, draft)}
+    return {"ok": True, "rule_id": rule.rule_id, "character": runtime.derive_character(rule, draft, instance=instance)}
 
 
 def finalize(
@@ -118,11 +121,12 @@ def finalize(
     rule_id: str,
     draft: Any,
     language: str = "",
+    instance: Any = None,
 ) -> dict[str, Any]:
     rule, runtime, draft, error = _context(dependencies, rule_id, language, draft)
     if error:
         return error
-    errors = runtime.validate_character(rule, draft)
+    errors = runtime.validate_character(rule, draft, instance=instance)
     if errors:
         return {"ok": False, "code": "INVALID_CHARACTER_DRAFT", "errors": errors}
-    return {"ok": True, "rule_id": rule.rule_id, "character": runtime.finalize_character(rule, draft)}
+    return {"ok": True, "rule_id": rule.rule_id, "character": runtime.finalize_character(rule, draft, instance=instance)}
