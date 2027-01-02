@@ -31,6 +31,11 @@ import {
   type BuilderQuickPreset,
   type BuilderStep,
 } from './builderTypes'
+import {
+  builderChoiceSlots,
+  mergeRecommendedFeatureChoices,
+  recommendedSpellChoices,
+} from './builderChoiceSlots'
 
 const props = withDefaults(defineProps<{
   ruleId: string
@@ -120,6 +125,7 @@ const catalogWatchKey = computed(() => [
   String(draftObj.value.background_ref || ''),
   JSON.stringify(draftObj.value.species_feat_refs || []),
   String(draftObj.value.background_feat_ref || ''),
+  JSON.stringify(draftObj.value.feature_choices || null),
 ].join('|'))
 
 async function refreshCatalog(): Promise<void> {
@@ -201,13 +207,8 @@ async function handleApplyPreset(preset: BuilderQuickPreset) {
 }
 
 function applyRecommendedSpells() {
-  const rec = catalog.value.recommended_class_spells
-  if (!rec || !catalog.value.class_spells) return
-  const next: Record<string, unknown> = {}
-  if (Array.isArray(rec.cantrip_ids)) next.cantrip_refs = rec.cantrip_ids.map(id => (id.startsWith('spell:') ? id : `spell:${id}`))
-  if (Array.isArray(rec.spellbook_ids)) next.spellbook_refs = rec.spellbook_ids.map(id => (id.startsWith('spell:') ? id : `spell:${id}`))
-  if (Array.isArray(rec.prepared_spell_ids)) next.prepared_spell_refs = rec.prepared_spell_ids.map(id => (id.startsWith('spell:') ? id : `spell:${id}`))
-  if (Object.keys(next).length) wb.setDraftField('class_spell_choices', next)
+  const next = recommendedSpellChoices(catalog.value)
+  if (next) wb.setDraftField('class_spell_choices', next)
 }
 
 async function handleApplyRecommendedChoices() {
@@ -260,18 +261,21 @@ async function handleApplyRecommendedChoices() {
     const common = refs.includes('language:common') ? ['language:common'] : []
     patch.language_refs = [...common, ...refs.filter(r => r !== 'language:common')].slice(0, 3)
   }
-  if (latest.invocation_choices.length) {
-    patch.feature_choices = latest.invocation_choices.map(slot => ({
-      owner: slot.owner,
-      feature_id: slot.feature_id,
-      choice_id: slot.choice_id,
-      selected_refs: slot.options.filter(o => o.available !== false).slice(0, slot.count).map(o => {
-        const bind = o.bind_options?.find(b => b.available !== false)?.value
-        return bind ? { ref: o.value, object_ref: bind } : o.value
-      }),
-    }))
+  const choiceSlots = builderChoiceSlots(latest)
+  if (choiceSlots.length) {
+    const languageRefs = Array.isArray(patch.language_refs)
+      ? (patch.language_refs as string[])
+      : []
+    patch.feature_choices = mergeRecommendedFeatureChoices(
+      choiceSlots,
+      draftObj.value.feature_choices,
+      languageRefs,
+    )
   }
   wb.patchDraft(patch)
+  // Class branch picks (Thaumaturge / Magician) change the required cantrip
+  // count, so recommended spells are applied from the refreshed catalog.
+  await refreshCatalog()
   applyRecommendedSpells()
 }
 

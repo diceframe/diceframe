@@ -29,7 +29,7 @@ export type SectionAvailability = 'available' | 'unavailable'
 
 export type SheetDiffChange = 'added' | 'removed' | 'changed'
 
-export type SheetSectionKind = 'identity' | 'abilities' | 'skills' | 'features' | 'spells' | 'equipment' | 'persona'
+export type SheetSectionKind = 'identity' | 'abilities' | 'skills' | 'proficiencies' | 'features' | 'spells' | 'equipment' | 'persona'
 
 export type SuggestionSlot = 'personality' | 'ideals' | 'bonds' | 'flaws'
 

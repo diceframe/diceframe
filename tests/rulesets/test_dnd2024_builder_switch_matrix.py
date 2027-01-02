@@ -93,6 +93,7 @@ def _species_switch_patch(ref_id: str) -> dict[str, Any]:
         "species_skill_refs": [],
         "species_feat_refs": [],
         "feat_choice_answers": {},
+        "feature_choices": None,
     }
 
 
@@ -107,6 +108,7 @@ def _background_switch_patch(ref_id: str) -> dict[str, Any]:
         "background_equipment_package_ref": "",
         "background_feat_ref": None,
         "feat_choice_answers": {},
+        "feature_choices": None,
     }
 
 
@@ -273,32 +275,93 @@ def _autofill_required_choices(
         feat_answers[entry["feat_ref"]] = bag
     filled["feat_choice_answers"] = feat_answers
 
-    if choices.get("invocation_choices") and not filled.get("feature_choices"):
-        inv_records = []
-        for slot in choices["invocation_choices"]:
-            picks = []
-            for opt in slot.get("options") or []:
-                if opt.get("available") is False:
-                    continue
-                bind_opts = opt.get("bind_options") or []
-                if bind_opts:
-                    avail_bind = next(
-                        (b["value"] for b in bind_opts if b.get("available") is not False),
-                        None,
-                    )
-                    if avail_bind:
+    # Feature choice slots: invocations, class branches (Divine Order), expertise
+    # and language slots share one record list. Mirror mergeRecommendedFeatureChoices:
+    # keep still-valid stored records, fill missing slots from available options.
+    existing_records = [
+        record for record in (filled.get("feature_choices") or [])
+        if isinstance(record, dict) and isinstance(record.get("selected_refs"), list)
+    ]
+    by_slot = {
+        (str(r.get("owner")), str(r.get("feature_id")), str(r.get("choice_id"))): r
+        for r in existing_records
+    }
+    used_refs = {str(ref) for ref in (filled.get("language_refs") or [])}
+    merged_records: list[dict[str, Any]] = []
+    slot_groups = (
+        list(choices.get("invocation_choices") or []),
+        list(choices.get("feature_option_choices") or []),
+        list(choices.get("skill_choices") or []),
+        list(choices.get("language_choices") or []),
+    )
+    for slots in slot_groups:
+        for slot in slots:
+            key = (slot["owner"], slot["feature_id"], slot["choice_id"])
+            option_values = {opt["value"] for opt in (slot.get("options") or [])}
+            count = int(slot.get("count") or 0)
+            prior = by_slot.get(key)
+            selected: list[Any] = []
+            if prior is not None and len(prior["selected_refs"]) == count:
+                refs = [
+                    item if isinstance(item, str) else str(item.get("ref"))
+                    for item in prior["selected_refs"]
+                ]
+                if all(ref in option_values for ref in refs):
+                    selected = deepcopy(prior["selected_refs"])
+            if not selected:
+                picks: list[Any] = []
+                for opt in slot.get("options") or []:
+                    if opt.get("available") is False or opt["value"] in used_refs:
+                        continue
+                    bind_opts = opt.get("bind_options") or []
+                    if bind_opts:
+                        avail_bind = next(
+                            (b["value"] for b in bind_opts if b.get("available") is not False),
+                            None,
+                        )
+                        if not avail_bind:
+                            continue
                         picks.append({"ref": opt["value"], "object_ref": avail_bind})
-                else:
-                    picks.append(opt["value"])
-                if len(picks) >= int(slot.get("count") or 0):
-                    break
-            inv_records.append({
-                "owner": slot["owner"],
-                "feature_id": slot["feature_id"],
-                "choice_id": slot["choice_id"],
-                "selected_refs": picks,
-            })
-        filled["feature_choices"] = inv_records
+                    else:
+                        picks.append(opt["value"])
+                    if len(picks) >= count:
+                        break
+                if len(picks) == count:
+                    selected = picks
+            for item in selected:
+                used_refs.add(item if isinstance(item, str) else str(item.get("ref")))
+            if selected:
+                merged_records.append({
+                    "owner": key[0],
+                    "feature_id": key[1],
+                    "choice_id": key[2],
+                    "selected_refs": selected,
+                })
+    merged_records.sort(key=lambda r: (
+        r["owner"], r["feature_id"], r["choice_id"],
+    ), reverse=False)
+    if merged_records:
+        filled["feature_choices"] = merged_records
+    else:
+        filled.pop("feature_choices", None)
+
+    # Selecting Thaumaturge / Magician raises the required cantrip count while
+    # the class recommendation stays at the base count; top up like the builder.
+    if merged_records:
+        refreshed = runtime.builder_choices(None, filled)
+        spell_options = refreshed.get("class_spells") or {}
+        requirements = spell_options.get("requirements") or {}
+        need = int(requirements.get("cantrip_count") or 0)
+        spell_patch = dict(filled.get("class_spell_choices") or {})
+        cantrips = [str(ref) for ref in (spell_patch.get("cantrip_refs") or [])]
+        for opt in spell_options.get("cantrips") or []:
+            if len(cantrips) >= need:
+                break
+            if opt["ref"] not in cantrips:
+                cantrips.append(opt["ref"])
+        if need:
+            spell_patch["cantrip_refs"] = cantrips
+            filled["class_spell_choices"] = spell_patch
 
     return filled
 

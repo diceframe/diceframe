@@ -232,6 +232,73 @@ def _skills_section(
     return _section(SheetSectionKind.SKILLS, entries, [], locale)
 
 
+def _proficiencies_section(
+    canonical: dict[str, Any], bundle: LoadedRulesetBundle, locale: str,
+) -> SheetSection:
+    """Non-skill proficiencies a player cannot see from the skills list alone.
+
+    Saves, armor/weapon training, tools and languages shape combat legality and
+    equipment choices; leaving them out of the preview made the sheet look like
+    a class grants only skills.
+    """
+
+    prof = canonical.get("proficiencies")
+    prof = prof if isinstance(prof, dict) else {}
+
+    def refs(key: str) -> list[str]:
+        raw = prof.get(key)
+        return [str(ref) for ref in raw] if isinstance(raw, list) else []
+
+    def entity_label(kind: str, ref: str) -> str:
+        return _entity_name(bundle, kind, ref)
+
+    def category_label(group: str, ref: str) -> str:
+        item_id = ref_id(ref, group) or ref.split(":", 1)[-1]
+        key = f"proficiency.{group}.{item_id}"
+        rendered = _text(key, locale)
+        if rendered == f"{_AUTHORING_NS}.{key}":
+            return humanize_id(item_id)
+        return rendered
+
+    def joined(names: list[str]) -> str:
+        seen: list[str] = []
+        for name in names:
+            if name and name not in seen:
+                seen.append(name)
+        return _text("proficiency.joiner", locale).join(seen)
+
+    groups = (
+        ("save", "saving_throws", [
+            entity_label("ability", ref) for ref in refs("saving_throw_refs")
+        ]),
+        ("armor", "armor", [
+            category_label("armor_category", ref)
+            for ref in refs("armor_category_refs")
+        ]),
+        ("weapon", "weapons", [
+            category_label("weapon_category", ref)
+            for ref in refs("weapon_category_refs")
+        ]),
+        ("tool", "tools", [
+            entity_label("tool", ref) for ref in refs("tool_refs")
+        ]),
+        ("language", "languages", [
+            entity_label("language", ref) for ref in refs("language_refs")
+        ]),
+    )
+    entries: list[SheetEntry] = []
+    for entry_id, label_key, names in groups:
+        value = joined(names)
+        if not value:
+            continue
+        entries.append(SheetEntry(
+            id=entry_id,
+            label=_text(f"proficiency.{label_key}", locale),
+            value=value,
+        ))
+    return _section(SheetSectionKind.PROFICIENCIES, entries, [], locale)
+
+
 def _features_section(
     canonical: dict[str, Any], bundle: LoadedRulesetBundle, locale: str,
 ) -> SheetSection:
@@ -490,6 +557,7 @@ def project_sheet(
         _identity_section(canonical, bundle, locale),
         _abilities_section(_valid_ability_values(canonical.get("abilities")), bundle, locale),
         _skills_section(canonical, bundle, locale),
+        _proficiencies_section(canonical, bundle, locale),
         _features_section(canonical, bundle, locale),
     ]
     if _class_uses_spells(canonical, bundle):

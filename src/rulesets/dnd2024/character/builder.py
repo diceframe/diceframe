@@ -69,13 +69,24 @@ class Dnd2024CharacterBuilder(CharacterValidationMixin, CharacterDerivationMixin
                 "source_ref": entity["source_ref"],
             }
             if kind == "background":
+                skill_refs = [str(ref) for ref in (entity.get("skill_refs") or [])]
                 skill_names = [
-                    str((self.bundle.get("skill", _ref_id(str(ref), "skill")) or {}).get("name") or _ref_id(str(ref), "skill"))
-                    for ref in (entity.get("skill_refs") or [])
+                    str((self.bundle.get("skill", _ref_id(ref, "skill")) or {}).get("name") or _ref_id(ref, "skill"))
+                    for ref in skill_refs
+                ]
+                tool_refs = [str(ref) for ref in (entity.get("tool_proficiency_refs") or [])]
+                tool_names = [
+                    str((self.bundle.get("tool", _ref_id(ref, "tool")) or {}).get("name") or _ref_id(ref, "tool"))
+                    for ref in tool_refs
                 ]
                 feat_ref = str(entity.get("feat_ref") or "")
                 feat_name = str((self.bundle.get("feat", _ref_id(feat_ref, "feat")) or {}).get("name") or "") if feat_ref else ""
                 result["granted_skills"] = skill_names
+                # 结构化熟练投影：建卡器要把背景提供的技能与工具作为只读项展示，
+                # 并解释它们为什么不在职业技能/职业工具的候选池里。
+                result["granted_skill_refs"] = skill_refs
+                result["granted_tools"] = tool_names
+                result["granted_tool_refs"] = tool_refs
                 if feat_name:
                     result["granted_feat"] = feat_name
                 if skill_names or feat_name:
@@ -717,6 +728,10 @@ class Dnd2024CharacterBuilder(CharacterValidationMixin, CharacterDerivationMixin
                 "owner": requirement["owner"],
                 "feature_id": requirement["feature_id"],
                 "choice_id": requirement["choice_id"],
+                "name": str(
+                    features.catalog.labels.get(definition.id)
+                    or _humanize_id(definition.id)
+                ),
                 "count": requirement["count"],
                 "total": requirement["total"],
                 "selected_refs": submitted.get(
@@ -803,9 +818,14 @@ class Dnd2024CharacterBuilder(CharacterValidationMixin, CharacterDerivationMixin
                     "unavailable_reasons": [],
                 })
             result.append({
+                "id": f"feature_choice:{definition.owner}:{definition.id}:{choice.id}",
                 "owner": definition.owner,
                 "feature_id": definition.id,
                 "choice_id": choice.id,
+                "name": str(
+                    features.catalog.labels.get(definition.id)
+                    or _humanize_id(definition.id)
+                ),
                 "count": choice.count,
                 "options": options,
             })
@@ -861,9 +881,14 @@ class Dnd2024CharacterBuilder(CharacterValidationMixin, CharacterDerivationMixin
                     "unavailable_reasons": reasons,
                 })
             result.append({
+                "id": f"feature_choice:{definition.owner}:{definition.id}:{choice.id}",
                 "owner": definition.owner,
                 "feature_id": definition.id,
                 "choice_id": choice.id,
+                "name": str(
+                    features.catalog.labels.get(definition.id)
+                    or _humanize_id(definition.id)
+                ),
                 "count": choice.count,
                 "grants": choice.grants,
                 "options": options,
@@ -924,9 +949,14 @@ class Dnd2024CharacterBuilder(CharacterValidationMixin, CharacterDerivationMixin
                     "unavailable_reasons": reasons,
                 })
             result.append({
+                "id": f"feature_choice:{definition.owner}:{definition.id}:{choice.id}",
                 "owner": definition.owner,
                 "feature_id": definition.id,
                 "choice_id": choice.id,
+                "name": str(
+                    features.catalog.labels.get(definition.id)
+                    or _humanize_id(definition.id)
+                ),
                 "count": choice.count,
                 "grants": choice.grants,
                 "options": options,

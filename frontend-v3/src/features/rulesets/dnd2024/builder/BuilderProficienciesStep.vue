@@ -8,11 +8,15 @@ import {
   backgroundFeatFieldPatch,
   mergeSelectedFeatOptions,
   pruneFeatChoiceAnswers,
+  type BuilderChoiceOption,
+  type BuilderChoiceSlot,
   type BuilderChoicesCatalog,
   type BuilderFeatChoiceSpec,
   type BuilderSpellOption,
 } from './builderTypes'
+import { builderChoiceSlots } from './builderChoiceSlots'
 import BuilderBackgroundFeatPicker from './BuilderBackgroundFeatPicker.vue'
+import BuilderBackgroundProficiencies from './BuilderBackgroundProficiencies.vue'
 import BuilderInvocationChoices from './BuilderInvocationChoices.vue'
 
 const props = defineProps<{
@@ -31,6 +35,13 @@ const spellQuery = ref('')
 const activeSpell = ref<BuilderSpellOption | null>(null)
 const strVal = (key: string) => String(props.draft[key] || '')
 const arrVal = (key: string) => (Array.isArray(props.draft[key]) ? props.draft[key].map(String) : [])
+
+const selectedBackground = computed<BuilderChoiceOption | null>(() => {
+  const refId = strVal('background_ref')
+  if (!refId) return null
+  return props.catalog.backgrounds.find(item => item.ref === refId) || null
+})
+const choiceSlots = computed<BuilderChoiceSlot[]>(() => builderChoiceSlots(props.catalog))
 
 function toggleRefList(key: string, refId: string, max: number, lockedRef = '') {
   const cur = arrVal(key)
@@ -180,6 +191,9 @@ function humanizeSlug(slug: string): string {
         <Sparkles class="h-3.5 w-3.5" /><span>{{ t('builderAutoFillRecommended') }}</span>
       </DfButton>
     </div>
+
+    <!-- Background Granted Proficiencies (read-only) -->
+    <BuilderBackgroundProficiencies :background="selectedBackground" />
 
     <!-- Species Size & Species Lineage/Choices -->
     <section v-if="catalog.species_sizes.length > 1" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/45 p-3.5 space-y-2">
@@ -334,7 +348,7 @@ function humanizeSlug(slug: string): string {
     </section>
 
     <BuilderInvocationChoices
-      :slots="catalog.invocation_choices"
+      :slots="choiceSlots"
       :choices="draft.feature_choices"
       @update:choices="emit('set-field', 'feature_choices', $event)"
     />

@@ -111,6 +111,7 @@ export function pageForSectionKind(kind: SheetSectionKind): WorkbenchPage {
     case 'identity':
     case 'abilities':
     case 'skills':
+    case 'proficiencies':
       return 'overview'
     case 'features':
       return 'features'

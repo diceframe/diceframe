@@ -145,3 +145,108 @@ describe('BuilderProficienciesStep choice consistency', () => {
     ]))
   })
 })
+
+function creationChoicesCatalog() {
+  return parseBuilderChoicesResponse({
+    choices: {
+      backgrounds: [{
+        ref: 'background:soldier',
+        name: 'Soldier',
+        granted_skills: ['Athletics', 'Intimidation'],
+        granted_skill_refs: ['skill:athletics', 'skill:intimidation'],
+        granted_tools: ['Gaming Set'],
+        granted_tool_refs: ['tool:gaming_set'],
+      }],
+      feature_option_choices: [{
+        id: 'feature_choice:class:cleric:divine_order:divine_order_option',
+        owner: 'class:cleric',
+        feature_id: 'divine_order',
+        choice_id: 'divine_order_option',
+        name: 'Divine Order',
+        count: 1,
+        options: [
+          { value: 'feature:divine_order_protector', name: 'Protector', available: true },
+          { value: 'feature:divine_order_thaumaturge', name: 'Thaumaturge', available: true },
+        ],
+      }],
+      skill_choices: [{
+        id: 'feature_choice:class:rogue:expertise:expertise_skills',
+        owner: 'class:rogue',
+        feature_id: 'expertise',
+        choice_id: 'expertise_skills',
+        name: 'Expertise',
+        count: 2,
+        options: [
+          { value: 'skill:stealth', name: 'Stealth', available: true },
+          { value: 'skill:arcana', name: 'Arcana', available: false, unavailable_reasons: ['not_proficient'] },
+        ],
+      }],
+      language_choices: [{
+        id: 'feature_choice:class:rogue:thieves_cant:thieves_cant_language',
+        owner: 'class:rogue',
+        feature_id: 'thieves_cant',
+        choice_id: 'thieves_cant_language',
+        name: "Thieves' Cant",
+        count: 1,
+        options: [
+          { value: 'language:elvish', name: 'Elvish', available: true },
+        ],
+      }],
+    },
+  })
+}
+
+describe('BuilderProficienciesStep background proficiencies and class choice slots', () => {
+  it('shows the selected background granted skills and tools as read-only chips', () => {
+    const wrapper = mount(BuilderProficienciesStep, {
+      props: {
+        catalog: creationChoicesCatalog(),
+        draft: { background_ref: 'background:soldier' },
+      },
+    })
+    const section = wrapper.find('[data-testid="background-proficiencies"]')
+    expect(section.exists()).toBe(true)
+    expect(section.text()).toContain('Soldier')
+    expect(section.findAll('[data-testid="background-proficiency-skill"]').map(node => node.text()))
+      .toEqual(['Athletics', 'Intimidation'])
+    expect(section.findAll('[data-testid="background-proficiency-tool"]').map(node => node.text()))
+      .toEqual(['Gaming Set'])
+    expect(section.findAll('button')).toHaveLength(0)
+  })
+
+  it('hides the background proficiency section when no background is selected', () => {
+    const wrapper = mount(BuilderProficienciesStep, {
+      props: { catalog: creationChoicesCatalog(), draft: {} },
+    })
+    expect(wrapper.find('[data-testid="background-proficiencies"]').exists()).toBe(false)
+  })
+
+  it('renders feature branch, expertise and language slots and commits the chosen option', async () => {
+    const wrapper = mount(BuilderProficienciesStep, {
+      props: {
+        catalog: creationChoicesCatalog(),
+        draft: { background_ref: 'background:soldier' },
+      },
+    })
+    const headings = wrapper.findAll('h4').map(node => node.text())
+    expect(headings).toEqual(expect.arrayContaining([
+      expect.stringContaining('Divine Order'),
+      expect.stringContaining('Expertise'),
+      expect.stringContaining("Thieves' Cant"),
+    ]))
+
+    const blocked = wrapper.find('[data-testid="invocation-opt-skill:arcana"]')
+    expect(blocked.attributes('disabled')).toBeDefined()
+
+    await wrapper.find('[data-testid="invocation-opt-feature:divine_order_protector"]').trigger('click')
+    expect(wrapper.emitted('set-field')).toEqual([[
+      'feature_choices',
+      [{
+        owner: 'class:cleric',
+        feature_id: 'divine_order',
+        choice_id: 'divine_order_option',
+        selected_refs: ['feature:divine_order_protector'],
+      }],
+    ]])
+  })
+})

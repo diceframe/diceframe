@@ -9,6 +9,25 @@
     "species_ref": "species:halfling",
     "background_ref": "background:criminal",
     "species_size": "small",
+    "feature_choices": [
+      {
+        "owner": "class:rogue",
+        "feature_id": "expertise",
+        "choice_id": "expertise_skills",
+        "selected_refs": [
+          "skill:stealth",
+          "skill:perception"
+        ]
+      },
+      {
+        "owner": "class:rogue",
+        "feature_id": "thieves_cant",
+        "choice_id": "thieves_cant_language",
+        "selected_refs": [
+          "language:elvish"
+        ]
+      }
+    ],
     "class_skill_refs": [
       "skill:deception",
       "skill:insight",
