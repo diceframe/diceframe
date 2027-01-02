@@ -1912,6 +1912,10 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
             self._adventure_dependencies, instance, viewer_is_gm=viewer_is_gm, viewer_uid=viewer_uid, game_key=game_key,
         )
 
+    def gm_scene_workbench(self):
+        from src.webui.assembly.gm_scene_workbench import cached_gm_scene_service
+        return cached_gm_scene_service(self, deps=self._adventure_dependencies)
+
     def game_adventure_reveal_image(self, game_key: str, viewer: Any, ref: str) -> Path | None:
         instance = self.get_game_instance(game_key)
         return adventures.game_reveal_image(self._adventure_dependencies, instance, viewer_is_gm=viewer.is_gm, viewer_uid=viewer.uid, viewer_is_member=viewer.is_member, ref=ref) if instance is not None else None
