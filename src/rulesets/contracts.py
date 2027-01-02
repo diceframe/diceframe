@@ -83,10 +83,16 @@ class RulesetCapabilities:
     # that declare this bit receive those calls; undeclared runtimes keep the
     # legacy builder surface.
     character_workbench: bool = False
+    # Optional negotiation for external custom content kinds (D02).
+    # Undeclared runtimes receive no negotiation/validation RPCs and expose no
+    # custom kinds; declared support still never implies execution authorization.
+    extension_types: bool = False
 
     def __post_init__(self) -> None:
         if self.combat_scheduler and self.combat_scheduler not in SCHEDULER_KINDS:
             raise ValueError(f"unknown combat scheduler kind: {self.combat_scheduler!r}")
+        if not isinstance(self.extension_types, bool):
+            raise ValueError(f"extension_types must be a boolean: {self.extension_types!r}")
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

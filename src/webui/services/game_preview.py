@@ -248,6 +248,13 @@ def preview_game_creation(
     if str(adventure_binding.get("source_kind") or "") == "plugin":
         owner_id = str(adventure_binding.get("source_id") or "")
 
+    supported_custom_kinds: frozenset[str] | None = None
+    kinds_fn = getattr(runtime, "supported_extension_kinds", None)
+    if callable(kinds_fn):
+        raw_kinds = kinds_fn()
+        if isinstance(raw_kinds, frozenset):
+            supported_custom_kinds = raw_kinds
+
     result = resolve_selection(inventory, SelectionRequest(
         requested=requested,
         owner_package_id=owner_id,
@@ -256,6 +263,7 @@ def preview_game_creation(
         runtime_available=True,
         provider_trusted=True,
         mechanics_available=bool(dependencies.mechanics_available()),
+        supported_custom_kinds=supported_custom_kinds,
     ))
 
     revisions = {

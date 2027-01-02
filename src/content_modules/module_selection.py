@@ -35,6 +35,7 @@ from typing import Any
 
 from src.content_modules.composition_graph import topological_packages
 from src.content_modules.composition_types import CompositionFailure, CompositionPackage
+from src.content_modules.refs import CONTENT_KIND_REGISTRY
 
 # Whole-graph budgets (02.4: the per-array 32-entry limits do NOT replace a
 # whole-graph budget).  Values are first-phase policy, tested at the boundary.
@@ -79,7 +80,10 @@ class SelectionRequest:
     runtime_available: bool = True
     provider_trusted: bool = True
     mechanics_available: bool = True
-    supported_kinds: frozenset[str] | None = None  # None = no restriction declared
+    supported_kinds: frozenset[str] | None = None  # None = no full-kind restriction declared
+    # Custom-kind-only restriction (D02): checks only non-builtin content kinds
+    # so builtin kinds (background/lorebook/adventure/monster/...) remain allowed.
+    supported_custom_kinds: frozenset[str] | None = None
 
 
 @dataclass(frozen=True)
@@ -257,6 +261,16 @@ def _resolve_selection(
             unsupported = [k for k in desc.contributes_kinds if k not in request.supported_kinds]
             if unsupported:
                 blockers.append(_block("unsupported_kind", pid, detail="runtime does not consume: " + ",".join(unsupported)))
+        if request.supported_custom_kinds is not None:
+            unsupported_custom = [
+                k for k in desc.contributes_kinds
+                if not CONTENT_KIND_REGISTRY.supports(k) and k not in request.supported_custom_kinds
+            ]
+            if unsupported_custom:
+                blockers.append(_block(
+                    "unsupported_kind", pid,
+                    detail="runtime does not consume: " + ",".join(unsupported_custom),
+                ))
         for requirement in desc.runtime_requirements:
             rid = str(requirement.get("id") or "")
             if rid != request.runtime_id:

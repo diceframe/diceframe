@@ -10,6 +10,7 @@ import secrets
 import json
 import logging
 from copy import deepcopy
+from dataclasses import replace as _dataclass_replace
 from typing import Any, Callable
 
 from src.engine.dice_identity import strip_entropy
@@ -108,6 +109,7 @@ class RemoteRulesetRuntimeAdapter:
         self.capabilities = capabilities
         self._request_id_factory = request_id_factory or (lambda: secrets.token_urlsafe(18))
         self._adventure_resolver = adventure_resolver
+        self._extension_negotiation: Any = None
         self._probe = RuntimeProbeClient(
             transport,
             timeout_seconds=timeout_seconds,
@@ -250,6 +252,20 @@ class RemoteRulesetRuntimeAdapter:
         result = self._call("game_binding", {"rule": self._rule_dto(rule), "locale": locale})
         if not isinstance(result, dict):
             raise RuntimeProbeError("remote game_binding result must be an object")
+        reported_runtime_id = result.get("runtime_id")
+        if reported_runtime_id is not None and reported_runtime_id != self.runtime_id:
+            raise RuntimeProbeError(
+                "remote game_binding runtime_id does not match the declared runtime"
+            )
+        reported_runtime_version = result.get("runtime_version")
+        if reported_runtime_version is not None and (
+            isinstance(reported_runtime_version, bool)
+            or not isinstance(reported_runtime_version, int)
+            or reported_runtime_version != self.runtime_version
+        ):
+            raise RuntimeProbeError(
+                "remote game_binding runtime_version does not match the declared runtime"
+            )
         reported = result.get("contract_version")
         if reported is None:
             return {**result, "contract_version": self.contract_version}
@@ -265,6 +281,128 @@ class RemoteRulesetRuntimeAdapter:
 
     def describe_experience(self, rule: Any, locale: str) -> dict[str, Any]:
         return self._call("describe_experience", {"rule": self._rule_dto(rule), "locale": locale})
+
+    def supported_extension_kinds(self) -> frozenset[str]:
+        """Return negotiated custom content kinds (empty when undeclared or unverified)."""
+
+        if not self.capabilities.extension_types or self._extension_negotiation is None:
+            return frozenset()
+        if not getattr(self._extension_negotiation, "supported", False):
+            return frozenset()
+        return frozenset(spec.kind for spec in self._extension_negotiation.kinds)
+
+    def negotiate_extension_types(self) -> Any:
+        """Optionally negotiate supported custom content kinds with the provider.
+
+        Legacy providers that do not declare ``capabilities.extension_types``
+        never receive this RPC and safely resolve to ``supported=False``.
+        """
+        from src.rulesets.external_types import (
+            ExternalTypeNegotiation,
+            NEGOTIATE_EXTENSION_TYPES_OP,
+            normalize_negotiation_response,
+        )
+
+        if not self.capabilities.extension_types:
+            if self._extension_negotiation is not None:
+                return self._extension_negotiation
+            result = ExternalTypeNegotiation(
+                supported=False,
+                runtime_id=self.runtime_id,
+                runtime_version=self.runtime_version,
+                contract_version=self.contract_version,
+                kinds=(),
+                reason="not_declared",
+            )
+            self._extension_negotiation = result
+            return result
+        if self._extension_negotiation is not None and not getattr(self._extension_negotiation, "supported", False):
+            return self._extension_negotiation
+        try:
+            raw = self._call(
+                NEGOTIATE_EXTENSION_TYPES_OP,
+                {
+                    "host_contract_version": self.contract_version,
+                    "expected_runtime_id": self.runtime_id,
+                    "expected_runtime_version": self.runtime_version,
+                },
+            )
+            normalized = normalize_negotiation_response(
+                raw,
+                expected_runtime_id=self.runtime_id,
+                expected_runtime_version=self.runtime_version,
+                expected_contract_version=self.contract_version,
+            )
+        except Exception:
+            logger.warning(
+                "external runtime %s extension_types negotiation failed; disabling capability",
+                self.runtime_id,
+                exc_info=True,
+            )
+            normalized = ExternalTypeNegotiation(
+                supported=False,
+                runtime_id=self.runtime_id,
+                runtime_version=self.runtime_version,
+                contract_version=self.contract_version,
+                kinds=(),
+                reason="unsupported_operation",
+            )
+        if not normalized.supported:
+            # Latch failure directly on the adapter so retries cannot re-enable or re-probe.
+            self.capabilities = _dataclass_replace(self.capabilities, extension_types=False)
+        self._extension_negotiation = normalized
+        return normalized
+
+    def validate_external_definitions(
+        self,
+        kind: str,
+        records: Any,
+        *,
+        authorization: Any,
+        request_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Validate authorized custom-kind definitions via the negotiated remote RPC.
+
+        Execution authorization is checked BEFORE negotiation and payload building
+        so an unauthorized/unselected/mismatched call sends zero RPCs.
+        """
+        from src.rulesets.external_types import (
+            VALIDATE_DEFINITIONS_OP,
+            build_definition_validation_payload,
+            normalize_definition_validation_response,
+            verify_definition_authorization,
+        )
+
+        auth_error = verify_definition_authorization(
+            authorization, runtime_id=self.runtime_id, kind=kind,
+        )
+        if auth_error is not None:
+            raise RuntimeProbeError(auth_error)
+        if not self.capabilities.extension_types or self._extension_negotiation is None:
+            raise RuntimeProbeError("external runtime has not negotiated extension types")
+        spec = self._extension_negotiation.spec_for(kind)
+        if spec is None:
+            raise RuntimeProbeError(f"external runtime does not support extension kind: {kind}")
+        try:
+            payload, submitted_ids = build_definition_validation_payload(
+                kind=kind,
+                spec=spec,
+                source_id=authorization.source_package_id,
+                target_runtime_id=self.runtime_id,
+                records=records,
+            )
+        except ValueError as exc:
+            raise RuntimeProbeError(str(exc)) from exc
+        raw = self._call(VALIDATE_DEFINITIONS_OP, payload, request_id=request_id)
+        try:
+            return normalize_definition_validation_response(
+                raw,
+                expected_runtime_id=self.runtime_id,
+                expected_runtime_version=self.runtime_version,
+                submitted_ids=submitted_ids,
+            )
+        except ValueError as exc:
+            raise RuntimeProbeError(str(exc)) from exc
 
     def builder_choices(self, rule: Any, draft: dict[str, Any]) -> dict[str, Any]:
         return self._call("builder_choices", {"rule": self._rule_dto(rule), "draft": draft})
