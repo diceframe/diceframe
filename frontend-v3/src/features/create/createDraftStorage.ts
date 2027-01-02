@@ -6,6 +6,7 @@ import type { GeneratedWorldPreview } from '@/pages/create/CreateStep1World.vue'
 import { characterBackstoryOf, withRulesetBackstory } from '@/features/rulesets/builderHelper'
 import { PERSONA_SLOTS, personaProfileOf, personaProfilePayload } from '@/pages/characters/personaProfile'
 import { attachAiSeatSettings } from '@/features/create/createAiSeat'
+import { serializeInitialCast, type InitialCastDraft } from '@/features/gal/initialCast'
 
 export const CREATE_DRAFT_KEY = 'df_v3_create_wizard_draft_v2'
 
@@ -39,6 +40,7 @@ export interface CreateDraftData {
   openRoom?: boolean
   mapBackgroundChoice?: string
   party?: PartyDraft[]
+  initialCast?: InitialCastDraft[]
 }
 
 export function loadCreateWizardDraft(): CreateDraftData | null {
@@ -289,6 +291,7 @@ export interface BuildCreatePayloadInput {
   roomPassword: string
   mapBackground: unknown
   players: Array<Record<string, unknown>>
+  initialCast?: InitialCastDraft[]
 }
 
 export function buildCreateGamePayload(input: BuildCreatePayloadInput): Record<string, unknown> {
@@ -383,6 +386,11 @@ export function buildCreateGamePayload(input: BuildCreatePayloadInput): Record<s
     payload.create_lorebook = false
     if (input.lorebookPolicy === 'custom' && input.bookBindings.length) payload.book_bindings = input.bookBindings
     else payload.blank_lorebook = true
+  }
+
+  const serializedCast = input.initialCast?.length ? serializeInitialCast(input.initialCast) : []
+  if (serializedCast.length) {
+    payload.initial_cast = serializedCast
   }
 
   return payload

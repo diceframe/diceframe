@@ -80,7 +80,7 @@ const {
 } = useContentPages(() => props.mode)
 
 function startGameplay(gp: Record<string, unknown>) {
-  void router.push({ name: 'create', query: gp.mode_id === 'gal' ? { rule: 'gal' } : gp.mode_id === 'adventure' ? { mode: 'adventure' } : {} })
+  void router.push({ name: 'create', query: gp.mode_id === 'gal' ? { mode: 'gal' } : gp.mode_id === 'adventure' ? { mode: 'adventure' } : {} })
 }
 const adventureHeaderMoreItems = computed<DfMoreMenuItem[]>(() => [
   { id: 'guide-import', label: t('modImportGuideEntry'), icon: Sparkles, onSelect: () => { void router.push('/modules/import') } },

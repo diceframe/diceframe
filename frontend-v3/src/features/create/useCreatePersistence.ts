@@ -5,6 +5,7 @@ import type { LorebookPolicy } from '@/pages/create/CreateCatalogPickers.vue'
 import type { PartyDraft } from '@/pages/create/CreatePartyStep.vue'
 import type { LaunchMode } from '@/pages/create/CreateStep1World.vue'
 import { loadCreateWizardDraft, saveCreateWizardDraft, type CreateDraftData } from './createDraftStorage'
+import type { InitialCastDraft } from '@/features/gal/initialCast'
 import { discoverRuleBuilder, type RuleBuilderDiscovery } from '@/features/rulesets/builderHelper'
 
 export interface CreateDraftTargets {
@@ -35,6 +36,7 @@ export interface CreateDraftTargets {
   openRoom: Ref<boolean>
   mapBackgroundChoice: Ref<string>
   party: Ref<PartyDraft[]>
+  initialCast?: Ref<InitialCastDraft[]>
   advancementMode: Ref<'milestone' | 'xp'>
   advancementAuthority: Ref<'ai_gm' | 'gm'>
   restoreAdventureKey: (key: string) => void
@@ -108,6 +110,9 @@ export function restoreCreateWizardDraftToRefs(targets: CreateDraftTargets): boo
   if (Array.isArray(d.party) && d.party.length) {
     targets.party.value = d.party
     targets.syncPartyControls()
+  }
+  if (targets.initialCast && Array.isArray(d.initialCast)) {
+    targets.initialCast.value = d.initialCast
   }
   return true
 }

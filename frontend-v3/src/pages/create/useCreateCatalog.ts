@@ -13,6 +13,22 @@ import { useToastStore } from '@/stores/useToastStore'
 import type { LaunchMode } from './CreateStep1World.vue'
 import type { CreateWizardState } from './useCreateWizardState'
 
+export function resolveCreateRuleFromQuery(
+  query: Record<string, unknown>,
+  rules: Array<{ rule_id: string }>,
+): { ruleId: string; isGal: boolean } | null {
+  const mode = typeof query.mode === 'string' ? query.mode.trim().toLowerCase() : ''
+  const rawRule = typeof query.rule === 'string' ? query.rule.trim() : ''
+  if (mode === 'gal' || rawRule.toLowerCase() === 'gal' || rawRule === GAL_RULE_ID) {
+    const hasGal = rules.some(r => r.rule_id === GAL_RULE_ID)
+    return hasGal ? { ruleId: GAL_RULE_ID, isGal: true } : null
+  }
+  if (rawRule && rules.some(r => r.rule_id === rawRule)) {
+    return { ruleId: rawRule, isGal: rawRule === GAL_RULE_ID }
+  }
+  return null
+}
+
 export interface CreateCatalogHooks {
   discoverRuleBuilderCached: (ruleId: string, language: string) => Promise<RuleBuilderDiscovery>
   loadWorldLorebooksCached: (worldId: string) => Promise<LorebookCard[]>
@@ -199,6 +215,7 @@ export function useCreateCatalog(state: CreateWizardState, hooks: CreateCatalogH
 
       const qSeed = String(route.query.seed || '')
       const qWorld = String(route.query.world || route.query.world_id || '')
+      const qRuleTarget = resolveCreateRuleFromQuery(route.query as Record<string, unknown>, state.rules.value)
       const launchTarget = launchTargetFromQuery(route.query as Record<string, unknown>)
       if (qSeed) {
         autoFill(() => {
@@ -229,6 +246,15 @@ export function useCreateCatalog(state: CreateWizardState, hooks: CreateCatalogH
       } else if (state.launchMode.value === 'template' && !state.selectedWorldId.value && state.worlds.value.length) {
         autoFill(() => { selectWorldTemplate(state.worlds.value[0]!) })
       }
+      if (qRuleTarget && !qSeed) {
+        autoFill(() => {
+          state.selectedRuleId.value = qRuleTarget.ruleId
+          if (qRuleTarget.isGal) {
+            state.soloMode.value = true
+            state.storyMode.value = 'dialogue'
+          }
+        })
+      }
       await Promise.allSettled([loadWorldLorebooks(state.activeWorldId.value), loadAllLorebooks()])
       if (requestSeq !== optionsLoadSeq) return
       state.catalogueReady.value = true
@@ -242,7 +268,10 @@ export function useCreateCatalog(state: CreateWizardState, hooks: CreateCatalogH
     const linked = galLinkageForActiveRule(ruleId, { playMode: state.launchMode.value === 'adventure' ? 'adventure' : (state.isGalRule.value ? 'gal' : 'free'), solo: state.soloMode.value })
     autoFill(() => {
       if (linked) state.soloMode.value = linked.solo
-      if (ruleId === GAL_RULE_ID) state.soloMode.value = true
+      if (ruleId === GAL_RULE_ID) {
+        state.soloMode.value = true
+        if (state.storyMode.value === 'prose') state.storyMode.value = 'dialogue'
+      }
     })
   }, { immediate: true })
   watch([state.selectedRuleId, state.gameLanguage], () => { void syncRuleBuilder() }, { immediate: true })

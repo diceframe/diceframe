@@ -55,6 +55,7 @@ export function createWizardFields(state: CreateWizardState): CreateWizardDraftF
     refField(state.coverFileName),
     refField(state.importEmbeddedLore),
     refField(state.party),
+    refField(state.initialCast),
     refField(state.aiSeed),
     refField(state.seedCode),
     refField(state.bindQqGroup),
@@ -123,6 +124,7 @@ export function useCreateWizardDraft(state: CreateWizardState, hooks: CreateWiza
       openRoom: state.openRoom,
       mapBackgroundChoice: state.mapBackgroundChoice,
       party: state.party,
+      initialCast: state.initialCast,
       advancementMode: state.advancementMode,
       advancementAuthority: state.advancementAuthority,
       restoreAdventureKey: key => state.adventureSelection.restoreSelection(key),
@@ -162,6 +164,7 @@ export function useCreateWizardDraft(state: CreateWizardState, hooks: CreateWiza
       state.openRoom,
       state.mapBackgroundChoice,
       state.party,
+      state.initialCast,
     ],
     () => hooks.scheduleDraftSave({
       step: state.step.value,
@@ -193,6 +196,7 @@ export function useCreateWizardDraft(state: CreateWizardState, hooks: CreateWiza
       openRoom: state.openRoom.value,
       mapBackgroundChoice: state.mapBackgroundChoice.value,
       party: state.party.value,
+      initialCast: state.initialCast.value,
     }),
     // flush: 'post' keeps the draft snapshot after the rule-linkage watcher in
     // useCreateCatalog (pre-flush) has applied its derived fields (e.g. soloMode).

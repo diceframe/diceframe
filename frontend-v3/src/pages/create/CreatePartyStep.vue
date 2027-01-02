@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { AlertTriangle, Edit3, Plus, ShieldCheck, Sparkles, Trash2, Upload, User, Users } from 'lucide-vue-next'
+import { AlertTriangle, ChevronDown, ChevronUp, Edit3, Plus, ShieldCheck, Sparkles, Trash2, Upload, User, Users } from 'lucide-vue-next'
+import DfBadge from '@/components/ui/DfBadge.vue'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
@@ -11,6 +12,8 @@ import PortraitImage from '@/components/PortraitImage.vue'
 import CreateAiSeatConfig from './CreateAiSeatConfig.vue'
 import CreateSeatEditorModal from './CreateSeatEditorModal.vue'
 import { CREATE_SECTION_PANEL_CLASS } from './createSectionPanel'
+import InitialCastEditor from '@/features/gal/InitialCastEditor.vue'
+import type { InitialCastDraft } from '@/features/gal/initialCast'
 import type { AiProvider, CharacterCard, CharacterPortrait } from '@/api/types'
 import type { CreateAiSeatDraft } from '@/features/create/createAiSeat'
 import { canonicalHasCompatibleRule, syncSeatBackstory } from '@/features/create/createDraftStorage'
@@ -40,6 +43,8 @@ export interface PartyDraft {
   /** Explicit user decision when a selected card lacks an authoritative blueprint for the active ruleset. */
   conversionDecision?: 'preset' | 'keep'
 }
+
+const initialCast = defineModel<InitialCastDraft[]>('initialCast', { default: () => [] })
 
 const props = defineProps<{
   party: PartyDraft[]
@@ -74,6 +79,7 @@ const emit = defineEmits<{
 const router = useRouter()
 const { t } = useAppLocale()
 const stInput = ref<HTMLInputElement | null>(null)
+const castExpanded = ref(false)
 const editorState = ref<{ open: boolean; seatIndex: number; tab: 'sheet' | 'builder' }>({
   open: false,
   seatIndex: -1,
@@ -409,6 +415,35 @@ function onPickSt(e: Event) {
         />
       </article>
     </div>
+    </section>
+
+    <!-- Optional Preset NPC Cast (initial_cast) -->
+    <section :class="[CREATE_SECTION_PANEL_CLASS, 'space-y-3']">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('galCastOptionalToggleTitle') }}</span>
+          <DfBadge v-if="initialCast.length" variant="accent" size="sm">{{ initialCast.length }}</DfBadge>
+        </div>
+        <DfButton
+          size="xs"
+          variant="ghost"
+          :aria-expanded="castExpanded || initialCast.length > 0"
+          data-testid="toggle-optional-cast-btn"
+          @click="castExpanded = !castExpanded"
+        >
+          <component :is="castExpanded ? ChevronUp : ChevronDown" class="h-3.5 w-3.5" aria-hidden="true" />
+          <span>{{ castExpanded ? t('collapse') : t('expand') }}</span>
+        </DfButton>
+      </div>
+      <InitialCastEditor
+        v-if="castExpanded || initialCast.length > 0"
+        v-model="initialCast"
+        compact
+        :cards="cards"
+        :language="gameLanguage"
+        :import-embedded-lore="importEmbeddedLore"
+        @refresh-cards="emit('refresh-cards')"
+      />
     </section>
 
     <CreateSeatEditorModal
