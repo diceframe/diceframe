@@ -2448,6 +2448,8 @@ active 节点成为剧情覆盖候选——显式焦点兼容则优先，恰一�
 与覆盖层资源的 `source_refs` 同受 role 路由、条件四态与组合预算约束（超窗 fail
 closed），投影只读、不推进 activation。
 
+源文库编译与交付闸门（R2-2）：导入器 `df-import` 把 Plan 的 `source_library` 确定性编译成上述源实体（`automation_level: "reference"`、`source_ref: "module:<plugin_id>"`），原样复制 `provenance` 并现场计算 `text_sha256`；`index_only` 记录只允许被 `reference` 角色引用，`dropped` 记录不写入包且不得被任何节点、交叉引用或父节引用。纯 `authored` 原创计划可省略 `source` 声明；`source_library` 与 `world.book.entries` 互斥，source-backed 包不写 `content/lorebooks`、manifest `lorebooks` 贡献或 `primary_lorebook_ref`（写 `starter_lorebook: []`），legacy Book 包输出不变。节点 `source_refs` 透传到 `adventure.json`。doctor 重算期望实体并双向比对（缺失、多余、篡改均阻断），再做静态预算检查（内联块 ≤1200 字符、每节点 resolution ≤1、index_only 仅 reference）与可选的工作区证据重验；公开报告只含路径、码与计数，不回显正文、标题或内部 ref。
+
 ### 15.4.2 自由计划、幕间成长与结团
 
 `modules.run_story`（schema 1）拥有当前 run 的轻量计划、revision、当前场景、

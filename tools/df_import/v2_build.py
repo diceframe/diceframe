@@ -53,6 +53,7 @@ from tools.df_import.plan_v2 import (
     normalize_plan_v2,
     source_library_has_content,
 )
+from tools.df_import.v2_source import compile_source_library
 
 _PLUGIN_ASSET_DIRS = {"scene_image": "assets/scenes", "portrait": "assets/portraits"}
 _PLUGIN_ASSET_PATTERNS = {"scene_image": "assets/scenes/*", "portrait": "assets/portraits/*"}
@@ -198,7 +199,11 @@ def _manifest_plugin_v2(
     if world:
         contributes["world_templates"] = ["content/worlds/*.json"]
         book = world.get("book")
-        if isinstance(book, Mapping) and book.get("entries"):
+        if (
+            isinstance(book, Mapping)
+            and book.get("entries")
+            and not source_library_has_content(plan)
+        ):
             contributes["lorebooks"] = ["content/lorebooks/*.json"]
     roles = {spec["role"] for spec in specs}
     if "portrait" in roles:
@@ -414,13 +419,6 @@ def build_v2(
             f"{len(blockers)} plan blocker(s); first: {first.get('path')}: {first.get('message')}"
         )
     normalized = normalize_plan_v2(raw)
-    if source_library_has_content(normalized):
-        # R2-2 owns the real compiler. Until it lands, never accept authored source
-        # text and silently produce a package that contains neither text nor refs.
-        raise PlanError(
-            "source_library compilation is unavailable before R2-2; "
-            "refusing to build a package that drops authored source text"
-        )
     module = normalized["module"]
     adventure = normalized["adventure"]
     plugin_id = str(module["plugin_id"])
@@ -431,6 +429,8 @@ def build_v2(
     chapter_dir = _chapter_dir(dict(module), dict(adventure))
     world_id = str(world.get("world_id") or "")
     target = Path(out_dir)
+    source_backed = source_library_has_content(normalized)
+    compiled_source = compile_source_library(normalized, plugin_id) if source_backed else None
 
     specs = _packaged_specs_v2(normalized)
     plugin_binaries, bundle_binaries = _read_packaged_binaries(specs, source_root)
@@ -488,6 +488,9 @@ def build_v2(
             files[f"{bundle_root_rel}/content/handouts/{row.get('handout_id')}.json"] = _handout_entity(
                 row, plugin_id, handout_specs.get(aid) if aid else None,
             )
+    if compiled_source is not None:
+        for relative, entity in compiled_source["files"].items():
+            files[f"{bundle_root_rel}/{relative}"] = entity
 
     if any(catalogs.get(field) for field in ("monsters", "encounters", "npcs", "items")):
         files[f"{CATALOG_DIR}/monsters.json"] = [
@@ -535,7 +538,7 @@ def build_v2(
         template_source_pages = template.get("source_pages")
         if isinstance(template_source_pages, list) and template_source_pages:
             world_template["source"] = {"source_pages": [int(p) for p in template_source_pages]}
-        if isinstance(book, Mapping) and book.get("entries"):
+        if isinstance(book, Mapping) and book.get("entries") and not source_backed:
             book_id = str(book.get("id") or "")
             portrait_paths = {
                 spec["asset_id"]: spec["target_path"]
@@ -573,7 +576,7 @@ def build_v2(
             root, f"{bundle_root_rel}/content/encounters/catalog.json", catalog_entity, written,
         )
 
-    return {
+    result = {
         "ok": True,
         "plugin_id": plugin_id,
         "adventure_id": adventure_id,
@@ -590,6 +593,10 @@ def build_v2(
             for spec in specs
         ],
     }
+    if compiled_source is not None:
+        # 只出计数字段，不回显块身份/正文/标题。
+        result["source_report"] = copy.deepcopy(compiled_source["counts"])
+    return result
 
 
 __all__ = ["build_v2"]

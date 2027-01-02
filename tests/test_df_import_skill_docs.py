@@ -68,9 +68,10 @@ FILE_KEYS_CONSTANTS = (
 )
 
 
-_PLAN_SOURCES = ("plan.py", "plan_check.py", "plan_check_v2.py", "plan_schema.py")
+_PLAN_SOURCES = ("plan.py", "plan_check.py", "plan_check_v2.py", "plan_schema.py", "v2_source.py")
 _DOCTOR_SOURCES = (
     "doctor.py", "doctor_common.py", "doctor_graph.py", "doctor_world.py", "v2_doctor.py",
+    "v2_source.py",
 )
 
 
@@ -83,7 +84,7 @@ def _issue_codes_in_plan_source() -> set[str]:
             if (
                 isinstance(node, ast.Call)
                 and isinstance(node.func, ast.Name)
-                and node.func.id == "issue"
+                and node.func.id in ("issue", "_err")
                 and node.args
                 and isinstance(node.args[0], ast.Constant)
                 and isinstance(node.args[0].value, str)

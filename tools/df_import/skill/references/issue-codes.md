@@ -10,13 +10,16 @@
 |---|---|---|
 | `plan_invalid` | blocker | 根不是 JSON 对象（或文件不可解析为对象）。把 `plan.json` 写成单个 `{...}`。 |
 | `plan_version_unsupported` | blocker | `plan_version` 不是 `1`。设为 `1`。 |
+| `plan_leaf_node_forbidden` | blocker | 非 `ending`/`reference` 节点没有声明任何出边 `transitions`。补一条指向已声明节点的 transition，或把节点类型改为 `reference`/`ending`。 |
+| `plan_ending_unreachable` | blocker | Plan 未声明任何 `ending` 节点，或没有 ending 节点可从 `adventure.start_node_ids` 到达。补可达的 ending 节点与路径。 |
+| `plan_graph_v2_invalid` | blocker | 静态检查通过后投影的 adventure graph 未通过 `validate_graph_v2` 预演（例如 `choice_mode: "exclusive"` 的 choice_id/choice_label、ending 约束、public/gm 章节交叉）。按 `message` 修正图字段。 |
 | `plan_unknown_field` | blocker | 某对象出现未声明键。删掉该键或改用 `references/plan-fields.md` 列出的字段；常见是拼错（如 `encounter_ref` 写成 `encounter_id`）或多写了 `source_ref`。 |
 | `plan_field_invalid` | blocker（个别 warning） | 字段类型、范围、必填、枚举、上限不符合契约。按 `path`/`expected` 改；常见：`description` >4096、`hp`/`armor_class`/`speed`/`abilities`/`attacks` 越界、`damage` 不匹配 `NdM[+K]`、`difficulty` 不在枚举、`enemies[].ref` 不是 `monster:<id>`、`where` 不在枚举、节点 `type` 非法、`chapter_id` 未声明、`smoke_encounters`/`expected_terminal_nodes` 引用不存在；`ability_rules` 触发器/效果/字段未启用或行形状非法（消息给出精确到 `ability_rules[i].<field>` 的原因）；变体 `base` 缺失/类型错/跨 kind/非白名单来源；`overrides` 出现未知键、身份/名称/描述/来源/运行时字段、`null` 或非对象（路径精确到 `.overrides.<field>`）。`type != encounter` 的节点写了 `encounter_ref` 只报 warning，删掉即可。 |
 | `plan_id_rule_invalid` | blocker | ID 含非法字符（必须 ASCII slug，见字段表正则）。把 `plugin_id`/节点/条目/记录 id 改成小写 ASCII。 |
 | `plan_duplicate_id` | blocker | 同一命名空间 ID 重复（节点、章节、Book 条目、目标/里程碑、seed fact key、怪物/NPC/遭遇、媒体 asset、degradation/decision/open_question）。重命名其一。 |
 | `plan_reference_unresolved` | blocker | 引用了不存在的对象：`transitions[].to`、`start_node_ids`、`node.chapter_id`、`objectives/milestones.node_ids`、`progress_event` 的目标、`encounter_ref`、遭遇 `enemies[].ref`、`smoke_encounters`、`expected_terminal_nodes`；也包括 Plan v1 不支持的 `scene_ref`、`npc_refs` 与 `item_reward`/`ref`（分别缺场景记录、通用 NPC 记录和物品目录）。补齐声明、删掉不支持的字段或修正拼写。 |
 | `plan_source_pages_missing` | warning | 节点没写 `source_pages`。补上来源页码（便于溯源与人工抽检）。 |
-| `plan_guidance_channel_missing` | warning | 新 tactical Plan 既无 `source_library` 正文也无 legacy `world.book`。按需补源文库，或确认这是仅含结构化资源的极简输入；R2-2 前非空源文库仍不可构建。 |
+| `plan_guidance_channel_missing` | warning | 新 tactical Plan 既无 `source_library` 正文也无 legacy `world.book`。按需补源文库，或确认这是仅含结构化资源的极简输入。 |
 | `open_question_blocking` | blocker | `open_questions[]` 中有 `blocking: true`。解决该问题后改为 `false` 并写 `handling`，或删除该条。 |
 
 ## 2. `doctor`：包与目录契约
@@ -24,7 +27,18 @@
 | code | 级别 | 查什么 / 典型修法 |
 |---|---|---|
 | `package_invalid` | blocker | 构建目录缺 `plugin.json`；`validate_content_module.py` 拒绝（manifest/权限/路径/大小/非 JSON 等）；`AdventureBundleLoader.load` 或 `validate_graph_v2` 拒绝。用 `plan-check` 修完 Plan 后**重新 `build`**（不要手改生成的 JSON）；确认 `path` 指向的字段。 |
-| `source_library_compilation_unavailable` | blocker | R2-1 只交付源文库输入校验，R2-2 才交付编译器；当前 Plan 含非空 `source_library`，继续发布会静默丢失正文与引用。等 R2-2 编译能力落地后再 build/doctor，不要删除正文或绕过门禁。 |
+| `plan_source_library_conflicts_with_book` | blocker | `source_library` 与 `world.book.entries` 同时非空（两个 GM 正文通道互斥）。删除 `world.book.entries` 或改用其中之一。 |
+| `source_target_dropped` | blocker | 节点 `source_refs`、块 `see_also_refs`、`parent_ref` 或 `section_ref` 指向 `resolution: "dropped"` 的章节/块。移除该引用或把目标改为 compile/index_only。 |
+| `source_role_not_allowed` | blocker | 非 `reference` 角色引用了 `index_only` 的源章节/块。改用 `role: "reference"` + `usage_hint`，或把目标改为 compile。 |
+| `source_entities_missing` | blocker | doctor：构建物缺少 Plan 声明的源实体（章节/块）。按 Plan 重新 `build`；不要手改生成物。 |
+| `source_entities_unexpected` | blocker | doctor：构建物出现 Plan 未声明的源实体（含已被 `dropped` 的块或多余文件）。移除多余实体或按 Plan 重新 `build`。 |
+| `source_entities_mismatch` | blocker | doctor：包内源章节/块与 Plan 重算结果不一致（正文、`text_sha256`、`provenance`、`evidence` 或字段被改动）。按 Plan 重新 `build`。 |
+| `source_compile_failed` | blocker | doctor：`source_library` 无法通过确定性编译（结构/引用/来源证明在编译期被拒绝）。修 Plan 后重新 `build`。 |
+| `source_block_budget_exceeded` | blocker | doctor：某节点以 `narration`/`gm_guidance` 引用的块正文超过 1200 字符，运行期投影会 fail closed。拆块或改引用较短块。 |
+| `source_resolution_budget_exceeded` | blocker | doctor：某节点引用了超过 1 个 `resolution` 源块。每节点仅保留一个 resolution 块。 |
+| `source_evidence_unresolved` | blocker | doctor：在传入导入工作区（含 `private/workspace.db`）时，extracted/adapted 证据无法按偏移/摘要重验（如 `evidence_stale`、`workspace_db_corrupt`）。重新 `extract` 或修正证据后重建。 |
+| `source_lorebook_conflict` | blocker | doctor：source-backed 包仍存在 `content/lorebooks` 文件、manifest `lorebooks` 贡献或 `primary_lorebook_ref`。按不带 `world.book` 的 Plan 重新 `build`。 |
+| `source_resolution_degraded` | warning | Plan 以 `index_only`/`dropped` 降级编译了部分源记录（数量见 message）。确认降级是刻意决策即可；doctor 不因此阻断。 |
 | `runtime_requirement_wrong` | blocker | 生成物使用了遭遇、`rules.*` gate 或 `item_reward`，但 adventure manifest 的 `required_runtime.id` 不是 `core:dnd2024`。从 Plan 重新 `build`（build 强制写 `core:dnd2024`），不要手改生成物。 |
 | `scene_ref_unresolved` | blocker | 构建物中某节点的 `scene_ref` 没有指向包内场景记录。Plan v1 不打包场景；从 Plan 删除 `scene_ref` 后重新 `build`。 |
 | `npc_refs_unresolved` | blocker | 构建物中某节点的 `npc_refs` 有条目没有指向包内通用 `npc` 记录。Plan v1 不打包通用 NPC 记录；从 Plan 删除 `npc_refs` 后重新 `build`。 |

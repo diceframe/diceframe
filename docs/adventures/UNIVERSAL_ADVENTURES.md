@@ -67,7 +67,13 @@ six-field evidence and may omit `revision`; `adapted` blocks require raw evidenc
 blocks without `provenance` remain readable as extracted without rewriting;
 evidence-less blocks are rejected rather than treated as authored. Source libraries are
 GM material: referencing them never publishes them or turns them into handouts or
-Lorebook entries.
+Lorebook entries. The importer compiles the Plan source library into these entities
+with build-time `text_sha256`; `authored`-only plans may omit source PDF metadata, and
+`source_library` is mutually exclusive with legacy `world.book.entries` (source-backed
+packages emit no lorebook artifacts). `index_only` targets are reference-only and
+`dropped` targets are never written or referenced. doctor recomputes and compares
+source entities in both directions, checks the projection budget and re-verifies
+evidence against the extraction workspace when one is supplied.
 
 Narrator-proposed completion stays advisory unless the rule skin declares an
 `adventure_progression` block (`auto_confirm_completion`, optionally

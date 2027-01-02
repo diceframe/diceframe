@@ -84,11 +84,7 @@ from tools.df_import.plan_schema import (
     ADVENTURE_COMPILE_ONLY_KEYS,
     HANDOUT_MEDIA_ROLE,
 )
-from tools.df_import.plan_v2 import (
-    graph_v2_from_plan,
-    normalize_plan_v2,
-    source_library_has_content,
-)
+from tools.df_import.plan_v2 import graph_v2_from_plan, normalize_plan_v2
 from tools.df_import.product_harness import (
     attach_adventure_resolver,
     resolve_plugin_adventure,
@@ -102,6 +98,7 @@ from tools.df_import.smoke import (
     run_smoke,
 )
 from tools.df_import.v2_build import _packaged_specs_v2, _validate_handout_image
+from tools.df_import.v2_source import check_source_library
 
 _SMOKE_COMBAT_OK = ("ended", "victory", "defeat")
 _MAX_STORY_NODES = 8
@@ -1010,20 +1007,6 @@ def doctor_v2(
             smoke_result=skipped_smoke, smoke_required=False,
         )
     plan = normalize_plan_v2(raw)
-    if source_library_has_content(plan):
-        # Temporary R2-1 safety gate: source input is valid, but its compiler is
-        # delivered in R2-2. An old or synthetic build must not look publishable.
-        _add(
-            issues, "source_library_compilation_unavailable", "blocker", "source_library",
-            "source_library compilation is unavailable before R2-2",
-            expected="compiled source entities and node/resource references",
-            actual="source input present; compiler not available in this change",
-            fix="use the R2-2 compiler before building or publishing this Plan",
-        )
-        return _finalize(
-            issues, checks, plan=plan, build_path=build_path,
-            smoke_result=skipped_smoke, smoke_required=False,
-        )
     module = _mapping(plan.get("module"))
     plugin_id = str(module.get("plugin_id") or "")
     language = str(module.get("language") or "")
@@ -1158,7 +1141,7 @@ def doctor_v2(
 
     if graph is None or bundle is None:
         for key in ("world_template", "world_id", "lorebook", "advancement_table", "scene_entities",
-                    "npc_entities", "handout_entities", "encounter_catalog"):
+                    "npc_entities", "handout_entities", "encounter_catalog", "source_library"):
             checks.setdefault(key, False)
         smoke_result = _maybe_run_smoke(plan, graph, build_path, work_root, run_smoke_checks, issues, checks)
         return _finalize(
@@ -1167,6 +1150,9 @@ def doctor_v2(
         )
 
     checks.update(_check_compiled_entities(bundle, plan, issues))
+    source_ok, source_issues = check_source_library(bundle, plan, build_path, run_dir=run_dir)
+    issues.extend(source_issues)
+    checks["source_library"] = source_ok
 
     template_ok, world_ok, lore_ok = _check_world(
         build_path, plan, graph, manifest, adventure_manifest, chapter_dir, issues,
