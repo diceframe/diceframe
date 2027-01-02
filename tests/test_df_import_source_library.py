@@ -4,7 +4,7 @@
 兼容边界、World 展示文本 source_pages 校验、source_library 输入契约
 （章节树/逻辑块/证据有序/node source_refs 闭集）、degradation resolution
 三值枚举、v2_build 把 World 出处写进 v3 保留 ``source`` 键，以及 R2-2
-编译器落地前 build/doctor 对非空源文库 fail closed（不静默丢正文）。
+编译器已落地：build 编译 source entities 且 doctor 正向通过、不产物 lorebook。
 """
 
 from __future__ import annotations
@@ -17,8 +17,8 @@ from typing import Any
 import pytest
 
 from test_dnd2024_plan_v2_contract import sample_plan_v2
+from src.adventures.source_blocks import source_block_text_sha256
 from tools.df_import.plan_check_v2 import check_plan_v2
-from tools.df_import.plan_schema import PlanError
 from tools.df_import.v2_build import build_v2
 from tools.df_import.v2_doctor import doctor_v2
 
@@ -45,6 +45,7 @@ def _library(**overrides: Any) -> dict:
         "order": 1,
         "text": "Escort commission: reach the grey tower in three days.",
         "evidence": [_evidence()],
+        "provenance": {"kind": "extracted"},
     }
     library: dict = {"sections": [section], "blocks": [block]}
     library.update(overrides)
@@ -120,7 +121,8 @@ def test_source_library_accepts_forward_refs_and_resolutions() -> None:
                 "text": "Forward-declared see-also target.",
                 "evidence": [_evidence(page=30, char_end=10), _evidence(page=30, char_start=10, char_end=99)],
                 "see_also_refs": ["source_section:root"],
-                "resolution": "dropped",
+                "resolution": "index_only",
+                "provenance": {"kind": "extracted"},
             },
         ],
     )
@@ -157,6 +159,7 @@ def test_source_library_rejects_bad_input(mutate: Any, fragment: str) -> None:
                 "order": 1,
                 "text": "Escort commission terms.",
                 "evidence": [_evidence()],
+                "provenance": {"kind": "extracted"},
             },
             {
                 "block_id": "second_terms",
@@ -165,6 +168,7 @@ def test_source_library_rejects_bad_input(mutate: Any, fragment: str) -> None:
                 "order": 2,
                 "text": "Sibling block with a distinct order.",
                 "evidence": [_evidence()],
+                "provenance": {"kind": "extracted"},
             },
         ],
     )
@@ -184,6 +188,7 @@ def test_duplicate_orders_fail_closed() -> None:
                 "order": 1,
                 "text": "First block.",
                 "evidence": [_evidence()],
+                "provenance": {"kind": "extracted"},
             },
             {
                 "block_id": "second_terms",
@@ -192,6 +197,7 @@ def test_duplicate_orders_fail_closed() -> None:
                 "order": 1,
                 "text": "Second block with the same order.",
                 "evidence": [_evidence()],
+                "provenance": {"kind": "extracted"},
             },
         ],
         sections=[
@@ -298,18 +304,37 @@ def test_build_without_book_still_writes_world_template(tmp_path: Path) -> None:
     assert world.get("starter_lorebook") == []
 
 
-def test_source_library_build_and_doctor_fail_closed_before_r22(tmp_path: Path) -> None:
+def test_source_library_builds_and_passes_doctor_without_lorebook(tmp_path: Path) -> None:
     plan = _plan_with_source_library()
     _write_source_media(tmp_path)
-    build_dir = tmp_path / "build" / str(plan["module"]["plugin_id"])
-    with pytest.raises(PlanError, match="source_library compilation is unavailable before R2-2"):
-        build_v2(plan, build_dir, source_root=tmp_path)
-    assert not build_dir.exists()
+    plugin_id = str(plan["module"]["plugin_id"])
+    build_dir = tmp_path / "build" / plugin_id
+    result = build_v2(plan, build_dir, source_root=tmp_path)
+    assert result["ok"] is True
+    assert result["source_report"]["blocks"] == {"compile": 1, "index_only": 0, "dropped": 0}
+    assert result["source_report"]["provenance"] == {"authored": 0, "extracted": 1, "adapted": 0}
+    chapter_dir = "demo_ch1"
+    section = json.loads(
+        (build_dir / "adventures" / chapter_dir / "content" / "source_sections" / "act_one.json").read_text(encoding="utf-8"),
+    )
+    block = json.loads(
+        (build_dir / "adventures" / chapter_dir / "content" / "source_blocks" / "quest_terms.json").read_text(encoding="utf-8"),
+    )
+    assert section["source_ref"] == f"module:{plugin_id}"
+    assert block["text_sha256"] == source_block_text_sha256(block["text"])
+    assert block["provenance"] == {"kind": "extracted"}
+    # source-backed 包不产物 lorebook 文件/manifest 贡献/primary_lorebook_ref
+    assert not (build_dir / "content" / "lorebooks").exists()
+    assert "lorebooks" not in (json.loads((build_dir / "plugin.json").read_text(encoding="utf-8")).get("contributes") or {})
+    world = json.loads(
+        (build_dir / "content" / "worlds" / f"{plan['world']['world_id']}.json").read_text(encoding="utf-8"),
+    )
+    assert "primary_lorebook_ref" not in world and world.get("starter_lorebook") == []
 
     report = doctor_v2(plan, build_dir, run_smoke_checks=False)
-    assert report["ok"] is False
-    assert "source_library_compilation_unavailable" in _codes(report["issues"])
-    # 公开报告只包含非剧透字段路径，不回显正文或内部 ref。
+    assert report["ok"] is True, report["issues"]
+    assert report["checks"]["source_library"] is True
+    # 公开报告不回显正文、标题或内部 ref。
     assert "Escort commission" not in str(report)
     assert "source_block:quest_terms" not in str(report)
 

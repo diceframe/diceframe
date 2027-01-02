@@ -45,6 +45,9 @@ from tools.df_import.plan_schema import (
     SOURCE_BLOCK_PLAN_KEYS,
     SOURCE_EVIDENCE_KEYS,
     SOURCE_LIBRARY_KEYS_V2,
+    SOURCE_PROVENANCE_KEYS,
+    SOURCE_PROVENANCE_KINDS,
+    SOURCE_PROVENANCE_RELATIONS,
     SOURCE_RESOLUTIONS,
     SOURCE_SECTION_PLAN_KEYS,
     TACTICAL_PROFILE_ID,
@@ -577,9 +580,32 @@ def _check_nodes(
         _err("plan_ending_unreachable", "adventure.nodes", message, issues)
 
 
+def _all_blocks_authored(raw: dict[str, Any]) -> bool:
+    """R2-2：纯 authored 源文库不需要原始 PDF 的 ``source`` 声明。"""
+
+    library = raw.get("source_library")
+    if not isinstance(library, dict):
+        return False
+    blocks = library.get("blocks")
+    if not isinstance(blocks, list) or not blocks:
+        return False
+    for block in blocks:
+        if not isinstance(block, dict):
+            return False
+        provenance = block.get("provenance")
+        if not isinstance(provenance, dict) or provenance.get("kind") != "authored":
+            return False
+    return True
+
+
 def _check_world_and_source(raw: dict[str, Any], issues: list[dict[str, str]]) -> None:
     source = raw.get("source")
-    if isinstance(source, dict):
+    # R2-2：纯 authored 源文库（原创模组、无 PDF）可完全省略 source；
+    # 其余情况（含 extracted/adapted 块或无源文库的旧 Plan）沿用原必填规则。
+    if source is None:
+        if not _all_blocks_authored(raw):
+            _err("plan_field_invalid", "source", "tactical profile requires a source object", issues)
+    elif isinstance(source, dict):
         if isinstance(source.get("files"), list) and not source["files"]:
             _err("plan_field_invalid", "source.files", "tactical profile requires at least one source file", issues)
         elif source.get("files") is None:
@@ -648,6 +674,117 @@ def _check_source_library_section(
         _err("plan_field_invalid", f"{path}.resolution", f"resolution must be one of {SOURCE_RESOLUTIONS}", issues)
 
 
+def _check_block_provenance(
+    block: dict[str, Any], path: str, issues: list[dict[str, str]],
+) -> str | None:
+    """Validate block provenance against the R1 closed matrix; return kind or None."""
+
+    if "provenance" not in block:
+        _err(
+            "plan_field_invalid", f"{path}.provenance",
+            "provenance is required (kind authored|extracted|adapted)", issues,
+        )
+        return None
+    provenance = block.get("provenance")
+    if not isinstance(provenance, dict):
+        _err("plan_field_invalid", f"{path}.provenance", "provenance must be an object", issues)
+        return None
+    extra = sorted(set(provenance) - set(SOURCE_PROVENANCE_KEYS))
+    if extra:
+        _err(
+            "plan_field_invalid", f"{path}.provenance.{extra[0]}",
+            f"unknown field {extra[0]!r}", issues,
+        )
+    kind = provenance.get("kind")
+    if kind not in SOURCE_PROVENANCE_KINDS:
+        _err(
+            "plan_field_invalid", f"{path}.provenance.kind",
+            f"kind must be one of {SOURCE_PROVENANCE_KINDS}", issues,
+            actual=repr(kind),
+        )
+        kind = None
+    if "revision" in provenance:
+        revision = provenance.get("revision")
+        if isinstance(revision, bool) or not isinstance(revision, int) or revision < 1:
+            _err(
+                "plan_field_invalid", f"{path}.provenance.revision",
+                "revision must be a positive integer", issues, actual=repr(revision),
+            )
+    elif kind in ("authored", "adapted"):
+        _err(
+            "plan_field_invalid", f"{path}.provenance.revision",
+            f"revision is required for kind {kind!r}", issues,
+        )
+    if "relation" in provenance:
+        relation = provenance.get("relation")
+        if kind != "adapted":
+            _err(
+                "plan_field_invalid", f"{path}.provenance.relation",
+                "relation is only allowed for adapted blocks", issues,
+            )
+        elif relation not in SOURCE_PROVENANCE_RELATIONS:
+            _err(
+                "plan_field_invalid", f"{path}.provenance.relation",
+                f"relation must be one of {SOURCE_PROVENANCE_RELATIONS}", issues,
+                actual=repr(relation),
+            )
+    elif kind == "adapted":
+        _err(
+            "plan_field_invalid", f"{path}.provenance.relation",
+            "relation is required for adapted blocks", issues,
+        )
+    return kind
+
+
+def _check_block_evidence(
+    block: dict[str, Any], kind: str | None, path: str, issues: list[dict[str, str]],
+) -> None:
+    if kind is None:
+        return
+    evidence = block.get("evidence")
+    if kind == "authored":
+        if "evidence" in block and (not isinstance(evidence, list) or evidence):
+            _err(
+                "plan_field_invalid", f"{path}.evidence",
+                "authored blocks must not carry physical evidence (omit it or use [])", issues,
+            )
+        return
+    if not isinstance(evidence, list) or not evidence:
+        _err("plan_field_invalid", f"{path}.evidence", "evidence must be a non-empty array", issues)
+        return
+    if len(evidence) > MAX_SOURCE_EVIDENCE_PER_BLOCK:
+        _err(
+            "plan_field_invalid", f"{path}.evidence",
+            f"evidence exceeds {MAX_SOURCE_EVIDENCE_PER_BLOCK} entries", issues,
+        )
+    previous: tuple[int, int] | None = None
+    for e_index, row in enumerate(_records(evidence)):
+        e_path = f"{path}.evidence[{e_index}]"
+        _check_extra_keys(row, SOURCE_EVIDENCE_KEYS, e_path, issues)
+        for field_name in ("source_sha256", "quote_sha256"):
+            value = row.get(field_name)
+            if not isinstance(value, str) or len(value) != 64 or any(c not in "0123456789abcdef" for c in value.lower()) or value.lower() != value:
+                _err("plan_field_invalid", f"{e_path}.{field_name}", f"{field_name} must be a lowercase 64-hex digest", issues)
+        page = row.get("page")
+        if isinstance(page, bool) or not isinstance(page, int) or not 1 <= page <= 10_000:
+            _err("plan_field_invalid", f"{e_path}.page", "page must be a positive integer", issues)
+            page = 0
+        char_start = row.get("char_start")
+        char_end = row.get("char_end")
+        if (
+            isinstance(char_start, bool) or not isinstance(char_start, int)
+            or isinstance(char_end, bool) or not isinstance(char_end, int)
+            or not 0 <= char_start <= 10_000_000 or not 0 <= char_end <= 10_000_000
+            or char_start > char_end
+        ):
+            _err("plan_field_invalid", f"{e_path}.char_start", "char offsets must satisfy 0 <= char_start <= char_end", issues)
+            char_start, char_end = 0, 0
+        current = (page, char_start)
+        if previous is not None and current < previous:
+            _err("plan_field_invalid", f"{e_path}", "evidence must be ordered by (page, char_start) without going back", issues)
+        previous = current
+
+
 def _check_source_library_blocks(
     blocks: Any, section_ids: dict[str, dict[str, Any]], issues: list[dict[str, str]],
 ) -> None:
@@ -687,38 +824,8 @@ def _check_source_library_blocks(
         resolution = block.get("resolution", "compile")
         if resolution not in SOURCE_RESOLUTIONS:
             _err("plan_field_invalid", f"{path}.resolution", f"resolution must be one of {SOURCE_RESOLUTIONS}", issues)
-        evidence = block.get("evidence")
-        if not isinstance(evidence, list) or not evidence:
-            _err("plan_field_invalid", f"{path}.evidence", "evidence must be a non-empty array", issues)
-            continue
-        if len(evidence) > MAX_SOURCE_EVIDENCE_PER_BLOCK:
-            _err("plan_field_invalid", f"{path}.evidence", f"evidence exceeds {MAX_SOURCE_EVIDENCE_PER_BLOCK} entries", issues)
-        previous: tuple[int, int] | None = None
-        for e_index, row in enumerate(_records(evidence)):
-            e_path = f"{path}.evidence[{e_index}]"
-            _check_extra_keys(row, SOURCE_EVIDENCE_KEYS, e_path, issues)
-            for field_name in ("source_sha256", "quote_sha256"):
-                value = row.get(field_name)
-                if not isinstance(value, str) or len(value) != 64 or any(c not in "0123456789abcdef" for c in value.lower()) or value.lower() != value:
-                    _err("plan_field_invalid", f"{e_path}.{field_name}", f"{field_name} must be a lowercase 64-hex digest", issues)
-            page = row.get("page")
-            if isinstance(page, bool) or not isinstance(page, int) or not 1 <= page <= 10_000:
-                _err("plan_field_invalid", f"{e_path}.page", "page must be a positive integer", issues)
-                page = 0
-            char_start = row.get("char_start")
-            char_end = row.get("char_end")
-            if (
-                isinstance(char_start, bool) or not isinstance(char_start, int)
-                or isinstance(char_end, bool) or not isinstance(char_end, int)
-                or not 0 <= char_start <= 10_000_000 or not 0 <= char_end <= 10_000_000
-                or char_start > char_end
-            ):
-                _err("plan_field_invalid", f"{e_path}.char_start", "char offsets must satisfy 0 <= char_start <= char_end", issues)
-                char_start, char_end = 0, 0
-            current = (page, char_start)
-            if previous is not None and current < previous:
-                _err("plan_field_invalid", f"{e_path}", "evidence must be ordered by (page, char_start) without going back", issues)
-            previous = current
+        kind = _check_block_provenance(block, path, issues)
+        _check_block_evidence(block, kind, path, issues)
         see_also = block.get("see_also_refs")
         if see_also is not None:
             if not isinstance(see_also, list):
@@ -726,16 +833,83 @@ def _check_source_library_blocks(
             else:
                 for s_index, ref in enumerate(see_also):
                     target_id = str(ref or "").partition(":")[2]
-                    kind = str(ref or "").partition(":")[0]
-                    ok = kind in ("source_section", "source_block") and bool(target_id) and (
+                    kind_name = str(ref or "").partition(":")[0]
+                    ok = kind_name in ("source_section", "source_block") and bool(target_id) and (
                         target_id in section_ids or target_id in declared_block_ids
                     )
                     if not ok:
                         _err("plan_field_invalid", f"{path}.see_also_refs[{s_index}]", f"see_also_refs entry does not resolve to a declared section/block: {ref!r}", issues)
 
 
+def _source_resolution_index(library: dict[str, Any]) -> dict[str, tuple[str, str]]:
+    """Map ``kind:id`` -> (kind, resolution) for declared source targets."""
+
+    index: dict[str, tuple[str, str]] = {}
+    for section in _records(library.get("sections")):
+        section_id = section.get("section_id")
+        if isinstance(section_id, str) and section_id:
+            resolution = section.get("resolution", "compile")
+            index[f"source_section:{section_id}"] = ("section", str(resolution))
+    for block in _records(library.get("blocks")):
+        block_id = block.get("block_id")
+        if isinstance(block_id, str) and block_id:
+            resolution = block.get("resolution", "compile")
+            index[f"source_block:{block_id}"] = ("block", str(resolution))
+    return index
+
+
+def _check_source_library_references(raw: dict[str, Any], issues: list[dict[str, str]]) -> None:
+    """R2-2: dropped targets are never referenced; index_only is lookup-only."""
+
+    library = raw.get("source_library")
+    if not isinstance(library, dict):
+        return
+    index = _source_resolution_index(library)
+    dropped = {ref for ref, (_kind, resolution) in index.items() if resolution == "dropped"}
+    index_only = {ref for ref, (_kind, resolution) in index.items() if resolution == "index_only"}
+    if dropped:
+        for s_index, section in enumerate(_records(library.get("sections"))):
+            parent_ref = str(section.get("parent_ref") or "")
+            if parent_ref in dropped:
+                _err(
+                    "source_target_dropped", f"source_library.sections[{s_index}].parent_ref",
+                    "parent_ref points at a dropped section", issues,
+                )
+        for b_index, block in enumerate(_records(library.get("blocks"))):
+            section_ref = str(block.get("section_ref") or "")
+            if section_ref in dropped:
+                _err(
+                    "source_target_dropped", f"source_library.blocks[{b_index}].section_ref",
+                    "section_ref points at a dropped section", issues,
+                )
+            for s_index, ref in enumerate(_items(block.get("see_also_refs"))):
+                if str(ref) in dropped:
+                    _err(
+                        "source_target_dropped", f"source_library.blocks[{b_index}].see_also_refs[{s_index}]",
+                        "see_also_refs points at a dropped source target", issues,
+                    )
+    nodes = raw.get("adventure", {}).get("nodes") if isinstance(raw.get("adventure"), dict) else None
+    for n_index, node in enumerate(_records(nodes)):
+        for r_index, entry in enumerate(_records(node.get("source_refs"))):
+            ref = str(entry.get("ref") or "")
+            target = index.get(ref)
+            if target is None:
+                continue  # 未解析目标已由闭集校验报告
+            if ref in dropped:
+                _err(
+                    "source_target_dropped", f"adventure.nodes[{n_index}].source_refs[{r_index}].ref",
+                    "source_refs points at a dropped source target", issues,
+                )
+            elif ref in index_only and entry.get("role") != "reference":
+                _err(
+                    "source_role_not_allowed", f"adventure.nodes[{n_index}].source_refs[{r_index}].role",
+                    "index_only source targets allow only role 'reference'", issues,
+                    actual=repr(entry.get("role")),
+                )
+
+
 def _check_source_library(raw: dict[str, Any], issues: list[dict[str, str]]) -> None:
-    """R2-1 source library input contract (§3/§8.2; compilation lands in R2-2)."""
+    """R2-1/R2-2 source library input contract (§3/§8.2; compiler in R2-2)."""
 
     library = raw.get("source_library")
     if library is None:
@@ -773,6 +947,33 @@ def _check_source_library(raw: dict[str, Any], issues: list[dict[str, str]]) -> 
     if len(blocks) > MAX_SOURCE_LIBRARY_RECORDS:
         _err("plan_field_invalid", "source_library.blocks", f"blocks exceed {MAX_SOURCE_LIBRARY_RECORDS} records", issues)
     _check_source_library_blocks(blocks, section_ids, issues)
+    has_content = bool(sections or blocks)
+    if blocks and all(str(block.get("resolution", "compile")) == "dropped" for block in blocks):
+        _err(
+            "plan_field_invalid", "source_library.blocks",
+            "source_library must compile at least one block (all blocks are dropped)", issues,
+        )
+    if has_content:
+        resolution_index = _source_resolution_index(library)
+        compiled = [
+            resolution for _kind, resolution in resolution_index.values()
+            if resolution in ("compile", "index_only")
+        ]
+        if resolution_index and not compiled:
+            _err(
+                "plan_field_invalid", "source_library",
+                "source_library must compile at least one section or block (all records are dropped)", issues,
+            )
+        world = raw.get("world")
+        book = world.get("book") if isinstance(world, dict) else None
+        entries = book.get("entries") if isinstance(book, dict) else None
+        if isinstance(entries, list) and entries:
+            _err(
+                "plan_source_library_conflicts_with_book", "source_library",
+                "source_library and world.book.entries are mutually exclusive guidance channels", issues,
+                fix="remove world.book.entries or drop the source_library",
+            )
+    _check_source_library_references(raw, issues)
 
 
 def _check_node_source_refs(

@@ -377,14 +377,17 @@ v2 在 `adventure` 下增加 4 个**编译专用 Plan 键**（`plan-check` 校�
 - 非 `ending` 且非 `reference` 节点不得是无出边叶子（否则报 `plan_leaf_node_forbidden`；`reference` 叶子允许）；`start_node_ids` 必须至少可达一个 `ending`（否则报 `plan_ending_unreachable`）。
 - 静态检查零 blocker 时会投影 `graph_v2_from_plan` 并跑真实 `validate_graph_v2` 预演（失败报 `plan_graph_v2_invalid`）：例如 `choice_mode: "exclusive"` 的每条 transition 必须有唯一 `choice_id` 与 1..256 字符 `choice_label`，非 `exclusive` 不得带 `choice_id`/`choice_label`，`ending` 不能有 transitions 或 `node_completed` outcome，`public` 节点不能挂 `gm` 章节、`public` objective/milestone 不能引用 `gm` 节点。`source_pages` 保留在归一化 Plan 供 provenance 使用，但不进入 bundle 图实体。
 
-### 13.6 `source_library` 与节点 `source_refs`（R2-1 输入契约）
+### 13.6 `source_library` 与节点 `source_refs`（R2-1/R2-2 输入与编译契约）
 
 正式嵌套形式为 `source_library: {sections: [...], blocks: [...]}`，不是顶层 `source_sections` / `source_blocks`：
 
 - `sections[]`：`section_id`、`title`、`order` 必填，`parent_ref` 可选；父节必须存在、章节树无环，同父 `order` 唯一。
-- `blocks[]`：`block_id`、`name`、`section_ref`、`order`、`text`、`evidence` 必填，`see_also_refs` 可选；`section_ref` 与交叉引用必须指向本库中对应类型的实体，同一 ID 可分别用于一个章节和一个正文块。
-- 每个条目可声明 `resolution: "compile" | "index_only" | "dropped"`，缺省为 `compile`。
-- `evidence[]` 至少一项且按 `(page, char_start)` 有序；每项严格包含 `source_sha256`、`page`、`block_id`、`char_start`、`char_end`、`quote_sha256` 六键。哈希为小写 64 位十六进制，且 `0 <= char_start < char_end`。
+- `blocks[]`：`block_id`、`name`、`section_ref`、`order`、`text`、`provenance` 必填，`see_also_refs` 可选；`section_ref` 与交叉引用必须指向本库中对应类型的实体，同一 ID 可分别用于一个章节和一个正文块。
+- 每个条目可声明 `resolution: "compile" | "index_only" | "dropped"`，缺省为 `compile`。`compile` 写入包内实体；`index_only` 写入实体但只允许被 `reference` 角色引用（其它角色触发 `source_role_not_allowed`）；`dropped` 不写实体，任何节点 `ref`、`see_also_refs`、`parent_ref`、`section_ref` 指向它都会触发 `source_target_dropped`。源文库非空时必须至少编译一个章节/块，且至少有一个块不是 `dropped`。
+- `provenance` 为闭集 `{kind, revision?, relation?}`：`kind` 必填，取值 `authored` / `extracted` / `adapted`；`revision` 为正整数，`authored` 与 `adapted` 必填，`extracted` 可省略；`relation` 仅 `adapted` 允许且必填，取值 `translation` / `adaptation`。缺 `provenance` 一律 `plan_field_invalid`（不会按证据自动推断成 `extracted` 或 `authored`）。
+- `evidence[]` 条件化：`authored` 必须省略或为 `[]`，不得携带物理证据；`extracted` / `adapted` 至少一项且按 `(page, char_start)` 有序，每项严格包含 `source_sha256`、`page`、`block_id`、`char_start`、`char_end`、`quote_sha256` 六键，上限 16 条。哈希为小写 64 位十六进制，且 `0 <= char_start < char_end`。`text_sha256` 只由编译器按精确 `text` 计算，Plan 不得写入。
+- `source` 条件化：仅当所有块为 `authored`（原创计划）时可省略 `source`；存在任一 `extracted` / `adapted` 块时仍需非空 `source.files` 与 `source.sections`。
+- `source_library` 与 `world.book.entries` 互斥：两者同时非空触发 `plan_source_library_conflicts_with_book`，避免重复 GM 正文通道。
 - 节点 `source_refs[]` 每项严格为 `{ref, role, conditions?, usage_hint?}`；`ref` 形如 `source_block:<id>` 或 `source_section:<id>`，`role` 为 `narration` / `gm_guidance` / `resolution` / `reference`。`reference` 必填 GM-only `usage_hint`；`conditions` 复用既有 gate 词表。
 
-**R2-1 临时交付边界**：以上字段目前只完成输入校验，源文实体和引用的编译器属于 R2-2。只要 `sections` 或 `blocks` 非空，`build` 会拒绝生成、`doctor` 会报 `source_library_compilation_unavailable` blocker，绝不把丢失正文的包标为可发布。空源文库可与 legacy `world.book` 共存；既无源文库又无 Book 时 `plan-check` 给 `plan_guidance_channel_missing` warning。
+**编译产物**：`build` 把源文库编译进 `adventures/<chapter_dir>/content/source_sections/<id>.json` 与 `content/source_blocks/<id>.json`（`automation_level: "reference"`、`source_ref: "module:<plugin_id>"`），块实体原样复制 `provenance` 并现场写入 `text_sha256`；节点 `source_refs` 透传到 `adventure.json`。source-backed 包不写 `content/lorebooks/*`、`primary_lorebook_ref` 或 manifest `lorebooks` 贡献（写 `starter_lorebook: []`），legacy Book-only 包输出不变。`build` 结果含只带计数的 `source_report`。既无源文库又无 Book 时 `plan-check` 给 `plan_guidance_channel_missing` warning。

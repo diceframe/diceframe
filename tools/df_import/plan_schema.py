@@ -228,12 +228,18 @@ SOURCE_LIBRARY_KEYS_V2 = ("sections", "blocks")
 SOURCE_SECTION_PLAN_KEYS = ("section_id", "title", "parent_ref", "order", "resolution")
 SOURCE_BLOCK_PLAN_KEYS = (
     "block_id", "name", "section_ref", "order", "text", "evidence",
-    "see_also_refs", "resolution",
+    "see_also_refs", "resolution", "provenance",
 )
 SOURCE_EVIDENCE_KEYS = ("source_sha256", "page", "block_id", "char_start", "char_end", "quote_sha256")
 SOURCE_RESOLUTIONS = ("compile", "index_only", "dropped")
+# R2-2：块级来源证明（与 R1 实体同形，编译时原样复制；authored 禁证据，
+# extracted/adapted 要求有序 evidence，text_sha256 只由编译器计算）。
+SOURCE_PROVENANCE_KINDS = ("authored", "extracted", "adapted")
+SOURCE_PROVENANCE_RELATIONS = ("translation", "adaptation")
+SOURCE_PROVENANCE_KEYS = ("kind", "revision", "relation")
 MAX_SOURCE_LIBRARY_RECORDS = 512
-MAX_SOURCE_EVIDENCE_PER_BLOCK = 64
+# 与 R1 实体上限 MAX_EVIDENCE_PER_BLOCK 对齐（原 64 下调）。
+MAX_SOURCE_EVIDENCE_PER_BLOCK = 16
 MAX_MILESTONE_ADVANCEMENT = 256
 MAX_SCENE_TOKENS = 512
 MAX_SCENE_WALLS = 2048

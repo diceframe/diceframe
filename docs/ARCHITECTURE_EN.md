@@ -2458,6 +2458,8 @@ overlay resource `source_refs` obey the same role routing, four-state conditions
 fail-closed composition budget; the projection is read-only and never advances
 activations.
 
+Source library compilation and delivery gate (R2-2): the `df-import` importer compiles the Plan `source_library` deterministically into the source entities above (`automation_level: "reference"`, `source_ref: "module:<plugin_id>"`), copying `provenance` verbatim and computing `text_sha256` at build time. `index_only` records may only be referenced with `role: "reference"`; `dropped` records are never written and must not be referenced by nodes, cross-references or parent sections. Purely `authored` plans may omit the `source` declaration; `source_library` and `world.book.entries` are mutually exclusive, and source-backed packages write no `content/lorebooks` files, manifest `lorebooks` contribution or `primary_lorebook_ref` (`starter_lorebook: []`), leaving legacy Book packages unchanged. Node `source_refs` are projected into `adventure.json`. doctor recomputes expected entities and compares both directions (missing, unexpected and tampered entities fail), then runs static budget checks (inline block <= 1200 characters, at most one resolution block per node, index_only reference-only) plus optional workspace evidence re-verification; public reports carry only paths, codes and counts, never block text, titles or internal refs.
+
 ### 15.4.2 Free-game plans, intermissions and finales
 
 `modules.run_story` (schema 1) owns a per-run plan, revision, current/revealed/

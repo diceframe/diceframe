@@ -9,6 +9,7 @@ entity consumed by the bundle loader and strips every Plan-only key.
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Mapping
 from typing import Any
 
@@ -113,6 +114,9 @@ def _node_v2(node: Mapping[str, Any]) -> dict[str, Any]:
         row["choice_mode"] = "exclusive"
     if isinstance(node.get("gm_notes"), str) and node["gm_notes"].strip():
         row["gm_notes"] = node["gm_notes"]
+    # R2-2：节点 source_refs 原样透传到 adventure.json（闭集已由 plan_check_v2 / graph_v2 校验）
+    if node.get("source_refs"):
+        row["source_refs"] = copy.deepcopy(node["source_refs"])
     row["transitions"] = [
         _transition_v2(item) for item in node.get("transitions") or [] if isinstance(item, dict)
     ]
