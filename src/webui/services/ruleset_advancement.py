@@ -13,6 +13,7 @@ from src.webui.ruleset_draft_validation import validate_draft_shape
 from src.rulesets.contracts import LiveAdvancementTransactionRuntime
 from src.localization.messages import t
 from src.webui.errors import error_payload
+from src.webui.content_scope import call_with_optional_instance
 
 _NS = "webui.services.ruleset_advancement"
 
@@ -509,7 +510,9 @@ def preview_live(
     if error:
         return error
     choices = _entity_choices(body)
-    advancement = runtime.preview_advancement(rule, character, choices)
+    advancement = call_with_optional_instance(
+        runtime.preview_advancement, rule, character, choices, instance=_instance,
+    )
     if isinstance(runtime, LiveAdvancementTransactionRuntime):
         try:
             runtime.validate_live_advancement(
@@ -611,7 +614,9 @@ async def _apply_live_authority(
         }
 
     try:
-        readiness = runtime.preview_advancement(rule, character, choices)
+        readiness = call_with_optional_instance(
+            runtime.preview_advancement, rule, character, choices, instance=instance,
+        )
     except ValueError as exc:
         return {
             "ok": False, "error_code": "ADVANCEMENT_NOT_READY", "error": str(exc),
@@ -643,7 +648,9 @@ async def _apply_live_authority(
                 "ok": False, "error_code": "ADVANCEMENT_NOT_GRANTED", "error": str(exc),
                 "revision": revision,
             }
-    advanced = runtime.apply_advancement(rule, character, choices)
+    advanced = call_with_optional_instance(
+        runtime.apply_advancement, rule, character, choices, instance=instance,
+    )
     updated = deepcopy(character)
     updated.update(advanced)
     updated["ruleset_revision"] = revision + 1

@@ -19,6 +19,7 @@ from pathlib import Path
 import threading
 from typing import Any
 
+from src.engine.module_state import ModuleStateError
 from src.rulesets.bundle import LoadedRulesetBundle
 from src.rulesets.dnd2024.content.contracts import GROWTH_KINDS
 from src.rulesets.dnd2024.content.growth_compose import (
@@ -408,7 +409,10 @@ def make_dnd_bundle_provider(
         owning = binding_fp[0]
         scoped = None
         if instance is not None and callable(instance_runtimes_provider):
+            # Scope resolution errors (protected_invalid, missing/disabled
+            # selected packages) must never degrade an explicit game to SRD.
             scoped = instance_runtimes_provider(instance)
+        is_scoped = scoped is not None
         try:
             if scoped is not None:
                 runtimes = tuple(scoped)
@@ -471,7 +475,14 @@ def make_dnd_bundle_provider(
             )
             _cache_put(cache_key, derived)
             return derived
-        except Exception as exc:  # noqa: BLE001 - two-tier runtime fallback to pure SRD
+        except Exception as exc:  # noqa: BLE001 - legacy games keep pure-SRD fallback
+            if is_scoped:
+                if isinstance(exc, ModuleStateError):
+                    raise
+                # Typed scope failure (still a ValueError subclass): explicit
+                # callers like journey_camps must roll back, not skip as a rest
+                # refusal or fall back to unscoped catalogs.
+                raise ModuleStateError(str(exc)) from exc
             logger.warning(
                 "composed spell bundle failed (%s); falling back to base SRD bundle", exc,
             )

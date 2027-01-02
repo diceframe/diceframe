@@ -228,6 +228,7 @@ class _RestDurationError(ValueError):
 
 def _rest_duration(
     runtime: Any, rest: str, character: dict[str, Any] | None = None,
+    *, instance: Any = None,
 ) -> int:
     """Minutes this rest consumes for one character, as declared by the runtime.
 
@@ -251,10 +252,13 @@ def _rest_duration(
         ]
     except (TypeError, ValueError):
         positional = [None, None]
+    kwargs: dict[str, Any] = {}
+    if instance is not None and _accepts_instance_kwarg(method):
+        kwargs["instance"] = instance
     if len(positional) >= 2:
-        value = method(rest, character)
+        value = method(rest, character, **kwargs)
     else:
-        value = method(rest)
+        value = method(rest, **kwargs)
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         raise _RestDurationError("rest duration must be a non-negative integer")
     return value
@@ -334,7 +338,7 @@ def read_options(
         }
     character = instance.get_character_sheet(user_id)
     try:
-        options = method(rule, character)
+        options = method(rule, character, **({"instance": instance} if _accepts_instance_kwarg(method) else {}))
     except ValueError as exc:
         return _failure("REST_OPTIONS_UNAVAILABLE", str(exc))
     return {
@@ -470,7 +474,7 @@ async def _resolve_live_authority(
         return _failure("INVALID_REST", str(exc))
     try:
         # 时长在改任何状态之前就要问清楚：非法声明不该走成「人恢复了、时间没走」。
-        minutes = _rest_duration(runtime, rest, character)
+        minutes = _rest_duration(runtime, rest, character, instance=instance)
     except _RestDurationError as exc:
         return _failure(exc.code, str(exc))
     updated = deepcopy(character)
@@ -777,7 +781,7 @@ async def _resolve_live_party_authority(
             for uid in agree_uids:
                 try:
                     planned[uid] = _rest_duration(
-                        runtime, rest, instance.get_character_sheet(uid),
+                        runtime, rest, instance.get_character_sheet(uid), instance=instance,
                     )
                 except _RestDurationError as exc:
                     return _failure(exc.code, str(exc))
@@ -975,7 +979,7 @@ async def _plan_decision(
         planned: dict[str, int] = {}
         for uid in agree_uids:
             try:
-                planned[uid] = _rest_duration(runtime, rest, instance.get_character_sheet(uid))
+                planned[uid] = _rest_duration(runtime, rest, instance.get_character_sheet(uid), instance=instance)
             except _RestDurationError as exc:
                 return _failure(exc.code, str(exc))
         session["planned_minutes"] = planned

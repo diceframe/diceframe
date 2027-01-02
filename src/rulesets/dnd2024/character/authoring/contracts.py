@@ -329,6 +329,7 @@ class CommitRequest(_ClosedModel):
 
 class SheetRequest(_ClosedModel):
     character: dict[str, Any]
+    target: WorkbenchTarget | None = None
 
     @field_validator("character")
     @classmethod

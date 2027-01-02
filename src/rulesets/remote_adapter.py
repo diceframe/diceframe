@@ -282,8 +282,9 @@ class RemoteRulesetRuntimeAdapter:
         return self._call("finalize_character", {"rule": self._rule_dto(rule), "draft": draft})
 
     def normalize_character_submission(
-        self, rule: Any, character: dict[str, Any], locale: str = "",
+        self, rule: Any, character: dict[str, Any], locale: str = "", *, instance: Any = None,
     ) -> dict[str, Any]:
+        del instance  # in-process content context is never serialized to external runtimes
         return self._call(
             "normalize_character_submission",
             {"rule": self._rule_dto(rule), "character": character, "locale": locale},

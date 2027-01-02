@@ -408,6 +408,7 @@ files = [
     "src/webui/composition.py",
     "src/webui/config_controller.py",
     "src/webui/content_sources.py",
+    "src/webui/content_scope.py",
     "src/webui/host_credentials.py",
     "src/webui/rule_loading.py",
     "src/webui/runtime_config.py",

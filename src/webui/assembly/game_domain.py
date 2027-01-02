@@ -426,7 +426,7 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
 
     def _plan_camp_rests(
         runtime: Any, sheets: dict[str, Any], leg: Any, operation_prefix: str,
-        *, start_minute: int | None = None,
+        *, start_minute: int | None = None, instance: Any = None,
     ) -> dict[str, Any]:
         """营地走完就承载一次长休：把「营地是时间」换成「谁恢复」。
 
@@ -441,6 +441,7 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
 
         return plan_leg_camps(
             runtime, sheets, leg, operation_prefix, start_minute=start_minute,
+            instance=instance,
         )
 
     ai_seat_runtime = AISeatRuntime(config_state=get_config_state)

@@ -249,6 +249,7 @@ export interface SheetEntry {
 
 export interface SheetRequest {
   character: Record<string, unknown>
+  target?: WorkbenchTarget | null
 }
 
 export interface SheetResult {

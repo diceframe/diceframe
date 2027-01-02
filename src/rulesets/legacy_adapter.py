@@ -58,9 +58,9 @@ class LegacyRulesetAdapter:
         return self.derive_character(rule, draft)
 
     def normalize_character_submission(
-        self, rule: Any, character: dict[str, Any], locale: str = "",
+        self, rule: Any, character: dict[str, Any], locale: str = "", *, instance: Any = None,
     ) -> dict[str, Any]:
-        del rule, locale
+        del rule, locale, instance
         return deepcopy(character)
 
     def available_intents(self, instance: Any, actor_id: str) -> list[dict[str, Any]]:
