@@ -22,6 +22,7 @@ import hashlib
 import json
 import logging
 import math
+from collections import OrderedDict
 from collections.abc import Callable, Sequence
 from typing import Any
 
@@ -34,7 +35,7 @@ from src.engine.world_state import project_visible_state
 from src.knowledge.spoiler_guard import apply_gm_spoiler_gates
 from src.knowledge.visibility import entry_visible_to_viewer
 from src.memory.embedding import cosine_similarity
-from src.lorebook.matcher import BUDGET_CANDIDATE_SLACK, MIN_BUDGET_CANDIDATES
+from src.lorebook.matcher import BUDGET_CANDIDATE_SLACK, MIN_BUDGET_CANDIDATES, KeywordMatcher
 from src.lorebook.resolver import resolve_active_books
 from src.lorebook.budget import (
     apply_token_budget,
@@ -380,6 +381,7 @@ class LoreRetriever:
         self._language = DEFAULT_LANGUAGE
         self.last_activation_trace: list[dict[str, Any]] = []
         self._legacy_world_mode = False
+        self._scope_matchers: OrderedDict = OrderedDict()
 
     # ---- 世界作用域 ---------------------------------------------------------
 
@@ -440,14 +442,17 @@ class LoreRetriever:
         Stores from older callers that do not expose bindings automatically fall back
         to that façade.
         """
+        from src.engine.modules.module_selection import inspect_selection
+
         world_id = str(getattr(instance, "world_id", "") or "")
-        if self._legacy_world_mode and action_actor_uids is None and self._scope and self._scope[0] == world_id:
+        legacy_selection = inspect_selection(instance).get("mode") == "legacy"
+        if legacy_selection and self._legacy_world_mode and action_actor_uids is None and self._scope and self._scope[0] == world_id:
             return
         instance_language = str(getattr(instance, "language", "") or "")
         # Explicit callers may use ensure_world(world, language) for locale
         # characterization; do not immediately overwrite that scope from a
         # lightweight test/runtime instance carrying a stale language field.
-        if (self._scope and self._scope[0] == world_id and "|books:" not in self._scope[1]
+        if (legacy_selection and self._scope and self._scope[0] == world_id and "|books:" not in self._scope[1]
                 and self._scope[1] == self._language and instance_language
                 and instance_language != self._language):
             return
@@ -520,8 +525,12 @@ class LoreRetriever:
     def invalidate_world(self, world_id: str) -> None:
         """世界内容或语言变化后强制下一次重建（与旧 matcher 失效语义一致）。"""
 
-        if self._scope is not None and self._scope[0] == str(world_id or ""):
+        target = str(world_id or "")
+        if self._scope is not None and self._scope[0] == target:
             self._scope = None
+        for key in list(self._scope_matchers):
+            if key and (key[0] == target or (key[0] == "__unscoped__" and len(key) > 1 and key[1] == target)):
+                self._scope_matchers.pop(key, None)
 
     @property
     def world_entries(self) -> list[dict]:
@@ -544,6 +553,21 @@ class LoreRetriever:
         return [{"book_id": ref.book_id, "order": ref.order, "binding_id": ref.binding_id, "role": ref.role} for ref in refs]
 
     # ---- 检索主入口 ---------------------------------------------------------
+
+    def _scoped_matcher(self, scope_key: tuple, entries: list[dict]) -> Any:
+        """Per-book-scope matcher snapshot so overlapping async retrievals never share mutable index."""
+
+        cached = self._scope_matchers.get(scope_key)
+        if cached is not None:
+            self._scope_matchers.move_to_end(scope_key)
+            return cached[0]
+        matcher = KeywordMatcher(rng=getattr(self._matcher, "_rng", None))
+        matcher.build(entries)
+        self._scope_matchers[scope_key] = (matcher, entries)
+        self._scope_matchers.move_to_end(scope_key)
+        while len(self._scope_matchers) > 16:
+            self._scope_matchers.popitem(last=False)
+        return matcher
 
     async def retrieve(
         self,
@@ -574,6 +598,13 @@ class LoreRetriever:
             instance, viewer_is_gm=viewer_is_gm, viewer_uid=str(viewer_uid or ""),
             action_actor_uids=action_actor_uids,
         )
+        entries = list(self._entries)
+        language = self._language
+        if self._scope is None:
+            matcher = self._matcher
+        else:
+            scope_key = tuple(self._scope)
+            matcher = self._scoped_matcher(scope_key, entries)
         anchors = lore_query_anchors(
             instance, viewer_is_gm=viewer_is_gm, viewer_uid=str(viewer_uid or ""),
         )
@@ -600,17 +631,18 @@ class LoreRetriever:
             viewer_is_gm=viewer_is_gm,
             viewer_uid=viewer_uid,
             viewer_name=viewer_name,
+            entries=entries, language=language,
         )
         # vector_only 条目只能被语义通道发现，不能被关键词通道（含 recursion
         # 扫描）激活。delay 门用 DiceFrame 的 authoritative turn tick 判定。
-        activated = self._matcher.match_with_recursive(
+        activated = matcher.match_with_recursive(
             queries["lexical"],
             timed_state=timed_state,
             is_visible=_visible,
             is_candidate=lambda entry: self._vector_mode(entry) != "vector_only",
             extra_candidates=semantic_ids,
             current_tick=progression.current_round(instance),
-            max_activated=self._candidate_cap(overall_budget),
+            max_activated=self._candidate_cap(overall_budget, entries=entries),
         )
         hits = []
         for entry in activated:
@@ -637,7 +669,11 @@ class LoreRetriever:
             lexical_query=queries["lexical"],
             viewer_is_gm=viewer_is_gm, viewer_uid=viewer_uid,
             budget_omitted=budget_omitted,
+            matcher=matcher, entries=entries,
         )
+        if matcher is not self._matcher:
+            self._matcher.last_cutoff = getattr(matcher, "last_cutoff", "")
+            self._matcher.last_decisions = dict(getattr(matcher, "last_decisions", {}) or {})
         try:
             setattr(instance, "lorebook_activation_trace", list(self.last_activation_trace))
         except Exception:
@@ -753,6 +789,7 @@ class LoreRetriever:
         viewer_is_gm: bool,
         viewer_uid: str | None,
         viewer_name: str,
+        entries: list[dict] | None = None, language: str | None = None,
     ) -> tuple[set[str], dict[str, float]]:
         """语义候选发现：只负责"找出可能的条目"，不做 activation 决策。
 
@@ -763,14 +800,15 @@ class LoreRetriever:
         任何失败都只意味着"本轮没有语义增强"。
         """
 
-        if self._semantic_top_k <= 0 or not query or not self._entries or self._store is None:
+        active_entries = entries if entries is not None else self._entries
+        if self._semantic_top_k <= 0 or not query or not active_entries or self._store is None:
             return set(), {}
         client = self._embedding_client()
         if client is None:
             return set(), {}
 
         candidates = self._visible_entries(
-            list(self._entries),
+            list(active_entries),
             viewer_is_gm=viewer_is_gm,
             viewer_uid=viewer_uid,
             viewer_name=viewer_name,
@@ -786,7 +824,7 @@ class LoreRetriever:
         # 共享 matcher / 世界作用域是 per-runtime 的，embedding 调用会让出事件循环；
         # 语言必须在第一个 await 之前快照，否则另一个世界的 ensure_world 会让本轮
         # 缓存键跳到别的语言上。
-        language = self._language
+        language = language or self._language
 
         try:
             query_vector = normalize_vector(await client.embed(query))
@@ -897,7 +935,7 @@ class LoreRetriever:
             )
         return cls._merge_and_sort(selected, []), omitted
 
-    def _candidate_cap(self, overall_budget: int | None) -> int | None:
+    def _candidate_cap(self, overall_budget: int | None, *, entries: list[dict] | None = None) -> int | None:
         """由整体预算推出 recursion 的候选上限（deterministic，宁松不紧）。
 
         上界按「最便宜的条目能装多少个」算，再放宽 ``BUDGET_CANDIDATE_SLACK`` 倍，
@@ -907,7 +945,7 @@ class LoreRetriever:
         if overall_budget is None or overall_budget <= 0:
             return None
         fits = max_entries_within_budget(
-            list(self._entries), overall_budget, estimate=estimate_entry_chars,
+            list(entries if entries is not None else self._entries), overall_budget, estimate=estimate_entry_chars,
         )
         if fits is None:
             return None
@@ -917,6 +955,7 @@ class LoreRetriever:
         self, activated: Sequence[dict], semantic_scores: dict[str, float], final_hits: Sequence[dict],
         *, lexical_query: str, viewer_is_gm: bool, viewer_uid: str | None,
         budget_omitted: Sequence[str] = (),
+        matcher: Any | None = None, entries: list[dict] | None = None,
     ) -> list[dict[str, Any]]:
         """Build the ActivationTrace from the decisions the run actually made.
 
@@ -934,9 +973,11 @@ class LoreRetriever:
         final_ids = {str(row.get("id") or "") for row in final_hits}
         omitted_by_budget = {str(eid) for eid in budget_omitted}
         activated_ids = {str(row.get("id") or "") for row in activated}
-        decisions = dict(getattr(self._matcher, "last_decisions", {}) or {})
+        active_matcher = matcher if matcher is not None else self._matcher
+        active_entries = entries if entries is not None else self._entries
+        decisions = dict(getattr(active_matcher, "last_decisions", {}) or {})
         rows: list[dict[str, Any]] = []
-        for entry in self._entries:
+        for entry in active_entries:
             entry_id = str(entry.get("id") or "")
             if not entry_id:
                 continue
@@ -944,7 +985,7 @@ class LoreRetriever:
             if not viewer_is_gm and not visible:
                 # Player traces must not reveal hidden rows or even their count.
                 continue
-            decision = self._matcher.keyword_decision(entry, lexical_query)
+            decision = active_matcher.keyword_decision(entry, lexical_query)
             keyword_source = bool(decision["matched"]) and self._vector_mode(entry) != "vector_only"
             semantic_source = entry_id in semantic_ids
             score = semantic_scores.get(entry_id)

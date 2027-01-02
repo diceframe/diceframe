@@ -34,7 +34,7 @@ class MapDependencies:
     get_instance: Callable[[tuple[str, ...]], Any | None]
     parse_game_key: Callable[[str], tuple[str, ...]]
     list_lore_entries: Callable[[str, str], list[dict[str, Any]]]
-    list_map_assets: Callable[[str], dict[str, list[dict[str, Any]]]]
+    list_map_assets: Callable[..., dict[str, list[dict[str, Any]]]]
     validate_background_selection: Callable[[Any], dict[str, str]]
     save_instance: Callable[[Any], Awaitable[None]]
     load_world_template: Callable[[str], dict[str, Any] | None]
@@ -65,7 +65,7 @@ def get_map_locations(
     gm_entries = _location_entries(dependencies, instance, gm_viewer)
     entries = gm_entries if viewer.is_gm else _location_entries(dependencies, instance, viewer)
     locations = lore_locations(entries)
-    assets = _content_map_assets(dependencies, instance.world_id)
+    assets = _content_map_assets(dependencies, instance.world_id, instance)
     contributed = list(assets.get("locations", []) or [])
     if viewer.is_gm:
         merge_contributed_locations(locations, contributed)
@@ -150,6 +150,7 @@ async def update_map_background(
         assets = _content_map_assets(
             dependencies,
             str(instance.world_id or ""),
+            instance,
         )
         definition = select_plugin_map(assets.get("maps", []), normalized.get("map_id", ""))
         if not definition or not public_map_definition(definition, assets).get("background"):
@@ -342,8 +343,29 @@ def _saved_background_selection(
 def _content_map_assets(
     dependencies: MapDependencies,
     world_id: str,
+    instance: Any = None,
 ) -> dict[str, list[dict[str, Any]]]:
-    return dependencies.list_map_assets(world_id)
+    from src.engine.modules.module_selection import inspect_selection
+    import src.webui.content_scope as content_scope
+
+    assets = content_scope.call_with_optional_instance(
+        dependencies.list_map_assets, world_id, instance=instance,
+    )
+    status = inspect_selection(instance) if instance is not None else {}
+    mode = status.get("mode")
+    if not isinstance(assets, dict) or mode not in {"explicit", "protected_invalid"}:
+        return assets
+    selected = set(status.get("selected_ids") or [])
+    return {
+        key: [
+            row for row in (rows or [])
+            if isinstance(row, dict) and (
+                (not str(row.get("plugin_id") or "") or str(row.get("plugin_id") or "") in selected)
+                if mode == "explicit" else not str(row.get("plugin_id") or "")
+            )
+        ]
+        for key, rows in assets.items()
+    }
 
 
 def active_map_definition(
@@ -360,7 +382,7 @@ def active_map_definition(
     """
 
     if assets is None:
-        assets = _content_map_assets(dependencies, str(instance.world_id or ""))
+        assets = _content_map_assets(dependencies, str(instance.world_id or ""), instance)
     definitions = assets.get("maps", [])
     selection = _saved_background_selection(dependencies, instance)
     if selection["kind"] == "plugin":

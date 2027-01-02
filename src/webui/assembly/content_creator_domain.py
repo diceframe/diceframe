@@ -243,6 +243,45 @@ def _attach_spell_bundle_provider(registry: Any, provider: Any) -> None:
             setter(provider)
 
 
+def _resolve_runtime_adventure_binding(
+    get_adventure_resolver: Callable[[], Any],
+    load_rule_for_game: Callable[[Any], Any] | None,
+    load_runtime_for_game: Callable[[Any], Any] | None,
+    instance: Any,
+) -> Any:
+    """Fail-closed binding drift and rule/runtime compatibility check for graph runtime."""
+
+    from src.adventures.compatibility import compatibility_reasons
+    from src.adventures.resolver import binding_matches
+
+    binding = dict(getattr(instance, "adventure_binding", None) or {})
+    resolution = get_adventure_resolver().resolve_binding(
+        binding, str(getattr(instance, "language", "") or ""),
+    )
+    world_id = str(getattr(instance, "world_id", "") or "")
+    if not binding_matches(binding, resolution.binding(world_id)):
+        raise adventure_runtime.AdventureRuntimeError("bound adventure package is missing or has changed")
+    rule_id = str(getattr(instance, "rule_id", "") or "").strip()
+    if not rule_id and callable(load_rule_for_game):
+        try:
+            rule_obj = load_rule_for_game(instance)
+            rule_id = str(
+                getattr(rule_obj, "rule_id", "") or getattr(rule_obj, "id", "") or "",
+            ).strip()
+        except Exception:  # noqa: BLE001 - unresolved rule keeps existing empty-rule semantics
+            rule_id = ""
+    try:
+        runtime = load_runtime_for_game(instance) if callable(load_runtime_for_game) else None
+    except Exception:  # noqa: BLE001 - runtime failure surfaces as ruleset_runtime_unavailable
+        runtime = None
+    reasons = compatibility_reasons(resolution.bundle.manifest, runtime, world_id, rule_id)
+    if reasons:
+        raise adventure_runtime.AdventureRuntimeError(
+            "adventure package is incompatible: " + ", ".join(reasons),
+        )
+    return resolution
+
+
 def assemble_content_creator_domain(
     deps: ContentCreatorDomainDependencies,
 ) -> ContentCreatorDomainBundle:
@@ -482,9 +521,8 @@ def assemble_content_creator_domain(
         }
 
     adventure_runtime_deps = adventure_runtime.AdventureRuntimeDependencies(
-        resolve_binding=lambda instance: get_adventure_resolver().resolve_binding(
-            getattr(instance, "adventure_binding", None) or {},
-            str(getattr(instance, "language", "") or ""),
+        resolve_binding=lambda instance: _resolve_runtime_adventure_binding(
+            get_adventure_resolver, load_rule_for_game, load_runtime_for_game, instance,
         ),
         materialize_world_seed=materialize_world_seed,
         rules_evaluator=lambda instance: rule_loading.adventure_runtime_adapter(
