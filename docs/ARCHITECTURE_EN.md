@@ -2235,7 +2235,8 @@ src/llm/
 ├─ context_builder.py
 ├─ parser.py
 ├─ protocol.py
-└─ tools.py
+├─ tools.py
+└─ turn_context.py
 ```
 
 `LLMClient` owns provider-facing capabilities.
@@ -2319,6 +2320,10 @@ The context builder must not import D&D itself and calculate D&D state.
 The narrative profile a player writes in the advanced character center (`ruleset_character.profile`) is projected the same way, and only by the ruleset: D&D 2024 contributes a bounded excerpt as `sheet.narrative_profile` in `build_llm_view` (`src/rulesets/dnd2024/narrative_profile.py`, bounded per field and in total, `notes` never leaves the sheet), and the opening narration takes the same excerpt through the optional `NarrativeProfileRuntime`. It is presentation text: `hp`, resources and level still come only from canonical mechanical fields, and generic engine code neither reads nor writes the profile.
 
 ---
+
+### TurnContextPlan and legacy-equivalent wrapping
+
+`src/llm/turn_context.py` owns the per-consumer `TurnContextPlan` / `TurnContextSection` / `TurnContextTrace` types and the single renderer `render_turn_context_plan(plan)`. Every section explicitly carries `kind`, `trust` (`authored_source | authoritative | derived_memory | runtime_guidance | untrusted_player`), `requirement` (`required | optional`), `consumer`, `budget_chars`, `provenance`, `overflow` and its join separator; unknown enum values, cross-consumer sections or duplicate ids fail closed before rendering. R3a-1 only wraps the existing legacy main-narrative assembly as `recipe="legacy", consumer="main_narrative"`: `context_builder.build_context()` keeps its existing order, budgets and shrink logic and then renders through the same renderer, producing byte-identical output to the previous implementation; player-safe Q&A does not use this plan. The GM-only context trace keeps all existing fields and appends `turn_context` (per-section actual text, budget, trust/requirement/overflow policy, `omitted_reason` and the `omitted` list); `omitted` records Lorebook entries trimmed by budget and sections emptied by overflow shrink. Plans and traces are kept in memory only with no new save fields; `build_player_safe_context()` still does not write the GM trace. The structured recipe, capability discovery and fail-closed budget belong to R3a-2.
 
 ## 15.4 Player-Safe Q&A
 

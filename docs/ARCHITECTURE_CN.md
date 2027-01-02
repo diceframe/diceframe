@@ -2250,7 +2250,8 @@ src/llm/
 ├─ context_builder.py
 ├─ parser.py
 ├─ protocol.py
-└─ tools.py
+├─ tools.py
+└─ turn_context.py
 ```
 
 LLMClient 负责 provider-facing 能力。
@@ -2336,6 +2337,10 @@ LLM
 玩家在高级角色中心写的人物资料（`ruleset_character.profile`）也只能由该规则投影：D&D 2024 在 `build_llm_view` 的 `sheet.narrative_profile` 里给出有界摘要（`src/rulesets/dnd2024/narrative_profile.py`，按字段与总量双重截断，`notes` 不外传），开局叙事通过可选 `NarrativeProfileRuntime` 取同一份摘录。资料是呈现文本，`hp` / 资源 / 等级仍只来自 canonical 机制字段；generic engine 不读也不修 profile。
 
 ---
+
+### TurnContextPlan 与 legacy 等价包装
+
+`src/llm/turn_context.py` 定义面向单个 AI 消费者的 `TurnContextPlan` / `TurnContextSection` / `TurnContextTrace` 与唯一渲染出口 `render_turn_context_plan(plan)`。每个区块显式携带 `kind`、`trust`（`authored_source | authoritative | derived_memory | runtime_guidance | untrusted_player`）、`requirement`（`required | optional`）、`consumer`、`budget_chars`、`provenance`、`overflow` 与段间分隔符；未知枚举、跨消费者区块或重复 id 在渲染前 fail closed。R3a-1 只把现有主叙事 legacy 装配包成 `recipe="legacy", consumer="main_narrative"` 的计划：`context_builder.build_context()` 仍按既有顺序、预算与收缩逻辑产出各段，再经同一渲染器拼接，输出与旧实现逐字节一致；player-safe Q&A 不使用这套计划。GM-only context trace 保留全部既有字段，并追加 `turn_context`（各节实际文本、预算、信任/必需性/溢出策略、`omitted_reason` 与 `omitted` 省略记录）；`omitted` 记录被 Lorebook 预算裁掉的条目与超窗收缩为空的段落。计划与 trace 仅保存在内存中，不新增存档字段；`build_player_safe_context()` 仍不写 GM trace。structured recipe、能力发现与 fail-closed 预算属 R3a-2。
 
 ## 15.4 Player-safe Q&A
 
