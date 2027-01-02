@@ -183,7 +183,8 @@ async def test_scene_bg_a_b_a_reuses_cache_and_single_language_prompt():
     assert res_a2["status"] == "cached"
     assert res_a2["scene_image"] == res_a1["scene_image"]
     assert len(imagegen.calls) == 2
-    assert len(saved) == 2
+    assert len(saved) == 3
+    assert media.scene_image(inst) == res_a1['scene_image']
 
 
 @pytest.mark.asyncio
@@ -521,3 +522,17 @@ async def test_standing_portrait_auto_binds_cropped_avatar_without_clobbering_cu
     assert res_bob["ok"] is True
     assert res_bob["avatar_bound"] is False
     assert inst.npcs["bob"]["portrait"] == {"kind": "upload", "asset_id": "f" * 64}
+
+
+@pytest.mark.asyncio
+async def test_pending_portrait_preserves_manual_binding():
+    inst = _make_game()
+    service, _, calls = _make_service(inst, portrait_delay=0.08)
+    await service.set_policy("g1", "auto_main")
+    task = asyncio.create_task(service.ensure_npc_portrait("g1", "lin"))
+    await asyncio.sleep(0)
+    assert calls
+    manual = {"kind": "upload", "asset_id": _hex_id(99)}
+    inst.npcs["lin"]["standing_portrait"] = manual
+    await task
+    assert inst.npcs["lin"]["standing_portrait"] == manual

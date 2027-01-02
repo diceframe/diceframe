@@ -323,12 +323,12 @@ async def _call_llm(
     return _extract_llm_text(response)
 
 
-def get_phone_view(deps: SocialPhoneDependencies, game_key: str) -> dict[str, Any]:
+def get_phone_view(deps: SocialPhoneDependencies, game_key: str, uid: str = "") -> dict[str, Any]:
     instance = deps.get_instance(game_key)
     if instance is None:
         return error_payload("webui.services.social_phone.game_not_found", code="game_not_found")
     try:
-        state = phone_mod.snapshot(instance)
+        state = phone_mod.snapshot(instance, uid)
     except ModuleStateError:
         return error_payload("webui.services.social_phone.schema_unsupported")
     contacts = _build_contacts(instance, state)
@@ -344,12 +344,12 @@ def get_phone_view(deps: SocialPhoneDependencies, game_key: str) -> dict[str, An
     }
 
 
-def mark_phone_read(deps: SocialPhoneDependencies, game_key: str) -> dict[str, Any]:
+def mark_phone_read(deps: SocialPhoneDependencies, game_key: str, uid: str = "") -> dict[str, Any]:
     instance = deps.get_instance(game_key)
     if instance is None:
         return error_payload("webui.services.social_phone.game_not_found", code="game_not_found")
     try:
-        phone_mod.mark_read(instance)
+        phone_mod.mark_read(instance, uid)
     except ModuleStateError:
         return error_payload("webui.services.social_phone.schema_unsupported")
     save_res = deps.save_instance(instance)
@@ -363,12 +363,12 @@ def mark_phone_read(deps: SocialPhoneDependencies, game_key: str) -> dict[str, A
     return {"ok": True, "unread_count": 0}
 
 
-async def mark_phone_read_async(deps: SocialPhoneDependencies, game_key: str) -> dict[str, Any]:
+async def mark_phone_read_async(deps: SocialPhoneDependencies, game_key: str, uid: str = "") -> dict[str, Any]:
     instance = deps.get_instance(game_key)
     if instance is None:
         return error_payload("webui.services.social_phone.game_not_found", code="game_not_found")
     try:
-        phone_mod.mark_read(instance)
+        phone_mod.mark_read(instance, uid)
     except ModuleStateError:
         return error_payload("webui.services.social_phone.schema_unsupported")
     await _maybe_await(deps.save_instance(instance))
@@ -404,7 +404,7 @@ async def send_dm(
     player_msg = phone_mod.append_dm(
         instance,
         npc_key,
-        sender="player",
+        sender="player", uid=actor_uid,
         text=clean_text,
         in_game_time=time_label,
         increment_unread=False,
@@ -470,7 +470,7 @@ async def send_dm(
         phone_mod.append_dm(
             instance,
             npc_key,
-            sender="npc",
+            sender="npc", uid=actor_uid,
             text=bubble["text"],
             emotion=bubble["emotion"],
             in_game_time=time_label,
@@ -488,7 +488,7 @@ async def send_dm(
         "player_message": player_msg,
         "replies": reply_messages,
         "affection_changes": affection_applied,
-        "unread_count": phone_mod.unread_count(instance),
+        "unread_count": phone_mod.unread_count(instance, actor_uid),
     }
 
 
@@ -886,11 +886,14 @@ class SocialPhoneService:
     def __init__(self, deps: SocialPhoneDependencies) -> None:
         self._deps = deps
 
-    def get_view(self, game_key: str) -> dict[str, Any]:
-        return get_phone_view(self._deps, game_key)
+    def get_instance(self, game_key: str) -> Any:
+        return self._deps.get_instance(game_key)
 
-    async def mark_read(self, game_key: str) -> dict[str, Any]:
-        return await mark_phone_read_async(self._deps, game_key)
+    def get_view(self, game_key: str, uid: str = "") -> dict[str, Any]:
+        return get_phone_view(self._deps, game_key, uid)
+
+    async def mark_read(self, game_key: str, uid: str = "") -> dict[str, Any]:
+        return await mark_phone_read_async(self._deps, game_key, uid)
 
     async def send_dm(
         self, game_key: str, npc_key: str, text: str, *, actor_uid: str = "", actor_name: str = "",

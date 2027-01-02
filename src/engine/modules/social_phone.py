@@ -58,7 +58,7 @@ CANONICAL_EMOTIONS = frozenset({
 })
 _VALID_SENDERS = frozenset({"npc", "player"})
 _VALID_AUTHOR_TYPES = frozenset({"npc", "player"})
-_STATE_KEYS = ("enabled", "unread_count", "threads", "moments", "schedule")
+_STATE_KEYS = ("enabled", "unread_count", "threads", "moments", "schedule", "inboxes")
 
 
 def _utc_now_iso() -> str:
@@ -101,6 +101,7 @@ def fresh() -> dict[str, Any]:
         "enabled": True,
         "unread_count": 0,
         "threads": {},
+        "inboxes": {},
         "moments": [],
         "schedule": {},
     }
@@ -283,12 +284,34 @@ def _clean_schedule(raw: Any) -> dict[str, list[dict[str, Any]]]:
     return out
 
 
+def _clean_inboxes(raw: Any) -> dict[str, Any]:
+    if not isinstance(raw, dict):
+        return {}
+    return {
+        uid: {
+            "threads": _clean_threads(box.get("threads")),
+            "unread_count": _clean_nonneg_int(box.get("unread_count")),
+        }
+        for uid, box in raw.items()
+        if isinstance(uid, str) and uid and isinstance(box, dict)
+    }
+
+
+def _inbox(slot: dict[str, Any], uid: str, *, write: bool = False) -> dict[str, Any]:
+    if not uid:
+        return slot
+    if write:
+        return slot.setdefault("inboxes", {}).setdefault(uid, {"threads": {}, "unread_count": 0})
+    return slot.get("inboxes", {}).get(uid, {})
+
+
 def _clean_slice(raw: Any) -> dict[str, Any]:
     if not isinstance(raw, dict):
         return {
             "enabled": True,
             "unread_count": 0,
             "threads": {},
+            "inboxes": {},
             "moments": [],
             "schedule": {},
         }
@@ -296,6 +319,7 @@ def _clean_slice(raw: Any) -> dict[str, Any]:
         "enabled": bool(raw.get("enabled", True)),
         "unread_count": _clean_nonneg_int(raw.get("unread_count", 0)),
         "threads": _clean_threads(raw.get("threads")),
+        "inboxes": _clean_inboxes(raw.get("inboxes")),
         "moments": _clean_moments(raw.get("moments")),
         "schedule": _clean_schedule(raw.get("schedule")),
     }
@@ -332,36 +356,44 @@ def _has_data(state: dict[str, Any]) -> bool:
     return bool(
         state.get("unread_count")
         or state.get("threads")
+        or state.get("inboxes")
         or state.get("moments")
         or state.get("schedule")
         or state.get("enabled") is False
     )
 
 
-def snapshot(instance: Any) -> dict[str, Any]:
+def _visible_unread(slot: dict[str, Any], uid: str) -> int:
+    shared = _clean_nonneg_int(slot.get("unread_count", 0))
+    private = _clean_nonneg_int(_inbox(slot, uid).get("unread_count", 0)) if uid else 0
+    return shared + private
+
+
+def snapshot(instance: Any, uid: str = "") -> dict[str, Any]:
     """Return a deep copy of the public social_phone state (excluding internal snapshot)."""
     slot = get_module_state(instance, MODULE_NAME)
     return {
         "schema_version": SCHEMA_VERSION,
         "enabled": bool(slot.get("enabled", True)),
-        "unread_count": _clean_nonneg_int(slot.get("unread_count", 0)),
-        "threads": deepcopy(slot.get("threads") or {}),
+        "unread_count": _visible_unread(slot, uid),
+        "threads": deepcopy(_inbox(slot, uid).get("threads") or {}),
         "moments": deepcopy(slot.get("moments") or []),
         "schedule": deepcopy(slot.get("schedule") or {}),
     }
 
 
-def unread_count(instance: Any) -> int:
+def unread_count(instance: Any, uid: str = "") -> int:
     try:
         slot = get_module_state(instance, MODULE_NAME)
     except ModuleStateError:
         return 0
-    return _clean_nonneg_int(slot.get("unread_count", 0))
+    return _visible_unread(slot, uid)
 
 
-def mark_read(instance: Any) -> int:
+def mark_read(instance: Any, uid: str = "") -> int:
     require_writable(instance)
     slot = get_module_state(instance, MODULE_NAME)
+    _inbox(slot, uid, write=True)["unread_count"] = 0
     slot["unread_count"] = 0
     return 0
 
@@ -378,6 +410,7 @@ def append_dm(
     npc_key: str,
     *,
     sender: str,
+    uid: str = "",
     text: str,
     emotion: str = "neutral",
     voice_asset_id: str | None = None,
@@ -398,6 +431,7 @@ def append_dm(
         raise ValueError(f"invalid DM sender: {sender!r}")
 
     slot = get_module_state(instance, MODULE_NAME)
+    slot = _inbox(slot, uid, write=True)
     threads = slot.setdefault("threads", {})
     if key not in threads and len(threads) >= MAX_THREADS:
         raise ValueError("too many DM threads")

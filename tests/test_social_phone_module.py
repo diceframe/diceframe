@@ -27,6 +27,7 @@ CJK_RE = re.compile(r"[\u4e00-\u9fff\u3040-\u30ff]")
 
 def _make_game(language: str = "en") -> GameInstance:
     inst = GameInstance(("test", "social_phone", "bot"), language=language)
+    inst.set_solo_mode(True)
     inst.gm_uid = "player_1"
     inst.npcs = {
         "lin_wanqing": {
@@ -63,6 +64,7 @@ def test_fresh_slot_and_unread_state_read_hook():
         "enabled": True,
         "unread_count": 0,
         "threads": {},
+        "inboxes": {},
         "moments": [],
         "schedule": {},
     }
@@ -343,3 +345,38 @@ async def test_social_phone_routes_unwired_and_wired():
         r_read = await client.post("/api/games/g1/phone/read")
         assert r_read.status == 200
         assert (await r_read.json())["unread_count"] == 0
+
+
+@pytest.mark.asyncio
+async def test_multiplayer_inboxes_and_legacy_quarantine():
+    inst = _make_game()
+    inst.set_solo_mode(False)
+    inst.players = {"a": {}, "b": {}}
+    social_phone.append_dm(inst, "lin_wanqing", sender="player", text="legacy")
+
+    class Model:
+        async def call(self, **kwargs):
+            return json.dumps({"messages": ["reply"]})
+
+    deps, _ = _make_deps(inst, llm=Model())
+
+    @web.middleware
+    async def identity(request, handler):
+        request["user_id"] = request.headers.get("X-Seat", "")
+        return await handler(request)
+
+    app = web.Application(middlewares=[identity])
+    app["api"] = SimpleNamespace(social_phone_service=phone_service.SocialPhoneService(deps))
+    register_social_phone_routes(app)
+    url = "/api/games/g1/phone"
+    async with TestClient(TestServer(app)) as client:
+        for uid in ("a", "b"):
+            response = await client.post(url + "/dm/lin_wanqing", headers={"X-Seat": uid},
+                                         json={"text": uid, "actor_uid": "other"})
+            assert response.status == 200
+        await client.post(url + "/read", headers={"X-Seat": "a"})
+        for uid in ("a", "b"):
+            view = await (await client.get(url, headers={"X-Seat": uid})).json()
+            assert [m["text"] for m in view["threads"]["lin_wanqing"]] == [uid, "reply"]
+            assert view["unread_count"] == int(uid == "b")
+        assert (await client.get(url)).status == 403

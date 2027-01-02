@@ -82,7 +82,7 @@ def _load_locale_tokens(key: str) -> tuple[str, ...]:
     tokens: list[str] = []
     seen: set[str] = set()
     for locale in _CLASSIFICATION_LOCALES:
-        raw = t(f"webui.services.stage_assets.{key}", locale)
+        raw = t(f"webui.services.stage_auto_assets.{key}", locale)
         if not isinstance(raw, str):
             continue
         for part in raw.split(","):
@@ -264,6 +264,10 @@ def _set_instance_scene_image(instance: Any, ref: dict[str, str]) -> None:
         setattr(instance, "scene_image", dict(ref))
 
 
+def _stale_asset() -> dict[str, Any]:
+    return error_payload("webui.services.ruleset_gameplay.game_replaced_refresh", code="stale_run")
+
+
 class StageAutoAssetsService:
     """Service coordinating persisted stage asset caching and deduplicated generation."""
 
@@ -279,12 +283,12 @@ class StageAutoAssetsService:
     def get_state(self, game_key: str) -> dict[str, Any]:
         instance = self._deps.get_instance(game_key)
         if instance is None:
-            return error_payload("webui.services.stage_assets.game_not_found", code="game_not_found")
+            return error_payload("webui.services.stage_auto_assets.game_not_found", code="game_not_found")
         try:
             policy = stage_assets_mod.get_policy(instance)
             cache = stage_assets_mod.list_scene_bg_cache(instance)
         except ModuleStateError:
-            return error_payload("webui.services.stage_assets.schema_unsupported")
+            return error_payload("webui.services.stage_auto_assets.schema_unsupported")
         return {
             "ok": True,
             "policy": policy,
@@ -298,16 +302,16 @@ class StageAutoAssetsService:
     async def set_policy(self, game_key: str, policy: str) -> dict[str, Any]:
         instance = self._deps.get_instance(game_key)
         if instance is None:
-            return error_payload("webui.services.stage_assets.game_not_found", code="game_not_found")
+            return error_payload("webui.services.stage_auto_assets.game_not_found", code="game_not_found")
         try:
             updated = stage_assets_mod.set_policy(instance, policy)
         except ValueError:
             return error_payload(
-                "webui.services.stage_assets.policy_invalid",
+                "webui.services.stage_auto_assets.policy_invalid",
                 policy=str(policy or ""),
             )
         except ModuleStateError:
-            return error_payload("webui.services.stage_assets.schema_unsupported")
+            return error_payload("webui.services.stage_auto_assets.schema_unsupported")
         await _maybe_await(self._deps.save_instance(instance))
         return {"ok": True, "policy": updated}
 
@@ -321,7 +325,7 @@ class StageAutoAssetsService:
     ) -> dict[str, Any]:
         instance = self._deps.get_instance(game_key)
         if instance is None:
-            return error_payload("webui.services.stage_assets.game_not_found", code="game_not_found")
+            return error_payload("webui.services.stage_auto_assets.game_not_found", code="game_not_found")
 
         clean_npc_id = str(npc_id or "").strip()
         npcs = _npc_map(instance)
@@ -336,14 +340,14 @@ class StageAutoAssetsService:
         clean_emotion = str(emotion or "").strip().lower()
         if clean_emotion and not _EXPRESSION_LABEL_RE.fullmatch(clean_emotion):
             return error_payload(
-                "webui.services.stage_assets.emotion_invalid",
+                "webui.services.stage_auto_assets.emotion_invalid",
                 emotion=clean_emotion,
             )
 
         try:
             policy = stage_assets_mod.get_policy(instance)
         except ModuleStateError:
-            return error_payload("webui.services.stage_assets.schema_unsupported")
+            return error_payload("webui.services.stage_auto_assets.schema_unsupported")
 
         is_main = not clean_emotion or clean_emotion == "neutral"
         if is_main:
@@ -360,6 +364,26 @@ class StageAutoAssetsService:
             policy=policy,
             force_manual=force_manual,
         )
+
+    def _portrait_guard(
+        self, game_key: str, instance: Any, npc_id: str, npc: dict[str, Any],
+    ) -> Callable[[], bool]:
+        original = instance
+        run_id = instance.run_id
+        original_npc = npc
+        original_ref = deepcopy(npc.get("standing_portrait"))
+        original_expressions = deepcopy(npc.get("standing_portrait_expressions"))
+
+        def portrait_is_current() -> bool:
+            return (
+                self._deps.get_instance(game_key) is original
+                and original.run_id == run_id
+                and _npc_map(original).get(npc_id) is original_npc
+                and original_npc.get("standing_portrait") == original_ref
+                and original_npc.get("standing_portrait_expressions") == original_expressions
+            )
+
+        return portrait_is_current
 
     async def _ensure_main_portrait(
         self,
@@ -408,8 +432,9 @@ class StageAutoAssetsService:
                 }
 
         if self._deps.generate_standing_portrait is None:
-            return error_payload("webui.services.stage_assets.portrait_generator_unavailable")
+            return error_payload("webui.services.stage_auto_assets.portrait_generator_unavailable")
 
+        portrait_is_current = self._portrait_guard(game_key, instance, npc_id, npc)
         key = (str(game_key), npc_id)
         async with self._lock:
             if key in self._in_flight:
@@ -422,9 +447,11 @@ class StageAutoAssetsService:
 
         try:
             async with self._semaphore:
+                if not portrait_is_current():
+                    return _stale_asset()
                 instance = self._deps.get_instance(game_key)
                 if instance is None:
-                    return error_payload("webui.services.stage_assets.game_not_found", code="game_not_found")
+                    return error_payload("webui.services.stage_auto_assets.game_not_found", code="game_not_found")
                 npc = _npc_map(instance).get(npc_id)
                 if npc is None:
                     return {"ok": True, "status": "skipped_transient", "npc_id": npc_id}
@@ -444,7 +471,7 @@ class StageAutoAssetsService:
                 language = _game_language(instance)
                 name = _npc_display_name(npc_id, npc)
                 prompt = t(
-                    "webui.services.stage_assets.prompt_npc_portrait",
+                    "webui.services.stage_auto_assets.prompt_npc_portrait",
                     language,
                     name=name,
                     persona=_npc_persona(npc) or name,
@@ -483,7 +510,7 @@ class StageAutoAssetsService:
                         exc,
                     )
                     return error_payload(
-                        "webui.services.stage_assets.portrait_generation_failed",
+                        "webui.services.stage_auto_assets.portrait_generation_failed",
                         reason=str(exc),
                     )
 
@@ -492,14 +519,16 @@ class StageAutoAssetsService:
                         return result
                     reason = str((result or {}).get("error") or "") if isinstance(result, dict) else ""
                     return error_payload(
-                        "webui.services.stage_assets.portrait_generation_failed",
+                        "webui.services.stage_auto_assets.portrait_generation_failed",
                         reason=reason,
                     )
 
+                if not portrait_is_current():
+                    return _stale_asset()
                 raw_ref = result.get("standing_portrait")
                 if not isinstance(raw_ref, dict) or not raw_ref.get("asset_id"):
                     return error_payload(
-                        "webui.services.stage_assets.portrait_generation_failed",
+                        "webui.services.stage_auto_assets.portrait_generation_failed",
                         reason="missing standing_portrait reference",
                     )
 
@@ -513,7 +542,7 @@ class StageAutoAssetsService:
                     self._deps.save_avatar_upload is not None
                     and self._deps.standing_portrait_file is not None
                 ):
-                    from src.webui.services.standing_portraits import (
+                    from src.webui.portrait_bindings import (
                         derive_avatar_from_standing_portrait,
                         has_custom_avatar,
                     )
@@ -607,8 +636,9 @@ class StageAutoAssetsService:
             }
 
         if self._deps.generate_standing_portrait is None:
-            return error_payload("webui.services.stage_assets.portrait_generator_unavailable")
+            return error_payload("webui.services.stage_auto_assets.portrait_generator_unavailable")
 
+        portrait_is_current = self._portrait_guard(game_key, instance, npc_id, npc)
         key = (str(game_key), npc_id, emotion)
         async with self._lock:
             if key in self._in_flight:
@@ -622,9 +652,11 @@ class StageAutoAssetsService:
 
         try:
             async with self._semaphore:
+                if not portrait_is_current():
+                    return _stale_asset()
                 instance = self._deps.get_instance(game_key)
                 if instance is None:
-                    return error_payload("webui.services.stage_assets.game_not_found", code="game_not_found")
+                    return error_payload("webui.services.stage_auto_assets.game_not_found", code="game_not_found")
                 npc = _npc_map(instance).get(npc_id)
                 if npc is None:
                     return {"ok": True, "status": "skipped_transient", "npc_id": npc_id}
@@ -661,14 +693,14 @@ class StageAutoAssetsService:
 
                 if emotion not in expressions and len(expressions) >= MAX_STANDING_PORTRAIT_EXPRESSIONS:
                     return error_payload(
-                        "webui.services.stage_assets.too_many_expressions",
+                        "webui.services.stage_auto_assets.too_many_expressions",
                         max_count=MAX_STANDING_PORTRAIT_EXPRESSIONS,
                     )
 
                 language = _game_language(instance)
                 name = _npc_display_name(npc_id, npc)
                 prompt = t(
-                    "webui.services.stage_assets.prompt_npc_expression",
+                    "webui.services.stage_auto_assets.prompt_npc_expression",
                     language,
                     name=name,
                     persona=_npc_persona(npc) or name,
@@ -693,7 +725,7 @@ class StageAutoAssetsService:
                         exc,
                     )
                     return error_payload(
-                        "webui.services.stage_assets.portrait_generation_failed",
+                        "webui.services.stage_auto_assets.portrait_generation_failed",
                         reason=str(exc),
                     )
 
@@ -702,14 +734,16 @@ class StageAutoAssetsService:
                         return result
                     reason = str((result or {}).get("error") or "") if isinstance(result, dict) else ""
                     return error_payload(
-                        "webui.services.stage_assets.portrait_generation_failed",
+                        "webui.services.stage_auto_assets.portrait_generation_failed",
                         reason=reason,
                     )
 
+                if not portrait_is_current():
+                    return _stale_asset()
                 raw_ref = result.get("standing_portrait")
                 if not isinstance(raw_ref, dict) or not raw_ref.get("asset_id"):
                     return error_payload(
-                        "webui.services.stage_assets.portrait_generation_failed",
+                        "webui.services.stage_auto_assets.portrait_generation_failed",
                         reason="missing standing_portrait reference",
                     )
 
@@ -732,6 +766,11 @@ class StageAutoAssetsService:
             async with self._lock:
                 self._in_flight.discard(key)
 
+    async def _activate_background(self, instance: Any, cached: dict[str, str]) -> None:
+        if module_hooks.read_value(instance, module_hooks.SCENE_IMAGE) != cached:
+            _set_instance_scene_image(instance, cached)
+            await _maybe_await(self._deps.save_instance(instance))
+
     async def ensure_scene_bg(
         self,
         game_key: str,
@@ -741,19 +780,23 @@ class StageAutoAssetsService:
     ) -> dict[str, Any]:
         instance = self._deps.get_instance(game_key)
         if instance is None:
-            return error_payload("webui.services.stage_assets.game_not_found", code="game_not_found")
+            return error_payload("webui.services.stage_auto_assets.game_not_found", code="game_not_found")
 
+        original = instance
+        run_id = instance.run_id
+        initial_scene = _current_scene_name(instance)
         raw_scene = str(scene_name or "").strip() or _current_scene_name(instance)
         scene_key = stage_assets_mod.normalize_scene_key(raw_scene)
         if not scene_key:
-            return error_payload("webui.services.stage_assets.scene_name_empty")
+            return error_payload("webui.services.stage_auto_assets.scene_name_empty")
 
         if not force_regenerate:
             try:
                 cached = stage_assets_mod.get_cached_scene_bg(instance, scene_key)
             except ModuleStateError:
-                return error_payload("webui.services.stage_assets.schema_unsupported")
+                return error_payload("webui.services.stage_auto_assets.schema_unsupported")
             if cached is not None:
+                await self._activate_background(instance, cached)
                 return {
                     "ok": True,
                     "status": "cached",
@@ -764,7 +807,7 @@ class StageAutoAssetsService:
 
         imagegen = self._deps.imagegen
         if imagegen is None or not getattr(imagegen, "available", False):
-            return error_payload("webui.services.stage_assets.imagegen_unavailable")
+            return error_payload("webui.services.stage_auto_assets.imagegen_unavailable")
 
         key = (str(game_key), scene_key)
         async with self._lock:
@@ -779,16 +822,21 @@ class StageAutoAssetsService:
 
         try:
             async with self._semaphore:
+                if self._deps.get_instance(game_key) is not original or original.run_id != run_id:
+                    return _stale_asset()
+                if _current_scene_name(original) != initial_scene:
+                    return _stale_asset()
                 instance = self._deps.get_instance(game_key)
                 if instance is None:
-                    return error_payload("webui.services.stage_assets.game_not_found", code="game_not_found")
+                    return error_payload("webui.services.stage_auto_assets.game_not_found", code="game_not_found")
 
                 if not force_regenerate:
                     try:
                         cached = stage_assets_mod.get_cached_scene_bg(instance, scene_key)
                     except ModuleStateError:
-                        return error_payload("webui.services.stage_assets.schema_unsupported")
+                        return error_payload("webui.services.stage_auto_assets.schema_unsupported")
                     if cached is not None:
+                        await self._activate_background(instance, cached)
                         return {
                             "ok": True,
                             "status": "cached",
@@ -799,7 +847,7 @@ class StageAutoAssetsService:
 
                 language = _game_language(instance)
                 prompt = t(
-                    "webui.services.stage_assets.prompt_scene_bg",
+                    "webui.services.stage_auto_assets.prompt_scene_bg",
                     language,
                     scene_name=raw_scene,
                     world=_world_summary(instance),
@@ -822,21 +870,25 @@ class StageAutoAssetsService:
                         exc,
                     )
                     return error_payload(
-                        "webui.services.stage_assets.scene_bg_failed",
+                        "webui.services.stage_auto_assets.scene_bg_failed",
                         reason=str(exc),
                     )
 
+                if self._deps.get_instance(game_key) is not original or original.run_id != run_id:
+                    return _stale_asset()
+                if _current_scene_name(original) != initial_scene:
+                    return _stale_asset()
                 asset_id = str(getattr(gen_result, "asset_id", "") or "").strip()
                 ref_candidate = {"kind": "generated", "asset_id": asset_id}
                 try:
                     stored_ref = stage_assets_mod.put_cached_scene_bg(instance, scene_key, ref_candidate)
                 except ValueError as exc:
                     return error_payload(
-                        "webui.services.stage_assets.scene_bg_failed",
+                        "webui.services.stage_auto_assets.scene_bg_failed",
                         reason=str(exc),
                     )
                 except ModuleStateError:
-                    return error_payload("webui.services.stage_assets.schema_unsupported")
+                    return error_payload("webui.services.stage_auto_assets.schema_unsupported")
 
                 _set_instance_scene_image(instance, stored_ref)
                 await _maybe_await(self._deps.save_instance(instance))

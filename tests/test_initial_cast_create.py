@@ -185,7 +185,7 @@ async def test_create_game_rejects_bad_standing_portrait_ref_in_initial_cast(web
         }],
     )
     assert created["ok"] is False
-    assert created["error_code"] == "INVALID_INITIAL_CAST"
+    assert created["error_code"] == "invalid_initial_cast"
 
 
 @pytest.mark.asyncio

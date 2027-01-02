@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from aiohttp import web
 
+from src.engine.modules import game_config
+from src.webui.viewer import viewer_for
 from src.webui.errors import error_payload
 from src.webui.routes._common import _get_api
 
@@ -40,11 +42,21 @@ def _status_for(result: dict) -> int:
     return 400
 
 
+def _mailbox(request: web.Request, service) -> str:
+    instance = service.get_instance(request.match_info["game_key"])
+    if instance is None or game_config.solo_mode(instance):
+        return ""
+    viewer = viewer_for(request, instance)
+    if not viewer.is_member or not viewer.uid:
+        raise web.HTTPForbidden()
+    return viewer.uid
+
+
 async def api_phone_view(request: web.Request) -> web.Response:
     service = _get_service(request)
     if service is None:
         return _service_unavailable()
-    result = service.get_view(request.match_info["game_key"])
+    result = service.get_view(request.match_info["game_key"], _mailbox(request, service))
     return web.json_response(result, status=_status_for(result))
 
 
@@ -52,7 +64,7 @@ async def api_phone_read(request: web.Request) -> web.Response:
     service = _get_service(request)
     if service is None:
         return _service_unavailable()
-    result = await service.mark_read(request.match_info["game_key"])
+    result = await service.mark_read(request.match_info["game_key"], _mailbox(request, service))
     return web.json_response(result, status=_status_for(result))
 
 
@@ -70,7 +82,7 @@ async def api_phone_dm(request: web.Request) -> web.Response:
         request.match_info["game_key"],
         request.match_info["npc_key"],
         str(body.get("text") or ""),
-        actor_uid=str(request.get("user_id") or ""),
+        actor_uid=_mailbox(request, service),
         actor_name=str(body.get("actor_name") or ""),
     )
     return web.json_response(result, status=_status_for(result))

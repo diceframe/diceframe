@@ -63,7 +63,7 @@ def _validate_cast_portrait_ref(
     value: Any,
     portrait_lookup: Callable[[str], Path | None] | None,
 ) -> dict[str, str] | None:
-    from src.webui.services.standing_portraits import validate_standing_portrait_ref
+    from src.webui.portrait_bindings import validate_standing_portrait_ref
 
     if value is None or value == {}:
         return None
@@ -84,7 +84,7 @@ def _validate_initial_cast(
     if len(initial_cast) > _MAX_INITIAL_CAST:
         raise ValueError(f"initial_cast exceeds {_MAX_INITIAL_CAST} entries")
 
-    from src.webui.services.characters import _validated_voice_profile
+    from src.webui.portrait_bindings import _validated_voice_profile
 
     normalized: list[dict[str, Any]] = []
     for raw in initial_cast:
@@ -617,7 +617,7 @@ async def create_game(
     except ValueError as exc:
         return {
             "ok": False,
-            "error_code": "INVALID_INITIAL_CAST",
+            "error_code": "invalid_initial_cast",
             "error": str(exc),
         }
 

@@ -25,6 +25,7 @@ from src.engine.modules import (
     room_access,
     ruleset_runtime,
     session_stats,
+    social_phone,
 )
 from src.engine.player_control import away_control_policy
 from src.engine.visibility_rules import manual_roll_visible_to, proposal_visible_to
@@ -450,7 +451,7 @@ def game_detail(
         "play_mode": _public_play_mode(instance),
         "ui_view": ui_view,
         "default_stage_view": default_stage_view,
-        "phone_unread": _projected_phone_unread(instance),
+        "phone_unread": _projected_phone_unread(instance, viewer_uid),
         "game_profile": routing_descriptor(instance),
         "manual_rolls": _public_manual_rolls(instance, viewer_uid),
         "last_round_failure": project_round_failure(
@@ -534,7 +535,9 @@ def _projected_gameplay_meta(
     return (mode.ui_view, bool(mode.default_stage_view))
 
 
-def _projected_phone_unread(instance: Any) -> int:
+def _projected_phone_unread(instance: Any, viewer_uid: str = "") -> int:
+    if not game_config.solo_mode(instance):
+        return social_phone.unread_count(instance, viewer_uid) if viewer_uid else 0
     raw = module_hooks.ask(module_hooks.STATE_READ, instance, "social_phone_unread", default=0)
     if isinstance(raw, bool):
         return 0

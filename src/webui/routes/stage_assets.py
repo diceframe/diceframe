@@ -27,7 +27,7 @@ def _get_service(request: web.Request):
 def _service_unavailable() -> web.Response:
     return web.json_response(
         error_payload(
-            "webui.services.stage_assets.service_unavailable",
+            "webui.services.stage_auto_assets.service_unavailable",
             code="stage_assets_service_unavailable",
         ),
         status=503,
@@ -50,7 +50,7 @@ def _require_gm_or_solo(request: web.Request, service, game_key: str) -> web.Res
         return None
     if not viewer_for(request, instance).is_gm:
         return web.json_response(
-            error_payload("webui.services.stage_assets.gm_only", code="gm_only"),
+            error_payload("webui.services.stage_auto_assets.gm_only", code="gm_only"),
             status=403,
         )
     return None
@@ -94,7 +94,7 @@ async def api_stage_assets_set_policy(request: web.Request) -> web.Response:
     body = await _read_json_dict(request)
     if body is None:
         return web.json_response(
-            error_payload("webui.services.stage_assets.body_not_object", code="body_not_object"),
+            error_payload("webui.services.stage_auto_assets.body_not_object", code="body_not_object"),
             status=400,
         )
     result = await service.set_policy(
@@ -111,7 +111,7 @@ async def api_stage_assets_ensure_npc_portrait(request: web.Request) -> web.Resp
     body = await _read_json_dict(request)
     if body is None:
         return web.json_response(
-            error_payload("webui.services.stage_assets.body_not_object", code="body_not_object"),
+            error_payload("webui.services.stage_auto_assets.body_not_object", code="body_not_object"),
             status=400,
         )
     result = await service.ensure_npc_portrait(
@@ -134,7 +134,7 @@ async def api_stage_assets_ensure_scene_bg(request: web.Request) -> web.Response
     body = await _read_json_dict(request)
     if body is None:
         return web.json_response(
-            error_payload("webui.services.stage_assets.body_not_object", code="body_not_object"),
+            error_payload("webui.services.stage_auto_assets.body_not_object", code="body_not_object"),
             status=400,
         )
     result = await service.ensure_scene_bg(

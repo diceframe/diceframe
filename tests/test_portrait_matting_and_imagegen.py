@@ -16,7 +16,7 @@ from src.imagegen.contracts import IMAGE_PURPOSES, ImageGenerationRequest, Image
 from src.imagegen.providers import ProviderImage
 from src.imagegen.service import ImageGenerationError, ImageGenerationService
 from src.webui.routes.avatars import register_avatars
-from src.webui.services.portrait_matting import (
+from src.webui.portrait_matting import (
     has_meaningful_transparency,
     mat_portrait_bytes,
     remove_connected_edge_background,

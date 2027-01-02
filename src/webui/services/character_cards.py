@@ -207,7 +207,7 @@ def _valid_timestamp(value: Any) -> int | None:
 def _sanitize_card_standing_portrait(value: Any) -> dict[str, str] | None:
     if not isinstance(value, dict):
         return None
-    from src.webui.services.standing_portraits import ASSET_ID_RE
+    from src.webui.portrait_bindings import ASSET_ID_RE
 
     kind = str(value.get("kind") or "").strip()
     asset_id = str(value.get("asset_id") or "").strip()
