@@ -1,5 +1,6 @@
 """Manifest 插件查询、配置和生命周期。"""
 from __future__ import annotations
+from collections.abc import Callable
 import base64
 import json
 import logging
@@ -1476,3 +1477,17 @@ def _int_or_default(value: Any, default: int) -> int:
         return int(value)
     except (TypeError, ValueError):
         return default
+
+def set_availability_scope_response(
+    plugin_host: Any, refresh_sources: Callable[[], Any], plugin_id: str, scope: str,
+) -> dict[str, Any]:
+    """B05: apply an availability-scope change and shape the WebAPI response."""
+
+    if plugin_host is None:
+        return {"ok": False, "error_code": "plugin_host_disabled"}
+    try:
+        resolved = plugin_host.set_availability_scope(plugin_id, scope)
+    except ValueError as exc:
+        return {"ok": False, "error_code": "availability_scope_rejected", "error": str(exc)}
+    refresh_sources()
+    return {"ok": True, "plugin_id": plugin_id, "availability_scope": resolved}

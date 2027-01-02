@@ -855,8 +855,10 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
 
         def _provider() -> tuple[dict[str, Any], bool]:
             host = get_plugin_host()
-            plugins = getattr(host, "plugins", None) if host is not None else None
-            runtimes = tuple(plugins.values()) if isinstance(plugins, dict) else ()
+            # B05: explicit-games-only candidates never feed the declarative
+            # view projection consumed by existing (old) games.
+            global_scope = getattr(host, "global_scope_plugins", None)
+            runtimes = tuple(global_scope()) if callable(global_scope) else ()
             key = (
                 _plugin_fp(runtimes),
                 id(content_sources.composed_catalog_sources),
@@ -1060,7 +1062,9 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
         return ";".join(blockers[:4]) or "composition_failed"
 
     content_pack_lock_service.setup_content_pack_lock(
-        lambda: tuple(getattr(get_plugin_host(), "plugins", {}).values()) if get_plugin_host() is not None else (),
+        # B05: explicit-games-only candidates are outside the legacy stamp
+        # domain; enabling them can no longer make old saves read-only.
+        lambda: tuple(get_plugin_host().global_scope_plugins()) if get_plugin_host() is not None else (),
         lambda: str(default_module_runtime_requirement().get("id") or ""),
         revision_provider=lambda: getattr(get_plugin_host(), "mechanics_revision", None) if get_plugin_host() is not None else None,
         composition_health_checker=_l5b_composition_health_checker,
@@ -1069,7 +1073,19 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
     def _list_map_assets(world_id: str) -> Any:
         host = get_plugin_host()
         if host is not None:
-            return host.list_map_assets(world_id)
+            assets = host.list_map_assets(world_id)
+            # B05: hide explicit-games-only candidates from the legacy map
+            # asset listing consumed by existing (old) games.
+            scoped = getattr(host, "availability_scope", None)
+            if callable(scoped):
+                return {
+                    key: [
+                        row for row in rows
+                        if scoped(str(row.get("plugin_id") or "")) == "global"
+                    ]
+                    for key, rows in assets.items()
+                }
+            return assets
         return {"maps": [], "locations": [], "icons": [], "scenes": []}
 
     map_deps = maps.MapDependencies(

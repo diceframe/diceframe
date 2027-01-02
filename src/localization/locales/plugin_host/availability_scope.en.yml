@@ -1,0 +1,8 @@
+# src/plugin_host/availability_scope.py（B05 仅供显式局可用的候选范围）。
+"en":
+  entrypoint_not_isolatable: "This package ships an entrypoint (executable code), so it cannot be restricted to explicit new games only."
+  mechanics_not_isolatable: "This package carries a mechanics contribution, which cannot be isolated from the existing global environment yet."
+  plugin_id_required: "A plugin id is required to change the availability scope."
+  requires_catalog_delivery: "Only static catalog content packs can be restricted to explicit new games; this package uses delivery mode '%{delivery_mode}'."
+  requires_content_pack: "Only content packages can be restricted to explicit new games; this plugin is of type '%{plugin_type}'."
+  scope_unknown: "Unknown availability scope '%{scope}'."
