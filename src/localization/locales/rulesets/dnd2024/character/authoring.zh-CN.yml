@@ -6,10 +6,28 @@
     identity: "身份"
     abilities: "属性值"
     skills: "技能"
+    proficiencies: "熟练项"
     features: "特性"
     spells: "法术"
     equipment: "装备"
     persona: "人物设定"
+  proficiency:
+    saving_throws: "豁免熟练"
+    armor: "护甲熟练"
+    weapons: "武器熟练"
+    tools: "工具熟练"
+    languages: "语言"
+    joiner: "、"
+    armor_category:
+      light: "轻甲"
+      medium: "中甲"
+      heavy: "重甲"
+      shield: "盾牌"
+    weapon_category:
+      simple: "简易武器"
+      martial: "军用武器"
+      martial_light: "具有轻型属性的军用武器"
+      martial_finesse_light: "具有灵巧或轻型属性的军用武器"
   entry:
     name: "姓名"
     species: "种族"

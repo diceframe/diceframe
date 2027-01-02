@@ -6,10 +6,28 @@
     identity: "Identity"
     abilities: "Ability Scores"
     skills: "Skills"
+    proficiencies: "Proficiencies"
     features: "Features"
     spells: "Spells"
     equipment: "Equipment"
     persona: "Persona"
+  proficiency:
+    saving_throws: "Saving throw proficiencies"
+    armor: "Armor training"
+    weapons: "Weapon training"
+    tools: "Tool proficiencies"
+    languages: "Languages"
+    joiner: ", "
+    armor_category:
+      light: "Light armor"
+      medium: "Medium armor"
+      heavy: "Heavy armor"
+      shield: "Shields"
+    weapon_category:
+      simple: "Simple weapons"
+      martial: "Martial weapons"
+      martial_light: "Martial weapons with the Light property"
+      martial_finesse_light: "Martial weapons with Finesse or Light"
   entry:
     name: "Name"
     species: "Species"

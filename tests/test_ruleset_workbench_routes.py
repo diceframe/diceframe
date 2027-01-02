@@ -553,8 +553,8 @@ def test_b9_workbench_messages_are_localized() -> None:
         assert english != chinese
         assert any("\u4e00" <= char <= "\u9fff" for char in chinese)
     for section in (
-        "identity", "abilities", "skills", "features", "spells",
-        "equipment", "persona",
+        "identity", "abilities", "skills", "proficiencies", "features",
+        "spells", "equipment", "persona",
     ):
         english = t(
             f"rulesets.dnd2024.character.authoring.section.{section}", "en",

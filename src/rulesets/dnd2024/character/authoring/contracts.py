@@ -127,6 +127,7 @@ class SheetSectionKind(str, Enum):
     IDENTITY = "identity"
     ABILITIES = "abilities"
     SKILLS = "skills"
+    PROFICIENCIES = "proficiencies"
     FEATURES = "features"
     SPELLS = "spells"
     EQUIPMENT = "equipment"

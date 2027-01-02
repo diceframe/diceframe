@@ -12,6 +12,11 @@ import {
   stepForIssueField,
   swapAbilityValue,
 } from '../builderTypes'
+import {
+  builderChoiceSlots,
+  mergeRecommendedFeatureChoices,
+  recommendedSpellChoices,
+} from '../builderChoiceSlots'
 
 describe('dnd2024 builder helpers', () => {
   it('computes 27-point buy spend accurately', () => {
@@ -93,6 +98,7 @@ describe('dnd2024 builder helpers', () => {
     expect(patch.species_skill_refs).toEqual([])
     expect(patch.species_feat_refs).toEqual([])
     expect(patch.feat_choice_answers).toEqual({})
+    expect(patch).toHaveProperty('feature_choices', undefined)
   })
 
   it('background switch clears ability bonuses, skills, tools, species feats, and feat answers', () => {
@@ -106,6 +112,7 @@ describe('dnd2024 builder helpers', () => {
     expect(patch.background_equipment_package_ref).toBe('')
     expect(patch).toHaveProperty('background_feat_ref', undefined)
     expect(patch.feat_choice_answers).toEqual({})
+    expect(patch).toHaveProperty('feature_choices', undefined)
   })
 
   it('preset switch resets previous class/species/background choices before applying preset draft', () => {
@@ -194,5 +201,188 @@ describe('dnd2024 builder helpers', () => {
       { value: 'tool:thieves_tools', name: 'thieves_tools', available: false, stale: true },
       { value: 'skill:arcana', name: 'Arcana', available: true },
     ])
+  })
+
+  it('parses class feature branches, expertise, language slots and background granted proficiencies', () => {
+    const parsed = parseBuilderChoicesResponse({
+      choices: {
+        backgrounds: [{
+          ref: 'background:acolyte',
+          name: 'Acolyte',
+          granted_skills: ['Insight', 'Religion'],
+          granted_skill_refs: ['skill:insight', 'skill:religion'],
+          granted_tools: ["Calligrapher's Supplies"],
+          granted_tool_refs: ['tool:calligraphers_supplies'],
+        }],
+        feature_option_choices: [{
+          id: 'feature_choice:class:cleric:divine_order:divine_order_option',
+          owner: 'class:cleric',
+          feature_id: 'divine_order',
+          choice_id: 'divine_order_option',
+          name: 'Divine Order',
+          count: 1,
+          options: [
+            { value: 'feature:divine_order_protector', name: 'Protector', available: true },
+            { value: 'feature:divine_order_thaumaturge', name: 'Thaumaturge', available: true },
+          ],
+        }],
+        skill_choices: [{
+          id: 'feature_choice:class:rogue:expertise:expertise_skills',
+          owner: 'class:rogue',
+          feature_id: 'expertise',
+          choice_id: 'expertise_skills',
+          name: 'Expertise',
+          count: 2,
+          options: [
+            { value: 'skill:stealth', name: 'Stealth', available: true },
+            { value: 'skill:perception', name: 'Perception', available: true },
+            {
+              value: 'skill:arcana',
+              name: 'Arcana',
+              available: false,
+              unavailable_reasons: ['not_proficient'],
+            },
+          ],
+        }],
+        language_choices: [{
+          id: 'feature_choice:class:rogue:thieves_cant:thieves_cant_language',
+          owner: 'class:rogue',
+          feature_id: 'thieves_cant',
+          choice_id: 'thieves_cant_language',
+          name: "Thieves' Cant",
+          count: 1,
+          options: [
+            { value: 'language:elvish', name: 'Elvish', available: true },
+            { value: 'language:goblin', name: 'Goblin', available: true },
+          ],
+        }],
+      },
+    })
+
+    expect(parsed.backgrounds[0]?.granted_skill_refs).toEqual(['skill:insight', 'skill:religion'])
+    expect(parsed.backgrounds[0]?.granted_tools).toEqual(["Calligrapher's Supplies"])
+    expect(builderChoiceSlots(parsed)).toHaveLength(3)
+    expect(parsed.feature_option_choices[0]?.name).toBe('Divine Order')
+    expect(parsed.skill_choices[0]?.options[2]?.unavailable_reasons).toEqual(['not_proficient'])
+  })
+
+  it('tops up recommended cantrips when a class branch raises the required count', () => {
+    const catalog = parseBuilderChoicesResponse({
+      choices: {
+        class_spells: {
+          cantrips: [
+            { ref: 'spell:druidcraft', name: 'Druidcraft', level: 0 },
+            { ref: 'spell:produce_flame', name: 'Produce Flame', level: 0 },
+            { ref: 'spell:guidance', name: 'Guidance', level: 0 },
+          ],
+          leveled_spells: [
+            { ref: 'spell:cure_wounds', name: 'Cure Wounds', level: 1 },
+          ],
+          requirements: { cantrip_count: 3, spellbook_minimum: 0, prepared_spell_count: 1 },
+        },
+        recommended_class_spells: {
+          cantrip_ids: ['druidcraft', 'produce_flame'],
+          prepared_spell_ids: ['cure_wounds'],
+        },
+      },
+    })
+    expect(recommendedSpellChoices(catalog)).toEqual({
+      cantrip_refs: ['spell:druidcraft', 'spell:produce_flame', 'spell:guidance'],
+      prepared_spell_refs: ['spell:cure_wounds'],
+    })
+    expect(recommendedSpellChoices(parseBuilderChoicesResponse({}))).toBeNull()
+  })
+
+  it('fills every choice slot while preserving valid selections and skipping blocked refs', () => {
+    const catalog = parseBuilderChoicesResponse({
+      choices: {
+        feature_option_choices: [{
+          id: 'feature_choice:class:cleric:divine_order:divine_order_option',
+          owner: 'class:cleric',
+          feature_id: 'divine_order',
+          choice_id: 'divine_order_option',
+          name: 'Divine Order',
+          count: 1,
+          options: [
+            { value: 'feature:divine_order_protector', name: 'Protector', available: true },
+            { value: 'feature:divine_order_thaumaturge', name: 'Thaumaturge', available: true },
+          ],
+        }],
+        skill_choices: [{
+          id: 'feature_choice:class:rogue:expertise:expertise_skills',
+          owner: 'class:rogue',
+          feature_id: 'expertise',
+          choice_id: 'expertise_skills',
+          name: 'Expertise',
+          count: 2,
+          options: [
+            { value: 'skill:stealth', name: 'Stealth', available: true },
+            { value: 'skill:perception', name: 'Perception', available: true },
+            { value: 'skill:arcana', name: 'Arcana', available: false },
+          ],
+        }],
+        language_choices: [{
+          id: 'feature_choice:class:rogue:thieves_cant:thieves_cant_language',
+          owner: 'class:rogue',
+          feature_id: 'thieves_cant',
+          choice_id: 'thieves_cant_language',
+          name: "Thieves' Cant",
+          count: 1,
+          options: [
+            { value: 'language:elvish', name: 'Elvish', available: true },
+            { value: 'language:goblin', name: 'Goblin', available: true },
+          ],
+        }],
+      },
+    })
+    const slots = builderChoiceSlots(catalog)
+
+    const merged = mergeRecommendedFeatureChoices(
+      slots,
+      [
+        {
+          owner: 'class:cleric',
+          feature_id: 'divine_order',
+          choice_id: 'divine_order_option',
+          selected_refs: ['feature:divine_order_thaumaturge'],
+        },
+        {
+          owner: 'class:rogue',
+          feature_id: 'thieves_cant',
+          choice_id: 'thieves_cant_language',
+          selected_refs: ['language:elvish'],
+        },
+        {
+          owner: 'class:cleric',
+          feature_id: 'stale_slot',
+          choice_id: 'stale',
+          selected_refs: ['feature:divine_order_protector'],
+        },
+      ],
+      ['language:elvish'],
+    )
+
+    expect(merged).toEqual([
+      {
+        owner: 'class:cleric',
+        feature_id: 'divine_order',
+        choice_id: 'divine_order_option',
+        selected_refs: ['feature:divine_order_thaumaturge'],
+      },
+      {
+        owner: 'class:rogue',
+        feature_id: 'expertise',
+        choice_id: 'expertise_skills',
+        selected_refs: ['skill:stealth', 'skill:perception'],
+      },
+      {
+        owner: 'class:rogue',
+        feature_id: 'thieves_cant',
+        choice_id: 'thieves_cant_language',
+        selected_refs: ['language:goblin'],
+      },
+    ])
+
+    expect(mergeRecommendedFeatureChoices([], [])).toBeUndefined()
   })
 })

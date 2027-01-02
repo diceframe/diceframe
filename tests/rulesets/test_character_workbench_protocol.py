@@ -38,7 +38,7 @@ from src.rulesets.dnd2024.character.authoring.evaluate import (
     persona_profile,
 )
 from src.rulesets.dnd2024.character.authoring.roll import preserve_ability_roll
-from src.rulesets.dnd2024.character.authoring.sheet import projection_revision
+from src.rulesets.dnd2024.character.authoring.sheet import projection_revision, project_sheet
 from src.rulesets.dnd2024.narrative_profile import (
     FIELD_LIMITS,
     narrative_profile_excerpt,
@@ -689,6 +689,7 @@ def test_p9_creation_evaluate_ready_wizard() -> None:
         "identity",
         "abilities",
         "skills",
+        "proficiencies",
         "features",
         "spells",
         "equipment",
@@ -710,7 +711,7 @@ def test_p9_creation_evaluate_ready_wizard() -> None:
     }
     for entry in skills.entries:
         assert re.fullmatch(r"[+-]\d+", entry.value)
-    persona = sections[6]
+    persona = sections[7]
     assert len(persona.entries) == 7
     assert persona.empty_slots == []
     assert persona.counts.filled == 7
@@ -1012,7 +1013,8 @@ def test_p16_sheet_projection_and_ability_status() -> None:
     assert response["ok"] is True
     result = SheetResponse.model_validate(response).result
     assert [section.id for section in result.sheet.sections] == [
-        "identity", "abilities", "skills", "features", "equipment", "persona",
+        "identity", "abilities", "skills", "proficiencies", "features",
+        "equipment", "persona",
     ]
     assert result.ability_status.value == "verified"
 
@@ -1369,6 +1371,7 @@ def test_c1_creation_commit_persists_roll_persona_and_sheet() -> None:
         "identity",
         "abilities",
         "skills",
+        "proficiencies",
         "features",
         "spells",
         "equipment",
@@ -2292,3 +2295,48 @@ def test_c12_single_validation_in_evaluate_and_legacy_paths(
     with pytest.raises(ValueError):
         runtime.derive_character(None, invalid)
     assert len(calls) == 1
+
+
+def test_sheet_projection_lists_non_skill_proficiencies_in_both_locales() -> None:
+    runtime = _runtime()
+    preset = next(
+        row for row in runtime.builder_choices(None, {"locale": "en"})["quick_presets"]
+        if row["id"] == "lucky_scout"
+    )
+    canonical = runtime.finalize_character(
+        None, {**preset["draft"], "locale": "en", "name": "Scout"},
+    )["ruleset_character"]
+
+    english_sections = {
+        section.id: section
+        for section in project_sheet(canonical, runtime.load_bundle("en")).sections
+    }
+    english = english_sections["proficiencies"]
+    assert english.kind.value == "proficiencies"
+    entries = {entry.id: (entry.label, entry.value) for entry in english.entries}
+    assert entries["save"] == ("Saving throw proficiencies", "Dexterity, Intelligence")
+    assert entries["armor"] == ("Armor training", "Light armor")
+    assert entries["weapon"] == (
+        "Weapon training",
+        "Simple weapons, Martial weapons with Finesse or Light",
+    )
+    assert entries["tool"] == ("Tool proficiencies", "Thieves' Tools")
+    assert entries["language"] == (
+        "Languages",
+        "Common, Halfling, Goblin, Elvish, Thieves' Cant",
+    )
+
+    chinese_sections = {
+        section.id: section
+        for section in project_sheet(canonical, runtime.load_bundle("zh-CN")).sections
+    }
+    chinese = chinese_sections["proficiencies"]
+    zh_entries = {entry.id: (entry.label, entry.value) for entry in chinese.entries}
+    assert zh_entries["save"] == ("豁免熟练", "敏捷、智力")
+    assert zh_entries["armor"] == ("护甲熟练", "轻甲")
+    assert zh_entries["weapon"] == ("武器熟练", "简易武器、具有灵巧或轻型属性的军用武器")
+    assert zh_entries["tool"] == ("工具熟练", "盗贼工具")
+    assert zh_entries["language"] == (
+        "语言",
+        "通用语、半身人语、地精语、精灵语、盗贼黑话",
+    )

@@ -501,7 +501,8 @@ def test_sheet_projection_lists_carrying_entry_in_both_locales(runtime) -> None:
 
     sheet = project_sheet(canonical, bundle_en)
     assert [section.id for section in sheet.sections] == [
-        "identity", "abilities", "skills", "features", "equipment", "persona",
+        "identity", "abilities", "skills", "proficiencies", "features",
+        "equipment", "persona",
     ]
     equipment = next(section for section in sheet.sections if section.id == "equipment")
     assert equipment.kind == SheetSectionKind.EQUIPMENT

@@ -90,6 +90,7 @@ describe('workbench presentation state', () => {
     expect(pageForSectionKind('identity')).toBe('overview')
     expect(pageForSectionKind('abilities')).toBe('overview')
     expect(pageForSectionKind('skills')).toBe('overview')
+    expect(pageForSectionKind('proficiencies')).toBe('overview')
     expect(pageForSectionKind('features')).toBe('features')
     expect(pageForSectionKind('spells')).toBe('spells')
     expect(pageForSectionKind('equipment')).toBe('equipment')

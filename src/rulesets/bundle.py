@@ -385,6 +385,23 @@ class RulesetBundleLoader:
                     str(row.get("id")) for row in rows
                     if isinstance(row, dict) and row.get("id")
                 )
+        # Class features are declared inside class_feature_catalog rows (not as
+        # standalone entities), so ``feature:<id>`` references -- for example a
+        # quick preset's committed Divine Order branch -- resolve against those
+        # declarations just like ``spell:<id>`` resolves against its catalog.
+        feature_ids: set[str] = set()
+        for catalog in entities.get("class_feature_catalog", {}).values():
+            owners = catalog.get("classes") if isinstance(catalog, dict) else None
+            if not isinstance(owners, dict):
+                continue
+            for row in owners.values():
+                features = row.get("features") if isinstance(row, dict) else None
+                if not isinstance(features, list):
+                    continue
+                feature_ids.update(
+                    str(feature.get("id")) for feature in features
+                    if isinstance(feature, dict) and feature.get("id")
+                )
         for source_kind, by_id in entities.items():
             for source_id, entity in by_id.items():
                 for node in _walk(entity):
@@ -421,6 +438,8 @@ class RulesetBundleLoader:
                                     f"invalid reference kind {value!r} for {key} in {source_kind}:{source_id}"
                                 )
                             if target_kind == "spell" and target_id in spell_ids:
+                                continue
+                            if target_kind == "feature" and target_id in feature_ids:
                                 continue
                             if target_id not in entities.get(target_kind, {}):
                                 raise RulesetBundleError(

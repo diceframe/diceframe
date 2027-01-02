@@ -9,6 +9,16 @@
     "species_ref": "species:dwarf",
     "background_ref": "background:acolyte",
     "species_size": "medium",
+    "feature_choices": [
+      {
+        "owner": "class:cleric",
+        "feature_id": "divine_order",
+        "choice_id": "divine_order_option",
+        "selected_refs": [
+          "feature:divine_order_protector"
+        ]
+      }
+    ],
     "class_skill_refs": [
       "skill:medicine",
       "skill:persuasion"

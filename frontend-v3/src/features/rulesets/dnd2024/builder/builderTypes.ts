@@ -13,6 +13,11 @@ export interface BuilderChoiceOption {
   source_ref?: string
   available?: boolean
   facts?: Record<string, unknown>
+  granted_skills?: string[]
+  granted_feat?: string
+  granted_skill_refs?: string[]
+  granted_tools?: string[]
+  granted_tool_refs?: string[]
 }
 
 export interface BuilderSpeciesChoice {
@@ -40,19 +45,26 @@ export interface BuilderInvocationOption {
   value: string
   name: string
   description?: string
+  summary?: string
   available?: boolean
+  unavailable_reasons?: string[]
   bind_options?: Array<{ value: string; name: string; available?: boolean }>
 }
 
 export interface BuilderInvocationSlot {
-  id: string
+  id?: string
   owner: string
   feature_id: string
   choice_id: string
   name?: string
   count: number
+  total?: number
+  grants?: string
   options: BuilderInvocationOption[]
 }
+
+/** Every creation-time feature choice slot shares this shape. */
+export type BuilderChoiceSlot = BuilderInvocationSlot
 
 export interface BuilderSpellOption {
   ref: string
@@ -108,7 +120,10 @@ export interface BuilderChoicesCatalog {
   class_tools: BuilderChoiceOption[]
   class_tool_count: number
   feat_choices: BuilderFeatChoiceEntry[]
-  invocation_choices: BuilderInvocationSlot[]
+  invocation_choices: BuilderChoiceSlot[]
+  feature_option_choices: BuilderChoiceSlot[]
+  skill_choices: BuilderChoiceSlot[]
+  language_choices: BuilderChoiceSlot[]
   fighting_styles: BuilderChoiceOption[]
   class_spells: BuilderClassSpells | null
   recommended_class_spells: {
@@ -150,6 +165,9 @@ export function emptyBuilderChoices(): BuilderChoicesCatalog {
     class_tool_count: 0,
     feat_choices: [],
     invocation_choices: [],
+    feature_option_choices: [],
+    skill_choices: [],
+    language_choices: [],
     fighting_styles: [],
     class_spells: null,
     recommended_class_spells: {},
@@ -207,7 +225,10 @@ export function parseBuilderChoicesResponse(raw: Record<string, unknown> | null 
     class_tools: arr<BuilderChoiceOption>(src.class_tools),
     class_tool_count: num(src.class_tool_count),
     feat_choices: arr<BuilderFeatChoiceEntry>(src.feat_choices),
-    invocation_choices: arr<BuilderInvocationSlot>(src.invocation_choices),
+    invocation_choices: arr<BuilderChoiceSlot>(src.invocation_choices),
+    feature_option_choices: arr<BuilderChoiceSlot>(src.feature_option_choices),
+    skill_choices: arr<BuilderChoiceSlot>(src.skill_choices),
+    language_choices: arr<BuilderChoiceSlot>(src.language_choices),
     fighting_styles: arr<BuilderChoiceOption>(src.fighting_styles),
     class_spells: classSpells,
     recommended_class_spells: obj<BuilderChoicesCatalog['recommended_class_spells']>(src.recommended_class_spells),
@@ -293,6 +314,10 @@ export function speciesSwitchPatch(refId: string): Record<string, unknown> {
     species_skill_refs: [],
     species_feat_refs: [],
     feat_choice_answers: {},
+    // Species skills feed the proficiency pool that skill-slot choices
+    // (Rogue Expertise) are validated against; keeping old records leaves
+    // selections pointing at proficiencies the new species no longer grants.
+    feature_choices: undefined,
   }
 }
 
@@ -307,6 +332,9 @@ export function backgroundSwitchPatch(refId: string): Record<string, unknown> {
     background_equipment_package_ref: '',
     background_feat_ref: undefined,
     feat_choice_answers: {},
+    // Background skills/tools are removed from the pickers and the proficiency
+    // pool; clear committed feature choices so none reference them.
+    feature_choices: undefined,
   }
 }
 

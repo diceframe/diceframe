@@ -645,3 +645,64 @@ def test_background_feat_override_rejects_invalid_refs_and_keeps_legacy_default(
     legacy.pop("background_feat_ref", None)
     character = runtime.finalize_character(None, legacy)
     assert "feat:savage_attacker" in character["ruleset_character"]["features"]["feat_refs"]
+
+
+def test_builder_projects_background_proficiencies_and_choice_slot_names() -> None:
+    runtime = Dnd2024Runtime()
+    zh = runtime.builder_choices(
+        None,
+        {
+            "locale": "zh-CN",
+            "class_ref": "class:cleric",
+            "background_ref": "background:acolyte",
+        },
+    )
+    acolyte = next(row for row in zh["backgrounds"] if row["ref"] == "background:acolyte")
+    assert acolyte["granted_skill_refs"] == ["skill:insight", "skill:religion"]
+    assert acolyte["granted_tool_refs"] == ["tool:calligraphers_supplies"]
+    assert acolyte["granted_tools"] == ["书法工具"]
+    divine = next(
+        row for row in zh["feature_option_choices"]
+        if row["feature_id"] == "divine_order"
+    )
+    assert divine["id"] == "feature_choice:class:cleric:divine_order:divine_order_option"
+    assert divine["name"] == "神圣教团"
+
+    rogue = runtime.builder_choices(
+        None,
+        {
+            "locale": "zh-CN",
+            "class_ref": "class:rogue",
+            "background_ref": "background:criminal",
+        },
+    )
+    expertise = next(
+        row for row in rogue["skill_choices"] if row["feature_id"] == "expertise"
+    )
+    assert expertise["id"] == "feature_choice:class:rogue:expertise:expertise_skills"
+    assert expertise["name"] == "专精"
+    cant = next(
+        row for row in rogue["language_choices"] if row["feature_id"] == "thieves_cant"
+    )
+    assert cant["id"] == "feature_choice:class:rogue:thieves_cant:thieves_cant_language"
+    assert cant["name"] == "盗贼黑话"
+
+
+def test_quick_presets_commit_their_level_one_feature_choices() -> None:
+    runtime = Dnd2024Runtime()
+    presets = {
+        row["id"]: row
+        for row in runtime.builder_choices(None, {"locale": "zh-CN"})["quick_presets"]
+    }
+    cleric = runtime.finalize_character(
+        None, {**presets["kindly_bulwark"]["draft"], "locale": "zh-CN", "name": "Acolyte"},
+    )["ruleset_character"]
+    assert "armor_category:heavy" in cleric["proficiencies"]["armor_category_refs"]
+    assert "weapon_category:martial" in cleric["proficiencies"]["weapon_category_refs"]
+    rogue = runtime.finalize_character(
+        None, {**presets["lucky_scout"]["draft"], "locale": "zh-CN", "name": "Scout"},
+    )["ruleset_character"]
+    assert rogue["proficiencies"]["skill_parts"]["stealth"]["contribution"] == 4
+    assert rogue["proficiencies"]["skill_parts"]["perception"]["contribution"] == 4
+    assert "language:thieves_cant" in rogue["proficiencies"]["language_refs"]
+    assert "language:elvish" in rogue["proficiencies"]["language_refs"]
