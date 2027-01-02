@@ -15,3 +15,4 @@
   save_package_too_large: "The save package must not exceed 50 MB"
   state_missing_game_key: "state.json is missing game_key"
   state_not_json: "state.json is not valid JSON"
+  unsupported_instance_schema: "Unsupported save schema version; upgrade DiceFrame before importing"

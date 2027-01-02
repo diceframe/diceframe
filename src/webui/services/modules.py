@@ -828,8 +828,53 @@ def module_adventure_ids(deps: ModuleDependencies, module_id: str) -> set[str]:
     }
 
 
+def _add_dep_source(sources: list[str], name: str) -> None:
+    if name not in sources:
+        sources.append(name)
+
+
+def _module_deps_from_mapping(
+    modules_map: Any, module_id: str,
+) -> list[str]:
+    """Return dependency reasons from an instance's ``modules`` container."""
+
+    if not isinstance(modules_map, dict) or not module_id:
+        return []
+    reasons: list[str] = []
+    sel = modules_map.get("module_selection")
+    if isinstance(sel, dict):
+        pids = sel.get("package_ids")
+        if isinstance(pids, list) and module_id in pids:
+            _add_dep_source(reasons, "module_selection")
+    lock_slot = modules_map.get("content_pack_lock")
+    if isinstance(lock_slot, dict):
+        pkgs = lock_slot.get("packages")
+        if isinstance(pkgs, dict) and module_id in pkgs:
+            _add_dep_source(reasons, "content_pack_lock")
+    cb = modules_map.get("content_binding")
+    if isinstance(cb, dict):
+        refs: list[Any] = [cb.get("world_ref")]
+        book_refs = cb.get("book_refs")
+        if isinstance(book_refs, list):
+            refs.extend(book_refs)
+        for ref in refs:
+            if (
+                isinstance(ref, dict)
+                and str(ref.get("source_kind") or "") in {"module", "plugin"}
+                and str(ref.get("source_id") or "") == module_id
+            ):
+                _add_dep_source(reasons, "content_binding")
+                break
+    mech = modules_map.get("mechanics")
+    if isinstance(mech, dict) and module_id in mech and module_id != "__round_before__":
+        _add_dep_source(reasons, "mechanics")
+    return reasons
+
+
 def _active_bindings(deps: ModuleDependencies) -> list[dict[str, Any]]:
-    """Bindings from in-memory instances (active / paused / ended)."""
+    """Bindings and explicit/lock diagnostics from in-memory instances."""
+
+    from src.engine.modules import module_selection as sel_mod
 
     rows: list[dict[str, Any]] = []
     # 可选依赖：缺失/未接线的读模型按"没有内存实例"处理，不抛（与 §3.6/§3.7 一致）。
@@ -837,6 +882,35 @@ def _active_bindings(deps: ModuleDependencies) -> list[dict[str, Any]]:
     for instance in (lister or (lambda: []))():
         binding = getattr(instance, "adventure_binding", {}) or {}
         source_kind, source_id = binding_source(binding)
+        modules_map = getattr(instance, "modules", None)
+        sel_status = sel_mod.inspect_selection(instance)
+        dep_map: dict[str, list[str]] = {}
+        if isinstance(modules_map, dict):
+            candidates: set[str] = set()
+            sel = modules_map.get("module_selection")
+            if isinstance(sel, dict) and isinstance(sel.get("package_ids"), list):
+                candidates.update(str(pid) for pid in sel["package_ids"] if isinstance(pid, str) and pid)
+            lock_slot = modules_map.get("content_pack_lock")
+            if isinstance(lock_slot, dict) and isinstance(lock_slot.get("packages"), dict):
+                candidates.update(str(pid) for pid in lock_slot["packages"] if isinstance(pid, str) and pid)
+            cb = modules_map.get("content_binding")
+            if isinstance(cb, dict):
+                refs: list[Any] = [cb.get("world_ref")]
+                if isinstance(cb.get("book_refs"), list):
+                    refs.extend(cb["book_refs"])
+                for ref in refs:
+                    if isinstance(ref, dict) and str(ref.get("source_kind") or "") in {"module", "plugin"}:
+                        sid = str(ref.get("source_id") or "")
+                        if sid:
+                            candidates.add(sid)
+            mech = modules_map.get("mechanics")
+            if isinstance(mech, dict):
+                candidates.update(str(pid) for pid in mech if isinstance(pid, str) and pid and pid != "__round_before__")
+            for pid in sorted(candidates):
+                found = _module_deps_from_mapping(modules_map, pid)
+                if found:
+                    dep_map[pid] = found
+        protection_reasons = list(sel_status.get("reasons") or []) if sel_status.get("mode") == sel_mod.MODE_PROTECTED_INVALID else []
         rows.append({
             "game_key": "|".join(str(part) for part in instance.game_key),
             "adventure_id": str(binding.get("adventure_id") or ""),
@@ -846,29 +920,47 @@ def _active_bindings(deps: ModuleDependencies) -> list[dict[str, Any]]:
             "source_id": source_id,
             "state": str(getattr(getattr(instance, "state", ""), "value", "") or ""),
             "metadata_readable": True,
+            "dependency_sources": dep_map,
+            "selection_mode": str(sel_status.get("mode") or "legacy"),
+            "conservative_protection": bool(protection_reasons),
+            "protection_reasons": protection_reasons,
         })
     return rows
 
 
-def _persisted_bindings(deps: ModuleDependencies) -> list[dict[str, Any]]:
-    """Bindings from persisted saves (FIX-01 §3.7).
-
-    扫描存档目录而不是内存 registry，因此重启后、ENDED 对局、以及加载/恢复失败
-    但元数据仍可读的存档同样受保护。
-    """
+def _persisted_bindings(
+    deps: ModuleDependencies,
+    *,
+    strict: bool = False,
+) -> tuple[list[dict[str, Any]], bool]:
+    """Read-only metadata scan over persisted saves (single scan per guard call)."""
 
     scanner = getattr(deps, "list_save_metadata", None)
     if not callable(scanner):
-        return []
-    rows: list[dict[str, Any]] = []
+        return [], False
     try:
         entries = scanner() or []
-    except Exception:  # noqa: BLE001 - 扫描失败不拖垮只读目录
-        return []
+    except Exception:  # noqa: BLE001 - readonly callers degrade; guard fails closed
+        if strict:
+            return [], True
+        return [], True
+    rows: list[dict[str, Any]] = []
     for entry in entries:
         if not isinstance(entry, dict):
             continue
         source_kind, source_id = binding_source(entry)
+        raw_deps = entry.get("dependency_sources")
+        dep_map: dict[str, list[str]] = {}
+        if isinstance(raw_deps, dict):
+            for pid, srcs in raw_deps.items():
+                if isinstance(pid, str) and pid and isinstance(srcs, list):
+                    dep_map[pid] = [str(s) for s in srcs if isinstance(s, str) and s]
+        readable = bool(entry.get("metadata_readable", False))
+        reasons = [str(r) for r in (entry.get("protection_reasons") or []) if isinstance(r, str) and r]
+        sel_mode = str(entry.get("selection_mode") or "legacy")
+        conservative = bool(entry.get("conservative_protection")) or (not readable) or (sel_mode == "protected_invalid")
+        if not readable and "metadata_unreadable" not in reasons:
+            reasons.append("metadata_unreadable")
         rows.append({
             "game_key": str(entry.get("game_key") or ""),
             "adventure_id": str(entry.get("adventure_id") or ""),
@@ -877,39 +969,240 @@ def _persisted_bindings(deps: ModuleDependencies) -> list[dict[str, Any]]:
             "source_kind": source_kind,
             "source_id": source_id,
             "state": str(entry.get("state") or ""),
-            "metadata_readable": bool(entry.get("metadata_readable", False)),
+            "metadata_readable": readable,
+            "dependency_sources": dep_map,
+            "selection_mode": sel_mode,
+            "conservative_protection": conservative,
+            "protection_reasons": reasons,
         })
-    return rows
+    return rows, False
+
+
+def _row_dependency_sources(
+    row: dict[str, Any],
+    module_id: str,
+    adventure_ids: set[str],
+) -> list[str]:
+    reasons: list[str] = []
+    if (
+        adventure_ids
+        and row.get("adventure_id") in adventure_ids
+        and binding_uses_source(row, "plugin", module_id)
+    ):
+        _add_dep_source(reasons, "adventure")
+    dep_map = row.get("dependency_sources")
+    if isinstance(dep_map, dict):
+        for src in dep_map.get(module_id) or ():
+            _add_dep_source(reasons, str(src))
+    return sorted(reasons)
+
+
+_HARD_BLOCK_SOURCES = frozenset({
+    "adventure",
+    "module_selection",
+    "content_binding",
+    "mechanics",
+})
+
+
+def _is_hard_blocking_match(row: dict[str, Any], dep_sources: list[str]) -> bool:
+    """Distinguish explicit/active dependencies from legacy implicit pack locks.
+
+    - ``adventure`` / ``module_selection`` / ``content_binding`` / ``mechanics``
+      always block destructive lifecycle actions.
+    - A ``content_pack_lock`` entry on an **explicit** selection save also
+      blocks.
+    - A ``content_pack_lock`` entry alone on a **legacy** auto-stamped save is
+      surfaced in impact previews (disabling/updating will put that save into
+      read-only protection), without freezing every pack's lifecycle forever.
+    """
+
+    if any(src in _HARD_BLOCK_SOURCES for src in dep_sources):
+        return True
+    return "content_pack_lock" in dep_sources and row.get("selection_mode") == "explicit"
+
+
+def _impact_fingerprint(
+    exact_rows: list[dict[str, Any]],
+    conservative_rows: list[dict[str, Any]],
+    lock_only_rows: list[dict[str, Any]] | None = None,
+) -> str:
+    import hashlib
+
+    payload = {
+        "exact": [
+            {
+                "game_key": row.get("game_key", ""),
+                "run_id": row.get("run_id", ""),
+                "dependency_sources": list(row.get("dependency_sources") or []),
+                "state": row.get("state", ""),
+            }
+            for row in exact_rows
+        ],
+        "conservative": [
+            {
+                "game_key": row.get("game_key", ""),
+                "run_id": row.get("run_id", ""),
+                "reason": row.get("reason", ""),
+                "protection_reasons": list(row.get("protection_reasons") or []),
+            }
+            for row in conservative_rows
+        ],
+        "lock_only": [
+            {
+                "game_key": row.get("game_key", ""),
+                "run_id": row.get("run_id", ""),
+                "state": row.get("state", ""),
+            }
+            for row in (lock_only_rows or [])
+        ],
+    }
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return "sha256:" + hashlib.sha256(raw).hexdigest()
+
+
+def _collect_module_impact(
+    deps: ModuleDependencies,
+    module_id: str,
+    *,
+    refresh_sources: bool = False,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], str]:
+    """Single-scan exact + conservative + legacy lock-only impact analysis."""
+
+    if refresh_sources:
+        refresh = getattr(deps, "refresh_adventure_sources", None)
+        if callable(refresh):
+            try:
+                refresh()
+            except Exception:  # noqa: BLE001 - 刷新失败不得让 guard 变成 fail-open
+                pass
+    mid = str(module_id or "")
+    adventure_ids = module_adventure_ids(deps, mid)
+    active = _active_bindings(deps)
+    persisted, scan_failed = _persisted_bindings(deps, strict=refresh_sources)
+
+    merged_all: dict[str, dict[str, Any]] = {}
+    for row in (*active, *persisted):
+        key = row["game_key"]
+        current = merged_all.get(key)
+        if current is None:
+            merged_all[key] = {**row}
+            continue
+        # 内存实例更权威（有 state / 最新 run_id）；合并两侧 dependency_sources。
+        merged_deps: dict[str, list[str]] = {}
+        for source_map in (current.get("dependency_sources") or {}, row.get("dependency_sources") or {}):
+            if isinstance(source_map, dict):
+                for pid, srcs in source_map.items():
+                    bucket = merged_deps.setdefault(pid, [])
+                    for s in srcs:
+                        _add_dep_source(bucket, s)
+        base = row if (not current.get("state") and row.get("state")) else current
+        mode_rank = {"protected_invalid": 2, "explicit": 1, "legacy": 0}
+        cur_mode = str(current.get("selection_mode") or "legacy")
+        row_mode = str(row.get("selection_mode") or "legacy")
+        merged_mode = cur_mode if mode_rank.get(cur_mode, 0) >= mode_rank.get(row_mode, 0) else row_mode
+        merged_all[key] = {
+            **current,
+            **base,
+            "selection_mode": merged_mode,
+            "metadata_readable": bool(current.get("metadata_readable")) and bool(row.get("metadata_readable")),
+            "dependency_sources": {pid: sorted(srcs) for pid, srcs in merged_deps.items()},
+            "conservative_protection": bool(current.get("conservative_protection")) or bool(row.get("conservative_protection")),
+            "protection_reasons": sorted({
+                *(current.get("protection_reasons") or ()),
+                *(row.get("protection_reasons") or ()),
+            }),
+        }
+
+    exact_rows: list[dict[str, Any]] = []
+    conservative_rows: list[dict[str, Any]] = []
+    lock_only_rows: list[dict[str, Any]] = []
+    for key in sorted(merged_all):
+        row = merged_all[key]
+        dep_sources = _row_dependency_sources(row, mid, adventure_ids)
+        if dep_sources and _is_hard_blocking_match(row, dep_sources):
+            reasons = list(row.get("protection_reasons") or [])
+            if not row.get("metadata_readable") and "metadata_unreadable" not in reasons:
+                reasons.append("metadata_unreadable")
+            exact_entry: dict[str, Any] = {
+                "game_key": row["game_key"],
+                "adventure_id": row["adventure_id"] if "adventure" in dep_sources else "",
+                "run_id": row["run_id"],
+                "content_digest": row["content_digest"],
+                "source_kind": row["source_kind"],
+                "source_id": row["source_id"],
+                "state": row["state"],
+                "metadata_readable": row["metadata_readable"],
+                "selection_mode": row["selection_mode"],
+                "dependency_sources": dep_sources,
+                "match_kind": "exact",
+            }
+            if row.get("conservative_protection") or reasons:
+                exact_entry["conservative_protection"] = True
+                exact_entry["protection_reasons"] = sorted(set(reasons))
+            exact_rows.append(exact_entry)
+            continue
+        if row.get("conservative_protection") or not row.get("metadata_readable"):
+            reasons = list(row.get("protection_reasons") or [])
+            if not row.get("metadata_readable") and "metadata_unreadable" not in reasons:
+                reasons.append("metadata_unreadable")
+            conservative_rows.append({
+                "game_key": row["game_key"] or "<unreadable-save>",
+                "adventure_id": row.get("adventure_id") or "",
+                "run_id": row.get("run_id") or "",
+                "state": row.get("state") or "",
+                "metadata_readable": bool(row.get("metadata_readable")),
+                "selection_mode": row.get("selection_mode") or "protected_invalid",
+                "reason": reasons[0] if reasons else "conservative_protection",
+                "protection_reasons": reasons,
+                "match_kind": "conservative",
+            })
+            continue
+        if dep_sources:
+            # Legacy implicit content_pack_lock only: report for admin impact
+            # awareness; runtime lock still protects the save on change.
+            lock_only_rows.append({
+                "game_key": row["game_key"],
+                "adventure_id": "",
+                "run_id": row["run_id"],
+                "content_digest": row["content_digest"],
+                "state": row["state"],
+                "metadata_readable": row["metadata_readable"],
+                "selection_mode": row["selection_mode"],
+                "dependency_sources": dep_sources,
+                "match_kind": "legacy_lock_only",
+            })
+    if scan_failed:
+        conservative_rows.append({
+            "game_key": "<save-metadata-scan-failed>",
+            "adventure_id": "",
+            "run_id": "",
+            "state": "",
+            "metadata_readable": False,
+            "selection_mode": "unknown",
+            "reason": "scan_failed",
+            "protection_reasons": ["scan_failed"],
+            "match_kind": "conservative",
+        })
+    fp = _impact_fingerprint(exact_rows, conservative_rows, lock_only_rows)
+    return exact_rows, conservative_rows, lock_only_rows, fp
 
 
 def module_bound_rows(
     deps: ModuleDependencies,
     module_id: str,
 ) -> list[dict[str, Any]]:
-    """Every save (memory + persisted) bound to one module, deduped by game key."""
+    """Every save (memory + persisted) bound to or selecting one module, deduped."""
 
-    adventure_ids = module_adventure_ids(deps, module_id)
-    if not adventure_ids:
-        return []
-    merged: dict[str, dict[str, Any]] = {}
-    for row in (*_active_bindings(deps), *_persisted_bindings(deps)):
-        if row["adventure_id"] not in adventure_ids:
-            continue
-        if not binding_uses_source(row, "plugin", module_id):
-            continue
-        key = row["game_key"]
-        current = merged.get(key)
-        # 内存实例更权威（有 state / 最新 run_id）；缺失时用存档元数据补齐。
-        if current is None or not current.get("state"):
-            merged[key] = {**current, **row} if current else row
-    return sorted(merged.values(), key=lambda item: item["game_key"])
+    exact_rows, _conservative, _lock_only, _fp = _collect_module_impact(deps, module_id, refresh_sources=False)
+    return exact_rows
 
 
 def module_bound_games(
     deps: ModuleDependencies,
     module_id: str,
 ) -> list[dict[str, Any]]:
-    """List the games bound to one module's adventures（§35 UI 数据源）。"""
+    """List the games bound to or selecting one module（§35 UI 数据源）."""
 
     return [
         {
@@ -926,72 +1219,134 @@ def _module_bound_games_for_guard(
 ) -> list[dict[str, Any]]:
     """Bound saves blocking a protected action — the one guard computation.
 
-    FIX-01 §3.6：guard 前先刷新 module/adventure 来源注册表，避免
-    "server restart → registry 为空 → destructive action fail-open"。
-    FIX-06 §8：UI 的按钮状态与 enforce 路径共用本函数，两者不可能给出不同结论。
+    FIX-01 §3.6 / FIX-06 §8 / C07: single scan returning exact + conservative
+    saves (including non-adventure explicit selections, paused/ended saves,
+    unreadable metadata, unknown schema, and scan failures). Legacy implicit
+    ``content_pack_lock`` entries are surfaced via impact preview rather than
+    blocking pack updates/disables.
     """
 
-    refresh = getattr(deps, "refresh_adventure_sources", None)
-    if callable(refresh):
-        try:
-            refresh()
-        except Exception:  # noqa: BLE001 - 刷新失败不得让 guard 变成 fail-open
-            pass
-    bound = list(module_bound_games(deps, module_id))
-    scanner = getattr(deps, "list_save_metadata", None)
-    if callable(scanner):
-        seen = {str(row.get("game_key") or "") for row in bound}
-        try:
-            entries = scanner() or []
-        except Exception:  # noqa: BLE001 - guard cannot verify bindings -> fail closed
-            entries = None
-        if entries is None:
-            bound.append({
-                "game_key": "<save-metadata-scan-failed>",
-                "adventure_id": "", "run_id": "",
-            })
-        else:
-            for entry in entries:
-                if not isinstance(entry, dict) or entry.get("metadata_readable") is not False:
-                    continue
-                key = str(entry.get("game_key") or "<unreadable-save>")
-                if key not in seen:
-                    seen.add(key)
-                    bound.append({
-                        "game_key": key,
-                        "adventure_id": str(entry.get("adventure_id") or ""),
-                        "run_id": str(entry.get("run_id") or ""),
-                    })
-    return bound
+    exact_rows, conservative_rows, _lock_only, _fp = _collect_module_impact(
+        deps, module_id, refresh_sources=True,
+    )
+    out = [
+        {
+            "game_key": row["game_key"],
+            "adventure_id": row["adventure_id"],
+            "run_id": row["run_id"],
+        }
+        for row in exact_rows
+    ]
+    for row in conservative_rows:
+        out.append({
+            "game_key": row["game_key"],
+            "adventure_id": row["adventure_id"],
+            "run_id": row["run_id"],
+        })
+    return out
 
 
-def assert_module_action_allowed(deps: ModuleDependencies, module_id: str, action: str) -> None:
-    """Guard for uninstall/disable/update/overwrite/stop（母方案 §124：默认 block）。
+EMERGENCY_REVOKE_ACTIONS = frozenset({"disable", "stop"})
 
-    绑定存档存在时抛 :class:`ModuleInUse`；调用方（插件生命周期 API / 插件宿主）
-    把它转成结构化错误，UI 展示"哪些存档正在使用"。
+
+class ModuleImpactStale(ValueError):
+    """Impact analysis changed between preview and commit (TOCTOU protection)."""
+
+    def __init__(
+        self,
+        module_id: str,
+        action: str,
+        expected_fingerprint: str,
+        actual_fingerprint: str,
+        games: list[dict[str, Any]],
+    ) -> None:
+        self.module_id = str(module_id)
+        self.action = str(action)
+        self.expected_fingerprint = str(expected_fingerprint)
+        self.actual_fingerprint = str(actual_fingerprint)
+        self.games = list(games)
+        super().__init__(
+            f"module {self.module_id!r} impact changed before {self.action} commit"
+        )
+
+
+def assert_module_action_allowed(
+    deps: ModuleDependencies,
+    module_id: str,
+    action: str,
+    *,
+    emergency_revoke: bool = False,
+    expected_impact_fingerprint: str = "",
+) -> None:
+    """Guard for uninstall/disable/update/overwrite/stop（母方案 §124 + C07）.
+
+    - 非保护动作直接放行；
+    - ``emergency_revoke=True`` 仅允许 ``disable`` / ``stop``（撤销高风险权限
+      不被锁定策略阻断）；``uninstall`` / ``update`` / ``overwrite`` 永不绕过；
+    - 提供 ``expected_impact_fingerprint`` 时在本次扫描结果上复核并发依赖变化。
     """
 
     if action not in PROTECTED_MODULE_ACTIONS:
         return
-    bound = _module_bound_games_for_guard(deps, module_id)
+    if emergency_revoke and action in EMERGENCY_REVOKE_ACTIONS:
+        return
+    exact_rows, conservative_rows, _lock_only, impact_fp = _collect_module_impact(
+        deps, module_id, refresh_sources=True,
+    )
+    bound = [
+        {"game_key": row["game_key"], "adventure_id": row["adventure_id"], "run_id": row["run_id"]}
+        for row in (*exact_rows, *conservative_rows)
+    ]
+    if expected_impact_fingerprint and impact_fp != expected_impact_fingerprint:
+        raise ModuleImpactStale(module_id, action, expected_impact_fingerprint, impact_fp, bound)
     if bound:
         raise ModuleInUse(module_id, action, bound)
 
 
-def module_action_guard(deps: ModuleDependencies, module_id: str) -> dict[str, Any]:
-    """Per-action server verdict for the module detail buttons（FIX-06 §8）。
+def module_impact_preview(
+    deps: ModuleDependencies,
+    module_id: str,
+    *,
+    action: str = "update",
+) -> dict[str, Any]:
+    """Read-only admin impact preview covering exact, conservative, and legacy lock-only saves."""
 
-    按钮状态必须来自 server guard 结果，而不是前端猜：这里用与
-    :func:`assert_module_action_allowed` 完全相同的绑定存档判定，一次性给出每个
-    受保护 action 的 ``allowed`` / ``reason`` / ``games``。用户点击时服务端仍会
-    再判一次（同一函数），所以这只是"提前显示结论"，不是放行。
-    """
+    runtime = getattr(deps.plugin_host, "plugins", {}).get(str(module_id or ""))
+    if runtime is None:
+        return {"ok": False, "error_code": "MODULE_NOT_FOUND"}
+    exact_rows, conservative_rows, lock_only_rows, impact_fp = _collect_module_impact(
+        deps, module_id, refresh_sources=True,
+    )
+    blocked = action in PROTECTED_MODULE_ACTIONS and bool(exact_rows or conservative_rows)
+    return {
+        "ok": True,
+        "module_id": str(runtime.manifest.get("id") or ""),
+        "action": str(action),
+        "allowed": not blocked,
+        "emergency_revoke_allowed": action in EMERGENCY_REVOKE_ACTIONS,
+        "impact_fingerprint": impact_fp,
+        "exact_games": exact_rows,
+        "conservative_games": conservative_rows,
+        "lock_only_games": lock_only_rows,
+        "total_exact_games": len(exact_rows),
+        "total_conservative_games": len(conservative_rows),
+        "total_lock_only_games": len(lock_only_rows),
+    }
+
+
+def module_action_guard(deps: ModuleDependencies, module_id: str) -> dict[str, Any]:
+    """Per-action server verdict for the module detail buttons（FIX-06 §8 + C07）."""
 
     runtime = getattr(deps.plugin_host, "plugins", {}).get(str(module_id or ""))
     if runtime is None or str(runtime.manifest.get("plugin_type") or "") != MODULE_PLUGIN_TYPE:
         return {"ok": False, "error_code": "MODULE_NOT_FOUND", "actions": {}}
-    bound = _module_bound_games_for_guard(deps, module_id)
+    exact_rows, conservative_rows, lock_only_rows, impact_fp = _collect_module_impact(
+        deps, module_id, refresh_sources=True,
+    )
+    bound = [
+        {"game_key": row["game_key"], "adventure_id": row["adventure_id"], "run_id": row["run_id"]}
+        for row in (*exact_rows, *conservative_rows)
+    ]
     actions: dict[str, dict[str, Any]] = {}
     for action in MODULE_ACTIONS:
         blocked = bool(bound)
@@ -999,12 +1354,16 @@ def module_action_guard(deps: ModuleDependencies, module_id: str) -> dict[str, A
             "allowed": not blocked,
             "reason": "MODULE_IN_USE" if blocked else "",
             "games": list(bound) if blocked else [],
+            "emergency_revoke_allowed": action in EMERGENCY_REVOKE_ACTIONS,
         }
     return {
         "ok": True,
         "module_id": str(runtime.manifest.get("id") or ""),
         "actions": actions,
         "bound_games": list(bound),
+        "conservative_games": list(conservative_rows),
+        "lock_only_games": list(lock_only_rows),
+        "impact_fingerprint": impact_fp,
     }
 
 
@@ -1023,14 +1382,11 @@ class ModuleInUse(ValueError):
 
 
 
-# ---- LIFE-02：Module Usage Index（母方案 §125/§169）-------------------------
+# ---- LIFE-02：Module Usage Index（母方案 §125/§169 + C07）--------------------
 
 
 def module_usages(deps: ModuleDependencies, module_id: str) -> dict[str, Any]:
-    """模块使用索引：哪个模块 / 哪个冒险被哪些存档绑定（只读聚合）。
-
-    FIX-01 §3.7：与 bound-save guard 同源——内存实例 + 持久化存档元数据。
-    """
+    """模块使用索引：冒险绑定 + 非冒险按局依赖 + 仅旧锁告警 + 保守保护存档（只读聚合）。"""
 
     runtime = getattr(deps.plugin_host, "plugins", {}).get(str(module_id or ""))
     if runtime is None:
@@ -1040,27 +1396,46 @@ def module_usages(deps: ModuleDependencies, module_id: str) -> dict[str, Any]:
     by_adventure: dict[str, list[dict[str, Any]]] = {
         adventure_id: [] for adventure_id in sorted(adventure_ids)
     }
-    for row in module_bound_rows(deps, module_id):
+    exact_rows, conservative_rows, lock_only_rows, impact_fp = _collect_module_impact(
+        deps, module_id, refresh_sources=False,
+    )
+    non_adventure_games: list[dict[str, Any]] = []
+    for row in exact_rows:
+        entry = {
+            "game_key": row["game_key"],
+            "run_id": row["run_id"],
+            "content_digest": row["content_digest"],
+            "state": row["state"],
+            "metadata_readable": row["metadata_readable"],
+            "selection_mode": row["selection_mode"],
+            "dependency_sources": list(row["dependency_sources"]),
+        }
         adventure_id = row["adventure_id"]
         if adventure_id in by_adventure:
-            by_adventure[adventure_id].append({
-                "game_key": row["game_key"],
-                "run_id": row["run_id"],
-                "content_digest": row["content_digest"],
-                "state": row["state"],
-                "metadata_readable": row["metadata_readable"],
-            })
+            by_adventure[adventure_id].append(entry)
+        else:
+            non_adventure_games.append(entry)
     usages = [
         {"adventure_id": adventure_id, "games": games}
         for adventure_id, games in by_adventure.items()
     ]
-    total = sum(len(item["games"]) for item in usages)
-    return {"ok": True, "module_id": plugin_id, "usages": usages, "total_games": total}
+    return {
+        "ok": True,
+        "module_id": plugin_id,
+        "usages": usages,
+        "non_adventure_games": non_adventure_games,
+        "conservative_games": conservative_rows,
+        "lock_only_games": lock_only_rows,
+        "impact_fingerprint": impact_fp,
+        "total_games": len(exact_rows),
+    }
 
 
 __all__ = [
+    "EMERGENCY_REVOKE_ACTIONS",
     "MODULE_ACTIONS",
     "ModuleDependencies",
+    "ModuleImpactStale",
     "ModuleInUse",
     "PROTECTED_MODULE_ACTIONS",
     "assert_module_action_allowed",
@@ -1073,6 +1448,7 @@ __all__ = [
     "module_content",
     "module_compatibility",
     "module_detail",
+    "module_impact_preview",
     "module_marketplace",
     "module_usages",
     "parse_requires",

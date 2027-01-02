@@ -1,0 +1,5 @@
+# src/webui/services/handoff_sync.py 面向用户的错误提示。
+"zh-CN":
+  explicit_selection_downgrade: "不能用旧版未显式选择模组的存档覆盖显式选择存档；请改用“另存副本”策略。"
+  invalid_selection_overwrite: "不能用模组选择记录损坏或不完整的存档覆盖本地显式选择存档；请改用“另存副本”策略。"
+  local_export_failed: "无法读取本地已有存档以完成安全接力比对；请改用“另存副本”策略。"

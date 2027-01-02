@@ -1,0 +1,5 @@
+# src/webui/services/handoff_sync.py user-facing error messages.
+"en":
+  explicit_selection_downgrade: "Cannot overwrite an explicit-selection save with a legacy save; use the copy strategy instead."
+  invalid_selection_overwrite: "Cannot overwrite an explicit-selection save with an invalid or corrupted selection save; use the copy strategy instead."
+  local_export_failed: "Unable to read the existing local save for safe handoff comparison; use the copy strategy instead."

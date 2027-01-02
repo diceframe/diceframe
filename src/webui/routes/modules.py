@@ -11,6 +11,7 @@ from src.webui.access_control import SEAT_TOKEN_HEADER
 from src.webui.errors import error_payload
 from src.webui.routes._common import _get_api, _require_confirmed_request, is_owner_or_local_host
 from src.webui.routes.auth import ACCESS_PASSWORD_CONFIGURED_KEY
+from src.webui.services.modules import ModuleImpactStale, ModuleInUse
 from src.localization.messages import t
 
 logger = logging.getLogger("trpg")
@@ -129,6 +130,12 @@ async def api_module_usages(request: web.Request) -> web.Response:
     return web.json_response(result, status=200 if result.get("ok") else 404)
 
 
+async def api_module_impact(request: web.Request) -> web.Response:
+    action = str(request.query.get("action") or "update").strip() or "update"
+    result = _get_api(request).module_impact_preview(request.match_info["module_id"], action=action)
+    return web.json_response(result, status=200 if result.get("ok") else 404)
+
+
 async def api_module_import_preview(request: web.Request) -> web.Response:
     if request.content_type != "multipart/form-data":
         return web.json_response(
@@ -180,9 +187,13 @@ async def api_module_import(request: web.Request) -> web.Response:
         payload = b""
         filename = ""
         overwrite = False
+        expected_fp = ""
         async for part in reader:
             if part.name in {"overwrite", "replace"}:
                 overwrite = (await part.text()).strip().lower() in {"1", "true", "yes", "on"}
+                continue
+            if part.name == "expected_impact_fingerprint":
+                expected_fp = (await part.text()).strip()
                 continue
             if part.name not in {"file", "package"}:
                 continue
@@ -199,7 +210,33 @@ async def api_module_import(request: web.Request) -> web.Response:
             return web.json_response({"ok": False, "error": t("webui.routes.modules.dfplugin_file_missing"), "error_code": "route_modules_dfplugin_file_missing"}, status=400)
         if not filename.lower().endswith(".dfplugin"):
             return web.json_response({"ok": False, "error": t("webui.routes.modules.install_dfplugin_only"), "error_code": "route_modules_install_dfplugin_only"}, status=400)
-        result = await _get_api(request).import_module(payload, overwrite)
+        result = await _get_api(request).import_module(
+            payload, overwrite, **({"expected_impact_fingerprint": expected_fp} if expected_fp else {}),
+        )
+    except ModuleImpactStale as exc:
+        return web.json_response(
+            {
+                "ok": False,
+                "error_code": "MODULE_IMPACT_STALE",
+                "module_id": exc.module_id,
+                "action": exc.action,
+                "expected_impact_fingerprint": exc.expected_fingerprint,
+                "actual_impact_fingerprint": exc.actual_fingerprint,
+                "games": exc.games,
+            },
+            status=409,
+        )
+    except ModuleInUse as exc:
+        return web.json_response(
+            {
+                "ok": False,
+                "error_code": "MODULE_IN_USE",
+                "module_id": exc.module_id,
+                "action": exc.action,
+                "games": exc.games,
+            },
+            status=409,
+        )
     except ValueError as exc:
         logger.warning("module import rejected: %s", exc)
         detail = str(exc).strip()
@@ -267,8 +304,35 @@ async def api_module_marketplace_install(request: web.Request) -> web.Response:
             status=400,
         )
     try:
+        expected_fp = str(body.get("expected_impact_fingerprint") or "").strip()
         result = await _get_api(request).install_marketplace_module(
-            request.match_info["module_id"], bool(body.get("overwrite")),
+            request.match_info["module_id"],
+            bool(body.get("overwrite")),
+            **({"expected_impact_fingerprint": expected_fp} if expected_fp else {}),
+        )
+    except ModuleImpactStale as exc:
+        return web.json_response(
+            {
+                "ok": False,
+                "error_code": "MODULE_IMPACT_STALE",
+                "module_id": exc.module_id,
+                "action": exc.action,
+                "expected_impact_fingerprint": exc.expected_fingerprint,
+                "actual_impact_fingerprint": exc.actual_fingerprint,
+                "games": exc.games,
+            },
+            status=409,
+        )
+    except ModuleInUse as exc:
+        return web.json_response(
+            {
+                "ok": False,
+                "error_code": "MODULE_IN_USE",
+                "module_id": exc.module_id,
+                "action": exc.action,
+                "games": exc.games,
+            },
+            status=409,
         )
     except ValueError as exc:
         logger.warning("module marketplace install rejected: %s", exc)
@@ -302,5 +366,6 @@ def register_modules(app: web.Application) -> None:
     app.router.add_get("/api/modules/{module_id}/views", api_module_views)
     app.router.add_get("/api/modules/{module_id}/compatibility", api_module_compatibility)
     app.router.add_get("/api/modules/{module_id}/usages", api_module_usages)
+    app.router.add_get("/api/modules/{module_id}/impact", api_module_impact)
     app.router.add_post("/api/modules/import/preview", api_module_import_preview)
     app.router.add_get("/api/modules/{module_id}", api_module_detail)

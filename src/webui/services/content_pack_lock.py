@@ -460,6 +460,34 @@ def _environment_drift(instance: Any, stamped_pids: set[str]) -> list[dict[str, 
     return diffs
 
 
+def _live_inventory(instance: Any, pids: set[str] | None = None) -> Mapping[str, Mapping[str, str]] | None:
+    if _service_get_runtimes is None or _service_default_rt is None:
+        return None
+    # pids=None (legacy stamp / legacy impact domain) uses global scope only;
+    # pids given (explicit selection domain) looks up those exact pids across
+    # all installed host runtimes, including explicit_games_only candidates.
+    source = _service_all_runtimes if (pids is not None and _service_all_runtimes is not None) else _service_get_runtimes
+    if source is None:
+        return None
+    return candidate_entries(
+        tuple(source() or ()), instance, str(_service_default_rt() or ""), pids=pids,
+    )
+
+
+def _live_composition_error(instance: Any, pids: set[str] | None = None) -> str:
+    from src.engine.modules.ruleset_runtime import bound_runtime_id
+
+    if _service_get_runtimes is None or _service_default_rt is None:
+        return ""
+    runtimes = tuple(_service_get_runtimes() or ())
+    default_rt = str(_service_default_rt() or "")
+    save_rt = bound_runtime_id(instance)
+    if pids is not None:
+        all_runtimes = tuple(_service_all_runtimes() or ()) if _service_all_runtimes is not None else runtimes
+        return _l5b_composition_error(_scoped_runtimes(all_runtimes, pids), save_rt, default_rt)
+    return _l5b_composition_error(runtimes, save_rt, default_rt)
+
+
 def setup_content_pack_lock(
     get_runtimes: Callable[[], Iterable[Any]],
     default_runtime_id_provider: Callable[[], str],
@@ -476,17 +504,9 @@ def setup_content_pack_lock(
     _service_composition_checker = composition_health_checker
     clear_digest_cache()
 
-    def _provider(instance: Any, pids: set[str] | None = None) -> Mapping[str, Mapping[str, str]]:
-        # pids=None (legacy stamp / legacy impact domain) uses global scope only;
-        # pids given (explicit selection domain) looks up those exact pids across
-        # all installed host runtimes, including explicit_games_only candidates.
-        source = get_all_runtimes if (pids is not None and get_all_runtimes is not None) else get_runtimes
-        return candidate_entries(
-            tuple(source() or ()), instance, str(default_runtime_id_provider() or ""), pids=pids,
-        )
-
-    lock_mod.set_inventory_provider(_provider)
+    lock_mod.set_inventory_provider(_live_inventory)
     lock_mod.set_environment_drift_provider(_environment_drift)
+    lock_mod.set_composition_checker(_live_composition_error)
 
 
 async def restamp_game_lock(
@@ -567,18 +587,20 @@ async def restamp_game_lock(
             return 200, {"ok": True, "locked": False, "stamp_fingerprint": new_fp}
 
         # Explicit / half-written saves: re-stamp ONLY when the saved record
-        # itself is self-consistent and runtime-bound. Never guess a missing or
-        # corrupt selection, and never fold global packages into its lock.
+        # itself is self-consistent and runtime-bound. Lookup runs across ALL
+        # installed host runtimes so explicit_games_only candidates remain
+        # re-verifiable, while never folding unselected global packages in.
         if not isinstance(modules, dict):
             return 409, {
                 "ok": False, "error_code": "RUN_READ_ONLY",
                 "error": t("webui.services.content_pack_lock.run_locked", packs="module_selection"),
             }
+        all_runtimes = tuple(_service_all_runtimes() or ()) if _service_all_runtimes is not None else runtimes
         record = sel_mod.rebindable_record(instance)
         pids = set(record["package_ids"]) if record is not None else set()
-        entries = candidate_entries(runtimes, instance, default_rt, pids=pids) if record is not None else {}
+        entries = candidate_entries(all_runtimes, instance, default_rt, pids=pids) if record is not None else {}
         comp_err = (
-            _l5b_composition_error(_scoped_runtimes(runtimes, pids), save_rt, default_rt)
+            _l5b_composition_error(_scoped_runtimes(all_runtimes, pids), save_rt, default_rt)
             if record is not None and set(entries) == pids and bool(entries)
             else "selection_not_restampable"
         )
@@ -616,3 +638,16 @@ async def restamp_game_lock(
             raise
         new_fp = str(pair[lock_mod.MODULE_NAME]["stamp_fingerprint"])
     return 200, {"ok": True, "locked": False, "stamp_fingerprint": new_fp}
+
+
+def repair_preview(instance: Any) -> dict[str, Any]:
+    """Pure read-only admin repair preview for one save (never mutates slots)."""
+
+    from src.engine.modules import content_pack_repair
+
+    inv_fn = _live_inventory if (_service_get_runtimes is not None and _service_default_rt is not None) else None
+    return content_pack_repair.repair_preview(
+        instance,
+        inventory_checker=inv_fn,
+        composition_checker=_live_composition_error,
+    )

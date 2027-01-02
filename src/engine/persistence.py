@@ -668,6 +668,143 @@ def _metadata_game_key(registry: GameRegistry, directory_name: str) -> str:
     return "|".join(str(part) for part in parts[:3])
 
 
+def _collect_persisted_module_deps(data: dict[str, Any]) -> tuple[dict[str, list[str]], dict[str, Any]]:
+    """Extract non-adventure module dependencies and selection diagnostics (read-only)."""
+
+    from src.migrations.instance import CURRENT_INSTANCE_SCHEMA_VERSION
+
+    reasons: list[str] = []
+    has_schema_key = "instance_schema_version" in data and data.get("instance_schema_version") is not None
+    raw_version = data.get("instance_schema_version")
+    schema_version: int | None = None
+    if has_schema_key:
+        if isinstance(raw_version, bool) or not isinstance(raw_version, int) or raw_version < 1:
+            reasons.append("unknown_schema")
+        else:
+            schema_version = raw_version
+            if schema_version > CURRENT_INSTANCE_SCHEMA_VERSION:
+                reasons.append("unknown_schema")
+
+    raw_modules = data.get("modules")
+    if raw_modules is not None and not isinstance(raw_modules, dict):
+        reasons.append("modules_invalid")
+        modules_map: dict[str, Any] = {}
+    else:
+        modules_map = raw_modules if isinstance(raw_modules, dict) else {}
+
+    by_module: dict[str, list[str]] = {}
+
+    def _add(pid: Any, source: str) -> None:
+        if isinstance(pid, str) and pid:
+            bucket = by_module.setdefault(pid, [])
+            if source not in bucket:
+                bucket.append(source)
+
+    sel_present = "module_selection" in modules_map
+    raw_sel = modules_map.get("module_selection")
+    lock_slot = modules_map.get("content_pack_lock")
+    lock_present = lock_slot is not None
+    marker_present = isinstance(lock_slot, dict) and "selection_digest" in lock_slot
+    lock_fingerprint = ""
+
+    if isinstance(raw_sel, dict):
+        pids = raw_sel.get("package_ids")
+        if isinstance(pids, list):
+            for pid in pids:
+                _add(pid, "module_selection")
+    if isinstance(lock_slot, dict):
+        fp = lock_slot.get("stamp_fingerprint")
+        if isinstance(fp, str):
+            lock_fingerprint = fp
+        pkgs = lock_slot.get("packages")
+        if isinstance(pkgs, dict):
+            for pid in pkgs:
+                _add(pid, "content_pack_lock")
+
+    cb = modules_map.get("content_binding")
+    if isinstance(cb, dict):
+        refs: list[Any] = [cb.get("world_ref")]
+        book_refs = cb.get("book_refs")
+        if isinstance(book_refs, list):
+            refs.extend(book_refs)
+        for ref in refs:
+            if isinstance(ref, dict) and str(ref.get("source_kind") or "") in {"module", "plugin"}:
+                _add(ref.get("source_id"), "content_binding")
+
+    mech = modules_map.get("mechanics")
+    if isinstance(mech, dict):
+        for pid in mech:
+            if pid != "__round_before__":
+                _add(pid, "mechanics")
+
+    # Resolve bound runtime id from persisted ruleset_runtime slot without mutating.
+    persisted_rt_id = ""
+    rt_slot = modules_map.get("ruleset_runtime")
+    if isinstance(rt_slot, dict):
+        rt_binding = rt_slot.get("binding")
+        if isinstance(rt_binding, dict):
+            rid = rt_binding.get("id")
+            if isinstance(rid, str):
+                persisted_rt_id = rid
+
+    selection_mode = "protected_invalid" if reasons else "legacy"
+    if not reasons and (sel_present or marker_present):
+        if not sel_present or not marker_present or not isinstance(raw_sel, dict) or not isinstance(lock_slot, dict):
+            selection_mode = "protected_invalid"
+            reasons.append("selection_invalid")
+        else:
+            try:
+                from src.engine.modules import content_pack_lock as lock_mod
+                from src.engine.modules import module_selection as sel_mod
+
+                val_reasons = sel_mod.validate_record(raw_sel)
+                if val_reasons:
+                    selection_mode = "protected_invalid"
+                    reasons.extend(val_reasons[:4])
+                elif not persisted_rt_id or persisted_rt_id != raw_sel.get("runtime_id"):
+                    selection_mode = "protected_invalid"
+                    reasons.append("selection_runtime_mismatch")
+                elif not lock_mod._valid_stamp(lock_slot):
+                    selection_mode = "protected_invalid"
+                    reasons.append("selection_lock_invalid")
+                else:
+                    pkgs = lock_mod._normalize_packages(lock_slot.get("packages"))
+                    calc_fp = lock_mod.fingerprint_of_packages(pkgs)
+                    if (
+                        lock_slot.get("stamp_fingerprint") != calc_fp
+                        or raw_sel.get("lock_fingerprint") != calc_fp
+                        or lock_slot.get(sel_mod.LOCK_MARKER_FIELD) != raw_sel.get("record_digest")
+                        or set(pkgs) != set(raw_sel.get("package_ids") or ())
+                    ):
+                        selection_mode = "protected_invalid"
+                        reasons.append("selection_lock_mismatch")
+                    else:
+                        selection_mode = "explicit"
+            except Exception:  # noqa: BLE001 - single corrupt save stays conservative
+                selection_mode = "protected_invalid"
+                reasons.append("selection_validation_error")
+    elif not reasons and lock_present and not isinstance(lock_slot, dict):
+        selection_mode = "protected_invalid"
+        reasons.append("selection_lock_invalid")
+    elif reasons and (sel_present or marker_present):
+        # Preserve any selection/runtime mismatch diagnostics when schema is also invalid.
+        selection_mode = "protected_invalid"
+
+    sorted_sources = {pid: sorted(srcs) for pid, srcs in sorted(by_module.items())}
+    meta = {
+        "instance_schema_version": schema_version,
+        "module_ids": sorted(sorted_sources),
+        "dependency_sources": sorted_sources,
+        "selection_mode": selection_mode,
+        "has_module_selection": sel_present,
+        "has_content_pack_lock": lock_present,
+        "lock_fingerprint": lock_fingerprint,
+        "conservative_protection": bool(reasons),
+        "protection_reasons": sorted(set(reasons)),
+    }
+    return sorted_sources, meta
+
+
 def _state_metadata(path: Path) -> dict[str, Any] | None:
     """Read only the module-usage fields of one persisted state file."""
 
@@ -683,6 +820,7 @@ def _state_metadata(path: Path) -> dict[str, Any] | None:
     state = data.get("state")
     if isinstance(state, dict):
         state = state.get("value")
+    _sources, module_meta = _collect_persisted_module_deps(data)
     return {
         "adventure_id": str(binding.get("adventure_id") or ""),
         "content_digest": str(binding.get("content_digest") or ""),
@@ -690,6 +828,7 @@ def _state_metadata(path: Path) -> dict[str, Any] | None:
         "source_id": source_id,
         "run_id": str(data.get("run_id") or ""),
         "state": str(state or ""),
+        **module_meta,
     }
 
 
@@ -717,20 +856,43 @@ def scan_save_metadata(registry: GameRegistry) -> list[dict[str, Any]]:
         if not state_path.is_file() and not backup_path.is_file():
             continue
         metadata: dict[str, Any] | None = None
+        state_json_unreadable = False
         for candidate in (state_path, backup_path):
             if candidate.is_file():
                 metadata = _state_metadata(candidate)
                 if metadata is not None:
                     break
-        rows.append({
-            "game_key": _metadata_game_key(registry, entry.name),
-            "metadata_readable": metadata is not None,
-            **(
-                metadata
-                if metadata is not None
-                else {"adventure_id": "", "content_digest": "", "source_kind": "", "source_id": "", "run_id": "", "state": ""}
-            ),
-        })
+                if candidate == state_path:
+                    state_json_unreadable = True
+        if metadata is not None:
+            if state_json_unreadable:
+                reasons = sorted({
+                    *(metadata.get("protection_reasons") or ()),
+                    "state_json_unreadable",
+                })
+                metadata = {
+                    **metadata,
+                    "conservative_protection": True,
+                    "protection_reasons": reasons,
+                }
+            rows.append({
+                "game_key": _metadata_game_key(registry, entry.name),
+                "metadata_readable": True,
+                **metadata,
+            })
+        else:
+            rows.append({
+                "game_key": _metadata_game_key(registry, entry.name),
+                "metadata_readable": False,
+                "adventure_id": "",
+                "content_digest": "",
+                "source_kind": "",
+                "source_id": "",
+                "run_id": "",
+                "state": "",
+                "conservative_protection": True,
+                "protection_reasons": ["state_json_unreadable"] if state_json_unreadable else ["metadata_unreadable"],
+            })
     return rows
 
 
@@ -836,6 +998,19 @@ async def import_save_zip(
                 return {"ok": False, "error": t("engine.persistence.state_not_json")}
             if not isinstance(state_json, dict) or "game_key" not in state_json:
                 return {"ok": False, "error": t("engine.persistence.state_missing_game_key")}
+            # Fail closed before creating any save directory or importing assets
+            # when the archive targets an unsupported or malformed schema version.
+            if "instance_schema_version" in state_json and state_json.get("instance_schema_version") is not None:
+                from src.migrations.instance import CURRENT_INSTANCE_SCHEMA_VERSION
+
+                raw_ver = state_json.get("instance_schema_version")
+                if isinstance(raw_ver, bool) or not isinstance(raw_ver, int) or raw_ver < 1 or raw_ver > CURRENT_INSTANCE_SCHEMA_VERSION:
+                    return {
+                        "ok": False,
+                        "error_code": "UNSUPPORTED_INSTANCE_SCHEMA",
+                        "error": t("engine.persistence.unsupported_instance_schema"),
+                        "status": 400,
+                    }
             chatlog_data = zf.read("chatlog.jsonl") if "chatlog.jsonl" in names else b""
             scene_image_data = zf.read("scene-image.asset") if "scene-image.asset" in names else b""
             map_background_data = zf.read("map-background.asset") if "map-background.asset" in names else b""
@@ -913,9 +1088,32 @@ async def import_save_zip(
         if per_run is not None:
             _atomic_write_bytes(per_run, chatlog_data)
     # 立即加载并注册进内存，否则 list_games（只遍历内存）看不到导入的对局
-    await load(registry, new_key)
+    loaded_instance = await load(registry, new_key)
+    module_selection_status: dict[str, Any] = {
+        "mode": "legacy",
+        "locked": False,
+        "missing_ids": [],
+        "diffs": [],
+        "recovery_hint_code": "none",
+        "protection_reasons": [],
+    }
+    if loaded_instance is not None:
+        from src.engine.modules import content_pack_repair
+        from src.engine.modules import module_selection as sel_mod
+
+        sel_info = sel_mod.inspect_selection(loaded_instance)
+        preview = content_pack_repair.repair_preview(loaded_instance)
+        module_selection_status = {
+            **preview,
+            "protection_reasons": list(sel_info.get("reasons") or []),
+        }
     logger.info("已导入存档为新对局: %s", sp.parent.name)
-    return {"ok": True, "game_key": list(new_key), "player_access_closed": access_closed}
+    return {
+        "ok": True,
+        "game_key": list(new_key),
+        "player_access_closed": access_closed,
+        "module_selection_status": module_selection_status,
+    }
 
 
 async def save_all_active(registry: GameRegistry) -> None:

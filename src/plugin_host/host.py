@@ -255,7 +255,9 @@ class PluginHost(
             validate_package_before_install=lambda plugin_dir, manifest, expected: self._validate_package_before_install(
                 plugin_dir, manifest, expected,
             ),
-            guard_package_mutation=lambda plugin_id, action: self._guard_package_mutation(plugin_id, action),
+            guard_package_mutation=lambda plugin_id, action, **kw: self._guard_package_mutation(
+                plugin_id, action, **kw,
+            ),
             discover=lambda: self.discover(),
             restore_builtin_plugin=lambda plugin_id: self.restore_builtin_plugin(plugin_id),
             public_detail=lambda plugin_id: self.public_detail(plugin_id),
@@ -732,10 +734,39 @@ class PluginHost(
         except Exception:
             self.logger.exception("外部规则 runtime 注册表重同步失败")
 
-    def _guard_package_mutation(self, plugin_id: str, action: str) -> None:
+    def _guard_package_mutation(
+        self,
+        plugin_id: str,
+        action: str,
+        *,
+        emergency_revoke: bool = False,
+        expected_impact_fingerprint: str = "",
+    ) -> None:
         """Ask the injected guard before changing/removing installed package bytes."""
         guard = self._content_module_guard
         if guard is None:
+            return
+        import inspect
+
+        needs_extended = bool(emergency_revoke or expected_impact_fingerprint)
+        try:
+            params = inspect.signature(guard).parameters
+        except (TypeError, ValueError):
+            params = {}
+        has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+        supports_revoke = has_varkw or "emergency_revoke" in params
+        supports_fp = has_varkw or "expected_impact_fingerprint" in params
+        if emergency_revoke and not supports_revoke:
+            raise RuntimeError("configured module guard does not support emergency_revoke")
+        if expected_impact_fingerprint and not supports_fp:
+            raise RuntimeError("configured module guard does not support expected_impact_fingerprint")
+        if needs_extended or (supports_revoke and supports_fp):
+            guard(
+                str(plugin_id or ""),
+                str(action),
+                emergency_revoke=emergency_revoke,
+                expected_impact_fingerprint=expected_impact_fingerprint,
+            )
             return
         guard(str(plugin_id or ""), str(action))
 
@@ -760,40 +791,60 @@ class PluginHost(
         overwrite: bool = False,
         allow_any_root: bool = False,
         expected_plugin_type: str = "",
+        expected_impact_fingerprint: str = "",
     ) -> PluginPublicDetail:
         return await self._installer.install_from_zip(
             payload,
             overwrite=overwrite,
             allow_any_root=allow_any_root,
             expected_plugin_type=expected_plugin_type,
+            expected_impact_fingerprint=expected_impact_fingerprint,
         )
 
     async def _install_from_zip_locked(
         self, payload: bytes, *, overwrite: bool, allow_any_root: bool,
         expected_plugin_type: str,
+        expected_impact_fingerprint: str = "",
     ) -> PluginPublicDetail:
         return await self._installer.install_from_zip_locked(
             payload,
             overwrite=overwrite,
             allow_any_root=allow_any_root,
             expected_plugin_type=expected_plugin_type,
+            expected_impact_fingerprint=expected_impact_fingerprint,
         )
 
     async def install_group_from_zips(
         self, payloads: list[bytes], *, overwrite: bool = False,
+        expected_impact_fingerprint: str = "",
     ) -> list[PluginPublicDetail]:
-        return await self._installer.install_group_from_zips(payloads, overwrite=overwrite)
+        return await self._installer.install_group_from_zips(
+            payloads, overwrite=overwrite,
+            expected_impact_fingerprint=expected_impact_fingerprint,
+        )
 
     async def _install_group_from_zips_locked(
         self, payloads: list[bytes], *, overwrite: bool,
+        expected_impact_fingerprint: str = "",
     ) -> list[PluginPublicDetail]:
-        return await self._installer.install_group_from_zips_locked(payloads, overwrite=overwrite)
+        return await self._installer.install_group_from_zips_locked(
+            payloads, overwrite=overwrite,
+            expected_impact_fingerprint=expected_impact_fingerprint,
+        )
 
     def store_state(self, selection: StoreSelection) -> str:
         return self._installer.store_state(selection)
 
-    async def install_store_pack(self, selection: StoreSelection, payload: bytes) -> PluginPublicDetail:
-        return await self._installer.install_store_pack(selection, payload)
+    async def install_store_pack(
+        self,
+        selection: StoreSelection,
+        payload: bytes,
+        *,
+        expected_impact_fingerprint: str = "",
+    ) -> PluginPublicDetail:
+        return await self._installer.install_store_pack(
+            selection, payload, expected_impact_fingerprint=expected_impact_fingerprint,
+        )
 
     async def marketplace_plugins(self) -> dict[str, Any]:
         listing = await self._installer.marketplace_plugins()
@@ -805,16 +856,29 @@ class PluginHost(
         return self._installer._install_lock(plugin_id)
 
     async def install_from_marketplace(
-        self, plugin_id: str, *, overwrite: bool = False, expected_plugin_type: str = "",
+        self,
+        plugin_id: str,
+        *,
+        overwrite: bool = False,
+        expected_plugin_type: str = "",
+        expected_impact_fingerprint: str = "",
     ) -> dict[str, Any]:
         return await self._installer.install_from_marketplace(
             plugin_id,
             overwrite=overwrite,
             expected_plugin_type=expected_plugin_type,
+            expected_impact_fingerprint=expected_impact_fingerprint,
         )
 
-    async def update_from_marketplace(self, plugin_id: str) -> dict[str, Any]:
-        return await self._installer.update_from_marketplace(plugin_id)
+    async def update_from_marketplace(
+        self,
+        plugin_id: str,
+        *,
+        expected_impact_fingerprint: str = "",
+    ) -> dict[str, Any]:
+        return await self._installer.update_from_marketplace(
+            plugin_id, expected_impact_fingerprint=expected_impact_fingerprint,
+        )
 
     async def auto_update_safe_plugins(self) -> list[dict[str, Any]]:
         return await self._installer.auto_update_safe_plugins()
@@ -834,8 +898,18 @@ class PluginHost(
     async def test_mirror(self, mirror_id: str = "") -> dict[str, Any]:
         return await self.mirrors.test(mirror_id)
 
-    async def uninstall(self, plugin_id: str, *, delete_data: bool = False) -> dict[str, Any]:
-        detail = await self._installer.uninstall(plugin_id, delete_data=delete_data)
+    async def uninstall(
+        self,
+        plugin_id: str,
+        *,
+        delete_data: bool = False,
+        expected_impact_fingerprint: str = "",
+    ) -> dict[str, Any]:
+        detail = await self._installer.uninstall(
+            plugin_id,
+            delete_data=delete_data,
+            expected_impact_fingerprint=expected_impact_fingerprint,
+        )
         # B05: a removed package's scope record is dropped (re-install starts
         # from the global default unless explicitly scoped again).
         self._availability_scopes.forget(plugin_id)
@@ -871,8 +945,18 @@ class PluginHost(
             if self._availability_scopes.scope_of(plugin_id) == AVAILABILITY_GLOBAL
         ]
 
-    async def _uninstall_locked(self, plugin_id: str, *, delete_data: bool = False) -> dict[str, Any]:
-        return await self._installer.uninstall_locked(plugin_id, delete_data=delete_data)
+    async def _uninstall_locked(
+        self,
+        plugin_id: str,
+        *,
+        delete_data: bool = False,
+        expected_impact_fingerprint: str = "",
+    ) -> dict[str, Any]:
+        return await self._installer.uninstall_locked(
+            plugin_id,
+            delete_data=delete_data,
+            expected_impact_fingerprint=expected_impact_fingerprint,
+        )
 
     async def start_enabled(self) -> None:
         for plugin_id, runtime in self.plugins.items():
@@ -902,31 +986,43 @@ class PluginHost(
         self,
         plugin_id: str,
         changes: dict[str, Any],
+        *,
+        emergency_revoke: bool = False,
+        expected_impact_fingerprint: str = "",
+        enforce_guard: bool = False,
     ) -> PluginPublicDetail:
-        runtime = self._require(plugin_id)
-        if "enabled" in changes and not isinstance(changes["enabled"], bool):
-            raise ValueError(t("plugin_host.host.enabled_must_be_boolean"))
-        currently_enabled = runtime.config.get("enabled") is True
-        if sandbox_enable_confirmation_required(
-            runtime.manifest, changes, currently_enabled=currently_enabled,
-        ):
-            from .mechanics.diagnostics import MechanicsRuntimeError
+        async with self._package_publish_lock:
+            if enforce_guard and changes.get("enabled") is False:
+                self._guard_package_mutation(
+                    plugin_id,
+                    "disable",
+                    emergency_revoke=emergency_revoke,
+                    expected_impact_fingerprint=expected_impact_fingerprint,
+                )
+            runtime = self._require(plugin_id)
+            if "enabled" in changes and not isinstance(changes["enabled"], bool):
+                raise ValueError(t("plugin_host.host.enabled_must_be_boolean"))
+            currently_enabled = runtime.config.get("enabled") is True
+            if sandbox_enable_confirmation_required(
+                runtime.manifest, changes, currently_enabled=currently_enabled,
+            ):
+                from .mechanics.diagnostics import MechanicsRuntimeError
 
-            if not sandbox_confirm_given(changes):
-                raise MechanicsRuntimeError(
-                    "mechanics_enable_confirmation_required",
-                    "enabling a sandbox mechanics plugin requires explicit confirmation",
-                )
-            if not sandbox_runtime_available():
-                raise MechanicsRuntimeError(
-                    "mechanics_host_unavailable",
-                    "the optional wasmtime runtime is not installed",
-                )
-        changes = strip_sandbox_confirmation(changes)
-        self._storage.apply_config_changes(plugin_id, runtime, changes)
-        self._mechanics_revision += 1
-        await self.restart(plugin_id)
-        return self.public_detail(plugin_id)
+                if not sandbox_confirm_given(changes):
+                    raise MechanicsRuntimeError(
+                        "mechanics_enable_confirmation_required",
+                        "enabling a sandbox mechanics plugin requires explicit confirmation",
+                    )
+                if not sandbox_runtime_available():
+                    raise MechanicsRuntimeError(
+                        "mechanics_host_unavailable",
+                        "the optional wasmtime runtime is not installed",
+                    )
+            changes = strip_sandbox_confirmation(changes)
+            self._storage.apply_config_changes(plugin_id, runtime, changes)
+            self._mechanics_revision += 1
+            await self.restart(plugin_id)
+            return self.public_detail(plugin_id)
 
     def _require_sandbox_runtime(
         self, runtime: PluginRuntime, *, require_enabled: bool = True,
@@ -985,7 +1081,25 @@ class PluginHost(
     def api_token_active(self, plugin_id: str, token_digest: str) -> bool:
         return self._auth.api_token_active(plugin_id, token_digest)
 
-    async def stop(self, plugin_id: str, *, keep_enabled: bool = False) -> None:
+    async def stop(
+        self,
+        plugin_id: str,
+        *,
+        keep_enabled: bool = False,
+        emergency_revoke: bool = False,
+        expected_impact_fingerprint: str = "",
+        enforce_guard: bool = False,
+    ) -> None:
+        if enforce_guard:
+            async with self._package_publish_lock:
+                self._guard_package_mutation(
+                    plugin_id,
+                    "stop",
+                    emergency_revoke=emergency_revoke,
+                    expected_impact_fingerprint=expected_impact_fingerprint,
+                )
+                await self._supervisor.stop(plugin_id, keep_enabled=keep_enabled)
+            return
         await self._supervisor.stop(plugin_id, keep_enabled=keep_enabled)
 
     async def _fail_rpc_runtime(self, runtime: PluginRuntime, error: str) -> None:

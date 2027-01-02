@@ -1,6 +1,7 @@
 """Manifest 插件查询、配置和生命周期。"""
 from __future__ import annotations
 import base64
+import inspect
 import json
 import logging
 import time
@@ -610,11 +611,32 @@ async def update_plugin_config(
     dependencies: PluginLifecycleDependencies,
     plugin_id: str,
     changes: dict[str, Any],
+    *,
+    emergency_revoke: bool = False,
+    expected_impact_fingerprint: str = "",
+    enforce_guard: bool = False,
 ) -> dict[str, Any]:
     host = dependencies.plugin_host
     if not host: return error_payload(f"{_NS}.plugin_host_disabled", code="plugin_host_disabled")
     try:
-        result = await host.update_config(plugin_id, changes)
+        try:
+            params = inspect.signature(host.update_config).parameters
+        except (TypeError, ValueError):
+            params = {}
+        has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+        supports_guard_kw = has_varkw or "enforce_guard" in params
+        if (emergency_revoke or expected_impact_fingerprint) and not supports_guard_kw:
+            raise RuntimeError("plugin host update_config does not support guard parameters")
+        if supports_guard_kw:
+            result = await host.update_config(
+                plugin_id,
+                changes,
+                emergency_revoke=emergency_revoke,
+                expected_impact_fingerprint=expected_impact_fingerprint,
+                enforce_guard=enforce_guard,
+            )
+        else:
+            result = await host.update_config(plugin_id, changes)
     except MechanicsRuntimeError as exc:
         if exc.code not in SANDBOX_GATE_CODES:
             raise
@@ -634,14 +656,35 @@ async def control_plugin(
     dependencies: PluginLifecycleDependencies,
     plugin_id: str,
     action: str,
+    *,
+    emergency_revoke: bool = False,
+    expected_impact_fingerprint: str = "",
+    enforce_guard: bool = False,
 ) -> dict[str, Any]:
     host = dependencies.plugin_host
     if not host: return error_payload(f"{_NS}.plugin_host_disabled", code="plugin_host_disabled")
     # 前端进程开关要求强制启动/停止，不受 config.enabled 拦截（enabled 是"开机自启"概念）。
-    start_kwargs = {"require_enabled": False} if action in ("start", "restart") else {}
+    start_kwargs: dict[str, Any] = {"require_enabled": False} if action in ("start", "restart") else {}
+    if action == "stop" and enforce_guard:
+        start_kwargs.update({
+            "emergency_revoke": emergency_revoke,
+            "expected_impact_fingerprint": expected_impact_fingerprint,
+            "enforce_guard": True,
+        })
     method = {"start": host.start, "stop": host.stop, "restart": host.restart}.get(action)
     if not method: return {"ok": False, "error": t("webui.services.plugins.plugin_operation_invalid"), "error_code": "plugins_plugin_operation_invalid"}
     try:
+        if action == "stop" and enforce_guard:
+            try:
+                stop_params = inspect.signature(method).parameters
+            except (TypeError, ValueError):
+                stop_params = {}
+            has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in stop_params.values())
+            supports_stop_kw = has_varkw or "enforce_guard" in stop_params
+            if (emergency_revoke or expected_impact_fingerprint) and not supports_stop_kw:
+                raise RuntimeError("plugin host stop does not support guard parameters")
+            if not supports_stop_kw:
+                start_kwargs = {}
         await method(plugin_id, **start_kwargs)
     except MechanicsRuntimeError as exc:
         if exc.code not in SANDBOX_GATE_CODES:
@@ -656,17 +699,35 @@ async def control_plugin(
         ).sync()
     return {"ok": True, **host.public_detail(plugin_id)}
 
+def _fp_kwargs(fn: Any, expected_impact_fingerprint: str) -> dict[str, Any]:
+    if not expected_impact_fingerprint:
+        return {}
+    try:
+        params = inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        params = {}
+    if "expected_impact_fingerprint" not in params and not any(
+        p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
+    ):
+        raise RuntimeError(f"{getattr(fn, '__name__', 'host method')} does not support expected_impact_fingerprint")
+    return {"expected_impact_fingerprint": expected_impact_fingerprint}
+
+
 async def install_plugin(
     dependencies: PluginLifecycleDependencies,
     payload: bytes,
     overwrite: bool = False,
     expected_plugin_type: str = "",
+    expected_impact_fingerprint: str = "",
 ) -> dict[str, Any]:
     host = dependencies.plugin_host
     if not host:
         return error_payload(f"{_NS}.plugin_host_disabled", code="plugin_host_disabled")
     detail = await host.install_from_zip(
-        payload, overwrite=overwrite, expected_plugin_type=expected_plugin_type,
+        payload,
+        overwrite=overwrite,
+        expected_plugin_type=expected_plugin_type,
+        **_fp_kwargs(host.install_from_zip, expected_impact_fingerprint),
     )
     _maybe_autoimport_after_install(dependencies, detail.get("id", ""))
     return {"ok": True, **detail}
@@ -676,11 +737,16 @@ async def install_plugin_group(
     dependencies: PluginLifecycleDependencies,
     payloads: list[bytes],
     overwrite: bool = False,
+    expected_impact_fingerprint: str = "",
 ) -> dict[str, Any]:
     host = dependencies.plugin_host
     if not host:
         return error_payload(f"{_NS}.plugin_host_disabled", code="plugin_host_disabled")
-    details = await host.install_group_from_zips(payloads, overwrite=overwrite)
+    details = await host.install_group_from_zips(
+        payloads,
+        overwrite=overwrite,
+        **_fp_kwargs(host.install_group_from_zips, expected_impact_fingerprint),
+    )
     return {"ok": True, "plugins": details}
 
 async def list_plugin_marketplace(
@@ -696,12 +762,16 @@ async def install_marketplace_plugin(
     plugin_id: str,
     overwrite: bool = False,
     expected_plugin_type: str = "",
+    expected_impact_fingerprint: str = "",
 ) -> dict[str, Any]:
     host = dependencies.plugin_host
     if not host:
         return error_payload(f"{_NS}.plugin_host_disabled", code="plugin_host_disabled")
     result = await host.install_from_marketplace(
-        plugin_id, overwrite=overwrite, expected_plugin_type=expected_plugin_type,
+        plugin_id,
+        overwrite=overwrite,
+        expected_plugin_type=expected_plugin_type,
+        **_fp_kwargs(host.install_from_marketplace, expected_impact_fingerprint),
     )
     _maybe_autoimport_after_install(dependencies, plugin_id)
     return {"ok": True, **result}
@@ -709,11 +779,15 @@ async def install_marketplace_plugin(
 async def update_marketplace_plugin(
     dependencies: PluginLifecycleDependencies,
     plugin_id: str,
+    expected_impact_fingerprint: str = "",
 ) -> dict[str, Any]:
     host = dependencies.plugin_host
     if not host:
         return error_payload(f"{_NS}.plugin_host_disabled", code="plugin_host_disabled")
-    detail = await host.update_from_marketplace(plugin_id)
+    detail = await host.update_from_marketplace(
+        plugin_id,
+        **_fp_kwargs(host.update_from_marketplace, expected_impact_fingerprint),
+    )
     # Same follow-up as a marketplace (over)install: an enabled legacy content
     # pack gets the new version's content right away, not after a restart.
     if not detail.get("up_to_date"):
@@ -750,6 +824,7 @@ async def uninstall_plugin(
     dependencies: PluginLifecycleDependencies,
     plugin_id: str,
     delete_data: bool = False,
+    expected_impact_fingerprint: str = "",
 ) -> dict[str, Any]:
     host = dependencies.plugin_host
     if not host:
@@ -757,7 +832,11 @@ async def uninstall_plugin(
     # 先只读捕获 plugin_type，待 host.uninstall 校验并完成卸载后再清理物化数据，
     # 防止内置插件/依赖阻断拒绝卸载时误删已导入内容。
     plugin_type = host.plugin_type_of(plugin_id)
-    result = await host.uninstall(plugin_id, delete_data=delete_data)
+    result = await host.uninstall(
+        plugin_id,
+        delete_data=delete_data,
+        **_fp_kwargs(host.uninstall, expected_impact_fingerprint),
+    )
     cleanup = _run_cleanup_domains(dependencies, plugin_id, plugin_type=plugin_type)
     if result.get("reverted_to_builtin"):
         _maybe_autoimport_after_install(dependencies, plugin_id)
