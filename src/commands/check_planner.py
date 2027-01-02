@@ -854,6 +854,7 @@ async def plan_round_checks(
     *,
     narrative_checks: bool = False,
     scene_view: dict[str, Any] | None = None,
+    projection: dict[str, Any] | None = None,
 ) -> tuple[list[tuple[dict[str, Any], dict[str, Any]]], dict[str, Any]]:
     """执行阶段 1；返回已校验的 (action, CheckRequest) 及调用元数据。
 
@@ -901,7 +902,7 @@ async def plan_round_checks(
         _economy_repair_prompt(instance.language) if economy_only else _planner_system_prompt(instance, rule),
         _economy_repair_context(instance, rule)
         if economy_only
-        else _planner_context(instance, rule, scene_view=scene_view),
+        else _planner_context(instance, rule, scene_view=scene_view, projection=projection),
         tools=[active_tool],
         max_tokens=2048 if economy_only else 4096,
         temperature=0.0 if economy_only else 0.1,

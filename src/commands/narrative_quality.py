@@ -289,6 +289,7 @@ async def review_narrative_semantics(
     recent_public_narration: str = "",
     canonical_state: Any = None,
     max_tokens: int = 256,
+    source_projection: dict[str, Any] | None = None,
 ) -> list[str]:
     """Ask a bounded reviewer for semantic issues on complex turns.
 
@@ -306,9 +307,12 @@ async def review_narrative_semantics(
         '{"pass":true,"issues":[]} or '
         '{"pass":false,"issues":["ignored_current_action"]}. '
         "Reject only concrete problems: the response ignores the current action, "
-        "contradicts supplied public facts, repeats the previous turn without a reason, "
+        "contradicts supplied public facts or supplied source evidence, "
+        "reveals or confirms a source ref marked gm_only in the secret boundary, "
+        "repeats the previous turn without a reason, "
         "or closes an unresolved thread without support. The issues list must contain only "
         "these codes: ignored_current_action, contradicted_public_facts, "
+        "contradicted_source_text, secret_leak, "
         "repeated_previous_turn, unsupported_thread_closure. Do not judge writing style, "
         "and do not invent rules or state changes."
     )
@@ -322,6 +326,15 @@ async def review_narrative_semantics(
             canonical_state or {}, 3000, keep_order=_REVIEW_STATE_KEEP_ORDER,
         ),
     }
+    if isinstance(source_projection, dict):
+        from src.llm.consumer_context import quality_review_payload
+
+        review_sources = quality_review_payload(source_projection)
+        if review_sources["source_evidence"]:
+            packet["source_evidence"] = review_sources["source_evidence"]
+        boundary = review_sources["secret_boundary"]
+        if boundary["public_refs"] or boundary["gm_only_refs"]:
+            packet["secret_boundary"] = boundary
     try:
         result = await llm_client.call(
             system_prompt=system_prompt,
@@ -355,6 +368,8 @@ async def review_narrative_semantics(
     allowed = {
         "ignored_current_action",
         "contradicted_public_facts",
+        "contradicted_source_text",
+        "secret_leak",
         "repeated_previous_turn",
         "unsupported_thread_closure",
     }
@@ -407,6 +422,7 @@ def build_quality_gate(
     allowed_player_uids: set[str] | None = None,
     sealed_terms: Sequence[str] | None = None,
     spoiler_allowed_context: str | None = None,
+    source_projection: dict[str, Any] | None = None,
 ) -> Callable[[Any, dict[str, Any]], Awaitable[list[str]]]:
     """Build the gate the writer loop runs before it accepts a response.
 
@@ -458,6 +474,7 @@ def build_quality_gate(
                 state_update=data_candidate.get("state_update", {}),
                 recent_public_narration=public_narration_context,
                 canonical_state=build_narrative_review_state(instance),
+                source_projection=source_projection,
             )
         if issues:
             narrative_quality_metrics.record(

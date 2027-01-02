@@ -435,11 +435,20 @@ async def _prepare_round_checks_ai(
                 if ctx._prompt is not None and hasattr(ctx._prompt, "scene_objective_view")
                 else None
             )
+            projection = None
+            turn_view_fn = getattr(ctx._prompt, "turn_context_view", None)
+            if callable(turn_view_fn):
+                turn_view = turn_view_fn(instance)
+                if isinstance(turn_view, dict) and turn_view.get("recipe") == "structured":
+                    candidate = turn_view.get("projection")
+                    if isinstance(candidate, dict):
+                        projection = candidate
             planned, metadata = await plan_round_checks(
                 instance, rule_ctx.rule,
                 ctx.check_llm_client if ctx.check_model_enabled else ctx.llm_client,
                 narrative_checks=narrative_resolver is not None,
                 scene_view=scene_view,
+                projection=projection,
             )
         except Exception as exc:
             if isinstance(exc, LLMToolCallError) or not ctx.check_model_enabled or not instance.action_queue:

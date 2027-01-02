@@ -72,6 +72,7 @@ files = [
     "src/commands/source_lookup.py",
     "src/commands/state_mutation_settlement.py",
     "src/engine/action_gate.py",
+    "src/llm/consumer_context.py",
     "src/llm/item_view.py",
     "src/llm/source_lookup.py",
     "src/llm/structured_context.py",
