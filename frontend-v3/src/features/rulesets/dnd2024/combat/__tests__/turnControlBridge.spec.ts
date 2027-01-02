@@ -124,7 +124,7 @@ describe('turnControlBridge', () => {
     const controlled = filterDockActions(actions, {
       currentActorId: ENEMY, isEnemyTurn: true, canControl: true,
     })
-    expect(controlled.map(a => a.type).sort()).toEqual(['attack', 'dodge', 'end_turn', 'move'].sort())
+    expect(controlled.map(a => a.type).sort()).toEqual(['attack', 'dodge', 'end_turn', 'move', 'spellcasting'].sort())
 
     const uncontrolled = filterDockActions(actions, {
       currentActorId: ENEMY, isEnemyTurn: true, canControl: false,
@@ -152,6 +152,18 @@ describe('turnControlBridge', () => {
     expect(withTurnFences({ type: 'move', actor_id: ENEMY }, controlledTc({ can_control: false }), ENEMY))
       .not.toHaveProperty('session_id')
     expect(withTurnFences({ type: 'move' }, undefined, ENEMY)).toEqual({ type: 'move' })
+
+    const cast = withTurnFences({
+      type: 'spellcasting', actor_id: ENEMY, action_id: 'spellcasting',
+      spell_ref: 'spell:fireball', area_origin: { x: 7.5, y: 2.5 },
+    }, tc, ENEMY)
+    expect(cast).toMatchObject({
+      type: 'spellcasting', actor_id: ENEMY, action_id: 'spellcasting',
+      spell_ref: 'spell:fireball', area_origin: { x: 7.5, y: 2.5 },
+      session_id: 'sess-1', combat_revision: 7, controller_epoch: 3,
+    })
+    expect(typeof cast.idempotency_key).toBe('string')
+    expect((cast.idempotency_key as string).length).toBeGreaterThan(0)
   })
 
   it('summarizes real B03 outcome receipt fields without raw JSON', () => {

@@ -60,3 +60,62 @@ class DecisionTurnRuntimeMixin:
             viewer_is_authorized=True,
             receipt_rebuilder=outcome_receipt.receipt_for_ref,
         )
+
+    def decision_choices(self, instance: Any, decision_ref: str) -> dict[str, Any]:
+        from src.engine.modules import ruleset_runtime
+
+        engine = self._decision_combat_engine(instance)
+        state = ruleset_runtime.read_state(instance)
+        combat = state.get("combat") or {}
+        try:
+            current_actor = str(engine._current_actor(combat))
+        except Exception:
+            current_actor = ""
+        if not current_actor:
+            return {
+                "decision_ref": decision_ref, "actor": "", "catalog_id": "",
+                "digest": "", "count": 0, "groups": {}, "items": [],
+            }
+        version = int(state.get("version", 0) or 0)
+        catalog = bridge._catalog(instance, engine, current_actor, version)
+        return {
+            "decision_ref": decision_ref,
+            "actor": current_actor,
+            "catalog_id": str(catalog["id"]),
+            "digest": str(catalog["digest"]),
+            "count": int(catalog["count"]),
+            "groups": {
+                str(name): dict(value)
+                for name, value in (catalog.get("groups") or {}).items()
+            },
+            "items": [
+                {
+                    "choice_id": item["choice_id"],
+                    "intent_digest": item["intent_digest"],
+                    "group": item["group"],
+                    "intent": dict(item["intent"]),
+                }
+                for item in catalog["items"]
+            ],
+        }
+
+    def decision_choice_intent(
+        self, instance: Any, decision_ref: str, choice_id: str,
+    ) -> dict[str, Any] | None:
+        choices = self.decision_choices(instance, decision_ref)
+        for item in choices.get("items") or []:
+            if str(item.get("choice_id") or "") == str(choice_id):
+                return dict(item.get("intent") or {})
+        return None
+
+    def decision_context(
+        self, instance: Any, decision_ref: str, viewer_ref: str,
+        *, authoritative: bool = False,
+    ) -> dict[str, Any]:
+        from src.rulesets.dnd2024.combat.decision_context import decision_context_bundle
+
+        engine = self._decision_combat_engine(instance)
+        return decision_context_bundle(
+            engine, instance, decision_ref, viewer_ref,
+            authoritative=authoritative,
+        )

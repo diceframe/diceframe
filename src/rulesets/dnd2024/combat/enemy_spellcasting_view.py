@@ -114,7 +114,7 @@ def spell_profile_row(
 
 def enemy_spellcasting_rows(
     engine: Any, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
-    economy: dict[str, Any], *, version: int,
+    economy: dict[str, Any], *, version: int, include_spent: bool = False,
 ) -> list[dict[str, Any]]:
     if str(actor.get("kind") or "") != "enemy":
         return []
@@ -129,9 +129,10 @@ def enemy_spellcasting_rows(
             continue
         cost = str(action.get("cost") or "action")
         cost_available = slot_available(economy, cost)
-        if cost != "bonus_action" and not cost_available:
+        if cost != "bonus_action" and not cost_available and not include_spent:
             continue
-        if not engine._action_usage(actor, action_id)["available"]:
+        usage_available = engine._action_usage(actor, action_id)["available"]
+        if not usage_available and not include_spent:
             continue
         spells = [
             row for row in (
@@ -146,6 +147,15 @@ def enemy_spellcasting_rows(
         ]
         if not spells:
             continue
+        if include_spent:
+            for spell in spells:
+                if usage_available and (cost_available or cost == "bonus_action"):
+                    continue
+                spell["available"] = False
+                if not spell.get("blocked_reason"):
+                    spell["blocked_reason"] = (
+                        "usage_spent" if not usage_available else f"{cost}_spent"
+                    )
         row: dict[str, Any] = {
             "type": "spellcasting",
             "label": str(action.get("name") or action_id),

@@ -18,12 +18,15 @@ from __future__ import annotations
 
 import logging
 import math
+from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, Iterator, Mapping, Sequence
 
-from . import apex, spatial
+import src.rulesets.dnd2024.combat.apex as apex
+import src.rulesets.dnd2024.combat.spatial as spatial
+
 from .apex import AIM_DIRECTIONS
-from .area_settlement import anchored_on_target, spares_caster
+from .spell_area_facts import anchored_on_target, spares_caster, takes_chosen_targets
 
 _targeting_logger = logging.getLogger("trpg")
 
@@ -56,8 +59,6 @@ class AreaCandidate:
     def hostile_hits(self) -> int:
         return len(self.hostiles)
 
-
-from .spell_area_facts import takes_chosen_targets
 
 def spell_slot_for(actor: Mapping[str, Any], level: int) -> int | None:
     """The cheapest slot that can pay for this spell; 0 for a cantrip.
@@ -417,6 +418,54 @@ def area_placements_for_effect(
         for candidate in safe_area_candidates(combat, actor_id, effect, hostiles, allies)
         if candidate.hostile_hits
     ]
+
+
+def area_origin_facts(
+    combat: Mapping[str, Any],
+    actor_id: str,
+    effect: Mapping[str, Any],
+    targets: Sequence[Mapping[str, Any]],
+    caster_side: str,
+) -> list[dict[str, Any]]:
+    """Grid-cell area origins with hit/target facts, ranked best-first.
+
+    Shared by D3/D16 spatial facts and the B04 spellcasting candidate catalog:
+    ``area_origin`` is board-cell coordinates (never feet), the hit lists come
+    from the real area geometry, and origins that hit no hostile are dropped.
+    """
+
+    hostiles, allies = area_sides(targets, caster_side, actor_id)
+    facts: list[dict[str, Any]] = []
+    for candidate in area_candidates_for_effect(
+        combat, actor_id, effect, hostiles, allies,
+    ):
+        if candidate.hostile_hits <= 0:
+            continue
+        fields = placement_fields(candidate, effect)
+        origin = fields.get("area_origin") or dict(candidate.origin)
+        fact: dict[str, Any] = {
+            "coordinate_system": "grid_cells",
+            "area_origin": {
+                "x": float(origin.get("x", 0.0)),
+                "y": float(origin.get("y", 0.0)),
+            },
+            "enemy_hits": int(candidate.hostile_hits),
+            "friendly_hits": len(candidate.allies),
+            "enemy_targets": sorted(str(item) for item in candidate.hostiles),
+            "friendly_targets": sorted(str(item) for item in candidate.allies),
+            "fields": deepcopy(fields),
+        }
+        if candidate.direction_deg is not None:
+            fact["direction_deg"] = float(candidate.direction_deg)
+        facts.append(fact)
+    facts.sort(key=lambda row: (
+        -int(row["enemy_hits"]),
+        int(row["friendly_hits"]),
+        float(row["area_origin"]["x"]),
+        float(row["area_origin"]["y"]),
+        float(row.get("direction_deg", 0.0)),
+    ))
+    return facts
 
 
 def _distance(

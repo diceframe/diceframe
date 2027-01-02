@@ -66,3 +66,22 @@ def anchored_on_target(area: Mapping[str, Any]) -> bool:
     if str(area.get("origin_mode") or "center") in {"face", "self"}:
         return False
     return str(area.get("shape") or "") not in {"cone", "line"}
+
+
+def spares_caster(area: Mapping[str, Any]) -> bool:
+    """Whether this area's settlements can never reach its own caster.
+
+    Only ``subject: others`` excludes the caster by construction. ``all``
+    reaches whoever is inside, and ``chosen`` / ``designated`` reach an actor
+    the caster names -- neither is a promise about the caster. This is the one
+    question that decides whether aiming a shape whose apex is the caster
+    forward is self-harm, so it is answered where the subject filter lives.
+    """
+
+    rules = area.get("settlements")
+    if not isinstance(rules, (list, tuple)) or not rules:
+        return False
+    return all(
+        isinstance(rule, Mapping) and str(rule.get("subject") or "all") == "others"
+        for rule in rules
+    )

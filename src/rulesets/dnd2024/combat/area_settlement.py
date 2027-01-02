@@ -24,7 +24,7 @@ from typing import Any, Mapping
 
 from . import spatial
 from .area_placement import _anchor_actor, area_from_intent
-from .spell_area_facts import anchored_on_target
+from .spell_area_facts import anchored_on_target, spares_caster
 from .spell_shapes import ZoneKind, shape_of
 from .effect_items import (
     ORDER_SPELL,
@@ -969,25 +969,6 @@ def settle_area_on_create(
             _settle_rule(engine, instance, combat, area, rule, subjects, rng, cast),
         )
     return events
-
-
-def spares_caster(area: Mapping[str, Any]) -> bool:
-    """Whether this area's settlements can never reach its own caster.
-
-    Only ``subject: others`` excludes the caster by construction. ``all``
-    reaches whoever is inside, and ``chosen`` / ``designated`` reach an actor
-    the caster names -- neither is a promise about the caster. This is the one
-    question that decides whether aiming a shape whose apex is the caster
-    forward is self-harm, so it is answered where the subject filter lives.
-    """
-
-    rules = area.get("settlements")
-    if not isinstance(rules, (list, tuple)) or not rules:
-        return False
-    return all(
-        isinstance(rule, Mapping) and str(rule.get("subject") or "all") == "others"
-        for rule in rules
-    )
 
 
 def cast_area_events(

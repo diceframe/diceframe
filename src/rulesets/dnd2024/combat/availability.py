@@ -1134,14 +1134,7 @@ class CombatAvailabilityMixin:
         ]
 
     def next_automatic_intent(self, instance: Any) -> dict[str, Any] | None:
-        """Choose one bounded intent via the named ``rules_auto`` policy.
-
-        The ladder body lives in :meth:`rules_auto_intent`; the policy object
-        is a thin facade so later control-plane code has one name for the
-        deterministic path.  No control-mode routing happens here and default
-        behaviour is unchanged.
-        """
-
+        """Route the deterministic autopick through the thin RulesAutoPolicy facade."""
         return RulesAutoPolicy(self).next_intent(instance)
 
     def rules_auto_intent(self, instance: Any) -> dict[str, Any] | None:

@@ -212,8 +212,66 @@ describe('Dnd2024CombatStage B04 GM manual control', () => {
     }
     expect(submitted[0].target_cell).toEqual({ x: 2, y: 1 })
     expect(submitted[2].target_id).toBe(HERO)
-    // Non-catalog spellcasting is not offered on controlled B04 enemy turns.
-    expect(dock.props('actions').map((a: { type: string }) => a.type)).not.toContain('spellcasting')
+    // C01: manual enemy spellcasting is a controlled turn-catalog action.
+    expect(dock.props('actions').map((a: { type: string }) => a.type)).toContain('spellcasting')
+  })
+
+  it('stages manual enemy spellcasting from the existing spellcasting pane with session fences', async () => {
+    const spellcastingAction = {
+      type: 'spellcasting',
+      actor_id: ENEMY,
+      action_id: 'spellcasting',
+      label: 'Spellcasting',
+      save_dc: 13,
+      targets: [ACTORS[0], ACTORS[2]],
+      spells: [{
+        spell_ref: 'spell:fireball',
+        spell_id: 'fireball',
+        name: 'Fireball',
+        level: 3,
+        slot_level: 3,
+        available: true,
+        blocked_reason: '',
+        mode: 'area',
+        target_side: 'enemy',
+        target_count: 1,
+        repeat_targets: false,
+        shape: 'sphere',
+        origin_mode: 'center',
+        size_ft: 20,
+        range: 150,
+        area_anchor: 'target',
+        area_aim: 'point',
+        chosen_subject: false,
+      }],
+    }
+    const wrapper = mountStage(gameplayRes({
+      actions: [...baseActions().filter(a => a.type !== 'spellcasting'), spellcastingAction],
+    }))
+    await flushPromises()
+    const dock = wrapper.findComponent(CombatActionDock)
+    expect(dock.props('actions').map((a: { type: string }) => a.type)).toContain('spellcasting')
+
+    dock.vm.$emit('update:tab', 'enemy_spellcasting')
+    await flushPromises()
+    const pane = wrapper.find('[data-testid="enemy-spellcasting-pane"]')
+    expect(pane.exists()).toBe(true)
+    await wrapper.find('[data-testid="enemy-spellcasting-cast"]').trigger('click')
+    await flushPromises()
+
+    const submitted = (wrapper.emitted('submit') || []).map(call => call[0] as Record<string, unknown>)
+    const cast = submitted.find(payload => payload.type === 'spellcasting')
+    expect(cast).toBeTruthy()
+    expect(cast).toMatchObject({
+      type: 'spellcasting',
+      actor_id: ENEMY,
+      action_id: 'spellcasting',
+      spell_ref: 'spell:fireball',
+      session_id: 'sess-1',
+      combat_revision: 11,
+      controller_epoch: 2,
+    })
+    expect(Array.isArray(cast?.target_ids)).toBe(true)
   })
 
   it('sends restore_for_turn and restore_persistent to the B02 endpoint with current actor_ref', async () => {

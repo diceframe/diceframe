@@ -28,7 +28,7 @@ export interface TurnControlProjection {
 }
 
 export const B04_TURN_INTENT_TYPES = [
-  'attack', 'move', 'dodge', 'dash', 'disengage', 'hide', 'end_turn',
+  'attack', 'move', 'dodge', 'dash', 'disengage', 'hide', 'end_turn', 'spellcasting',
 ] as const
 
 const TURN_INTENT_SET = new Set<string>(B04_TURN_INTENT_TYPES)
@@ -47,6 +47,7 @@ const RECEIPT_LABEL_KEYS: Record<string, string> = {
   disengage: 'combatDisengage',
   hide: 'combatHide',
   end_turn: 'combatEndTurn',
+  spellcasting: 'combatEnemySpellcastingLabel',
 }
 
 export function extractTurnControl(gameplay: JsonRecord | null | undefined): TurnControlProjection | null | undefined {
