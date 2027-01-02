@@ -319,6 +319,29 @@ def _observation_instance(
     return shadow
 
 
+def _observation_blocked_move(
+    engine: Any, instance: Any, intent: Mapping[str, Any],
+) -> bool:
+    """True when the real board refuses a move the observation view admitted.
+
+    Move candidates are admitted against the D3 observation view, which drops
+    unseen creatures' positions.  On submission the authoritative validator
+    can still refuse such a move with a ``GRID_MOVE_*`` spatial error because
+    an unseen creature occupies the target or blocks the corridor.  The
+    submission layer answers exactly like an option outside the choice set so
+    the refusal never distinguishes an unseen blocker from a visible or absent
+    one (V26).
+    """
+
+    try:
+        verdict = engine.validate_intent(instance, dict(intent))
+    except (SpatialError, ValueError, CombatIntentError):
+        return False
+    if not isinstance(verdict, Mapping) or verdict.get("ok") is True:
+        return False
+    return str(verdict.get("error") or "").startswith("GRID_MOVE_")
+
+
 def _candidate_payloads(
     engine: Any, instance: Any, actor_id: str,
     *, observation: Mapping[str, Any] | None = None,
@@ -1058,6 +1081,11 @@ def make_turn_decision_preparer(
             return _refusal("choice_not_in_set")
         if intent.get(_K_IDIGEST) is not None and str(intent.get(_K_IDIGEST)) != payload_digest:
             return _refusal("intent_digest_mismatch")
+        if (
+            str(intent.get(_K_TYPE) or "") == "move"
+            and _observation_blocked_move(engine, instance, intent)
+        ):
+            return _refusal("choice_not_in_set")
 
         req_session = (
             str(intent[_K_SESSION]) if intent.get(_K_SESSION) is not None

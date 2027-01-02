@@ -7,10 +7,13 @@ import hashlib
 import json
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
+from aiohttp.test_utils import TestClient, TestServer
 import pytest
 
 from src.engine import turn_control as generic_tc
+from src.engine.game_registry import GameRegistry
 from src.engine.modules import ruleset_runtime
 from src.rulesets.contracts import DecisionChoiceRuntime, DecisionContextRuntime
 from src.rulesets.dnd2024.combat import decision_context, turn_control as bridge
@@ -26,7 +29,16 @@ from src.rulesets.dnd2024.combat.decision_context import (
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 
 from test_dnd2024_monster_spellcasting import _action, _character, _enemy, _instance
-from test_dnd2024_turn_control_http import _BOARD, _fences
+from test_dnd2024_turn_control_http import (
+    _B04Api,
+    _BOARD,
+    _app_for,
+    _fences,
+    _state_version,
+    _takeover,
+    _turn_ctx,
+    _url,
+)
 from tests.test_decision_turn_control import FixedRng, _order_turns
 
 _GM = "player:gm"
@@ -683,3 +695,87 @@ def test_c01_movement_path_risk_and_paged_catalog_survive_control_scaffold() -> 
         instance, bridge.encounter_scope_id(instance),
     )["control"]["active_session"]["session_id"]
     assert session_id
+
+
+@pytest.mark.asyncio
+async def test_c01_http_hidden_blocker_refusals_match_visible_blocker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """V26: submitting a catalog move stopped by an unseen creature must return
+    the exact refusal a visible blocker produces (the option is simply not in
+    the choice set), never a distinguishable GRID_MOVE_* reject."""
+
+    async def _submit_move(
+        *, hidden: bool, blocker: tuple[int, int], target: tuple[int, int],
+    ) -> tuple[int, dict[str, Any], bool, int, int]:
+        runtime, engine, instance = _fixture(
+            hidden_pos=None, hidden_player_pos=blocker, walls=[],
+        )
+        instance.game_key = ("web", f"c01-r4-{uuid4().hex[:10]}", "web_bot")
+        with monkeypatch.context() as patch:
+            if hidden:
+                cells = {
+                    (x, y) for x in range(12) for y in range(9)
+                } - {blocker}
+                patch.setattr(
+                    decision_context, "visible_cells", lambda *_a, **_k: cells,
+                )
+            registry = GameRegistry(tmp_path / f"saves-{uuid4().hex[:6]}")
+            registry.register(instance)
+            api = _B04Api(registry, runtime, seat_runtime=object())
+            async with TestClient(TestServer(_app_for(registry, api))) as client:
+                body = await _takeover(client, instance)
+                tc = _turn_ctx(body)
+                moves = {
+                    (int(choice["target_cell"]["x"]), int(choice["target_cell"]["y"]))
+                    for choice in bridge.legal_turn_choices(instance, engine)
+                    if choice.get("type") == "move"
+                }
+                version = _state_version(instance)
+                response = await client.post(
+                    _url(instance, "/intents"),
+                    json={
+                        "type": "move",
+                        "actor_id": _WYRM,
+                        "target_cell": {"x": target[0], "y": target[1]},
+                        "intent_id": (
+                            f"c01-r4-move-{blocker[0]}-{blocker[1]}"
+                            f"-{target[0]}-{target[1]}"
+                        ),
+                        "expected_version": version,
+                        **_fences(tc),
+                    },
+                    headers={"X-Test-User": "gm"},
+                )
+                return (
+                    response.status,
+                    await response.json(),
+                    target in moves,
+                    version,
+                    _state_version(instance),
+                )
+
+    cases = (
+        ((4, 2), (4, 2)),  # hidden creature stands on the target cell
+        ((3, 2), (4, 2)),  # hidden creature blocks the corridor to the target
+    )
+    for blocker, target in cases:
+        (
+            hidden_status, hidden_body, hidden_in_catalog,
+            hidden_before, hidden_after,
+        ) = await _submit_move(hidden=True, blocker=blocker, target=target)
+        (
+            visible_status, visible_body, visible_in_catalog,
+            visible_before, visible_after,
+        ) = await _submit_move(hidden=False, blocker=blocker, target=target)
+
+        assert hidden_in_catalog is True, (blocker, target)
+        assert visible_in_catalog is False, (blocker, target)
+        assert hidden_status == visible_status == 422
+        assert hidden_body == visible_body, (hidden_body, visible_body)
+        assert hidden_body.get("ok") is False
+        assert hidden_body.get("code") == "choice_not_in_set"
+        assert hidden_body.get("error_code") == "choice_not_in_set"
+        assert "GRID_MOVE_" not in json.dumps(hidden_body)
+        assert hidden_after == hidden_before
+        assert visible_after == visible_before
