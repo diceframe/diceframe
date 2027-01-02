@@ -13,6 +13,7 @@ from src.adventures.gates import gates_satisfied
 from src.adventures.graph_v2 import ADVENTURE_GRAPH_FORMAT_V2, project_graph_v2, validate_graph_v2
 from src.adventures.progress import ending_node_id
 from src.adventures.resolver import AdventureResolution, binding_matches
+from src.adventures.scene_projection import SceneProjectionBudgetError, project_scene_sources
 from src.engine.game_instance import GameInstance
 from src.engine.language import localized_text
 from src.engine.modules import adventure_runtime_state
@@ -242,6 +243,64 @@ class AdventureSceneContext:
             # GM view. Existing gameplay guards still own admission decisions.
             logger.warning("Adventure scene context unavailable: game=%s", instance.game_key)
             return {"status": "unavailable"} if viewer_is_gm else {}
+
+    def turn_context_view(self, instance: GameInstance) -> dict[str, Any]:
+        """Resolve the bound bundle's declared turn-context recipe and R1 projection.
+
+        Only bundles explicitly declaring ``context_recipe: structured`` get the
+        structured projection; every other bundle/old save returns ``legacy`` so
+        the two recipes never stack. A structured package whose projection
+        exceeds its composed budget reports a fail-closed error instead of
+        silently falling back to legacy.
+        """
+        binding = instance.adventure_binding
+        if not isinstance(binding, dict) or not binding.get("adventure_id"):
+            return {"recipe": "legacy"}
+        try:
+            resolution = self._resolve_binding(instance)
+            if not binding_matches(binding, resolution.binding(instance.world_id)):
+                raise ValueError("bound adventure identity changed")
+            if resolution.bundle.manifest.format != ADVENTURE_GRAPH_FORMAT_V2:
+                return {"recipe": "legacy"}
+            recipe = str(resolution.bundle.manifest.context_recipe or "legacy")
+            if recipe != "structured":
+                return {"recipe": recipe}
+            try:
+                graph = validate_graph_v2(resolution.bundle.adventure)
+                progress = adventure_runtime_state.progress_snapshot(instance)
+                scene_view = project_scene_objectives(
+                    graph, progress, viewer_is_gm=True,
+                    resources=resolution.bundle.entities, instance=instance,
+                )
+                projection = project_scene_sources(
+                    graph, progress, resolution.bundle.entities,
+                    gate_evaluator=lambda conditions: gates_satisfied(
+                        conditions, instance=instance, progress=progress,
+                    ),
+                )
+            except SceneProjectionBudgetError:
+                return {
+                    "recipe": "structured",
+                    "projection": None,
+                    "scene_view": {},
+                    "error_code": "scene_projection_budget",
+                }
+            except ValueError:
+                logger.warning("Structured turn context unavailable: game=%s", instance.game_key)
+                return {
+                    "recipe": "structured",
+                    "projection": None,
+                    "scene_view": {},
+                    "error_code": "scene_projection_invalid",
+                }
+            return {
+                "recipe": "structured",
+                "projection": projection,
+                "scene_view": scene_view,
+            }
+        except ValueError:
+            logger.warning("Adventure turn context unavailable: game=%s", instance.game_key)
+            return {"recipe": "legacy"}
 
     def adventure_locale(self, instance: GameInstance) -> str:
         binding = getattr(instance, "adventure_binding", None)

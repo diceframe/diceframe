@@ -2250,8 +2250,10 @@ src/llm/
 ├─ context_builder.py
 ├─ parser.py
 ├─ protocol.py
+├─ structured_context.py
 ├─ tools.py
-└─ turn_context.py
+├─ turn_context.py
+└─ turn_policy.py
 ```
 
 LLMClient 负责 provider-facing 能力。
@@ -2340,7 +2342,7 @@ LLM
 
 ### TurnContextPlan 与 legacy 等价包装
 
-`src/llm/turn_context.py` 定义面向单个 AI 消费者的 `TurnContextPlan` / `TurnContextSection` / `TurnContextTrace` 与唯一渲染出口 `render_turn_context_plan(plan)`。每个区块显式携带 `kind`、`trust`（`authored_source | authoritative | derived_memory | runtime_guidance | untrusted_player`）、`requirement`（`required | optional`）、`consumer`、`budget_chars`、`provenance`、`overflow` 与段间分隔符；未知枚举、跨消费者区块或重复 id 在渲染前 fail closed。R3a-1 只把现有主叙事 legacy 装配包成 `recipe="legacy", consumer="main_narrative"` 的计划：`context_builder.build_context()` 仍按既有顺序、预算与收缩逻辑产出各段，再经同一渲染器拼接，输出与旧实现逐字节一致；player-safe Q&A 不使用这套计划。GM-only context trace 保留全部既有字段，并追加 `turn_context`（各节实际文本、预算、信任/必需性/溢出策略、`omitted_reason` 与 `omitted` 省略记录）；`omitted` 记录被 Lorebook 预算裁掉的条目与超窗收缩为空的段落。计划与 trace 仅保存在内存中，不新增存档字段；`build_player_safe_context()` 仍不写 GM trace。structured recipe、能力发现与 fail-closed 预算属 R3a-2。
+`src/llm/turn_context.py` 定义面向单个 AI 消费者的 `TurnContextPlan` / `TurnContextSection` / `TurnContextTrace` 与唯一渲染出口 `render_turn_context_plan(plan)`。每个区块显式携带 `kind`、`trust`（`authored_source | authoritative | derived_memory | runtime_guidance | untrusted_player`）、`requirement`（`required | optional`）、`consumer`、`budget_chars`、`provenance`、`overflow` 与段间分隔符；未知枚举、跨消费者区块或重复 id 在渲染前 fail closed。R3a-1 只把现有主叙事 legacy 装配包成 `recipe="legacy", consumer="main_narrative"` 的计划：`context_builder.build_context()` 仍按既有顺序、预算与收缩逻辑产出各段，再经同一渲染器拼接，输出与旧实现逐字节一致；player-safe Q&A 不使用这套计划。GM-only context trace 保留全部既有字段，并追加 `turn_context`（各节实际文本、预算、信任/必需性/溢出策略、`omitted_reason` 与 `omitted` 省略记录）；`omitted` 记录被 Lorebook 预算裁掉的条目与超窗收缩为空的段落。计划与 trace 仅保存在内存中，不新增存档字段；`build_player_safe_context()` 仍不写 GM trace。R3a-2 的 structured recipe 只在已绑定 bundle manifest 显式声明 `context_recipe: structured` 时启用（`AdventureSceneContext.turn_context_view()` 解析并返回 R1 `project_scene_sources()` 投影；旧包、旧存档、Plan v1、自由跑团与缺省 `legacy` 均继续走 legacy，不叠加两套配方）。`src/llm/structured_context.py` 以 `recipe="structured", consumer="main_narrative"` 装配显式白名单：场景控制、基础场面与在场资源、R1 inline `module_source`、全部合法 active 的 `resolution`、权威状态/世界块、玩家发言、可信指令与结尾提醒为必需区块；简短回顾、reference 索引、队伍背景/pins、历史为可选区块，按剩余空间整块取舍并记入 `omitted`。structured 不装配 Lorebook、plot tracker、legacy key facts/confirmed、旧 scene referenced_entities 与重复的 World 正文副本；必需区块精确总长超过窗口时抛 `TurnContextBudgetError`（`failure_reason=context_budget_exceeded`，含 `increase_context_window` / `manual_gm_review` / `narrow_scene_focus` 恢复选项），回合回滚且不调用模型。`src/llm/turn_policy.py` 提供 `economy | standard | enhanced` 服务端执行档位、provisional work profile、按结构化状态归类的工作类型与 provider 能力发现；档位只记录/限制工作数量与时机，不改变投影、规则、权限或秘密边界，不静默升档；未声明可靠工具调用的 provider 只支持自动内联资料，能力限制写入 trace 并通过 `provider_capability_notice()` 供开局说明，不能以自由文本冒充工具循环。
 
 ## 15.4 Player-safe Q&A
 

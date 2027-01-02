@@ -22,7 +22,8 @@ Manifest 必须声明：
 - `required_runtime.id` 和 `required_runtime.minimum_version`；
 - `world_policy = fixed | portable | agnostic`；
 - `fixed` 冒险所需的 `recommended_world_id`；
-- default/supported locales。
+- default/supported locales；
+- 可选 `context_recipe = legacy | structured`（缺省 `legacy`；仅显式声明 `structured` 的包使用结构化主叙事上下文配方，旧包、旧存档与 Plan v1 保持 `legacy`，两套配方不叠加；来源编译产出的 source-backed 包由构建器写入 `structured`）。
 
 目录、实体、内部引用、locale target 和禁止执行代码的检查以整个包为原子单位，任一错误都会拒绝加载。包中不得出现 `python`、`javascript`、`script`、`code`、`eval`、`module` 或 `callable` 键。
 

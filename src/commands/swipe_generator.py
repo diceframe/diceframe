@@ -59,6 +59,7 @@ from src.imagegen.storyboards import normalize_scene_panels, storyboard_panel_me
 from src.knowledge.spoiler_guard import detect_spoiler_leaks
 from src.llm.context_builder import lore_char_budget
 from src.llm.parser import normalize_tag_protocol, sanitize_narration
+from src.llm.turn_policy import discover_provider_capabilities
 from src.lorebook.retrieval import LoreRetriever
 
 logger = logging.getLogger("trpg")
@@ -314,6 +315,7 @@ class SwipeGenerator:
             world_legality_text=world_legality_text,
             world_events_text=world_events_text,
             authoritative_events_text=pending_combat_events_text,
+            provider_capabilities=discover_provider_capabilities(self.llm_client),
         )
 
         guidance_clean = str(guidance or "").strip()[:240]

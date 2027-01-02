@@ -16,7 +16,7 @@ The directory name is only a safe local lookup key. Authoritative identity comes
 
 ## Manifest and compatibility
 
-The manifest declares schema, canonical ID, version, format, minimum runtime contract, world policy (`fixed`, `portable`, or `agnostic`), the recommended world required by a fixed package, and supported locales. Package validation is atomic. Invalid entities, references, locale targets, or executable-content keys reject the entire package.
+The manifest declares schema, canonical ID, version, format, minimum runtime contract, world policy (`fixed`, `portable`, or `agnostic`), the recommended world required by a fixed package, supported locales, and an optional `context_recipe` (`legacy | structured`, default `legacy`). Only packages explicitly declaring `structured` use the structured main-narrative context recipe; old packages, old saves, Plan v1 and free play stay on `legacy`, and the two recipes never stack. Source-backed packages built by the importer write `structured`. Package validation is atomic. Invalid entities, references, locale targets, or executable-content keys reject the entire package.
 
 ## Persisted binding
 

@@ -35,6 +35,11 @@ OVERFLOW_POLICIES = frozenset({"fail", "shrink", "summarize_or_omit", "omit"})
 RECIPES = frozenset({"legacy", "structured"})
 SECTION_KINDS = frozenset({
     "scene",
+    "scene_control",
+    "scene_projection",
+    "module_source",
+    "resolution",
+    "reference_index",
     "lorebook",
     "recap",
     "confirmed_items",
@@ -286,9 +291,10 @@ class TurnContextTrace:
     history_rounds: int
     total_log_rounds: int
     recorded_at: str
+    execution: dict[str, Any] | None = None
 
     def to_dict(self, token_estimator: Callable[[str], int] | None = None) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "prompt_tokens": self.prompt_tokens,
             "system_tokens": self.system_tokens,
             "user_tokens": self.user_tokens,
@@ -314,6 +320,9 @@ class TurnContextTrace:
             },
             "recorded_at": self.recorded_at,
         }
+        if self.execution is not None:
+            payload["execution"] = dict(self.execution)
+        return payload
 
 
 __all__ = [

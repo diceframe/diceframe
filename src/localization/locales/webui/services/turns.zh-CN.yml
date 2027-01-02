@@ -8,6 +8,8 @@
   check_choice_pending: "检定已完成，请先处理检定选择再继续叙事"
   economy_proposal_pending: "请先处理待确认的经济提案，再继续本局叙事"
   failure_generic_rolled_back: "剧情生成失败，本轮已退回行动阶段，可修改行动后重试"
+  failure_context_budget_exceeded: "结构化冒险上下文的必需内容超过当前模型窗口，本轮未调用模型并已退回行动阶段。请提高上下文窗口或切换更大上下文的模型、由房主手工处理本轮，或缩小场景焦点后重试。"
+  failure_structured_context_unavailable: "无法解析当前绑定的冒险结构化场景上下文，本轮未调用模型并已退回行动阶段。请重新加载绑定的冒险包、由房主手工处理本轮，或改用 legacy 内联包。"
   failure_llm_auth: "AI 服务商鉴权失败（密钥或权限无效），本轮已退回行动阶段，请前往设置检查服务商配置"
   failure_llm_network: "无法连接到 AI 服务商网络，本轮已退回行动阶段，请检查网络或代理设置后重试"
   failure_llm_quota: "AI 服务商返回额度不足（HTTP 402），本轮已退回行动阶段，请检查中转站或账户余额"

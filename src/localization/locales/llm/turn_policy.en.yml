@@ -1,0 +1,3 @@
+# src/llm/turn_policy.py
+"en":
+  limitation_on_demand_source_reading: "The current provider has not declared reliable tool-calling support, so full on-demand source reading is unavailable; this game only uses automatically inlined required material. For on-demand reading, the GM can look up material manually, switch to a provider/model that declares tool calling, or use an adventure package whose material is fully inlined."
