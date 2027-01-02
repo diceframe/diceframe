@@ -73,7 +73,8 @@ const treasureTableRef = ref('')
 const treasureResult = ref('')
 const stageRoot = ref<HTMLElement | null>(null)
 const dockWrap = ref<HTMLElement | null>(null)
-const mobileIntelOpen = ref(false)
+const intelOpen = ref(false)
+const intelVisible = computed(() => intelOpen.value || adjudications.value.length > 0)
 // `--combat-dock-safe-bottom` is the occupied bottom strip (dock height + 12px
 // gap); the theater roster padding and fullscreen grid viewport both read it.
 useCombatDockSafeArea({ active: () => props.fullscreen, dock: dockWrap, target: stageRoot })
@@ -123,7 +124,7 @@ const initiativeActors = computed<RulesetCombatActor[]>(() => {
   return order.map(id => map.get(String(id))).filter((x): x is RulesetCombatActor => Boolean(x))
 })
 
-const { tokens, floaters, portraitForActor } = useCombatHud({
+const { tokens, floaters, fxItems, portraitForActor } = useCombatHud({
   gameKey: () => props.gameKey, actors: () => actors.value, currentActorId: () => currentActorId.value,
   ownActorId: props.actorId, gameplayRes: () => props.gameplayRes, t,
 })
@@ -265,7 +266,7 @@ function rollTreasure(): void {
         v-if="grid.isGrid && grid.board"
         :game-key="gameKey" :rule-id="ruleId" :is-gm="isGm" fullscreen
         :board="grid.board" :zones="combat?.zones"
-        :tokens="tokens" :floaters="floaters"
+        :tokens="tokens" :floaters="floaters" :fx-items="fxItems"
         :movement-remaining="Number(moveAction?.movement_remaining || 0)"
         :target-id="selectedTargetId" :selectable-ids="actors.map(a => a.actor_id)"
         :selected-cell="grid.selectedCell" :reachable="grid.reachable" :can-move="grid.canMove"
@@ -292,7 +293,7 @@ function rollTreasure(): void {
       <div class="pointer-events-auto w-full max-w-5xl">
         <CombatInitiativeStrip
           :round="Number(combat?.round || 1)" :actors="initiativeActors" :current-actor-id="currentActorId"
-          :selected-target-id="selectedTargetId" :rule-id="ruleId" fullscreen can-fullscreen show-close
+          :selected-target-id="selectedTargetId" :rule-id="ruleId" :portrait-for="portraitForActor" fullscreen can-fullscreen show-close
           :can-end-combat="canEndCombat" :busy="busy"
           @select="selectedTargetId = $event" @toggle-fullscreen="emit('toggle-fullscreen')"
           @end-combat="confirmAndEndCombat" @close="emit('close')"
@@ -318,29 +319,29 @@ function rollTreasure(): void {
         />
       </div>
     </div>
-    <!-- Mobile (<md) Toggle Pill for Left Target & Event Intel -->
-    <div class="md:hidden absolute left-3 top-[calc(82px+env(safe-area-inset-top))] z-20">
+    <!-- Toggle Pill for Left Target & Event Intel (all viewports, keeps theater & board unobstructed) -->
+    <div class="absolute left-3 sm:left-4 top-[calc(78px+env(safe-area-inset-top))] z-20">
       <DfButton
         size="xs"
-        :variant="mobileIntelOpen ? 'primary' : 'outline'"
+        :variant="intelVisible ? 'primary' : 'outline'"
         class="rounded-full shadow-lg !bg-[var(--glass-bg-strong)] backdrop-blur-md"
-        :aria-expanded="mobileIntelOpen"
+        :aria-expanded="intelVisible"
         data-testid="combat-mobile-intel-toggle"
-        @click="mobileIntelOpen = !mobileIntelOpen"
+        @click="intelOpen = !intelOpen"
       >
-        <X v-if="mobileIntelOpen" class="h-3.5 w-3.5" />
+        <X v-if="intelVisible" class="h-3.5 w-3.5" />
         <Info v-else class="h-3.5 w-3.5" />
         <span>{{ t('mobileCombatIntel') }}</span>
       </DfButton>
     </div>
     <!-- Floating Left Target Context & On-Demand GM Tools -->
     <div
-      class="pointer-events-none absolute left-3 sm:left-4 z-20 w-[300px] max-w-[calc(100vw-1.5rem)] space-y-2"
-      :class="mobileIntelOpen ? 'block top-[calc(120px+env(safe-area-inset-top))] md:top-[calc(82px+env(safe-area-inset-top))]' : 'hidden md:block top-[calc(82px+env(safe-area-inset-top))]'"
+      v-if="intelVisible"
+      class="pointer-events-none absolute left-3 sm:left-4 top-[calc(116px+env(safe-area-inset-top))] z-20 w-[300px] max-w-[calc(100vw-1.5rem)] space-y-2"
     >
       <div class="pointer-events-auto">
         <CombatTargetContextCard
-          v-model:treasure-ref="treasureTableRef" :target="selectedTarget" :distance-ft="distanceToTarget"
+          v-model:treasure-ref="treasureTableRef" :target="selectedTarget" :portrait="selectedTarget ? portraitForActor(selectedTarget) : null" :distance-ft="distanceToTarget"
           :rule-id="ruleId" :is-gm="isGm" :condition-catalog="conditionCatalog" :adjudication-targets="adjudicationTargets"
           :treasure-tables="treasureTables" :treasure-result="treasureResult" :busy="busy"
           @adjudicate-condition="emit('submit', $event)" @roll-treasure="rollTreasure"
@@ -351,11 +352,11 @@ function rollTreasure(): void {
     </div>
     <!-- Bottom Centered Floating Game Action Dock -->
     <div ref="dockWrap" class="pointer-events-none absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] inset-x-3 sm:inset-x-4 z-20 flex justify-center">
-      <div class="pointer-events-auto w-full max-w-4xl">
+      <div class="pointer-events-auto w-full max-w-5xl">
         <CombatActionDock
           v-model:tab="dockTab" v-model:spell-ref="selectedSpellRef" v-model:cast-origin-id="castOriginId"
           :game-key="gameKey" :rule-id="ruleId" :state-version="stateVersion"
-          :actions="actions" :current-actor="currentActor" :economy="economy"
+          :actions="actions" :current-actor="currentActor" :current-actor-portrait="currentActor ? portraitForActor(currentActor) : null" :economy="economy"
           :tokens="tokens" :grid="grid" :teleport="teleport" :scene-objects="sceneObjects"
           :target-id="selectedTargetId" :distance-to-target="distanceToTarget"
           :is-gm="isGm" :busy="busy" fullscreen
@@ -378,6 +379,7 @@ function rollTreasure(): void {
       :current-actor-id="currentActorId"
       :selected-target-id="selectedTargetId"
       :rule-id="ruleId"
+      :portrait-for="portraitForActor"
       :can-fullscreen="canFullscreen"
       :show-close="showClose"
       :can-end-combat="canEndCombat"
@@ -435,6 +437,7 @@ function rollTreasure(): void {
     <CombatTargetContextCard
       v-model:treasure-ref="treasureTableRef"
       :target="selectedTarget"
+      :portrait="selectedTarget ? portraitForActor(selectedTarget) : null"
       :distance-ft="distanceToTarget"
       :rule-id="ruleId"
       :is-gm="isGm"
@@ -458,7 +461,7 @@ function rollTreasure(): void {
     <CombatActionDock
       v-model:tab="dockTab" v-model:spell-ref="selectedSpellRef" v-model:cast-origin-id="castOriginId"
       :game-key="gameKey" :rule-id="ruleId" :state-version="stateVersion"
-      :actions="actions" :current-actor="currentActor" :economy="economy"
+      :actions="actions" :current-actor="currentActor" :current-actor-portrait="currentActor ? portraitForActor(currentActor) : null" :economy="economy"
       :tokens="tokens" :grid="grid" :teleport="teleport" :scene-objects="sceneObjects"
       :target-id="selectedTargetId" :distance-to-target="distanceToTarget"
       :is-gm="isGm" :busy="busy"

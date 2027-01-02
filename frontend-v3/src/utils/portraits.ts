@@ -84,6 +84,29 @@ export function initials(name?: string): string {
   return chars.slice(0, 2).join('').toUpperCase() || '?'
 }
 
+const MONOGRAM_HUES = [22, 38, 152, 186, 212, 256, 304, 344] as const
+
+export function monogramHue(seed?: string): number {
+  return MONOGRAM_HUES[hash(String(seed || 'npc').trim().toLowerCase()) % MONOGRAM_HUES.length]!
+}
+
+export function monogramSurfaceStyle(seed?: string): { background: string; borderColor: string; color: string } {
+  const h = monogramHue(seed)
+  return {
+    background: `radial-gradient(circle at 32% 28%, hsl(${h} 38% 34%), hsl(${h} 30% 18%))`,
+    borderColor: `hsl(${h} 48% 54% / 0.58)`,
+    color: `hsl(${h} 72% 88%)`,
+  }
+}
+
+export function hostileSurfaceStyle(): { background: string; borderColor: string; color: string } {
+  return {
+    background: 'radial-gradient(circle at 35% 30%, hsl(4 52% 38%), hsl(4 46% 24%))',
+    borderColor: 'hsl(0 84% 68% / 0.8)',
+    color: 'hsl(0 0% 98%)',
+  }
+}
+
 export type SilhouetteGender = 'male' | 'female' | 'neutral'
 
 export function silhouettePortraitUrl(gender: SilhouetteGender): string {

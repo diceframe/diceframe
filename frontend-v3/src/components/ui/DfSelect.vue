@@ -36,7 +36,7 @@ const wrapperClass = computed(() => cn(
 ))
 
 const selectClass = computed(() => cn(
-  'w-full appearance-none [-webkit-appearance:none] border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/90 text-[var(--text-primary)] outline-none transition-colors focus:border-[var(--accent-border)] focus:ring-2 focus:ring-[var(--accent-soft)] disabled:opacity-50 cursor-pointer py-0 pr-8 leading-normal',
+  'df-select-native w-full appearance-none [-webkit-appearance:none] border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/90 text-[var(--text-primary)] outline-none transition-colors focus:border-[var(--accent-border)] focus:ring-2 focus:ring-[var(--accent-soft)] disabled:opacity-50 cursor-pointer py-0 pr-8 leading-normal',
   props.size === 'xs' && 'h-8 pl-2.5 rounded-lg text-[16px] sm:text-xs',
   props.size === 'sm' && 'h-9 pl-3 rounded-xl text-[16px] sm:text-[13px]',
   props.size === 'md' && 'h-10 pl-3.5 rounded-xl text-[16px] sm:text-[14px]',
@@ -62,3 +62,19 @@ const selectClass = computed(() => cn(
     <ChevronDown class="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-[var(--text-muted)]" />
   </div>
 </template>
+
+<style scoped>
+.df-select-native {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  background-image: none;
+  white-space: nowrap;
+}
+.df-select-native::picker-icon {
+  display: none;
+}
+.df-select-native::-ms-expand {
+  display: none;
+}
+</style>

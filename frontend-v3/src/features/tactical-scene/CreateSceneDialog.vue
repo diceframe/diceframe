@@ -4,6 +4,7 @@ import { Plus } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfModal from '@/components/ui/DfModal.vue'
+import DfSelect from '@/components/ui/DfSelect.vue'
 import { errorMessage } from '@/api/client'
 import { catalogApi } from '@/api/modules/catalog'
 import { useAppLocale } from '@/lib/i18n'
@@ -23,8 +24,28 @@ const { t } = useAppLocale()
 
 const displayName = ref('')
 const canonicalId = ref('')
+const terrainTheme = ref('interior')
+const styleGenre = ref('auto')
 const creating = ref(false)
 const error = ref('')
+
+const terrainOptions = computed(() => [
+  { value: 'none', label: t('tacticalStyleThemeBlank') },
+  { value: 'interior', label: t('tacticalProceduralThemeInterior') },
+  { value: 'cave', label: t('tacticalProceduralThemeCave') },
+  { value: 'forest', label: t('tacticalProceduralThemeForest') },
+  { value: 'swamp', label: t('tacticalProceduralThemeSwamp') },
+  { value: 'riverside', label: t('tacticalProceduralThemeRiverside') },
+  { value: 'field', label: t('tacticalProceduralThemeField') },
+])
+
+const genreOptions = computed(() => [
+  { value: 'auto', label: t('tacticalStyleGenreAuto') },
+  { value: 'fantasy', label: t('tacticalStyleGenreFantasy') },
+  { value: 'noir', label: t('tacticalStyleGenreNoir') },
+  { value: 'wuxia', label: t('tacticalStyleGenreWuxia') },
+  { value: 'cyberpunk', label: t('tacticalStyleGenreCyberpunk') },
+])
 
 const idValid = computed(() => CANONICAL_ID_RE.test(canonicalId.value.trim()))
 
@@ -36,6 +57,18 @@ async function submit() {
     const list = await catalogApi.tacticalScenes(props.gameKey)
     const id = canonicalId.value.trim()
     const doc = createBlankSceneDocument(id, displayName.value.trim() || id)
+    if (terrainTheme.value !== 'none') {
+      const meta: Record<string, unknown> = {
+        version: 1,
+        theme: terrainTheme.value,
+        seed: ((Date.now() ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0) || 1,
+        width: 16,
+        height: 12,
+        night: false,
+      }
+      if (styleGenre.value !== 'auto') meta.genre = styleGenre.value
+      doc.flags = { diceframe: { procedural_battlemap: meta } }
+    }
     const res = await catalogApi.createTacticalScene(props.gameKey, doc, list.revision)
     const createdId = String((res as Record<string, unknown>).scene_id || res.scene?.canonical_id || id)
     emit('created', createdId)
@@ -53,6 +86,8 @@ watch(
     if (!isOpen) return
     displayName.value = ''
     canonicalId.value = makePlaceableId('scene')
+    terrainTheme.value = 'interior'
+    styleGenre.value = 'auto'
     error.value = ''
   },
 )
@@ -70,6 +105,16 @@ watch(
         <label class="font-semibold text-[var(--text-secondary)]">{{ t('tacticalCanonicalId') }}</label>
         <DfInput v-model="canonicalId" class="font-mono" />
         <p v-if="!idValid" class="text-[11px] text-[var(--danger)]">{{ t('tacticalCanonicalIdInvalid') }}</p>
+      </div>
+      <div class="grid grid-cols-2 gap-2.5">
+        <div class="space-y-1">
+          <label class="font-semibold text-[var(--text-secondary)]">{{ t('tacticalStyleThemeLabel') }}</label>
+          <DfSelect v-model="terrainTheme" :options="terrainOptions" size="sm" />
+        </div>
+        <div v-if="terrainTheme !== 'none'" class="space-y-1">
+          <label class="font-semibold text-[var(--text-secondary)]">{{ t('tacticalStyleGenreLabel') }}</label>
+          <DfSelect v-model="styleGenre" :options="genreOptions" size="sm" />
+        </div>
       </div>
       <p v-if="error" class="rounded-lg bg-[var(--danger-soft)] px-3 py-2 text-[var(--danger)]">{{ error }}</p>
     </div>

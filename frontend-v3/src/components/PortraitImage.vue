@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { CharacterPortrait } from '@/api/types'
 import { apiBlob, getCurrentGameKey } from '@/api/client'
 import { gamePortraitAssetPath } from '@/api/sceneImages'
-import { builtinPortraits, inferSilhouetteGender, initials, resolveBuiltinPortrait, silhouettePortraitUrl } from '@/utils/portraits'
+import { builtinPortraits, hostileSurfaceStyle, inferSilhouetteGender, initials, monogramSurfaceStyle, resolveBuiltinPortrait, silhouettePortraitUrl } from '@/utils/portraits'
 
 const props = withDefaults(defineProps<{
   portrait?: CharacterPortrait | null
@@ -12,7 +12,7 @@ const props = withDefaults(defineProps<{
   name?: string
   size?: number
   gameKey?: string
-  fallbackMode?: 'builtin' | 'silhouette'
+  fallbackMode?: 'builtin' | 'silhouette' | 'monogram' | 'hostile'
   gender?: string
   contextText?: string
 }>(), { size: 48, fallbackMode: 'builtin', gameKey: '' })
@@ -45,13 +45,25 @@ const isGenerated = computed(() => props.portrait?.kind === 'generated' && !!pro
 const isPlugin = computed(() => props.portrait?.kind === 'plugin' && !!props.portrait.plugin_id && !!props.portrait.path && !uploadFailed.value)
 const hasImage = computed(() => isUpload.value || isGenerated.value || isPlugin.value)
 const useSilhouette = computed(() => props.fallbackMode === 'silhouette' && !hasImage.value && !hasValidBuiltin.value)
+const useMonogram = computed(() => props.fallbackMode === 'monogram' && !hasImage.value && !hasValidBuiltin.value)
+const useHostile = computed(() => props.fallbackMode === 'hostile' && !hasImage.value && !hasValidBuiltin.value)
 const silhouetteGender = computed(() => inferSilhouetteGender(props.name, props.gender, props.contextText))
 const silhouetteImageUrl = computed(() => silhouettePortraitUrl(silhouetteGender.value))
 const showSilhouetteImg = computed(() => useSilhouette.value && !silhouetteFailed.value)
-const showBuiltinImg = computed(() => !hasImage.value && !useSilhouette.value && (hasValidBuiltin.value || Boolean(builtin.value.image)) && !builtinFailed.value)
-const boxStyle = computed(() => ({ width: `${props.size}px`, height: `${props.size}px` }))
+const showBuiltinImg = computed(() => !hasImage.value && !useSilhouette.value && !useMonogram.value && !useHostile.value && (hasValidBuiltin.value || Boolean(builtin.value.image)) && !builtinFailed.value)
+const fallbackSurface = computed(() => {
+  if (useHostile.value) return hostileSurfaceStyle()
+  if (useMonogram.value) return monogramSurfaceStyle(props.seed || props.name)
+  return null
+})
+const boxStyle = computed(() => ({
+  width: `${props.size}px`,
+  height: `${props.size}px`,
+  ...(fallbackSurface.value ? { background: fallbackSurface.value.background, borderColor: fallbackSurface.value.borderColor } : {}),
+}))
 const initialFontStyle = computed(() => ({
-  fontSize: `${Math.max(11, Math.round(props.size * 0.36))}px`,
+  fontSize: `${Math.max(11, Math.round(props.size * (useMonogram.value || useHostile.value ? 0.42 : 0.36)))}px`,
+  ...(fallbackSurface.value ? { color: fallbackSurface.value.color } : {}),
 }))
 const builtinImgStyle = computed(() => ({
   objectPosition: builtin.value.position,
@@ -109,6 +121,7 @@ onBeforeUnmount(() => {
     class="relative inline-flex items-center justify-center rounded-full overflow-hidden border border-[var(--border-subtle)] bg-gradient-to-br from-[var(--bg-surface-3)] to-[var(--bg-surface-2)] shrink-0 select-none"
     :style="boxStyle"
     :title="name"
+    :data-fallback-mode="useHostile ? 'hostile' : useMonogram ? 'monogram' : undefined"
     role="img"
     :aria-label="name || 'avatar'"
   >

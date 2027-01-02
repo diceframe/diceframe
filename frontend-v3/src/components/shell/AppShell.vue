@@ -14,6 +14,7 @@ import ContextualGuide from '@/components/guide/ContextualGuide.vue'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfDrawer from '@/components/ui/DfDrawer.vue'
 import DfPopover from '@/components/ui/DfPopover.vue'
+import DfSelect from '@/components/ui/DfSelect.vue'
 import AnnouncementModal from './AnnouncementModal.vue'
 import DfAgentShell from '@/features/assistant/DfAgentShell.vue'
 import CommandPalette from './CommandPalette.vue'
@@ -54,6 +55,7 @@ const playbookOpen = ref(false)
 
 const routeName = computed(() => String(route.name || ''))
 const isPlayRoute = computed(() => route.name === 'play')
+const isSettingsRoute = computed(() => route.name === 'settings')
 const aiReady = computed(() => settingsStore.hasConfiguredProvider)
 const recentGames = computed(() => gamesStore.games.slice(0, 10))
 
@@ -185,9 +187,9 @@ onBeforeUnmount(() => {
       <div v-if="mode === 'dark'" class="df-ambient-glow df-starlight-dust absolute inset-0" />
     </div>
 
-    <!-- Desktop Persistent Frosted Sidebar -->
+    <!-- Desktop Persistent Frosted Sidebar (replaced by Settings sidebar on /settings) -->
     <aside
-      v-if="!isPlayRoute"
+      v-if="!isPlayRoute && !isSettingsRoute"
       class="relative z-10 hidden md:flex flex-col shrink-0 border-r border-[var(--border-subtle)] bg-[var(--glass-bg-strong)] backdrop-blur-xl transition-[width] duration-150 select-none"
       :class="collapsed ? 'w-[70px]' : 'w-[258px]'"
     >
@@ -444,15 +446,13 @@ onBeforeUnmount(() => {
             <QrCode class="h-4 w-4" />
           </DfButton>
 
-          <div class="relative inline-flex items-center">
-            <select
-              v-model="locale"
-              :aria-label="t('languageAriaLabel')"
-              class="h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/85 px-2.5 sm:px-3 py-0 text-[13px] text-[var(--text-secondary)] outline-none hover:border-[var(--border-default)] cursor-pointer"
-            >
-              <option v-for="opt in localeOptions" :key="opt.value" :value="opt.value">{{ opt.short }}</option>
-            </select>
-          </div>
+          <DfSelect
+            v-model="locale"
+            size="sm"
+            :aria-label="t('languageAriaLabel')"
+            :options="localeOptions.map(opt => ({ value: opt.value, label: opt.short }))"
+            class="w-auto min-w-[66px]"
+          />
 
           <DfButton
             variant="outline"
@@ -466,7 +466,10 @@ onBeforeUnmount(() => {
       </header>
 
       <!-- Route Viewport with stable scrollbar gutter on desktop to prevent tab-switch jitter -->
-      <main class="flex-1 min-h-0 overflow-y-auto md:[scrollbar-gutter:stable] pb-[env(safe-area-inset-bottom)]">
+      <main
+        class="flex-1 min-h-0 pb-[env(safe-area-inset-bottom)]"
+        :class="isSettingsRoute ? 'overflow-hidden flex flex-col' : 'overflow-y-auto md:[scrollbar-gutter:stable]'"
+      >
         <slot />
       </main>
     </div>

@@ -48,13 +48,12 @@ html[data-effects="low"] *::after {
   transition-duration: 0.01ms !important;
 }
 
-/* Uniform native select alignment across Windows/macOS Chromium */
-select {
-  box-sizing: border-box;
-  padding-top: 0 !important;
-  padding-bottom: 0 !important;
-  line-height: normal;
-  vertical-align: middle;
+/* Uniform native select alignment across Windows/macOS/Android Chromium */
+@layer base {
+  select {
+    box-sizing: border-box;
+    vertical-align: middle;
+  }
 }
 
 /* Guarantee dark-artwork containers (.df-on-media) keep crisp contrast in Light mode */

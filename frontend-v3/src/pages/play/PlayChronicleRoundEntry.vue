@@ -376,7 +376,7 @@ const mobileGmMenuItems = computed<DfMoreMenuItem[]>(() => {
             :name="seg.speaker_name || gmTitle"
             :gender="npcGenderOf(seg.speaker_name, seg.speaker_id)"
             :context-text="gmTextOf(entry)"
-            fallback-mode="silhouette"
+            fallback-mode="monogram"
             :size="36"
             class="mt-0.5 shrink-0"
           />

@@ -93,7 +93,7 @@ const busyStatusLabel = computed(() => {
           :name="seg.speaker_name || gmTitle"
           :gender="npcGenderOf(seg.speaker_name, seg.speaker_id)"
           :context-text="liveStory.segments.map(s => s.text).join('\n')"
-          fallback-mode="silhouette"
+          fallback-mode="monogram"
           :size="34"
           class="mt-0.5 shrink-0"
         />

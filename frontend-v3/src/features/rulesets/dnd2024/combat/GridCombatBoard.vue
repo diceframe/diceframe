@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { Crosshair, Eye, EyeOff, Maximize2, Minus, Plus } from 'lucide-vue-next'
 import { useAppLocale } from '@/lib/i18n'
 import BoardCellLayer from './BoardCellLayer.vue'
+import GridBoardFxLayer from './GridBoardFxLayer.vue'
 import GridBoardTokenLayer from './GridBoardTokenLayer.vue'
 import GridFogLayer from './GridFogLayer.vue'
 import GridTerrainLayer from './GridTerrainLayer.vue'
@@ -25,6 +26,7 @@ import {
   type PlacementState,
 } from './battleView'
 import { localizeCombatTerm } from './combatSupport'
+import type { CombatFxItem } from './combatFx'
 import type { Floater } from './feedback'
 import { useTokenPortraitUrls } from './useTokenPortraitUrls'
 import type { RulesetGridBoard, RulesetGridZone } from '@/features/rulesets/contracts/playContract'
@@ -35,6 +37,7 @@ const props = defineProps<{
   zones?: RulesetGridZone[]
   tokens: BattleToken[]
   floaters?: Floater[]
+  fxItems?: CombatFxItem[]
   movementRemaining: number
   targetId: string
   selectableIds: string[]
@@ -73,6 +76,7 @@ const { mappedLights, darknessOpacity, sceneBackdropUrl, disposeLighting } = use
   width,
   height,
   uid,
+  () => props.ruleId,
 )
 const backdropFailed = ref(false)
 watch(sceneBackdropUrl, () => { backdropFailed.value = false })
@@ -81,7 +85,7 @@ const effectiveBackdropUrl = computed(() => (
     ? sceneBackdropUrl.value
     : defaultBattlemapForRule(props.ruleId)
 ))
-const { zoom, panX, panY, clampCamera, resetCamera, zoomBy, createPinchHandler, currentViewBox, viewBox, zoomPercent, onWheel } = useGridBoardCamera(
+const { zoom, panX, panY, clampCamera, resetCamera, zoomBy, meetMetrics, clientToSvg, createPinchHandler, viewBox, zoomPercent, onWheel } = useGridBoardCamera(
   width,
   height,
   svgEl,
@@ -177,13 +181,10 @@ let lastDragEnd = 0
 const pinch = createPinchHandler(() => { panDrag = null; drag.value = null; lastDragEnd = Date.now() })
 
 function cellFromEvent(e: { clientX: number; clientY: number }): GridCell | null {
-  const svg = svgEl.value
-  if (!svg) return null
-  const rect = svg.getBoundingClientRect()
-  if (!rect.width || !rect.height) return null
-  const vb = currentViewBox.value
-  const x = Math.floor((vb.x + ((e.clientX - rect.left) / rect.width) * vb.w) / CELL)
-  const y = Math.floor((vb.y + ((e.clientY - rect.top) / rect.height) * vb.h) / CELL)
+  const pt = clientToSvg(e.clientX, e.clientY)
+  if (!pt) return null
+  const x = Math.floor(pt.x / CELL)
+  const y = Math.floor(pt.y / CELL)
   if (x < 0 || y < 0 || x >= props.board.width || y >= props.board.height) return null
   return { x, y }
 }
@@ -212,13 +213,12 @@ function onTokenPointerDown(e: PointerEvent, token: BattleToken): void {
 function onPointerMove(e: PointerEvent): void {
   if (pinch.trackMove(e)) return
   if (panDrag) {
-    const rect = svgEl.value?.getBoundingClientRect()
+    const m = meetMetrics()
     const dx = e.clientX - panDrag.startX
     const dy = e.clientY - panDrag.startY
     if (!panDrag.moved && Math.hypot(dx, dy) > 4) panDrag.moved = true
-    if (panDrag.moved && rect?.width && rect.height) {
-      const vb = currentViewBox.value
-      clampCamera(zoom.value, panDrag.originPanX - (dx / rect.width) * vb.w, panDrag.originPanY - (dy / rect.height) * vb.h)
+    if (panDrag.moved && m) {
+      clampCamera(zoom.value, panDrag.originPanX - dx / m.scale, panDrag.originPanY - dy / m.scale)
     }
     return
   }
@@ -346,7 +346,7 @@ const targetLine = computed(() => {
         :class="{ 'is-pannable': zoom > 1 }"
         role="img"
         :aria-label="t('combatGridBoardLabel')"
-        :preserveAspectRatio="fullscreen ? 'xMidYMid slice' : 'xMidYMid meet'"
+        preserveAspectRatio="xMidYMid meet"
         data-testid="grid-board-svg"
         @pointerdown="onBoardPointerDown"
         @pointermove="onPointerMove"
@@ -426,6 +426,11 @@ const targetLine = computed(() => {
           :preview-ids="previewIds" :rule-id="ruleId" :uid="uid"
           @token-pointer-down="onTokenPointerDown" @hover-token="hoveredTokenId = $event" @select-token="emit('selectToken', $event)"
         />
+        <GridBoardFxLayer
+          v-if="fxItems?.length"
+          :items="fxItems"
+          :centers="tokenItems.map(item => ({ id: item.token.id, cx: item.box.cx, cy: item.box.cy, r: item.box.r }))"
+        />
 
         <GridFogLayer :board="board" :cell-size="CELL" :enabled="effectiveFogEnabled" :is-gm="isGm" />
         <GridTeleportLayer v-if="teleportCells" :cell-size="CELL" :cols="board.width" :rows="board.height" :cells="teleportCells" @pick="onPickCell" />
@@ -439,7 +444,7 @@ const targetLine = computed(() => {
         <button type="button" :title="t('combatGridZoomIn')" data-testid="grid-zoom-in" @click="zoomBy(1.25)"><Plus class="h-3.5 w-3.5" /></button>
         <button v-if="isGm" type="button" :title="t('combatFogToggle')" :class="fogEnabled ? 'text-amber-300' : 'opacity-65'" data-testid="grid-toggle-fog" @click="fogEnabled = !fogEnabled"><EyeOff v-if="fogEnabled" class="h-3.5 w-3.5" /><Eye v-else class="h-3.5 w-3.5" /></button>
         <button v-if="currentToken" type="button" :title="t('combatGridCenterActive')" data-testid="grid-center-active" @click="centerOnCurrent"><Crosshair class="h-3.5 w-3.5" /></button>
-        <button v-if="zoom > 1" type="button" :title="t('combatGridResetView')" data-testid="grid-reset-view" @click="resetCamera"><Maximize2 class="h-3.5 w-3.5" /></button>
+        <button v-if="zoom !== 1" type="button" :title="t('combatGridResetView')" data-testid="grid-reset-view" @click="resetCamera"><Maximize2 class="h-3.5 w-3.5" /></button>
       </div>
 
       <!-- Hover Tactical Card -->
@@ -465,10 +470,10 @@ const targetLine = computed(() => {
 <style scoped>
 .grid-board { position: relative; border-radius: 14px; border: 1px solid var(--border-subtle); overflow: hidden; background: radial-gradient(circle at 50% 35%, #162230, #0a1017 78%); }
 .grid-board.is-fullscreen { border-radius: 0; border: 0; width: 100%; height: 100%; }
-.grid-fullbleed-backdrop { position: absolute; inset: 0; z-index: 0; background-size: cover; background-position: center; pointer-events: none; }
+.grid-fullbleed-backdrop { position: absolute; inset: 0; z-index: 0; background-size: cover; background-position: center; filter: blur(18px) brightness(0.38) saturate(0.85); transform: scale(1.08); pointer-events: none; }
 .grid-board-frame { position: relative; z-index: 1; width: 100%; max-height: 62vh; overflow: hidden; }
 /* --combat-dock-safe-bottom = occupied dock strip (dock height + gap), set on the fullscreen stage root. */
-.grid-board-frame.is-fullscreen { max-height: none; height: calc(100% - var(--combat-dock-safe-bottom, 0px)); }
+.grid-board-frame.is-fullscreen { max-height: none; height: calc(100% - var(--combat-dock-safe-bottom, 0px)); padding-top: calc(74px + env(safe-area-inset-top)); box-sizing: border-box; box-shadow: 0 12px 32px rgb(4 7 13 / 78%); border-bottom: 1px solid rgb(255 255 255 / 10%); }
 .grid-board-svg { display: block; width: 100%; height: 100%; user-select: none; touch-action: none; }
 .grid-board-svg.is-pannable { cursor: grab; }
 .grid-bg { fill: #101924; }

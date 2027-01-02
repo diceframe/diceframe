@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { i18n } from '@/lib/i18n'
 import CombatActionDock from '../CombatActionDock.vue'
 import CombatAttackPane from '../CombatAttackPane.vue'
@@ -187,7 +187,14 @@ describe('CombatAttackPane familiar attack', () => {
 })
 
 describe('CombatActionDock familiar attack', () => {
-  it('uses familiar targets instead of attack targets when both exist', () => {
+  beforeEach(() => {
+    window.localStorage.clear()
+  })
+  afterEach(() => {
+    window.localStorage.clear()
+  })
+
+  it('uses familiar targets instead of attack targets when both exist', async () => {
     i18n.global.locale.value = 'zh-CN'
     const attackRow: RulesetCombatAction = {
       type: 'attack',
@@ -213,6 +220,7 @@ describe('CombatActionDock familiar attack', () => {
         castOriginId: '',
       },
     })
+    await wrapper.get('[data-df-segmented-option="classic"]').trigger('click')
     expect(
       wrapper.get('[data-testid="familiar-attack-target"]')
         .findAll('option')
@@ -244,6 +252,7 @@ describe('CombatActionDock familiar attack', () => {
       },
     })
 
+    await wrapper.get('[data-df-segmented-option="classic"]').trigger('click')
     expect(wrapper.find('[data-testid="combat-dock-waiting"]').exists()).toBe(false)
     expect(wrapper.findAll('button').some(b => b.text().includes('武器') || b.text().includes('Weapon'))).toBe(true)
     await wrapper.get('[data-testid="familiar-attack-btn"]').trigger('click')

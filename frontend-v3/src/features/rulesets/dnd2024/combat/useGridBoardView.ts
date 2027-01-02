@@ -6,6 +6,7 @@ import {
   type TacticalSceneEnvironment,
   type TacticalSceneLightProjection,
 } from '@/api/modules/rulesetGameplay'
+import { prepareSkin, renderProceduralBattlemapUrl } from '@/features/tactical-scene/proceduralMapRenderer'
 import { lightConePath } from './battleView'
 
 export interface MappedSceneLight {
@@ -29,6 +30,7 @@ export function useGridBoardLighting(
   width: ComputedRef<number>,
   height: ComputedRef<number>,
   uid: string,
+  ruleId: () => string | undefined = () => undefined,
 ) {
   const sceneLights = ref<TacticalSceneLightProjection[]>([])
   const sceneEnvironment = ref<TacticalSceneEnvironment | null>(null)
@@ -91,7 +93,7 @@ export function useGridBoardLighting(
   }
 
   watch(
-    () => [gameKey(), boardId()] as const,
+    () => [gameKey(), boardId(), ruleId()] as const,
     async ([key, sceneId]) => {
       const seq = ++sceneSeq
       sceneLights.value = []
@@ -115,6 +117,13 @@ export function useGridBoardLighting(
           }
         }
         await resolveSceneBackdrop(key, scene?.background as { source_path?: string; asset_id?: string } | null | undefined, seq)
+        if (seq === sceneSeq && !sceneBackdropUrl.value && scene) {
+          const proceduralUrl = renderProceduralBattlemapUrl(scene, ruleId())
+          if (proceduralUrl) sceneBackdropUrl.value = proceduralUrl
+          if (await prepareSkin(scene, ruleId()) && seq === sceneSeq) {
+            sceneBackdropUrl.value = renderProceduralBattlemapUrl(scene, ruleId())
+          }
+        }
       } catch {
         if (seq === sceneSeq) {
           sceneLights.value = []
@@ -178,7 +187,7 @@ export function useGridBoardCamera(
   height: ComputedRef<number>,
   svgEl: Ref<SVGSVGElement | null>,
 ) {
-  const MIN_ZOOM = 1
+  const MIN_ZOOM = 0.6
   const MAX_ZOOM = 3.5
   const zoom = ref(1)
   const panX = ref(0)
@@ -189,8 +198,12 @@ export function useGridBoardCamera(
     const vw = width.value / z
     const vh = height.value / z
     zoom.value = z
-    panX.value = Math.min(Math.max(0, width.value - vw), Math.max(0, nextX))
-    panY.value = Math.min(Math.max(0, height.value - vh), Math.max(0, nextY))
+    panX.value = vw >= width.value
+      ? (width.value - vw) / 2
+      : Math.min(width.value - vw, Math.max(0, nextX))
+    panY.value = vh >= height.value
+      ? (height.value - vh) / 2
+      : Math.min(height.value - vh, Math.max(0, nextY))
   }
 
   function resetCamera(): void {
@@ -225,20 +238,43 @@ export function useGridBoardCamera(
 
   const zoomPercent = computed(() => `${Math.round(zoom.value * 100)}%`)
 
-  function zoomAtClient(factor: number, clientX: number, clientY: number, dx = 0, dy = 0): void {
+  function meetMetrics(): { scale: number; offsetX: number; offsetY: number } | null {
     const rect = svgEl.value?.getBoundingClientRect()
+    if (!rect?.width || !rect.height) return null
+    const vb = currentViewBox.value
+    if (!vb.w || !vb.h) return null
+    const scale = Math.min(rect.width / vb.w, rect.height / vb.h)
+    return {
+      scale,
+      offsetX: rect.left + (rect.width - vb.w * scale) / 2,
+      offsetY: rect.top + (rect.height - vb.h * scale) / 2,
+    }
+  }
+
+  function clientToSvg(clientX: number, clientY: number): { x: number; y: number } | null {
+    const m = meetMetrics()
+    if (!m) return null
+    const vb = currentViewBox.value
+    return {
+      x: vb.x + (clientX - m.offsetX) / m.scale,
+      y: vb.y + (clientY - m.offsetY) / m.scale,
+    }
+  }
+
+  function zoomAtClient(factor: number, clientX: number, clientY: number, dx = 0, dy = 0): void {
+    const m = meetMetrics()
     const nextZ = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom.value * factor))
-    if (!rect?.width || !rect.height) {
+    if (!m) {
       clampCamera(nextZ, panX.value, panY.value)
       return
     }
-    const rx = (clientX - rect.left) / rect.width
-    const ry = (clientY - rect.top) / rect.height
     const vb = currentViewBox.value
+    const rx = (clientX - m.offsetX) / (vb.w * m.scale)
+    const ry = (clientY - m.offsetY) / (vb.h * m.scale)
     const nextW = width.value / nextZ
     const nextH = height.value / nextZ
-    const nextPanX = vb.x + rx * vb.w - rx * nextW - (dx / rect.width) * nextW
-    const nextPanY = vb.y + ry * vb.h - ry * nextH - (dy / rect.height) * nextH
+    const nextPanX = vb.x + rx * vb.w - rx * nextW - (dx / (vb.w * m.scale)) * nextW
+    const nextPanY = vb.y + ry * vb.h - ry * nextH - (dy / (vb.h * m.scale)) * nextH
     clampCamera(nextZ, nextPanX, nextPanY)
   }
 
@@ -258,5 +294,5 @@ export function useGridBoardCamera(
     zoomAtClient(Math.exp(-e.deltaY * 0.002), e.clientX, e.clientY)
   }
 
-  return { zoom, panX, panY, clampCamera, resetCamera, zoomBy, zoomAtClient, createPinchHandler, currentViewBox, viewBox, zoomPercent, onWheel }
+  return { zoom, panX, panY, clampCamera, resetCamera, zoomBy, zoomAtClient, meetMetrics, clientToSvg, createPinchHandler, currentViewBox, viewBox, zoomPercent, onWheel }
 }

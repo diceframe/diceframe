@@ -28,14 +28,22 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
+import uuid
 import zlib
 
+from src.engine import module_hooks
 from src.engine.module_state import ModuleStateError
 from src.engine.modules import ruleset_runtime, tactical_scene
 from src.engine.participant_view import Viewer
 from src.tactical_scene.codec import decode_tactical_scene_document
 from src.tactical_scene.contract import TacticalSceneContractError
 from src.tactical_scene.ops import TacticalSceneOpError
+from src.tactical_scene.procedural_battlemap import (
+    MAP_THEMES,
+    generate_procedural_battlemap,
+    infer_theme,
+    normalize_seed,
+)
 from src.tactical_scene.projection import project_tactical_scene_gm
 from src.webui.errors import error_payload
 from src.tactical_scene.portrait_textures import (
@@ -129,6 +137,14 @@ def scene_id_for(terrain: str, occurrence_id: str) -> str:
     digest = zlib.crc32(str(occurrence_id or "").encode("utf-8")) & 0xFFFFFFFF
     clean = "".join(ch if ch.isalnum() else "_" for ch in str(terrain or "")).strip("_")
     return f"wild.{clean[:24] or 'map'}.{digest:08x}"
+
+
+def procedural_scene_id_for(theme: str, occurrence_id: str) -> str:
+    """Deterministic scene id for a procedural encounter battlemap."""
+
+    digest = zlib.crc32(str(occurrence_id or "").encode("utf-8")) & 0xFFFFFFFF
+    clean = "".join(ch if ch.isalnum() else "_" for ch in str(theme or "")).strip("_")
+    return f"proc.{clean[:24] or 'field'}.{digest:08x}"
 
 
 # ---- placement ------------------------------------------------------------
@@ -604,6 +620,7 @@ async def prepare_encounter_map(
     viewer: Viewer,
     *,
     activate: bool = False,
+    allow_procedural: bool = False,
 ) -> dict[str, Any]:
     """Create (or find) the tactical scene a pending wilderness encounter uses.
 
@@ -612,6 +629,11 @@ async def prepare_encounter_map(
     exploration scene is never taken away.  ``activate=True`` is for the case
     where the players must see the picture before anything happens; it records
     the scene it displaced so the caller can put it back.
+
+    When ``allow_procedural=True`` and no preset wilderness map is available
+    (or the pending encounter omitted ``terrain``), a deterministic procedural
+    battlemap is generated as a fallback so grid combat still gets a playable
+    board with all party, companion and enemy tokens placed.
 
     Nothing here starts combat.  The scene is created atomically: either the
     whole picture, its walls and its tokens are stored, or the save is
@@ -628,48 +650,79 @@ async def prepare_encounter_map(
     if not isinstance(request, Mapping) or str(request.get("status") or "") != "pending":
         return _error(CODE_NO_REQUEST)
     terrain = str(request.get("terrain") or "").strip()
-    if not terrain:
+    if not terrain and not allow_procedural:
         return _error(CODE_TERRAIN_MISSING)
 
     # The encounter's own identity, never a fresh uuid: this is what makes a
     # retry hit the same scene instead of a second copy of the same ambush.
     occurrence_id = str(request.get("encounter_instance_id") or "").strip()
     if not occurrence_id:
-        occurrence_id = f"{terrain}:{int(request.get('round') or 0)}"
+        occurrence_id = f"{terrain or 'encounter'}:{int(request.get('round') or 0)}"
 
+    is_procedural = False
+    theme_name = ""
     try:
-        geometry = dependencies.wilderness_map(
-            instance, terrain, occurrence_id, str(getattr(instance, "language", "") or ""),
-        )
-        if geometry is None:
-            return _error(CODE_NOT_FOUND)
-        scene_id = scene_id_for(terrain, occurrence_id)
-        roster = encounter_rosters(instance, request)
-        placement = place_encounter_actors(
-            game_key=game_key,
-            spawns=geometry["spawns"],
-            width=int(geometry["cells"]["width"]),
-            height=int(geometry["cells"]["height"]),
-            cell_pixels=int(geometry["cells"]["pixels"]),
-            size_footprint=geometry.get("size_footprint") or {},
-            party=roster["party"],
-            companions=roster["companions"],
-            enemies=roster["enemies"],
-        )
-        if placement["overflow"]:
-            raise EncounterMapError(
-                CODE_SPAWN_TOO_SMALL,
-                f"{len(placement['overflow'])} actor(s) do not fit the spawn areas",
+        geometry = (
+            dependencies.wilderness_map(
+                instance, terrain, occurrence_id, str(getattr(instance, "language", "") or ""),
             )
-        document = compile_scene(
-            geometry, scene_id=scene_id, tokens=placement["tokens"],
-            night=_request_night(request),
+            if terrain
+            else None
         )
-    except EncounterMapError as exc:
-        return _error(exc.code)
-
-    variant_id = str(geometry.get("map_id") or "")
-    token_count = len(placement["tokens"])
+        roster = encounter_rosters(instance, request)
+        if geometry is None:
+            if not allow_procedural:
+                return _error(CODE_NOT_FOUND)
+            is_procedural = True
+            narrative = module_hooks.narrative_view(instance) or {}
+            scene_text = str(narrative.get("scene") or "").strip()
+            theme_name = infer_theme(scene_text, terrain)
+            scene_id = procedural_scene_id_for(theme_name, occurrence_id)
+            night = _request_night(request) is True
+            ambush = bool(request.get("ambush"))
+            document = dict(generate_procedural_battlemap(
+                game_key=game_key,
+                scene_id=scene_id,
+                theme=theme_name,
+                scene_text=scene_text,
+                terrain=terrain,
+                title=scene_text or theme_name,
+                seed=occurrence_id,
+                party=roster["party"],
+                companions=roster["companions"],
+                enemies=roster["enemies"],
+                ambush=ambush,
+                night=night,
+            ))
+            variant_id = f"procedural:{theme_name}"
+            token_count = len((document.get("placeables") or {}).get("tokens") or {})
+        else:
+            scene_id = scene_id_for(terrain, occurrence_id)
+            placement = place_encounter_actors(
+                game_key=game_key,
+                spawns=geometry["spawns"],
+                width=int(geometry["cells"]["width"]),
+                height=int(geometry["cells"]["height"]),
+                cell_pixels=int(geometry["cells"]["pixels"]),
+                size_footprint=geometry.get("size_footprint") or {},
+                party=roster["party"],
+                companions=roster["companions"],
+                enemies=roster["enemies"],
+            )
+            if placement["overflow"]:
+                raise EncounterMapError(
+                    CODE_SPAWN_TOO_SMALL,
+                    f"{len(placement['overflow'])} actor(s) do not fit the spawn areas",
+                )
+            document = compile_scene(
+                geometry, scene_id=scene_id, tokens=placement["tokens"],
+                night=_request_night(request),
+            )
+            variant_id = str(geometry.get("map_id") or "")
+            token_count = len(placement["tokens"])
+    except (EncounterMapError, TacticalSceneContractError) as exc:
+        code = exc.code if isinstance(exc, EncounterMapError) else CODE_SCENE_INVALID
+        return _error(code)
 
     async with instance.authoritative_write() as entered:
         if not entered:
@@ -697,13 +750,18 @@ async def prepare_encounter_map(
                     "token_count": token_count,
                     "activated": tactical_scene.active_scene_ref(instance) == scene_id,
                     "idempotent": True,
+                    "procedural": is_procedural,
+                    **({"theme": theme_name} if theme_name else {}),
                     "scene": project_tactical_scene_gm(existing),
                 }
 
             if activate:
                 previous = tactical_scene.active_scene_ref(instance)
                 if isinstance(previous, str) and previous and previous != scene_id:
-                    document["flags"]["dnd2024"]["wilderness_variant"]["previous_active"] = previous
+                    if is_procedural:
+                        document["flags"]["diceframe"]["procedural_battlemap"]["previous_active"] = previous
+                    else:
+                        document["flags"]["dnd2024"]["wilderness_variant"]["previous_active"] = previous
 
             try:
                 created = tactical_scene.apply_op(
@@ -741,7 +799,206 @@ async def prepare_encounter_map(
         "token_count": token_count,
         "activated": activate,
         "idempotent": False,
+        "procedural": is_procedural,
+        **({"theme": theme_name} if theme_name else {}),
         "scene": project_tactical_scene_gm(document),
+    }
+
+
+async def prepare_procedural_encounter_map(
+    dependencies: EncounterMapDependencies,
+    game_key: str,
+    viewer: Viewer,
+    *,
+    activate: bool = False,
+) -> dict[str, Any]:
+    """Prepare the pending encounter map, falling back to a procedural map."""
+
+    return await prepare_encounter_map(
+        dependencies, game_key, viewer, activate=activate, allow_procedural=True,
+    )
+
+
+def _alive_enemy_flag(enemy: Mapping[str, Any]) -> bool:
+    raw_hp = enemy.get("hp")
+    if raw_hp is None:
+        return True
+    try:
+        return int(raw_hp) > 0
+    except (TypeError, ValueError):
+        return True
+
+
+def _collect_procedural_enemies(
+    instance: Any,
+    explicit_enemies: Any,
+) -> list[dict[str, Any]]:
+    if isinstance(explicit_enemies, Sequence) and not isinstance(explicit_enemies, (str, bytes)):
+        out: list[dict[str, Any]] = []
+        for idx, item in enumerate(explicit_enemies):
+            if not isinstance(item, Mapping):
+                continue
+            eid = str(item.get("id") or item.get("actor_id") or f"enemy_{idx + 1}").strip()
+            if eid.startswith("enemy:"):
+                eid = eid[len("enemy:"):]
+            if not eid:
+                eid = f"enemy_{idx + 1}"
+            out.append({
+                "actor_id": f"enemy:{eid}",
+                "name": str(item.get("name") or eid).strip()[:80],
+                "size": str(item.get("size") or "").strip(),
+            })
+        return out
+    state = ruleset_runtime.read_state(instance)
+    pending = state.get("encounter_request") if isinstance(state, dict) else None
+    if isinstance(pending, Mapping) and str(pending.get("status") or "") == "pending":
+        raw_pending = pending.get("enemies") or []
+        if isinstance(raw_pending, list) and raw_pending:
+            return encounter_rosters(instance, pending)["enemies"]
+    roster_out: list[dict[str, Any]] = []
+    for idx, enemy in enumerate(module_hooks.combat_roster(instance)):
+        if not isinstance(enemy, Mapping) or not _alive_enemy_flag(enemy):
+            continue
+        eid = str(enemy.get("id") or enemy.get("name") or f"enemy_{idx + 1}").strip()
+        roster_out.append({
+            "actor_id": f"enemy:{eid}",
+            "name": str(enemy.get("name") or eid).strip()[:80],
+            "size": str(enemy.get("size") or "").strip(),
+        })
+    return roster_out
+
+
+async def generate_procedural_scene(
+    *,
+    get_instance: Callable[[str], Any | None],
+    save_instance: Callable[[Any], Awaitable[None]],
+    game_key: str,
+    viewer: Viewer,
+    theme: str | None = None,
+    genre: str | None = None,
+    seed: int | str | None = None,
+    title: str = "",
+    ambush: bool = False,
+    night: bool | None = None,
+    one_room: bool = False,
+    enemies: Any = None,
+    activate: bool = True,
+    notify_scene_changed: SceneNotifier | None = None,
+) -> dict[str, Any]:
+    """Generate and persist a deterministic procedural battlemap for a GM request."""
+
+    if not viewer.is_gm:
+        return _error("tactical_scene_forbidden")
+    instance = get_instance(game_key)
+    if instance is None:
+        return _error("tactical_scene_not_found")
+
+    narrative = module_hooks.narrative_view(instance) or {}
+    scene_text = str(narrative.get("scene") or "").strip()
+    state = ruleset_runtime.read_state(instance)
+    pending = state.get("encounter_request") if isinstance(state, dict) else None
+    pending_terrain = (
+        str(pending.get("terrain") or "").strip()
+        if isinstance(pending, Mapping) and str(pending.get("status") or "") == "pending"
+        else ""
+    )
+    resolved_night = (
+        night
+        if isinstance(night, bool)
+        else (_request_night(pending) is True if isinstance(pending, Mapping) else False)
+    )
+    resolved_title = str(title or scene_text or "").strip()[:120]
+    explicit_theme = str(theme or "").strip().lower()
+    if explicit_theme and explicit_theme in MAP_THEMES:
+        resolved_theme = explicit_theme
+    else:
+        terrain_hint = str(theme or pending_terrain)
+        resolved_theme = infer_theme(resolved_title, terrain_hint)
+        if resolved_theme == "field" and scene_text and scene_text != resolved_title:
+            resolved_theme = infer_theme(scene_text, terrain_hint)
+
+    if seed is None or (isinstance(seed, str) and not seed.strip()):
+        seed_u32 = uuid.uuid4().int & 0xFFFFFFFF
+    else:
+        seed_u32 = normalize_seed(seed, f"{game_key}:{resolved_theme}")
+
+    scene_id = f"proc.{resolved_theme}.{uuid.uuid4().hex[:8]}"
+    rosters = encounter_rosters(instance, {})
+    enemy_list = _collect_procedural_enemies(instance, enemies)
+
+    async with instance.authoritative_write() as entered:
+        if not entered:
+            return _error("rewrite_in_progress")
+        current = get_instance(game_key)
+        if current is None or current is not instance:
+            return _error("stale_run")
+        async with instance._lock:
+            try:
+                before = tactical_scene.snapshot(instance)
+                expected = tactical_scene.revision(instance)
+                previous = tactical_scene.active_scene_ref(instance) if activate else ""
+            except ModuleStateError:
+                return _error("tactical_scene_invalid_payload")
+
+            try:
+                document = dict(generate_procedural_battlemap(
+                    game_key=game_key,
+                    scene_id=scene_id,
+                    theme=resolved_theme,
+                    genre=genre,
+                    scene_text=scene_text,
+                    terrain=pending_terrain,
+                    title=resolved_title or resolved_theme,
+                    seed=seed_u32,
+                    party=rosters["party"],
+                    companions=rosters["companions"],
+                    enemies=enemy_list,
+                    ambush=bool(ambush),
+                    night=bool(resolved_night),
+                    one_room=bool(one_room),
+                    previous_active=str(previous or "") if activate and previous != scene_id else "",
+                ))
+            except TacticalSceneContractError:
+                return _error(CODE_SCENE_INVALID)
+
+            try:
+                created = tactical_scene.apply_op(
+                    instance,
+                    {"kind": "tactical_scene_create", "scene": document},
+                    expected_revision=expected,
+                )
+                summary = created
+                if activate:
+                    summary = tactical_scene.apply_op(
+                        instance,
+                        {"kind": "tactical_scene_set_active", "scene_id": scene_id},
+                        expected_revision=int(created["revision"]),
+                    )
+            except TacticalSceneOpError as exc:
+                tactical_scene.restore(instance, before)
+                return _error(exc.code)
+            try:
+                await save_instance(instance)
+            except asyncio.CancelledError:
+                tactical_scene.restore(instance, before)
+                raise
+            except Exception:
+                tactical_scene.restore(instance, before)
+                return _error("save_failed")
+
+    stored = tactical_scene.scenes(instance).get(scene_id) or document
+    if notify_scene_changed is not None:
+        await notify_scene_changed(game_key, instance, summary, stored)
+    token_count = len((document.get("placeables") or {}).get("tokens") or {})
+    return {
+        "ok": True,
+        "scene_id": scene_id,
+        "revision": int(summary["revision"]),
+        "theme": resolved_theme,
+        "seed": seed_u32,
+        "token_count": token_count,
+        "activated": bool(activate),
+        "scene": project_tactical_scene_gm(stored),
     }
 
 
@@ -766,6 +1023,11 @@ def _comparable(document: Mapping[str, Any]) -> dict[str, Any]:
             variant = scope.get("wilderness_variant")
             if isinstance(variant, dict):
                 variant.pop("previous_active", None)
+        df_scope = flags.get("diceframe")
+        if isinstance(df_scope, dict):
+            proc = df_scope.get("procedural_battlemap")
+            if isinstance(proc, dict):
+                proc.pop("previous_active", None)
     return copy
 
 
@@ -776,7 +1038,10 @@ __all__ = [
     "SceneNotifier",
     "compile_scene",
     "encounter_rosters",
+    "generate_procedural_scene",
     "place_encounter_actors",
     "prepare_encounter_map",
+    "prepare_procedural_encounter_map",
+    "procedural_scene_id_for",
     "scene_id_for",
 ]

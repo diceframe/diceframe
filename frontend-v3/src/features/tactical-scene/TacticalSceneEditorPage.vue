@@ -32,6 +32,7 @@ import { buildGameOptions } from '@/features/play/gameOptions'
 import { useToastStore } from '@/stores/useToastStore'
 import CreateSceneDialog from './CreateSceneDialog.vue'
 import TacticalImportModal from './TacticalImportModal.vue'
+import TacticalSceneStyleCard from './TacticalSceneStyleCard.vue'
 import TokenBindDialog from './TokenBindDialog.vue'
 import { WALL_BLOCKS_RESTRICTION } from './tacticalDocument'
 
@@ -240,6 +241,7 @@ usePageRefresh(() => loadTacticalScene(activeScene.value?.canonical_id))
           :scene="activeScene"
           :scenes="scenes"
           :game-key="gameKey"
+          :rule-id="selectedGame?.rule_id"
           :revision="revision"
           :creating="busy"
           :can-undo="canUndo"
@@ -275,6 +277,12 @@ usePageRefresh(() => loadTacticalScene(activeScene.value?.canonical_id))
 
       <!-- Right Studio Inspector -->
       <aside class="space-y-4">
+        <TacticalSceneStyleCard
+          :scene="activeScene"
+          :busy="busy"
+          @apply="updateScene"
+        />
+
         <section class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-4 space-y-3">
           <div class="flex items-center justify-between">
             <h2 class="text-xs font-semibold uppercase tracking-wider text-[var(--accent-strong)]">{{ t('tacticalGridType') }}</h2>

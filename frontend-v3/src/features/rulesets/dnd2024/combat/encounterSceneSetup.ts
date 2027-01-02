@@ -309,6 +309,43 @@ export async function prepareAiEncounterScene(params: {
   enemies: EncounterSetupEnemy[]
   withBackground?: boolean
 }): Promise<PreparedEncounterScene> {
+  let canGenerateImage = false
+  if (params.withBackground) {
+    try {
+      const status = await generationApi.imageGenerationStatus()
+      canGenerateImage = Boolean(status?.available)
+    } catch {
+      canGenerateImage = false
+    }
+  }
+
+  // When AI battlemap illustration is off or unavailable, generate a terrain-matched
+  // procedural battlemap directly on the backend instead of falling back to a generic backdrop.
+  if (!canGenerateImage) {
+    try {
+      const procedural = await catalogApi.generateProceduralTacticalScene(params.gameKey, {
+        title: params.title || undefined,
+        enemies: params.enemies.map(enemy => ({
+          id: enemy.id,
+          name: enemy.name,
+          ...(enemy.size ? { size: enemy.size } : {}),
+        })),
+        activate: true,
+      })
+      const proceduralId = String(procedural?.scene_id || procedural?.scene?.canonical_id || '')
+      if (procedural?.ok !== false && proceduralId) {
+        return {
+          sceneId: proceduralId,
+          title: String(params.title || procedural.scene?.display_name || ''),
+          usedAiLayout: false,
+          usedAiBackground: false,
+        }
+      }
+    } catch {
+      // Fall through to legacy proposal / deterministic fallback below.
+    }
+  }
+
   const hint = [
     `Encounter: ${params.title || 'Battlemap'}`,
     params.description ? `Summary: ${params.description}` : '',
@@ -332,15 +369,6 @@ export async function prepareAiEncounterScene(params: {
 
   let background: ProposalBackground | null = null
   let usedAiBackground = false
-  let canGenerateImage = false
-  if (params.withBackground) {
-    try {
-      const status = await generationApi.imageGenerationStatus()
-      canGenerateImage = Boolean(status?.available)
-    } catch {
-      canGenerateImage = false
-    }
-  }
   if (canGenerateImage) {
     try {
       const generated = await generationApi.generateImage(proposal.background_prompt, {

@@ -4,6 +4,7 @@ import { buildBattleTokens, type BattleToken } from './battleView'
 import { localizeCombatTerm } from './combatSupport'
 import { combatEventsFromResult } from './feedback'
 import type { RulesetCombatActor } from '@/features/rulesets/contracts/playContract'
+import { useCombatFx } from './useCombatFx'
 import { useCombatPortraits } from './useCombatPortraits'
 import { useFeedback } from './useFeedback'
 
@@ -38,17 +39,23 @@ export function useCombatHud(options: CombatHudOptions) {
     condition: key => localizeCombatTerm(key, options.t),
   }))
 
+  const { fxItems, play: playFx, clear: clearFx } = useCombatFx()
+
   watch(() => options.gameKey(), (key) => {
     resetCombatPortraits()
     clear()
+    clearFx()
     if (key) void loadCombatPortraits()
   }, { immediate: true })
 
   watch(() => options.gameplayRes()?.result, (result) => {
     if (!result) return
     const events = combatEventsFromResult(result) as JsonRecord[]
-    if (events.length) play(events)
+    if (events.length) {
+      play(events)
+      playFx(events, options.currentActorId())
+    }
   })
 
-  return { tokens, floaters, portraitForActor, loadCombatPortraits }
+  return { tokens, floaters, fxItems, portraitForActor, loadCombatPortraits }
 }
