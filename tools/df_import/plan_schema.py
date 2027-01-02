@@ -95,7 +95,7 @@ _SECTION_KEYS = ("section_id", "pages", "deferred")
 _WORLD_KEYS = ("world_id", "template", "book")
 
 
-_TEMPLATE_KEYS = ("world_name", "language", "description", "world_setting", "starter_scene", "default_rule")
+_TEMPLATE_KEYS = ("world_name", "language", "description", "world_setting", "starter_scene", "default_rule", "source_pages")
 
 
 _BOOK_KEYS = ("id", "name", "entries")
@@ -205,12 +205,12 @@ TACTICAL_RUNTIME_ID = "core:dnd2024"
 HANDOUT_MEDIA_ROLE = "handout_image"
 MEDIA_PACKAGE_ROLES_V2 = tuple(MEDIA_PACKAGE_ROLES) + (HANDOUT_MEDIA_ROLE,)
 
-TOP_KEYS_V2 = tuple(sorted(set(_TOP_KEYS) | {"runtime", "profile"}))
+TOP_KEYS_V2 = tuple(sorted(set(_TOP_KEYS) | {"runtime", "profile", "source_library"}))
 ADVENTURE_COMPILE_ONLY_KEYS = (
     "milestone_advancement", "scenes", "npc_entities", "handouts",
 )
 ADVENTURE_KEYS_V2 = tuple(sorted(set(_ADVENTURE_KEYS) | set(ADVENTURE_COMPILE_ONLY_KEYS)))
-NODE_KEYS_V2 = tuple(sorted(set(_NODE_KEYS) | {"gm_notes"}))
+NODE_KEYS_V2 = tuple(sorted(set(_NODE_KEYS) | {"gm_notes", "source_refs"}))
 
 _MILESTONE_ADVANCEMENT_KEYS = ("milestone_id", "target_level")
 _SCENE_PLAN_KEYS = ("scene_id", "name", "asset_id", "tokens", "walls")
@@ -219,6 +219,21 @@ _SCENE_WALL_KEYS = ("wall_id", "x0", "y0", "x1", "y1", "door", "door_state")
 _NPC_ENTITY_PLAN_KEYS = ("npc_id", "name", "description")
 _HANDOUT_PLAN_KEYS = ("handout_id", "name", "description", "asset_id")
 
+# ---- Source library input contract (R2-1, 主计划 §3/§8.2；裁决 2027-01-02) ----
+# Plan 只提交一份清洗后目标语文本 + R1 六字段 char 级 evidence 指向原文物理块；
+# 互斥改编用两个独立 source_block + conditions 表达，不做 variant 字段；
+# resolution 是 degradation 编码（compile=完整编译 / index_only=只进查阅索引 /
+# dropped=丢弃），公开 report 只报计数与 issue 码，不报块身份。
+SOURCE_LIBRARY_KEYS_V2 = ("sections", "blocks")
+SOURCE_SECTION_PLAN_KEYS = ("section_id", "title", "parent_ref", "order", "resolution")
+SOURCE_BLOCK_PLAN_KEYS = (
+    "block_id", "name", "section_ref", "order", "text", "evidence",
+    "see_also_refs", "resolution",
+)
+SOURCE_EVIDENCE_KEYS = ("source_sha256", "page", "block_id", "char_start", "char_end", "quote_sha256")
+SOURCE_RESOLUTIONS = ("compile", "index_only", "dropped")
+MAX_SOURCE_LIBRARY_RECORDS = 512
+MAX_SOURCE_EVIDENCE_PER_BLOCK = 64
 MAX_MILESTONE_ADVANCEMENT = 256
 MAX_SCENE_TOKENS = 512
 MAX_SCENE_WALLS = 2048

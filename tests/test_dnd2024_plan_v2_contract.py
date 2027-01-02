@@ -313,7 +313,9 @@ def test_validated_plan_shared_entry_matches_adapter_issues() -> None:
         pytest.param(lambda p: p.update({"profile": "other"}), "plan_field_invalid", id="wrong-top-profile-direct"),
         pytest.param(lambda p: p["module"].update({"runtime": "core:other"}), "plan_field_invalid", id="module-runtime-mismatch"),
         pytest.param(lambda p: p.update({"plan_version": True}), "plan_version_unsupported", id="bool-plan-version"),
-        pytest.param(lambda p: p["world"].update({"book": None}), "plan_field_invalid", id="missing-world-book"),
+        # R2-1：取消 world.book 必填（book=None 现在合法）；用例换成
+        # source_library 的必填边界。
+        pytest.param(lambda p: p.update({"source_library": {"sections": [], "blocks": []}}), "plan_field_invalid", id="empty-source-library"),
         pytest.param(lambda p: p["world"]["book"].update({"entries": []}), "plan_field_invalid", id="empty-book-entries"),
         pytest.param(lambda p: p["adventure"].update({"milestones": []}), "plan_field_invalid", id="empty-milestones"),
         pytest.param(lambda p: p["source"].update({"files": []}), "plan_field_invalid", id="empty-source-files"),

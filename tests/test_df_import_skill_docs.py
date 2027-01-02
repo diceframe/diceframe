@@ -68,8 +68,10 @@ FILE_KEYS_CONSTANTS = (
 )
 
 
-_PLAN_SOURCES = ("plan.py", "plan_check.py", "plan_schema.py")
-_DOCTOR_SOURCES = ("doctor.py", "doctor_common.py", "doctor_graph.py", "doctor_world.py")
+_PLAN_SOURCES = ("plan.py", "plan_check.py", "plan_check_v2.py", "plan_schema.py")
+_DOCTOR_SOURCES = (
+    "doctor.py", "doctor_common.py", "doctor_graph.py", "doctor_world.py", "v2_doctor.py",
+)
 
 
 def _issue_codes_in_plan_source() -> set[str]:

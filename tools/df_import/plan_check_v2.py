@@ -15,6 +15,7 @@ import copy
 import math
 from typing import Any
 
+from src.adventures.gate_syntax import validate_gates
 from src.adventures.graph_v2 import (
     MAX_GM_NOTES_CHARS,
     MAX_OUTCOMES_PER_NODE,
@@ -22,6 +23,12 @@ from src.adventures.graph_v2 import (
 )
 from src.adventures.outcomes import OutcomeError, validate_outcome
 from src.adventures.reveals import handout_entity_id
+from src.adventures.source_blocks import (
+    MAX_SOURCE_BLOCK_TEXT_CHARS,
+    MAX_SOURCE_REFS_PER_NODE,
+    MAX_SOURCE_TITLE_CHARS,
+    SOURCE_REF_ROLES,
+)
 from src.content_modules.refs import parse_content_ref
 from tools.df_import.plan_check import check_plan
 from tools.df_import.plan_schema import (
@@ -35,6 +42,11 @@ from tools.df_import.plan_schema import (
     NODE_KEYS_V2,
     PACKAGED_ASSET_ID_RE,
     PLAN_VERSION_V2,
+    SOURCE_BLOCK_PLAN_KEYS,
+    SOURCE_EVIDENCE_KEYS,
+    SOURCE_LIBRARY_KEYS_V2,
+    SOURCE_RESOLUTIONS,
+    SOURCE_SECTION_PLAN_KEYS,
     TACTICAL_PROFILE_ID,
     TACTICAL_RUNTIME_ID,
     TOP_KEYS_V2,
@@ -49,9 +61,14 @@ from tools.df_import.plan_schema import (
     _SCENE_WALL_KEYS,
     issue,
 )
+from tools.df_import.plan_schema import (
+    MAX_SOURCE_EVIDENCE_PER_BLOCK,
+    MAX_SOURCE_LIBRARY_RECORDS,
+)
 
 _MAX_ID_CHARS = 120
 _FIELD_FIX = "fix the value per the tactical Plan v2 field contract"
+_SOURCE_REF_ENTRY_KEYS = ("ref", "role", "conditions", "usage_hint")
 
 
 def _items(value: Any) -> list[Any]:
@@ -166,6 +183,7 @@ def _v1_projection(raw: dict[str, Any]) -> dict[str, Any]:
     view = copy.deepcopy(raw)
     view.pop("runtime", None)
     view.pop("profile", None)
+    view.pop("source_library", None)  # R2-1：v2 专有通道，v1 视图不可见
     view["plan_version"] = 1
 
     module = view.get("module")
@@ -580,8 +598,228 @@ def _check_world_and_source(raw: dict[str, Any], issues: list[dict[str, str]]) -
     _check_text(world.get("world_id"), "world.world_id", "world_id", issues)
     if not isinstance(world.get("template"), dict) or not world["template"]:
         _err("plan_field_invalid", "world.template", "tactical profile requires a non-empty world.template", issues)
-    if not isinstance(world.get("book"), dict):
-        _err("plan_field_invalid", "world.book", "tactical profile requires a non-empty world.book lorebook", issues)
+    # R2-1（主计划 §8.2；裁决 2027-01-02）：取消新 tactical world.book 必填——
+    # 新模组不以 Book 为前置；带 book 的 legacy 输入仍在显式兼容边界内接受。
+    template = world.get("template")
+    if isinstance(template, dict):
+        # R2-1（裁决 2027-01-02）：source_pages 存在时必须合法；"派生展示文本
+        # 出处校验非空"按裁决落在 v2_doctor，不在 build 门禁的 issue 精确断言面。
+        source_pages = template.get("source_pages")
+        if source_pages is not None and (
+            not isinstance(source_pages, list)
+            or not source_pages
+            or not all(_is_int_in(page, 1, 10_000) for page in source_pages)
+        ):
+            _err(
+                "plan_field_invalid", "world.template.source_pages",
+                "world.template.source_pages must be a non-empty list of page integers", issues,
+            )
+    if not isinstance(world.get("book"), dict) and not isinstance(raw.get("source_library"), dict):
+        issues.append(issue(
+            "plan_guidance_channel_missing", "warning", "world.book",
+            "plan declares neither world.book nor source_library: no GM guidance channel",
+            expected="world.book (legacy) or source_library (R2 source contract)",
+            actual="neither", fix="declare a source_library or a legacy book",
+        ))
+
+
+def _check_source_library_section(
+    index: int, section: dict[str, Any], section_ids: dict[str, dict[str, Any]],
+    issues: list[dict[str, str]],
+) -> None:
+    path = f"source_library.sections[{index}]"
+    _check_extra_keys(section, SOURCE_SECTION_PLAN_KEYS, path, issues)
+    section_id = section.get("section_id")
+    if not isinstance(section_id, str) or not ID_RE.fullmatch(section_id or ""):
+        _err("plan_field_invalid", f"{path}.section_id", "section_id must match the plan id pattern", issues)
+    else:
+        if section_id in section_ids:
+            _err("plan_field_invalid", f"{path}.section_id", "section_id is not unique", issues)
+        else:
+            section_ids[section_id] = section
+    _check_text(section.get("title"), f"{path}.title", "title", issues)
+    if isinstance(section.get("title"), str) and len(section["title"]) > MAX_SOURCE_TITLE_CHARS:
+        _err("plan_field_invalid", f"{path}.title", f"title exceeds {MAX_SOURCE_TITLE_CHARS} characters", issues)
+    order = section.get("order")
+    if not _is_int_in(order, 1, 10_000):
+        _err("plan_field_invalid", f"{path}.order", "order must be a positive integer", issues)
+    resolution = section.get("resolution", "compile")
+    if resolution not in SOURCE_RESOLUTIONS:
+        _err("plan_field_invalid", f"{path}.resolution", f"resolution must be one of {SOURCE_RESOLUTIONS}", issues)
+
+
+def _check_source_library_blocks(
+    blocks: Any, section_ids: dict[str, dict[str, Any]], issues: list[dict[str, str]],
+) -> None:
+    declared_block_ids = {
+        str(row.get("block_id")) for row in blocks if isinstance(row.get("block_id"), str)
+    }
+    block_ids: set[str] = set()
+    section_orders: dict[str, set[int]] = {}
+    for index, block in enumerate(_records(blocks)):
+        path = f"source_library.blocks[{index}]"
+        _check_extra_keys(block, SOURCE_BLOCK_PLAN_KEYS, path, issues)
+        block_id = block.get("block_id")
+        if not isinstance(block_id, str) or not ID_RE.fullmatch(block_id or ""):
+            _err("plan_field_invalid", f"{path}.block_id", "block_id must match the plan id pattern", issues)
+        elif block_id in block_ids:
+            _err("plan_field_invalid", f"{path}.block_id", "block_id is not unique", issues)
+        else:
+            block_ids.add(block_id)
+        _check_text(block.get("name"), f"{path}.name", "name", issues)
+        section_ref = str(block.get("section_ref") or "")
+        if section_ref != f"source_section:{section_ref.partition(':')[2]}" or section_ref.partition(":")[2] not in section_ids:
+            _err("plan_field_invalid", f"{path}.section_ref", f"section_ref does not resolve to a declared section: {section_ref!r}", issues)
+        else:
+            orders = section_orders.setdefault(section_ref.partition(":")[2], set())
+            order = block.get("order")
+            if isinstance(order, bool) or not isinstance(order, int) or not 1 <= order <= 10_000:
+                _err("plan_field_invalid", f"{path}.order", "order must be a positive integer", issues)
+            elif order in orders:
+                _err("plan_field_invalid", f"{path}.order", f"duplicate order {order} within section {section_ref.partition(':')[2]!r}", issues)
+            else:
+                orders.add(order)
+        text = block.get("text")
+        if not isinstance(text, str) or not text.strip():
+            _err("plan_field_invalid", f"{path}.text", "text must be a non-empty string", issues)
+        elif len(text) > MAX_SOURCE_BLOCK_TEXT_CHARS:
+            _err("plan_field_invalid", f"{path}.text", f"text exceeds {MAX_SOURCE_BLOCK_TEXT_CHARS} characters", issues)
+        resolution = block.get("resolution", "compile")
+        if resolution not in SOURCE_RESOLUTIONS:
+            _err("plan_field_invalid", f"{path}.resolution", f"resolution must be one of {SOURCE_RESOLUTIONS}", issues)
+        evidence = block.get("evidence")
+        if not isinstance(evidence, list) or not evidence:
+            _err("plan_field_invalid", f"{path}.evidence", "evidence must be a non-empty array", issues)
+            continue
+        if len(evidence) > MAX_SOURCE_EVIDENCE_PER_BLOCK:
+            _err("plan_field_invalid", f"{path}.evidence", f"evidence exceeds {MAX_SOURCE_EVIDENCE_PER_BLOCK} entries", issues)
+        previous: tuple[int, int] | None = None
+        for e_index, row in enumerate(_records(evidence)):
+            e_path = f"{path}.evidence[{e_index}]"
+            _check_extra_keys(row, SOURCE_EVIDENCE_KEYS, e_path, issues)
+            for field_name in ("source_sha256", "quote_sha256"):
+                value = row.get(field_name)
+                if not isinstance(value, str) or len(value) != 64 or any(c not in "0123456789abcdef" for c in value.lower()) or value.lower() != value:
+                    _err("plan_field_invalid", f"{e_path}.{field_name}", f"{field_name} must be a lowercase 64-hex digest", issues)
+            page = row.get("page")
+            if isinstance(page, bool) or not isinstance(page, int) or not 1 <= page <= 10_000:
+                _err("plan_field_invalid", f"{e_path}.page", "page must be a positive integer", issues)
+                page = 0
+            char_start = row.get("char_start")
+            char_end = row.get("char_end")
+            if (
+                isinstance(char_start, bool) or not isinstance(char_start, int)
+                or isinstance(char_end, bool) or not isinstance(char_end, int)
+                or not 0 <= char_start <= 10_000_000 or not 0 <= char_end <= 10_000_000
+                or char_start > char_end
+            ):
+                _err("plan_field_invalid", f"{e_path}.char_start", "char offsets must satisfy 0 <= char_start <= char_end", issues)
+                char_start, char_end = 0, 0
+            current = (page, char_start)
+            if previous is not None and current < previous:
+                _err("plan_field_invalid", f"{e_path}", "evidence must be ordered by (page, char_start) without going back", issues)
+            previous = current
+        see_also = block.get("see_also_refs")
+        if see_also is not None:
+            if not isinstance(see_also, list):
+                _err("plan_field_invalid", f"{path}.see_also_refs", "see_also_refs must be an array", issues)
+            else:
+                for s_index, ref in enumerate(see_also):
+                    target_id = str(ref or "").partition(":")[2]
+                    kind = str(ref or "").partition(":")[0]
+                    ok = kind in ("source_section", "source_block") and bool(target_id) and (
+                        target_id in section_ids or target_id in declared_block_ids
+                    )
+                    if not ok:
+                        _err("plan_field_invalid", f"{path}.see_also_refs[{s_index}]", f"see_also_refs entry does not resolve to a declared section/block: {ref!r}", issues)
+
+
+def _check_source_library(raw: dict[str, Any], issues: list[dict[str, str]]) -> None:
+    """R2-1 source library input contract (§3/§8.2; compilation lands in R2-2)."""
+
+    library = raw.get("source_library")
+    if library is None:
+        return
+    if not isinstance(library, dict):
+        _err("plan_field_invalid", "source_library", "source_library must be an object", issues)
+        return
+    _check_extra_keys(library, SOURCE_LIBRARY_KEYS_V2, "source_library", issues)
+    sections = _records(library.get("sections"))
+    if len(sections) > MAX_SOURCE_LIBRARY_RECORDS:
+        _err("plan_field_invalid", "source_library.sections", f"sections exceed {MAX_SOURCE_LIBRARY_RECORDS} records", issues)
+    if not sections:
+        _err("plan_field_invalid", "source_library.sections", "source_library requires at least one section", issues)
+    section_ids: dict[str, dict[str, Any]] = {}
+    for index, section in enumerate(sections):
+        _check_source_library_section(index, section, section_ids, issues)
+    # 章节同父 order 唯一（镜像 R1 bundle 校验）；二次扫描允许 parent 前向声明。
+    parent_orders: dict[tuple[str, int], int] = {}
+    for index, section in enumerate(sections):
+        parent = str(section.get("parent_ref") or "").partition(":")[2]
+        order = section.get("order")
+        if (
+            parent and parent in section_ids
+            and isinstance(order, int) and not isinstance(order, bool) and 1 <= order <= 10_000
+        ):
+            key = (parent, order)
+            if key in parent_orders:
+                _err(
+                    "plan_field_invalid", f"source_library.sections[{index}].order",
+                    f"duplicate order {order} within parent section {parent!r}", issues,
+                )
+            else:
+                parent_orders[key] = index
+    blocks = _records(library.get("blocks"))
+    if len(blocks) > MAX_SOURCE_LIBRARY_RECORDS:
+        _err("plan_field_invalid", "source_library.blocks", f"blocks exceed {MAX_SOURCE_LIBRARY_RECORDS} records", issues)
+    _check_source_library_blocks(blocks, section_ids, issues)
+
+
+def _check_node_source_refs(
+    raw_nodes: Any, library: Any, issues: list[dict[str, str]],
+) -> None:
+    """Plan-side ``source_refs`` closed-set check; mirrors the R1 bundle contract."""
+
+    block_ids: set[str] = set()
+    section_ids: set[str] = set()
+    if isinstance(library, dict):
+        block_ids = {str(row.get("block_id")) for row in _records(library.get("blocks"))}
+        section_ids = {str(row.get("section_id")) for row in _records(library.get("sections"))}
+    for index, raw_node in enumerate(_records(raw_nodes)):
+        path = f"adventure.nodes[{index}]"
+        refs = raw_node.get("source_refs")
+        if refs is None:
+            continue
+        if not isinstance(refs, list) or len(refs) > MAX_SOURCE_REFS_PER_NODE:
+            _err("plan_field_invalid", f"{path}.source_refs", f"source_refs must be an array of at most {MAX_SOURCE_REFS_PER_NODE} entries", issues)
+            continue
+        for r_index, entry in enumerate(_records(refs)):
+            entry_path = f"{path}.source_refs[{r_index}]"
+            extra = sorted(set(entry) - set(_SOURCE_REF_ENTRY_KEYS))
+            if extra:
+                _err("plan_field_invalid", entry_path, f"unknown field: {extra[0]!r}", issues)
+            ref = str(entry.get("ref") or "")
+            target_id = ref.partition(":")[2]
+            kind = ref.partition(":")[0]
+            if kind == "source_block":
+                ok = target_id in block_ids
+            elif kind == "source_section":
+                ok = target_id in section_ids
+            else:
+                ok = False
+            if not ref or not ok:
+                _err("plan_field_invalid", f"{entry_path}.ref", f"ref does not resolve to a declared source target: {ref!r}", issues)
+            role = entry.get("role")
+            if role not in SOURCE_REF_ROLES:
+                _err("plan_field_invalid", f"{entry_path}.role", f"role must be one of {SOURCE_REF_ROLES}", issues)
+            if role == "reference" and not isinstance(entry.get("usage_hint"), str):
+                _err("plan_field_invalid", f"{entry_path}.usage_hint", "reference role requires a usage_hint", issues)
+            conditions = entry.get("conditions")
+            if conditions not in (None, []):
+                try:
+                    validate_gates(conditions, label=entry_path)
+                except ValueError as exc:
+                    _err("plan_field_invalid", f"{entry_path}.conditions", str(exc), issues)
 
 
 def _rehearse_graph_v2(raw: dict[str, Any], issues: list[dict[str, str]]) -> None:
@@ -634,6 +872,7 @@ def check_plan_v2(raw: Any) -> list[dict[str, str]]:
         _err("plan_field_invalid", "module.runtime", "module.runtime must equal top-level runtime", own, actual=repr(module.get("runtime")))
 
     _check_world_and_source(raw, own)
+    _check_source_library(raw, own)
 
     media = raw.get("media")
     scene_asset_ids: set[str] = set()
@@ -666,6 +905,7 @@ def check_plan_v2(raw: Any) -> list[dict[str, str]]:
         _check_scenes(adv, npc_ids, scene_asset_ids, own)
         _check_npcs_and_handouts(adv, handout_asset_ids, own)
         _check_nodes(adv, npc_ids, scene_ids, handout_ids, item_ids, plugin_id, own)
+        _check_node_source_refs(adv.get("nodes"), raw.get("source_library"), own)
     else:
         _err("plan_field_invalid", "adventure", "required adventure object is missing", own)
 

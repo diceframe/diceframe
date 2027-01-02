@@ -299,7 +299,7 @@
 
 ## 13. Plan v2（`profile: "tactical"`）补充字段契约
 
-仅当顶层声明 `runtime: "core:dnd2024"`、`profile: "tactical"`、`plan_version: 2`（且 `module.runtime` 若写必须同为 `core:dnd2024`）时适用。Plan v1 仍用 `plan_version: 1` 与上述 v1 字段，**不会自动升级**。v2 顶层键闭集在 v1 11 键基础上增加 `runtime`、`profile`；所有闭集外键一律 `plan_unknown_field` blocker。
+仅当顶层声明 `runtime: "core:dnd2024"`、`profile: "tactical"`、`plan_version: 2`（且 `module.runtime` 若写必须同为 `core:dnd2024`）时适用。Plan v1 仍用 `plan_version: 1` 与上述 v1 字段，**不会自动升级**。v2 顶层键闭集在 v1 11 键基础上增加 `runtime`、`profile`、`source_library`；所有闭集外键一律 `plan_unknown_field` blocker。
 
 完整可跑的合成 Plan v2 样例见 `references/example-plan-tactical.json`（通过 `plan-check` 零 issue，可由 `core:dnd2024` 的 `tactical` profile 直接编译）。
 
@@ -373,6 +373,18 @@ v2 在 `adventure` 下增加 4 个**编译专用 Plan 键**（`plan-check` 校�
   - `currency_reward`：`amount` 整数 `1..10000000`；
   - `progress_event`：`kind` 为 `node_completed` / `objective_completed` / `milestone_reached`，`id` 非空且分别存在于图 `nodes` / `objectives` / `milestones`；
   - `reveal`：`kind` 为 `handout`（`ref: "handout:<id>"` 须声明于 `handouts`）或 `fact`（`ref` 须来自 `world_seed.facts` 或某节点 `world_op` 的 `set_fact`）。`audience` 默认 `"party"`。仅 `handout` 可指定 1..16 个去重 uid 字符串，`fact` 只允许全队公开。
-- `world` 与 `world.template`、`world.book`（含非空 `entries`）在 tactical profile 下必填；`world.world_id` 非空；`source.files` 与 `source.sections` 非空；`adventure.milestones` 至少 1 条。
+- `world` 与 `world.template` 在 tactical profile 下必填；`world.book` 是可省略的 legacy 兼容输入，不是新模组的前置。`world.world_id` 非空；`source.files` 与 `source.sections` 非空；`adventure.milestones` 至少 1 条。
 - 非 `ending` 且非 `reference` 节点不得是无出边叶子（否则报 `plan_leaf_node_forbidden`；`reference` 叶子允许）；`start_node_ids` 必须至少可达一个 `ending`（否则报 `plan_ending_unreachable`）。
 - 静态检查零 blocker 时会投影 `graph_v2_from_plan` 并跑真实 `validate_graph_v2` 预演（失败报 `plan_graph_v2_invalid`）：例如 `choice_mode: "exclusive"` 的每条 transition 必须有唯一 `choice_id` 与 1..256 字符 `choice_label`，非 `exclusive` 不得带 `choice_id`/`choice_label`，`ending` 不能有 transitions 或 `node_completed` outcome，`public` 节点不能挂 `gm` 章节、`public` objective/milestone 不能引用 `gm` 节点。`source_pages` 保留在归一化 Plan 供 provenance 使用，但不进入 bundle 图实体。
+
+### 13.6 `source_library` 与节点 `source_refs`（R2-1 输入契约）
+
+正式嵌套形式为 `source_library: {sections: [...], blocks: [...]}`，不是顶层 `source_sections` / `source_blocks`：
+
+- `sections[]`：`section_id`、`title`、`order` 必填，`parent_ref` 可选；父节必须存在、章节树无环，同父 `order` 唯一。
+- `blocks[]`：`block_id`、`name`、`section_ref`、`order`、`text`、`evidence` 必填，`see_also_refs` 可选；`section_ref` 与交叉引用必须指向本库中对应类型的实体，同一 ID 可分别用于一个章节和一个正文块。
+- 每个条目可声明 `resolution: "compile" | "index_only" | "dropped"`，缺省为 `compile`。
+- `evidence[]` 至少一项且按 `(page, char_start)` 有序；每项严格包含 `source_sha256`、`page`、`block_id`、`char_start`、`char_end`、`quote_sha256` 六键。哈希为小写 64 位十六进制，且 `0 <= char_start < char_end`。
+- 节点 `source_refs[]` 每项严格为 `{ref, role, conditions?, usage_hint?}`；`ref` 形如 `source_block:<id>` 或 `source_section:<id>`，`role` 为 `narration` / `gm_guidance` / `resolution` / `reference`。`reference` 必填 GM-only `usage_hint`；`conditions` 复用既有 gate 词表。
+
+**R2-1 临时交付边界**：以上字段目前只完成输入校验，源文实体和引用的编译器属于 R2-2。只要 `sections` 或 `blocks` 非空，`build` 会拒绝生成、`doctor` 会报 `source_library_compilation_unavailable` blocker，绝不把丢失正文的包标为可发布。空源文库可与 legacy `world.book` 共存；既无源文库又无 Book 时 `plan-check` 给 `plan_guidance_channel_missing` warning。

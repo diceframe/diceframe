@@ -48,7 +48,11 @@ from tools.df_import.plan_schema import (
     MEDIA_PACKAGE_ROLES_V2,
     PlanError,
 )
-from tools.df_import.plan_v2 import graph_v2_from_plan, normalize_plan_v2
+from tools.df_import.plan_v2 import (
+    graph_v2_from_plan,
+    normalize_plan_v2,
+    source_library_has_content,
+)
 
 _PLUGIN_ASSET_DIRS = {"scene_image": "assets/scenes", "portrait": "assets/portraits"}
 _PLUGIN_ASSET_PATTERNS = {"scene_image": "assets/scenes/*", "portrait": "assets/portraits/*"}
@@ -410,6 +414,13 @@ def build_v2(
             f"{len(blockers)} plan blocker(s); first: {first.get('path')}: {first.get('message')}"
         )
     normalized = normalize_plan_v2(raw)
+    if source_library_has_content(normalized):
+        # R2-2 owns the real compiler. Until it lands, never accept authored source
+        # text and silently produce a package that contains neither text nor refs.
+        raise PlanError(
+            "source_library compilation is unavailable before R2-2; "
+            "refusing to build a package that drops authored source text"
+        )
     module = normalized["module"]
     adventure = normalized["adventure"]
     plugin_id = str(module["plugin_id"])
@@ -519,6 +530,11 @@ def build_v2(
             world_template["scene_image"] = scene_refs[0]
             if len(scene_refs) > 1:
                 world_template["scene_images"] = scene_refs
+        # R2-1：派生展示文本的出处（粗粒度 source_pages；裁决 2027-01-02）。
+        # 写入 v3 world 定义的保留 ``source`` 键（WorldDraft.source），不进 fields。
+        template_source_pages = template.get("source_pages")
+        if isinstance(template_source_pages, list) and template_source_pages:
+            world_template["source"] = {"source_pages": [int(p) for p in template_source_pages]}
         if isinstance(book, Mapping) and book.get("entries"):
             book_id = str(book.get("id") or "")
             portrait_paths = {

@@ -86,6 +86,7 @@ def _tactical_descriptor() -> ProfileDescriptor:
                 ("module", "source", "runtime", "profile", "plan_version"),
             ),
             ProfileSection("world", "World & lorebook", ("world",)),
+            ProfileSection("source_library", "Source library", ("source_library",)),
             ProfileSection("adventure", "Adventure & tactical entities", ("adventure",)),
             ProfileSection("catalogs", "Catalogs", ("catalogs",)),
             ProfileSection("assets", "Media & assets", ("media",)),
