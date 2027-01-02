@@ -52,20 +52,30 @@ export function mergeRecommendedFeatureChoices(
   const used = new Set<string>(blockedRefs)
   const merged: BuilderFeatureChoiceRecord[] = []
   for (const slot of slots) {
-    const optionRefs = new Set(slot.options.map(option => option.value))
+    const available = slot.options.filter(option =>
+      option.available !== false && !used.has(option.value)
+      && (!option.bind_options?.length || option.bind_options.some(bind => bind.available !== false)),
+    )
     const prior = byKey.get(choiceSlotKey(slot))
     let selected: BuilderFeatureChoiceRecord['selected_refs'] = []
     if (
       prior
       && prior.selected_refs.length === slot.count
-      && prior.selected_refs.every(item => optionRefs.has(choiceRefOf(item)))
+      && new Set(prior.selected_refs.map(choiceRefOf)).size === slot.count
+      && prior.selected_refs.every(item => {
+        const option = available.find(candidate => candidate.value === choiceRefOf(item))
+        if (!option) return false
+        const bound = typeof item === 'string' ? undefined : item.object_ref
+        return option.bind_options?.length
+          ? option.bind_options.some(bind => bind.value === bound && bind.available !== false)
+          : !bound
+      })
     ) {
       selected = prior.selected_refs.map(item => (
         typeof item === 'string' ? item : { ...item }
       ))
     } else {
-      const picks = slot.options
-        .filter(option => option.available !== false && !used.has(option.value))
+      const picks = available
         .slice(0, slot.count)
         .map(option => {
           const bind = option.bind_options?.find(entry => entry.available !== false)?.value

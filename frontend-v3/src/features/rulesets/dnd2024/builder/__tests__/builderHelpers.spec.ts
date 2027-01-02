@@ -347,6 +347,12 @@ describe('dnd2024 builder helpers', () => {
           selected_refs: ['feature:divine_order_thaumaturge'],
         },
         {
+          owner: 'class:rogue',
+          feature_id: 'thieves_cant',
+          choice_id: 'thieves_cant_language',
+          selected_refs: ['language:elvish'],
+        },
+        {
           owner: 'class:cleric',
           feature_id: 'stale_slot',
           choice_id: 'stale',
