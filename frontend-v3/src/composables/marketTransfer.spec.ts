@@ -1,11 +1,16 @@
 import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import MarketInstallProgress from '@/components/MarketInstallProgress.vue'
-import { expect, it, vi } from 'vitest'
-import { api } from '@/api/client'
+import { beforeEach, expect, it, vi } from 'vitest'
+import { api, buildApiUrl } from '@/api/client'
 import { marketPost, transfers } from './marketTransfer'
 
-vi.mock('@/api/client', () => ({ api: vi.fn() }))
+vi.mock('@/api/client', () => ({ api: vi.fn(), buildApiUrl: vi.fn() }))
+
+beforeEach(() => {
+  vi.mocked(buildApiUrl).mockReset().mockImplementation(path => '/api' + path)
+  vi.mocked(api).mockReset()
+})
 
 it('keeps parallel transfers independent and stops polling after success or failure', async () => {
   vi.useFakeTimers()
@@ -75,4 +80,38 @@ it('keeps the install alive when the optional progress endpoint fails', async ()
   } finally {
     vi.useRealTimers()
   }
+})
+
+it('submits once without the optional header when a legacy cross-origin server denies preflight', async () => {
+  vi.mocked(buildApiUrl).mockReturnValue('https://legacy.example/api/install')
+  vi.mocked(api).mockImplementation(async (_, init) => {
+    if (new Headers(init?.headers).has('X-DiceFrame-Transfer')) throw new TypeError('Failed to fetch')
+    return { ok: true }
+  })
+  await expect(marketPost('legacy', '/install', '{}')).resolves.toEqual({ ok: true })
+  const posts = vi.mocked(api).mock.calls.filter(([, init]) => init?.method === 'POST')
+  expect(posts).toEqual([['/install', { method: 'POST', body: '{}' }]])
+  expect(transfers.has('legacy')).toBe(false)
+})
+
+it('checks remote progress support before posting and never retries a failed mutation', async () => {
+  vi.mocked(buildApiUrl).mockReturnValue('https://new.example/api/install')
+  vi.mocked(api).mockResolvedValueOnce({}).mockRejectedValueOnce(new Error('lost response'))
+  await expect(marketPost('new', '/install', '{}')).rejects.toThrow('lost response')
+  const calls = vi.mocked(api).mock.calls
+  expect(calls).toHaveLength(2)
+  expect(calls[0]?.[0]).toBe('/plugins/marketplace/progress')
+  expect(calls[1]?.[1]?.method).toBe('POST')
+  const token = new Headers(calls[0]?.[1]?.headers).get('X-DiceFrame-Transfer')
+  expect(token).toMatch(/^[a-f0-9]{32}$/)
+  expect(new Headers(calls[1]?.[1]?.headers).get('X-DiceFrame-Transfer')).toBe(token)
+})
+
+it('does not send the install to another backend after a server switch during the probe', async () => {
+  vi.mocked(buildApiUrl).mockReturnValueOnce('https://first.example/api/install')
+    .mockReturnValue('https://second.example/api/install')
+  vi.mocked(api).mockResolvedValueOnce({})
+  await expect(marketPost('switch', '/install', '{}')).rejects.toMatchObject({ name: 'AbortError' })
+  expect(api).toHaveBeenCalledTimes(1)
+  expect(vi.mocked(api).mock.calls[0]?.[0]).toBe('/plugins/marketplace/progress')
 })
