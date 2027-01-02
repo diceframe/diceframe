@@ -55,6 +55,19 @@ boundary, requires explicit review, and does not bind or mutate the source game.
 5. Update architecture and author/user documentation. Verify backend regressions,
    frontend types/lint/locales/tests/build and isolated browser journeys.
 
+## Source-library provenance
+
+Graph v2 packages may carry a rule-neutral source library (`source_section` trees and
+`source_block` logical reading units) referenced from nodes and catalog resources via
+`source_refs`. Blocks declare `provenance.kind`: `authored` blocks use a stable block ID
+and positive `revision` with no physical evidence; `extracted` blocks keep ordered
+six-field evidence and may omit `revision`; `adapted` blocks keep raw evidence,
+`relation: translation | adaptation` and a positive `revision`. Compiled blocks carry
+`text_sha256` over exact text; authors never fill in hashes. Legacy bundles without
+provenance require complete evidence and are read as extracted without rewriting;
+evidence-less legacy blocks fail closed instead of being relabelled as authored.
+Rewriting block text keeps the stable block ID so existing `source_refs` remain valid.
+
 ## Scope
 
 This enables reusable narrative Adventures across rules. It does not implement
