@@ -91,6 +91,7 @@ class PluginRulesetRuntimeSource:
                 # 注册前探活：起不来的 runtime 不暴露给 resolve（fail closed）。
                 new_adapter.describe_experience({}, "zh-CN")
                 self._verify_declared_sequential_capability(new_adapter)
+                self._verify_declared_extension_types(new_adapter)
             except Exception as exc:  # noqa: BLE001 - 单个坏 runtime 不拖垮其它注册
                 # 新实现不可用：旧 adapter（若有）保持注册且子进程仍然存活，
                 # 玩家继续拿到可用规则；新构建的 adapter 必须关闭避免泄漏。
@@ -128,6 +129,12 @@ class PluginRulesetRuntimeSource:
             if existing is not None:
                 existing[1].close()
             registered.append(runtime_id)
+        active_pkg_ids = self._active_package_ids(plugin_host)
+        for _fp, adapter in list(self._owned.values()):
+            adapter.set_extension_authorization_checker(
+                lambda pkg_id, _kind, _inst, host=plugin_host: pkg_id in self._active_package_ids(host)
+            )
+            adapter.retain_extension_contexts_for_packages(active_pkg_ids)
         if removed:
             logger.info("外部规则 runtime 已撤销注册: %s", ", ".join(removed))
         if registered:
@@ -213,6 +220,34 @@ class PluginRulesetRuntimeSource:
             adapter.capabilities = _dataclass_replace(
                 adapter.capabilities, sequential_checks=False, composite_action=False,
             )
+
+    def _verify_declared_extension_types(self, adapter: RemoteRulesetRuntimeAdapter) -> None:
+        """D02 capability gate: strip ``extension_types`` unless negotiation succeeds with matching identity."""
+        if not adapter.capabilities.extension_types:
+            return
+        negotiation = adapter.negotiate_extension_types()
+        if not getattr(negotiation, "supported", False):
+            logger.warning(
+                "external runtime %s declared extension_types but negotiation failed (%s); capability stripped",
+                adapter.runtime_id,
+                getattr(negotiation, "reason", "unknown"),
+            )
+            adapter.capabilities = _dataclass_replace(
+                adapter.capabilities, extension_types=False,
+            )
+
+    @staticmethod
+    def _active_package_ids(plugin_host: Any) -> frozenset[str]:
+        active: set[str] = set()
+        for pid, runtime in (getattr(plugin_host, "plugins", {}) or {}).items():
+            status = str(getattr(runtime, "status", "") or "")
+            if status in {"disabled", "failed", "stopped", "stopping"}:
+                continue
+            cfg = getattr(runtime, "config", None) or {}
+            if isinstance(cfg, dict) and cfg.get("enabled") is False:
+                continue
+            active.add(str(pid))
+        return frozenset(active)
 
     def _revoke_stale(self, desired: dict[str, dict[str, Any]]) -> list[str]:
         removed: list[str] = []

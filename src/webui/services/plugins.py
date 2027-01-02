@@ -235,6 +235,57 @@ def read_plugin_docs(
     return host.read_docs(plugin_id, locale=locale)
 
 
+def _plugin_runtime_active(runtime: Any) -> bool:
+    if runtime is None:
+        return False
+    status = str(getattr(runtime, "status", "") or "").lower()
+    if status in {"disabled", "failed", "stopped", "stopping"}:
+        return False
+    config = getattr(runtime, "config", None)
+    if isinstance(config, dict) or hasattr(config, "get"):
+        if "enabled" in config and config.get("enabled") is not True:
+            return False
+    return True
+
+
+def legacy_game_allows_plugin(
+    dependencies: PluginHostDependencies,
+    plugin_id: str,
+) -> bool:
+    """Allowlist check: legacy games may access only ``global``-scoped plugins."""
+    host = dependencies.plugin_host
+    if not host:
+        return False
+    scope_fn = getattr(host, "availability_scope", None)
+    if not callable(scope_fn):
+        return True
+    from src.plugin_host.availability_scope import AVAILABILITY_GLOBAL
+
+    return str(scope_fn(str(plugin_id or "")) or "") == AVAILABILITY_GLOBAL
+
+
+def plugin_rulebook_accessible_for_game(
+    dependencies: PluginHostDependencies,
+    plugin_id: str,
+    *,
+    is_legacy: bool = False,
+) -> bool:
+    """Fail-closed rulebook gate: runtime must be active, and legacy games only see ``global``."""
+    host = dependencies.plugin_host
+    if not host:
+        return False
+    pid = str(plugin_id or "")
+    if not pid:
+        return False
+    plugins_map = getattr(host, "plugins", None)
+    if isinstance(plugins_map, dict):
+        if not _plugin_runtime_active(plugins_map.get(pid)):
+            return False
+    if is_legacy:
+        return legacy_game_allows_plugin(dependencies, pid)
+    return True
+
+
 def list_plugin_rulebooks(
     dependencies: PluginHostDependencies,
     plugin_id: str,

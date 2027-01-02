@@ -163,6 +163,11 @@ def mechanics_response_overlay(
     players = getattr(instance, "players", None)
     if not isinstance(players, Mapping) or requester_id not in players:
         return {}
+    factory = getattr(dependencies, "mechanics_binding", None)
+    if callable(factory):
+        runtime_id = ruleset_runtime.bound_runtime_id(instance)
+        if not runtime_id or factory(runtime_id) is None:
+            return {}
     round_index, turn_index = _binding_combat_indices(dependencies, instance)
     subject_ref = f"player:{requester_id}"
     locale = str(getattr(instance, "language", "") or "en")

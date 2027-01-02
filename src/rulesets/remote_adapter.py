@@ -6,10 +6,15 @@ containers, or a public SDK; those decisions remain later experiments.
 
 from __future__ import annotations
 
+from collections import OrderedDict
+import hashlib
+import itertools
 import secrets
 import json
 import logging
+import threading
 from copy import deepcopy
+from dataclasses import replace as _dataclass_replace
 from typing import Any, Callable
 
 from src.engine.dice_identity import strip_entropy
@@ -40,6 +45,18 @@ def _without_entropy(payload: dict[str, Any]) -> dict[str, Any]:
     """
 
     return strip_entropy(payload)
+
+
+def _safe_bool_check(
+    checker: Callable[[str, str, Any], bool],
+    package_id: str,
+    kind: str,
+    instance: Any,
+) -> bool:
+    try:
+        return bool(checker(package_id, kind, instance))
+    except Exception:
+        return False
 
 
 def _safe_non_gm_result(result: dict[str, Any]) -> dict[str, Any]:
@@ -108,6 +125,11 @@ class RemoteRulesetRuntimeAdapter:
         self.capabilities = capabilities
         self._request_id_factory = request_id_factory or (lambda: secrets.token_urlsafe(18))
         self._adventure_resolver = adventure_resolver
+        self._extension_negotiation: Any = None
+        self._context_lock = threading.RLock()
+        self._extension_contexts: OrderedDict[str, Any] = OrderedDict()
+        self._revoked_extension_scopes: OrderedDict[str, str] = OrderedDict()
+        self._extension_auth_checker: Callable[[str, str, Any], bool] | None = None
         self._probe = RuntimeProbeClient(
             transport,
             timeout_seconds=timeout_seconds,
@@ -127,9 +149,304 @@ class RemoteRulesetRuntimeAdapter:
     def close(self) -> None:
         """Release an injected transport when its owning runtime is revoked."""
 
+        with self._context_lock:
+            self._extension_contexts.clear()
+            self._revoked_extension_scopes.clear()
         closer = getattr(self._probe.transport, "close", None)
         if callable(closer):
             closer()
+
+    def set_extension_authorization_checker(
+        self, checker: Callable[[str, str, Any], bool] | None,
+    ) -> None:
+        """Register a live host-side authorization check ``(package_id, kind, instance) -> bool``."""
+
+        with self._context_lock:
+            self._extension_auth_checker = checker
+
+    def _mark_scope_revoked(self, scope: str, reason: str) -> None:
+        from src.rulesets.external_types import MAX_SCOPED_CONTEXTS
+
+        self._revoked_extension_scopes[scope] = reason
+        self._revoked_extension_scopes.move_to_end(scope)
+        while len(self._revoked_extension_scopes) > MAX_SCOPED_CONTEXTS:
+            self._revoked_extension_scopes.popitem(last=False)
+
+    def _selection_still_allows(self, instance: Any, source_package_id: str) -> bool:
+        """Fail closed when the live instance's selection/lock revokes or locks the package."""
+
+        modules = getattr(instance, "modules", None)
+        if not isinstance(modules, dict):
+            return True
+        if "module_selection" not in modules and "content_pack_lock" not in modules:
+            return True
+        from src.engine.modules import content_pack_lock as lock_mod
+        from src.engine.modules import module_selection as sel_mod
+
+        sel = sel_mod.inspect_selection(instance)
+        if sel.get("locked"):
+            return False
+        if sel.get("mode") == sel_mod.MODE_EXPLICIT and source_package_id not in set(sel.get("selected_ids") or ()):
+            return False
+        if lock_mod.evaluate(instance).get("locked"):
+            return False
+        return True
+
+    def invalidate_extension_contexts_for_package(self, package_id: str) -> int:
+        """Evict and release every active handle sourced from ``package_id``, marking scopes revoked."""
+
+        pid = str(package_id or "").strip()
+        if not pid:
+            return 0
+        to_release: list[Any] = []
+        with self._context_lock:
+            for scope, ctx in list(self._extension_contexts.items()):
+                if ctx.source_package_id == pid:
+                    self._extension_contexts.pop(scope, None)
+                    self._mark_scope_revoked(scope, f"package_revoked:{pid}")
+                    to_release.append(ctx)
+        for ctx in to_release:
+            self._send_release_dict(ctx)
+        return len(to_release)
+
+    def retain_extension_contexts_for_packages(self, active_package_ids: frozenset[str] | set[str]) -> int:
+        """Evict and release every active handle whose source package is no longer active."""
+
+        to_release: list[Any] = []
+        with self._context_lock:
+            for scope, ctx in list(self._extension_contexts.items()):
+                if ctx.source_package_id not in active_package_ids:
+                    self._extension_contexts.pop(scope, None)
+                    self._mark_scope_revoked(scope, f"package_revoked:{ctx.source_package_id}")
+                    to_release.append(ctx)
+        for ctx in to_release:
+            self._send_release_dict(ctx)
+        return len(to_release)
+
+    @property
+    def process_generation(self) -> int:
+        """Current subprocess generation exposed by the transport (0 if not tracked)."""
+
+        return int(getattr(self._probe.transport, "generation", 0) or 0)
+
+    def _transport_alive(self) -> bool:
+        alive = getattr(self._probe.transport, "is_alive", None)
+        return True if alive is None else bool(alive)
+
+    def _safe_game_scope(self, instance: Any) -> str:
+        if instance is None:
+            return ""
+        try:
+            return _game_scope(instance)
+        except RuntimeProbeError:
+            return ""
+
+    def _send_release_dict(self, ctx: Any) -> None:
+        if ctx is None or not self._transport_alive() or ctx.generation != self.process_generation:
+            return
+        self.release_extension_context(ctx.game_scope, _ctx=ctx)
+
+    def _active_extension_context(self, instance: Any) -> dict[str, Any] | None:
+        """Return the active scoped handle DTO for ``instance``, or fail closed if revoked/restarted."""
+
+        if instance is None or not self.capabilities.extension_types:
+            return None
+        scope = self._safe_game_scope(instance)
+        if not scope:
+            return None
+        evicted: Any = None
+        revoked_reason = ""
+        with self._context_lock:
+            ctx = self._extension_contexts.get(scope)
+            if ctx is None:
+                revoked_reason = self._revoked_extension_scopes.get(scope, "")
+                if revoked_reason:
+                    raise RuntimeProbeError(f"extension context revoked ({revoked_reason})")
+                return None
+            if not self._transport_alive() or ctx.generation != self.process_generation:
+                self._extension_contexts.pop(scope, None)
+                self._mark_scope_revoked(scope, "runtime_restart")
+                raise RuntimeProbeError("extension context invalidated by runtime restart")
+            if not self._selection_still_allows(instance, ctx.source_package_id):
+                evicted = self._extension_contexts.pop(scope, None)
+                self._mark_scope_revoked(scope, "selection_revoked")
+                revoked_reason = "selection_revoked"
+            else:
+                checker = self._extension_auth_checker
+                if checker is not None:
+                    try:
+                        allowed = bool(checker(ctx.source_package_id, ctx.kind, instance))
+                    except Exception:
+                        allowed = False
+                    if not allowed:
+                        evicted = self._extension_contexts.pop(scope, None)
+                        self._mark_scope_revoked(scope, "authorization_revoked")
+                        revoked_reason = "authorization_revoked"
+            if revoked_reason:
+                pass
+            else:
+                self._extension_contexts.move_to_end(scope)
+                return {
+                    "handle": ctx.handle,
+                    "game_scope": ctx.game_scope,
+                    "content_digest": ctx.content_digest,
+                }
+        if evicted is not None:
+            self._send_release_dict(evicted)
+        raise RuntimeProbeError(f"extension context revoked ({revoked_reason})")
+
+    def prepare_extension_context(
+        self,
+        instance: Any,
+        kind: str,
+        records: Any,
+        *,
+        authorization: Any,
+        request_id: str | None = None,
+    ) -> Any:
+        """Validate authorized records and atomically bind accepted entries to a game-scoped handle."""
+
+        from collections.abc import Mapping as _Mapping
+        from src.rulesets.external_types import (
+            MAX_DEFINITION_RECORDS,
+            MAX_SCOPED_CONTEXTS,
+            PREPARE_EXTENSION_CONTEXT_OP,
+            ScopedExtensionContext,
+            build_definition_validation_payload,
+            normalize_prepare_context_response,
+        )
+
+        game_scope = _game_scope(instance)
+        if isinstance(records, (str, bytes, _Mapping)):
+            raise RuntimeProbeError("external definition records must be a sequence of objects")
+        # B3: materialize one-shot iterables once with a hard upper bound.
+        materialized = list(itertools.islice(records, MAX_DEFINITION_RECORDS + 1))
+
+        # Validate through D02 authorization + negotiation + DTO gate first.
+        validation = self.validate_external_definitions(
+            kind, materialized, authorization=authorization,
+        )
+        accepted_ids = frozenset(validation["accepted_ids"])
+        spec = self._extension_negotiation.spec_for(kind)
+        if spec is None:
+            raise RuntimeProbeError(f"external runtime does not support extension kind: {kind}")
+        # Build strictly from accepted records only; rejected entries never enter the handle.
+        full_payload, _ = build_definition_validation_payload(
+            kind=kind,
+            spec=spec,
+            source_id=authorization.source_package_id,
+            target_runtime_id=self.runtime_id,
+            records=materialized,
+        )
+        accepted_records = [r for r in full_payload["records"] if r["id"] in accepted_ids]
+        digest_src = json.dumps(
+            {
+                "game_scope": game_scope,
+                "kind": kind,
+                "source_id": authorization.source_package_id,
+                "records": accepted_records,
+            },
+            sort_keys=True,
+            ensure_ascii=False,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        content_digest = "sha256:" + hashlib.sha256(digest_src).hexdigest()
+
+        with self._context_lock:
+            existing = self._extension_contexts.get(game_scope)
+            if (
+                existing is not None
+                and self._transport_alive()
+                and existing.generation == self.process_generation
+                and existing.content_digest == content_digest
+                and self._selection_still_allows(instance, existing.source_package_id)
+                and (
+                    self._extension_auth_checker is None
+                    or _safe_bool_check(self._extension_auth_checker, existing.source_package_id, existing.kind, instance)
+                )
+            ):
+                self._extension_contexts.move_to_end(game_scope)
+                self._revoked_extension_scopes.pop(game_scope, None)
+                return existing
+
+        # B4: prepare new handle BEFORE evicting the still-valid existing handle.
+        raw = self._call(
+            PREPARE_EXTENSION_CONTEXT_OP,
+            {
+                "game_scope": game_scope,
+                "kind": kind,
+                "source_id": authorization.source_package_id,
+                "content_digest": content_digest,
+                "records": accepted_records,
+            },
+            request_id=request_id,
+            receipt=False,
+        )
+        try:
+            handle = normalize_prepare_context_response(
+                raw,
+                expected_runtime_id=self.runtime_id,
+                expected_runtime_version=self.runtime_version,
+                expected_game_scope=game_scope,
+                expected_content_digest=content_digest,
+            )
+        except ValueError as exc:
+            raise RuntimeProbeError(str(exc)) from exc
+
+        ctx = ScopedExtensionContext(
+            game_scope=game_scope,
+            handle=handle,
+            content_digest=content_digest,
+            generation=self.process_generation,
+            kind=kind,
+            source_package_id=authorization.source_package_id,
+            accepted_ids=accepted_ids,
+        )
+        to_release: list[Any] = []
+        with self._context_lock:
+            prev = self._extension_contexts.get(game_scope)
+            self._extension_contexts[game_scope] = ctx
+            self._extension_contexts.move_to_end(game_scope)
+            self._revoked_extension_scopes.pop(game_scope, None)
+            if prev is not None and prev.handle != ctx.handle:
+                to_release.append(prev)
+            while len(self._extension_contexts) > MAX_SCOPED_CONTEXTS:
+                _old_scope, evicted = self._extension_contexts.popitem(last=False)
+                to_release.append(evicted)
+        for old_ctx in to_release:
+            self._send_release_dict(old_ctx)
+        return ctx
+
+    def release_extension_context(self, instance_or_scope: Any, *, _ctx: Any = None) -> bool:
+        """Release and forget the scoped extension handle for one game (idempotent)."""
+
+        from src.rulesets.external_types import RELEASE_EXTENSION_CONTEXT_OP
+
+        if _ctx is not None:
+            ctx = _ctx
+            scope = ctx.game_scope
+        else:
+            if isinstance(instance_or_scope, str):
+                scope = instance_or_scope.strip()
+            else:
+                scope = self._safe_game_scope(instance_or_scope)
+            if not scope:
+                return False
+            with self._context_lock:
+                self._revoked_extension_scopes.pop(scope, None)
+                ctx = self._extension_contexts.pop(scope, None)
+            if ctx is None:
+                return False
+        if self._transport_alive() and ctx.generation == self.process_generation:
+            try:
+                self._call(
+                    RELEASE_EXTENSION_CONTEXT_OP,
+                    {"game_scope": scope, "handle": ctx.handle},
+                    receipt=False,
+                )
+            except Exception:
+                logger.debug("failed to release extension context for %s", scope, exc_info=True)
+        return True
 
     def __enter__(self) -> "RemoteRulesetRuntimeAdapter":
         return self
@@ -250,6 +567,20 @@ class RemoteRulesetRuntimeAdapter:
         result = self._call("game_binding", {"rule": self._rule_dto(rule), "locale": locale})
         if not isinstance(result, dict):
             raise RuntimeProbeError("remote game_binding result must be an object")
+        reported_runtime_id = result.get("runtime_id")
+        if reported_runtime_id is not None and reported_runtime_id != self.runtime_id:
+            raise RuntimeProbeError(
+                "remote game_binding runtime_id does not match the declared runtime"
+            )
+        reported_runtime_version = result.get("runtime_version")
+        if reported_runtime_version is not None and (
+            isinstance(reported_runtime_version, bool)
+            or not isinstance(reported_runtime_version, int)
+            or reported_runtime_version != self.runtime_version
+        ):
+            raise RuntimeProbeError(
+                "remote game_binding runtime_version does not match the declared runtime"
+            )
         reported = result.get("contract_version")
         if reported is None:
             return {**result, "contract_version": self.contract_version}
@@ -266,25 +597,170 @@ class RemoteRulesetRuntimeAdapter:
     def describe_experience(self, rule: Any, locale: str) -> dict[str, Any]:
         return self._call("describe_experience", {"rule": self._rule_dto(rule), "locale": locale})
 
-    def builder_choices(self, rule: Any, draft: dict[str, Any]) -> dict[str, Any]:
-        return self._call("builder_choices", {"rule": self._rule_dto(rule), "draft": draft})
+    def supported_extension_kinds(self) -> frozenset[str]:
+        """Return negotiated custom content kinds (empty when undeclared or unverified)."""
 
-    def validate_character(self, rule: Any, draft: dict[str, Any]) -> list[str]:
-        result = self._call("validate_character", {"rule": self._rule_dto(rule), "draft": draft})
+        if not self.capabilities.extension_types or self._extension_negotiation is None:
+            return frozenset()
+        if not getattr(self._extension_negotiation, "supported", False):
+            return frozenset()
+        return frozenset(spec.kind for spec in self._extension_negotiation.kinds)
+
+    def negotiate_extension_types(self) -> Any:
+        """Optionally negotiate supported custom content kinds with the provider.
+
+        Legacy providers that do not declare ``capabilities.extension_types``
+        never receive this RPC and safely resolve to ``supported=False``.
+        """
+        from src.rulesets.external_types import (
+            ExternalTypeNegotiation,
+            NEGOTIATE_EXTENSION_TYPES_OP,
+            normalize_negotiation_response,
+        )
+
+        if not self.capabilities.extension_types:
+            if self._extension_negotiation is not None:
+                return self._extension_negotiation
+            result = ExternalTypeNegotiation(
+                supported=False,
+                runtime_id=self.runtime_id,
+                runtime_version=self.runtime_version,
+                contract_version=self.contract_version,
+                kinds=(),
+                reason="not_declared",
+            )
+            self._extension_negotiation = result
+            return result
+        if self._extension_negotiation is not None and not getattr(self._extension_negotiation, "supported", False):
+            return self._extension_negotiation
+        try:
+            raw = self._call(
+                NEGOTIATE_EXTENSION_TYPES_OP,
+                {
+                    "host_contract_version": self.contract_version,
+                    "expected_runtime_id": self.runtime_id,
+                    "expected_runtime_version": self.runtime_version,
+                },
+            )
+            normalized = normalize_negotiation_response(
+                raw,
+                expected_runtime_id=self.runtime_id,
+                expected_runtime_version=self.runtime_version,
+                expected_contract_version=self.contract_version,
+            )
+        except Exception:
+            logger.warning(
+                "external runtime %s extension_types negotiation failed; disabling capability",
+                self.runtime_id,
+                exc_info=True,
+            )
+            normalized = ExternalTypeNegotiation(
+                supported=False,
+                runtime_id=self.runtime_id,
+                runtime_version=self.runtime_version,
+                contract_version=self.contract_version,
+                kinds=(),
+                reason="unsupported_operation",
+            )
+        if not normalized.supported:
+            # Latch failure directly on the adapter so retries cannot re-enable or re-probe.
+            self.capabilities = _dataclass_replace(self.capabilities, extension_types=False)
+        self._extension_negotiation = normalized
+        return normalized
+
+    def validate_external_definitions(
+        self,
+        kind: str,
+        records: Any,
+        *,
+        authorization: Any,
+        request_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Validate authorized custom-kind definitions via the negotiated remote RPC.
+
+        Execution authorization is checked BEFORE negotiation and payload building
+        so an unauthorized/unselected/mismatched call sends zero RPCs.
+        """
+        from src.rulesets.external_types import (
+            VALIDATE_DEFINITIONS_OP,
+            build_definition_validation_payload,
+            normalize_definition_validation_response,
+            verify_definition_authorization,
+        )
+
+        auth_error = verify_definition_authorization(
+            authorization, runtime_id=self.runtime_id, kind=kind,
+        )
+        if auth_error is not None:
+            raise RuntimeProbeError(auth_error)
+        if not self.capabilities.extension_types or self._extension_negotiation is None:
+            raise RuntimeProbeError("external runtime has not negotiated extension types")
+        spec = self._extension_negotiation.spec_for(kind)
+        if spec is None:
+            raise RuntimeProbeError(f"external runtime does not support extension kind: {kind}")
+        try:
+            payload, submitted_ids = build_definition_validation_payload(
+                kind=kind,
+                spec=spec,
+                source_id=authorization.source_package_id,
+                target_runtime_id=self.runtime_id,
+                records=records,
+            )
+        except ValueError as exc:
+            raise RuntimeProbeError(str(exc)) from exc
+        raw = self._call(VALIDATE_DEFINITIONS_OP, payload, request_id=request_id)
+        try:
+            return normalize_definition_validation_response(
+                raw,
+                expected_runtime_id=self.runtime_id,
+                expected_runtime_version=self.runtime_version,
+                submitted_ids=submitted_ids,
+            )
+        except ValueError as exc:
+            raise RuntimeProbeError(str(exc)) from exc
+
+    def _reject_client_overrides(self, payload: Any) -> None:
+        from src.rulesets.external_types import reject_client_extension_overrides
+
+        try:
+            reject_client_extension_overrides(payload)
+        except ValueError as exc:
+            raise RuntimeProbeError(str(exc)) from exc
+
+    def _with_extension_context(self, payload: dict[str, Any], instance: Any) -> dict[str, Any]:
+        ctx_dto = self._active_extension_context(instance)
+        if ctx_dto is None:
+            return payload
+        return {**payload, "extension_context": ctx_dto}
+
+    def builder_choices(self, rule: Any, draft: dict[str, Any], *, instance: Any = None) -> dict[str, Any]:
+        self._reject_client_overrides(draft)
+        payload = self._with_extension_context({"rule": self._rule_dto(rule), "draft": draft}, instance)
+        return self._call("builder_choices", payload)
+
+    def validate_character(self, rule: Any, draft: dict[str, Any], *, instance: Any = None) -> list[str]:
+        self._reject_client_overrides(draft)
+        payload = self._with_extension_context({"rule": self._rule_dto(rule), "draft": draft}, instance)
+        result = self._call("validate_character", payload)
         if not isinstance(result, list):
             raise RuntimeProbeError("remote validate_character result must be a list")
         return [str(item) for item in result]
 
-    def derive_character(self, rule: Any, draft: dict[str, Any]) -> dict[str, Any]:
-        return self._call("derive_character", {"rule": self._rule_dto(rule), "draft": draft})
+    def derive_character(self, rule: Any, draft: dict[str, Any], *, instance: Any = None) -> dict[str, Any]:
+        self._reject_client_overrides(draft)
+        payload = self._with_extension_context({"rule": self._rule_dto(rule), "draft": draft}, instance)
+        return self._call("derive_character", payload)
 
-    def finalize_character(self, rule: Any, draft: dict[str, Any]) -> dict[str, Any]:
-        return self._call("finalize_character", {"rule": self._rule_dto(rule), "draft": draft})
+    def finalize_character(self, rule: Any, draft: dict[str, Any], *, instance: Any = None) -> dict[str, Any]:
+        self._reject_client_overrides(draft)
+        payload = self._with_extension_context({"rule": self._rule_dto(rule), "draft": draft}, instance)
+        return self._call("finalize_character", payload)
 
     def normalize_character_submission(
         self, rule: Any, character: dict[str, Any], locale: str = "", *, instance: Any = None,
     ) -> dict[str, Any]:
         del instance  # in-process content context is never serialized to external runtimes
+        self._reject_client_overrides(character)
         return self._call(
             "normalize_character_submission",
             {"rule": self._rule_dto(rule), "character": character, "locale": locale},
@@ -375,6 +851,7 @@ class RemoteRulesetRuntimeAdapter:
         self, intent: dict[str, Any], requester_id: str, requester_is_gm: bool,
         instance: Any,
     ) -> dict[str, Any]:
+        self._reject_client_overrides(intent)
         result = self._call(
             "prepare_intent_submission",
             {"intent": intent, "requester_id": requester_id, "requester_is_gm": requester_is_gm},
@@ -392,12 +869,14 @@ class RemoteRulesetRuntimeAdapter:
         return result
 
     def validate_intent(self, instance: Any, intent: dict[str, Any]) -> dict[str, Any]:
+        self._reject_client_overrides(intent)
         return self._call("validate_intent", {"instance": self._instance_dto(instance), "intent": intent})
 
     def validate_sequential_plan(
         self, instance: Any, plan: dict[str, Any],
         requester_id: str, requester_is_gm: bool,
     ) -> dict[str, Any]:
+        self._reject_client_overrides(plan)
         result = self._call(
             "validate_sequential_plan",
             {"instance": self._instance_dto(instance), "plan": plan,
@@ -418,6 +897,7 @@ class RemoteRulesetRuntimeAdapter:
     def resolve_sequential_step(
         self, instance: Any, step: dict[str, Any], rng: Any, plan_id: str = "",
     ) -> dict[str, Any]:
+        self._reject_client_overrides(step)
         # 复审 P1-01：步骤 ID（step-1/step-2）只在单个计划内唯一——收据身份
         # 必须携带父计划的 intent_id，否则同局连续两个计划会互串步骤结果。
         return self._call(
@@ -431,9 +911,14 @@ class RemoteRulesetRuntimeAdapter:
         )
 
     def resolve_intent(self, instance: Any, intent: dict[str, Any], rng: Any) -> dict[str, Any]:
+        self._reject_client_overrides(intent)
+        payload = self._with_extension_context(
+            {"instance": self._instance_dto(instance), "intent": intent, "rng": self._dto(rng, "rng")},
+            instance,
+        )
         return self._call(
             "resolve_intent",
-            {"instance": self._instance_dto(instance), "intent": intent, "rng": self._dto(rng, "rng")},
+            payload,
             request_id=(f"intent:{_game_scope(instance)}:{intent['intent_id']}"
                         if isinstance(intent.get("intent_id"), str) and intent["intent_id"] else None),
             receipt_payload={"intent": _without_entropy(intent)},
@@ -450,6 +935,7 @@ class RemoteRulesetRuntimeAdapter:
         不带 request_id 也不带 receipt——一个一次性 id，一次不查账也不记账的调用。
         """
 
+        self._reject_client_overrides(intent)
         return self._call(
             "resolve_intent",
             {"instance": self._instance_dto(instance), "intent": intent, "rng": self._dto(rng, "rng")},

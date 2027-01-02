@@ -92,6 +92,7 @@ class StdioRuntimeTransport:
             raise ValueError("stdio runtime may not override process path environment")
         self.timeout_seconds = float(timeout_seconds)
         self._closed = False
+        self._generation = 0
         self._lock = threading.RLock()
         self._responses: queue.Queue[tuple[dict[str, Any] | None, BaseException | None]] = queue.Queue()
         self._stderr_sink = stderr_sink
@@ -142,6 +143,17 @@ class StdioRuntimeTransport:
         )
         self._reader.start()
         self._stderr_reader.start()
+        self._generation += 1
+
+    @property
+    def generation(self) -> int:
+        """Monotonically increasing subprocess generation (bumped on every spawn/restart)."""
+        return self._generation
+
+    @property
+    def is_alive(self) -> bool:
+        """True while the current subprocess has not been terminated or exited."""
+        return not self._closed and self.process.poll() is None
 
     @staticmethod
     def _validate_command(command: Sequence[str]) -> list[str]:

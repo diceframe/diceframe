@@ -184,3 +184,23 @@ class RulesetRuntimeRegistry:
                 setter(provider)
                 attached += 1
         return attached
+
+    def invalidate_extension_contexts_for_package(self, package_id: str) -> int:
+        """Evict active external extension handles sourced from ``package_id``."""
+
+        removed = 0
+        for runtime in self._runtimes.values():
+            fn = getattr(runtime, "invalidate_extension_contexts_for_package", None)
+            if callable(fn):
+                removed += int(fn(package_id) or 0)
+        return removed
+
+    def release_extension_context(self, instance_or_scope: Any) -> int:
+        """Release active external extension handles for one deleted/unloaded game."""
+
+        released = 0
+        for runtime in self._runtimes.values():
+            fn = getattr(runtime, "release_extension_context", None)
+            if callable(fn):
+                released += int(bool(fn(instance_or_scope)))
+        return released

@@ -17,10 +17,33 @@ from src.engine.module_state import ModuleStateError
 from src.engine.modules import module_selection as sel_mod
 
 __all__ = [
+    "allowed_plugin_ids_for_instance",
     "call_with_optional_instance",
     "instance_module_sources",
     "instance_scope_runtimes",
 ]
+
+
+def allowed_plugin_ids_for_instance(instance: Any) -> frozenset[str] | None:
+    """Return the authoritative per-game allowed plugin ID set (D04).
+
+    - ``None``: legacy/unscoped game (caller must use ``global`` scope only);
+    - ``frozenset()``: explicit empty selection OR ``protected_invalid`` save (fail closed);
+    - non-empty ``frozenset``: explicit game closure (only these plugin IDs may execute/render).
+    """
+
+    if instance is None:
+        return None
+    allowed = getattr(instance, "allowed_package_ids", None)
+    if allowed is not None:
+        return frozenset(str(pid) for pid in allowed if str(pid))
+    status = sel_mod.inspect_selection(instance)
+    mode = status.get("mode")
+    if mode == sel_mod.MODE_PROTECTED_INVALID:
+        return frozenset()
+    if mode == sel_mod.MODE_EXPLICIT:
+        return frozenset(str(pid) for pid in (status.get("selected_ids") or ()) if str(pid))
+    return None
 
 
 def call_with_optional_instance(

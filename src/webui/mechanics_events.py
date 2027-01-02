@@ -296,7 +296,10 @@ async def dispatch_committed_mechanics_events(
         mapper_factory = getattr(binding, "event_mapper", None)
         if binding is None or not callable(mapper_factory):
             return MechanicsEventDispatchSummary()
-        entries = tuple(service.on_event_entries())
+        try:
+            entries = tuple(service.on_event_entries(instance))
+        except TypeError:
+            entries = tuple(service.on_event_entries())
         if not entries:
             return MechanicsEventDispatchSummary()
         events = map_committed_events(mapper_factory(), batches)

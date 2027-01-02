@@ -159,14 +159,21 @@ class MechanicsHookService:
         self,
         catalog: MechanicsCatalog | Callable[[], MechanicsCatalog],
         *,
+        scoped_catalog: Callable[[Any], MechanicsCatalog] | None = None,
         logger: DiagnosticLogger | None = None,
     ) -> None:
         self._catalog_source = catalog
+        self._scoped_catalog_source = scoped_catalog
         self._logger = logger or DIAGNOSTIC_LOGGER
 
     def _catalog(self) -> MechanicsCatalog:
         source = self._catalog_source
         return source() if callable(source) else source
+
+    def _catalog_for(self, instance: Any = None) -> MechanicsCatalog:
+        if instance is not None and self._scoped_catalog_source is not None:
+            return self._scoped_catalog_source(instance)
+        return self._catalog()
 
     def _diagnose(
         self,
@@ -230,7 +237,7 @@ class MechanicsHookService:
         turn_index: int = 0,
         entity_resolver: EntityResolver | None = None,
     ) -> MechanicsDeriveOverlay:
-        catalog = self._catalog()
+        catalog = self._catalog_for(instance)
         derived: dict[str, Any] = {}
         views: dict[str, Any] = {}
         diagnostics: list[MechanicsDiagnostic] = []
@@ -289,7 +296,7 @@ class MechanicsHookService:
             raise _invalid("available_actions scope must be actor or game")
         return self._available_actions_from(
             instance,
-            self._catalog().entries_for_hook("available_actions"),
+            self._catalog_for(instance).entries_for_hook("available_actions"),
             subject_ref=subject_ref,
             viewer_is_gm=viewer_is_gm,
             locale=locale,
@@ -392,7 +399,7 @@ class MechanicsHookService:
         params = intent.get("params", {})
         if not isinstance(params, Mapping):
             raise _invalid("mechanics action params must be an object")
-        entry = self._catalog().find(plugin_id, contribution_id)
+        entry = self._catalog_for(instance).find(plugin_id, contribution_id)
         if entry is None or "resolve" not in entry.hooks:
             raise _invalid("no enabled mechanics contribution serves this action")
         slot = contribution_slot(instance, plugin_id, contribution_id)
@@ -463,10 +470,10 @@ class MechanicsHookService:
             replayed=outcome.replayed,
         )
 
-    def on_event_entries(self) -> tuple[MechanicsCatalogEntry, ...]:
-        """Ordered ``on_event`` contributions (``(plugin_id, contribution_id)``)."""
+    def on_event_entries(self, instance: Any = None) -> tuple[MechanicsCatalogEntry, ...]:
+        """Ordered ``on_event`` contributions (``(plugin_id, contribution_id)``) scoped to ``instance``."""
 
-        return self._catalog().entries_for_hook("on_event")
+        return self._catalog_for(instance).entries_for_hook("on_event")
 
     def dispatch_event_entry(
         self,
@@ -492,6 +499,11 @@ class MechanicsHookService:
 
         event_payload = _validated_event_request(event_id, payload, actor_ref)
         if event_payload is None:
+            return None, None
+        # Defense-in-depth (D04): never execute an entry outside this game's authorized catalog.
+        if self._scoped_catalog_source is not None and (
+            self._catalog_for(instance).find(entry.plugin_id, entry.contribution_id) is None
+        ):
             return None, None
         action_id = f"on_event:{event_id}:{entry.plugin_id}:{entry.contribution_id}"
         context = MechanicsActionContext(
@@ -579,7 +591,7 @@ class MechanicsHookService:
             return MechanicsEventOutcome()
         outcomes: list[MechanicsResolveOutcome] = []
         diagnostics: list[MechanicsDiagnostic] = []
-        for entry in self.on_event_entries():
+        for entry in self.on_event_entries(instance):
             outcome, diagnostic = self.dispatch_event_entry(
                 instance,
                 entry=entry,

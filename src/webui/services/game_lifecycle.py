@@ -100,6 +100,10 @@ def delete_game(
             code="game_lifecycle_delete_save_dir_failed",
         )
     dependencies.registry.remove(parsed_key)
+    rulesets = getattr(dependencies, "rulesets", None)
+    release_fn = getattr(rulesets, "release_extension_context", None) if rulesets is not None else None
+    if callable(release_fn) and instance is not None:
+        release_fn(instance)
     removed_templates = (
         dependencies.cleanup_orphan_game_templates(world_id) if world_id else 0
     )

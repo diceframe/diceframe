@@ -560,24 +560,32 @@ class PluginHost(
 
         return self._mechanics_revision
 
-    def mechanics_sources(self) -> tuple[Any, ...]:
-        """Public read-only source view for the mechanics catalog (L3c).
+    def mechanics_sources(self, *, include_explicit_only: bool = False) -> tuple[Any, ...]:
+        """Public read-only source view for the mechanics catalog (L3c/D04).
 
-        Returns neutral ``MechanicsSource`` descriptors; the catalog applies
-        enabled/risk/validation filtering.  No ``_private`` host state leaks.
+        Returns neutral ``MechanicsSource`` descriptors.  By default only
+        ``global``-scope packages are included so legacy/unscoped callers never
+        see ``explicit_games_only`` candidates; explicit per-game resolvers opt
+        in with ``include_explicit_only=True`` and slice to the game's closure.
         """
 
         from .mechanics.catalog import MechanicsSource
 
-        return tuple(
-            MechanicsSource(
-                plugin_id=plugin_id,
-                directory=runtime.directory,
-                manifest=dict(runtime.manifest),
-                enabled=runtime.config.get("enabled") is True,
+        rows = []
+        for plugin_id, runtime in sorted(self.plugins.items()):
+            scope = self._availability_scopes.scope_of(plugin_id)
+            if not include_explicit_only and scope != AVAILABILITY_GLOBAL:
+                continue
+            rows.append(
+                MechanicsSource(
+                    plugin_id=plugin_id,
+                    directory=runtime.directory,
+                    manifest=dict(runtime.manifest),
+                    enabled=runtime.config.get("enabled") is True,
+                    availability_scope=scope,
+                )
             )
-            for plugin_id, runtime in sorted(self.plugins.items())
-        )
+        return tuple(rows)
 
     def list_tools(self) -> list[ListedToolDescriptor]:
         return list_runtime_tools(self.plugins)
@@ -935,6 +943,8 @@ class PluginHost(
         self._availability_scopes.set_scope(
             plugin_id, scope, manifest=dict(runtime.manifest),
         )
+        # B1 (D04): bump catalog revision so mechanics/view caches invalidate immediately.
+        self._mechanics_revision += 1
         return self.availability_scope(plugin_id)
 
     def global_scope_plugins(self) -> list[Any]:

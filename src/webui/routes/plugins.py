@@ -91,24 +91,62 @@ def _viewer_is_gm(request: web.Request) -> bool:
 
 
 async def api_plugin_rulebooks(request: web.Request) -> web.Response:
+    api = _get_api(request)
+    plugin_id = request.match_info["plugin_id"]
+    is_gm = _viewer_is_gm(request)
+    if not is_gm:
+        gate = getattr(api, "plugin_rulebook_accessible_for_game", None)
+        if callable(gate) and not gate(plugin_id, is_legacy=True):
+            return web.json_response(
+                error_payload("webui.routes.plugins.plugin_not_found", code="plugin_not_found"),
+                status=404,
+            )
     try:
-        result = _get_api(request).list_plugin_rulebooks(
-            request.match_info["plugin_id"], viewer_is_gm=_viewer_is_gm(request),
-        )
+        result = api.list_plugin_rulebooks(plugin_id, viewer_is_gm=is_gm)
     except KeyError as exc:
         return _failure("webui.routes.plugins.plugin_not_found", exc, code="plugin_not_found", status=404)
     return web.json_response(result, status=200 if result.get("ok") else 404)
 
 
 async def api_plugin_rulebook(request: web.Request) -> web.Response:
+    api = _get_api(request)
+    plugin_id = request.match_info["plugin_id"]
+    is_gm = _viewer_is_gm(request)
+    if not is_gm:
+        gate = getattr(api, "plugin_rulebook_accessible_for_game", None)
+        if callable(gate) and not gate(plugin_id, is_legacy=True):
+            return web.json_response(
+                error_payload("webui.routes.plugins.plugin_not_found", code="plugin_not_found"),
+                status=404,
+            )
     try:
-        result = _get_api(request).read_plugin_rulebook(
-            request.match_info["plugin_id"], request.match_info["book_id"],
-            viewer_is_gm=_viewer_is_gm(request),
+        result = api.read_plugin_rulebook(
+            plugin_id, request.match_info["book_id"], viewer_is_gm=is_gm,
         )
     except KeyError as exc:
         return _failure("webui.routes.plugins.plugin_not_found", exc, code="plugin_not_found", status=404)
     return web.json_response(result, status=200 if result.get("ok") else 404)
+
+
+def _game_allows_plugin(api: Any, instance: Any, plugin_id: str) -> bool:
+    """Enforce per-game selection, active state, and global allowlist for rulebook reads."""
+    from src.webui.content_scope import allowed_plugin_ids_for_instance
+
+    pid = str(plugin_id or "")
+    if not pid:
+        return False
+    allowed = allowed_plugin_ids_for_instance(instance)
+    if allowed is not None and pid not in allowed:
+        return False
+    is_legacy = allowed is None
+    gate = getattr(api, "plugin_rulebook_accessible_for_game", None)
+    if callable(gate):
+        return bool(gate(pid, is_legacy=is_legacy))
+    if is_legacy:
+        checker = getattr(api, "legacy_game_allows_plugin", None)
+        if callable(checker):
+            return bool(checker(pid))
+    return True
 
 
 async def api_game_plugin_rulebooks(request: web.Request) -> web.Response:
@@ -126,10 +164,14 @@ async def api_game_plugin_rulebooks(request: web.Request) -> web.Response:
             error_payload("webui.routes.plugins.game_member_required", code="game_member_required"),
             status=403,
         )
-    try:
-        result = api.list_plugin_rulebooks(
-            request.match_info["plugin_id"], viewer_is_gm=viewer.is_gm,
+    plugin_id = request.match_info["plugin_id"]
+    if not _game_allows_plugin(api, instance, plugin_id):
+        return web.json_response(
+            error_payload("webui.routes.plugins.plugin_not_found", code="plugin_not_found"),
+            status=404,
         )
+    try:
+        result = api.list_plugin_rulebooks(plugin_id, viewer_is_gm=viewer.is_gm)
     except KeyError as exc:
         return _failure("webui.routes.plugins.plugin_not_found", exc, code="plugin_not_found", status=404)
     return web.json_response(result, status=200 if result.get("ok") else 404)
@@ -148,9 +190,15 @@ async def api_game_plugin_rulebook(request: web.Request) -> web.Response:
             error_payload("webui.routes.plugins.game_member_required", code="game_member_required"),
             status=403,
         )
+    plugin_id = request.match_info["plugin_id"]
+    if not _game_allows_plugin(api, instance, plugin_id):
+        return web.json_response(
+            error_payload("webui.routes.plugins.plugin_not_found", code="plugin_not_found"),
+            status=404,
+        )
     try:
         result = api.read_plugin_rulebook(
-            request.match_info["plugin_id"], request.match_info["book_id"],
+            plugin_id, request.match_info["book_id"],
             viewer_is_gm=viewer.is_gm,
         )
     except KeyError as exc:
