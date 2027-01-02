@@ -3,7 +3,7 @@ import StoreCover from './StoreCover.vue'
 import { RouterLink } from 'vue-router'
 import { ArrowRight, CloudDownload, Heart, Package, ScrollText, ShieldCheck, Star } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
-import DfProgressBar from '@/components/ui/DfProgressBar.vue'
+import MarketInstallProgress from '@/components/MarketInstallProgress.vue'
 import { useAppLocale } from '@/lib/i18n'
 import { canApplyMarketVersion } from './marketActions'
 import type { ModuleMarketItem } from './api'
@@ -129,10 +129,7 @@ function shortRuleset(target: string): string {
         </div>
       </div>
       <div v-if="isBusy(item.id)" class="relative z-10 mt-2.5 space-y-1" @click.stop>
-        <span class="text-[10.5px] font-medium text-[var(--accent-strong)]">
-          {{ t(item.installed && item.update_available ? 'updateInProgress' : 'installInProgress') }}
-        </span>
-        <DfProgressBar :label="t(item.installed && item.update_available ? 'updateInProgress' : 'installInProgress')" />
+        <MarketInstallProgress :transfer-key="item.id" :label="t(item.installed && item.update_available ? 'updateInProgress' : 'installInProgress')" />
       </div>
     </article>
   </div>

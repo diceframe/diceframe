@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import MarketInstallProgress from '@/components/MarketInstallProgress.vue'
 import StoreCover from './StoreCover.vue'
 import { canApplyMarketVersion } from './marketActions'
 import { computed, onMounted, ref, watch } from 'vue'
@@ -80,29 +81,13 @@ function shortRuleset(target: string): string {
   return s.includes(':') ? s.split(':').slice(1).join(':') : s
 }
 
-const rulesetOptions = computed(() => {
-  const set = new Set<string>()
-  for (const item of market.value) {
-    for (const rt of item.ruleset_targets || []) set.add(shortRuleset(rt))
-  }
-  return Array.from(set).filter(Boolean).sort((a, b) => a.localeCompare(b))
-})
+function marketOptions(values: (item: ModuleMarketItem) => string[]) {
+  return computed(() => [...new Set(market.value.flatMap(values))].filter(Boolean).sort((a, b) => a.localeCompare(b)))
+}
 
-const languageOptions = computed(() => {
-  const set = new Set<string>()
-  for (const item of market.value) {
-    for (const lang of item.languages || []) set.add(lang)
-  }
-  return Array.from(set).filter(Boolean).sort((a, b) => a.localeCompare(b))
-})
-
-const tagOptions = computed(() => {
-  const set = new Set<string>()
-  for (const item of market.value) {
-    for (const tag of item.tags || []) set.add(tag)
-  }
-  return Array.from(set).filter(Boolean).sort((a, b) => a.localeCompare(b))
-})
+const rulesetOptions = marketOptions(item => (item.ruleset_targets || []).map(shortRuleset))
+const languageOptions = marketOptions(item => item.languages || [])
+const tagOptions = marketOptions(item => item.tags || [])
 
 // Randomized spotlight candidates (current language & official/verified preferred)
 const spotlightPool = computed(() => pickSpotlightPool(market.value, locale.value))
@@ -330,12 +315,12 @@ usePageRefresh(() => activeTab.value === 'community' ? communityRef.value?.refre
     <!-- Randomized Featured Pack Spotlight -->
     <section
       v-if="activeTab === 'store' && featuredPack"
-      class="df-hero-frame df-corner-ornaments relative overflow-hidden rounded-2xl p-6 flex flex-wrap items-center justify-between gap-5 df-on-media bg-[var(--module-spotlight-bg)]"
+      class="df-hero-frame df-corner-ornaments relative overflow-hidden rounded-2xl p-6 flex flex-wrap items-center justify-between gap-5 bg-[var(--bg-surface-1)]"
       data-testid="module-spotlight"
     >
       <StoreCover backdrop :row="featuredPack" :installed-url="coverUrls?.[featuredPack.id]" />
       <div
-        class="pointer-events-none absolute inset-0 bg-gradient-to-r from-[var(--overlay-scrim-base)]/92 via-[var(--overlay-scrim-base)]/75 to-[var(--overlay-scrim-base)]/55"
+        class="pointer-events-none absolute inset-0 bg-gradient-to-r from-[var(--bg-surface-1)]/95 via-[var(--bg-surface-1)]/85 to-[var(--bg-surface-1)]/75"
         aria-hidden="true"
       />
       <div class="relative z-10 space-y-2 max-w-2xl">
@@ -344,19 +329,19 @@ usePageRefresh(() => activeTab.value === 'community' ? communityRef.value?.refre
             <Sparkles class="h-3 w-3" />
             {{ featuredPack.trust_level === 'official' ? t('modFilterOfficial') : t('modSpotlightTag') }}
           </span>
-          <span class="font-mono text-slate-200/80">v{{ featuredPack.latest_version || featuredPack.version }}</span>
-          <span v-if="featuredPack.stats?.downloads_total" class="inline-flex items-center gap-1 font-mono text-slate-100">
+          <span class="font-mono text-[var(--text-secondary)]">v{{ featuredPack.latest_version || featuredPack.version }}</span>
+          <span v-if="featuredPack.stats?.downloads_total" class="inline-flex items-center gap-1 font-mono text-[var(--text-secondary)]">
             <CloudDownload class="h-3 w-3" />{{ featuredPack.stats.downloads_total }}
           </span>
-          <span v-if="featuredPack.stats?.likes" class="inline-flex items-center gap-1 text-rose-400 font-mono">
+          <span v-if="featuredPack.stats?.likes" class="inline-flex items-center gap-1 text-[var(--danger)] font-mono">
             <Heart class="h-3 w-3" />{{ featuredPack.stats.likes }}
           </span>
           <span v-if="featuredPack.stats?.rating_average || featuredPack.stars" class="inline-flex items-center gap-1 text-[var(--accent-strong)]">
             <Star class="h-3 w-3" />{{ featuredPack.stats?.rating_average ? featuredPack.stats.rating_average.toFixed(1) : featuredPack.stars }}
           </span>
         </div>
-        <h2 class="df-display text-2xl font-bold text-white drop-shadow-sm">{{ featuredPack.name }}</h2>
-        <p class="text-sm leading-relaxed line-clamp-2 text-slate-100/90">{{ featuredPack.description || t('noDescription') }}</p>
+        <h2 class="df-display text-2xl font-bold text-[var(--text-primary)]">{{ featuredPack.name }}</h2>
+        <p class="text-sm leading-relaxed line-clamp-2 text-[var(--text-secondary)]">{{ featuredPack.description || t('noDescription') }}</p>
       </div>
       <div class="relative z-10 flex flex-wrap items-center gap-2">
         <DfButton v-if="spotlightPool.length > 1" size="sm" variant="outline" data-testid="module-spotlight-shuffle" @click="shuffleSpotlight">
@@ -369,6 +354,7 @@ usePageRefresh(() => activeTab.value === 'community' ? communityRef.value?.refre
           <span>{{ featuredPack.installed ? (featuredPack.update_available ? t('update') : t('installed')) : t('install') }}</span>
         </DfButton>
       </div>
+      <MarketInstallProgress v-if="moduleRunningIds.includes(featuredPack.id)" class="relative z-10" :transfer-key="featuredPack.id" :label="t(featuredPack.installed ? 'updateInProgress' : 'installInProgress')" />
     </section>
 
     <!-- Tabs + Search + Category Chips + Multi-Facet Filter Bar -->

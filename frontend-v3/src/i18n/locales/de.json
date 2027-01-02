@@ -2799,6 +2799,7 @@
   "inputLimit": "Eingabegrenze",
   "install": "Installieren",
   "installPluginHelp": "Installiere eine .dfplugin-Datei; installiere quelloffene Plugins aus dem Marktplatz.",
+  "marketDownloading": "Download läuft",
   "installInProgress": "Wird installiert…",
   "installPluginTitle": "Plugin installieren",
   "installProject": "Install Locally",

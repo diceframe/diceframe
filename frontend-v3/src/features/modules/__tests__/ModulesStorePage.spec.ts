@@ -18,8 +18,17 @@ it('submits only packs that can be updated',async()=>{
  const packs=flags.map(item=>({name:item.id,description:'',installed:true,version:'2.0.0',installed_version:'1.0.0',latest_version:'2.0.0',update_available:true,...item}))
  m.list.mockResolvedValue({modules:packs.map(p=>({...p,version:'1.0.0'}))})
  m.marketplace.mockResolvedValue({modules:packs})
- const w=mount(Page,{shallow:true,global:{plugins:[createPinia(),router],stubs:{DfPageShell:{template:'<main><slot name="actions"/><slot/></main>'},DfButton:false,DfLoadingState:{template:'<div><slot/></div>'},ModuleInstalledGrid:false,RouterLink:false}}})
+ const w=mount(Page,{shallow:true,global:{plugins:[createPinia(),router],stubs:{DfPageShell:{template:'<main><slot name="actions"/><slot/></main>'},DfButton:false,DfLoadingState:{template:'<div><slot/></div>'},ModuleMarketHotShelves:false,ModuleInstalledGrid:false,RouterLink:false}}})
  await flushPromises()
+ const spotlight = w.get('[data-testid="module-spotlight"]')
+ expect(spotlight.classes()).not.toContain('df-on-media')
+ expect(spotlight.get('h2').classes()).toContain('text-[var(--text-primary)]')
+ const shelves = w.findAll('article:has(h4)')
+ expect(shelves.length).toBeGreaterThan(0)
+ for (const card of shelves) {
+   expect(card.classes()).not.toContain('df-on-media')
+   expect(card.get('h4').classes()).toContain('text-[var(--text-primary)]')
+ }
  expect(w.get('[data-testid="module-updates-banner"]').text()).toContain('modUpdatesAvailableBanner1')
  expect(w.findAll('button').filter(x=>x.text().includes('modUpdateAll'))).toHaveLength(1)
  await w.get('[data-testid="module-updates-banner"] button').trigger('click')

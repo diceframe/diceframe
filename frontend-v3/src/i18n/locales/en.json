@@ -2850,6 +2850,7 @@
   "inputLimit": "Input limit",
   "install": "Install",
   "installPluginHelp": "Install a .dfplugin file; install open-source plugins from the market.",
+  "marketDownloading": "Downloading",
   "installInProgress": "Installing…",
   "installPluginTitle": "Install Plugin",
   "installProject": "Install Locally",

@@ -81,15 +81,22 @@ export function usePluginsPage() {
     return raw || ''
   }
 
-  const filteredInstalled = computed(() => filterInstalledPlugins(installed.value, search.value, categoryFilter.value))
-  const filteredMarket = computed(() => filterMarketplacePlugins(market.value, search.value, categoryFilter.value))
+  // Totals follow the tab's default scope, independent of search and category.
+  const installedPlugins = computed(() => filterInstalledPlugins(installed.value, '', 'all'))
+  const marketPlugins = computed(() => filterMarketplacePlugins(market.value, '', 'all'))
+  const hasFilter = computed(() => Boolean(search.value.trim()) || categoryFilter.value !== 'all')
+  const filteredInstalled = computed(() => hasFilter.value
+    ? filterInstalledPlugins(installed.value, search.value, categoryFilter.value)
+    : installedPlugins.value)
+  const filteredMarket = computed(() => hasFilter.value
+    ? filterMarketplacePlugins(market.value, search.value, categoryFilter.value)
+    : marketPlugins.value)
   const pluginUpdates = computed(() => buildPluginUpdateMap(installed.value, market.value))
   const updatableCount = computed(() =>
-    installed.value.filter(p => String(p.plugin_type || '').toLowerCase() !== 'content-pack' && pluginUpdates.value[p.id]?.hasUpdate).length,
+    installedPlugins.value.filter(p => pluginUpdates.value[p.id]?.hasUpdate).length,
   )
   const updatablePlugins = computed(() =>
-    installed.value.filter(p => {
-      if (String(p.plugin_type || '').toLowerCase() === 'content-pack') return false
+    installedPlugins.value.filter(p => {
       const info = pluginUpdates.value[p.id]
       return Boolean(info?.hasUpdate && !info.blockedReason)
     }),
@@ -383,7 +390,7 @@ export function usePluginsPage() {
   })
 
   return {
-    skin, setSkin, activeTab, installed, market, contentItems, lorebooks, targetBookId, pluginThemes,
+    skin, setSkin, activeTab, installedPlugins, marketPlugins, contentItems, lorebooks, targetBookId, pluginThemes,
     tools, uiExtensions, uiDiagnostics, tunnelInfo, search, categoryFilter, loading, loaded, loadError,
     busyId, docsModal, hubDetailModal, hubDetailLoading, hubDetailBusy, uninstallTarget, uninstallDeleteData,
     postInstallPrompt, postInstallEnabling, updatingAll, configModal, localInstallOpen, localFile,
