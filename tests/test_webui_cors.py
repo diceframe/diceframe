@@ -67,6 +67,7 @@ async def test_cors_preflight_and_credentials_cookie(tmp_path):
             for part in preflight.headers["Access-Control-Allow-Headers"].split(",")
         }
         assert "x-seat-token" in allowed
+        assert "x-diceframe-transfer" in allowed
 
         response = await client.get("/api/config", headers={"Origin": "https://play.example.com"})
         assert response.status == 200

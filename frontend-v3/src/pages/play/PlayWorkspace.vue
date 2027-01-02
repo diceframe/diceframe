@@ -5,6 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ChevronDown, Compass, FolderSearch, MessageSquare, Sliders, User, Users, X } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfTabs, { type DfTabItem } from '@/components/ui/DfTabs.vue'
+import { selectAiTeammates } from './eligibleAiTeammates'
 import PlayRail from './PlayRail.vue'
 import PlayChronicle from './PlayChronicle.vue'
 import PlayCombatSplitPane from './PlayCombatSplitPane.vue'
@@ -15,6 +16,7 @@ import PlayOppositePartyDock from './PlayOppositePartyDock.vue'
 import type { CurrencySystem } from '@/lib/currency'
 import { rollRoundChecks } from '@/features/play/dice/rollRoundChecks'
 import PlayerRollPrompt from '@/features/play/dice/PlayerRollPrompt.vue'
+import PlayWaitingNotice from './PlayWaitingNotice.vue'
 import PlayPendingBanner from './PlayPendingBanner.vue'
 import PlayRoundFailureBanner from './PlayRoundFailureBanner.vue'
 import PlaySidebar from './PlaySidebar.vue'
@@ -127,26 +129,7 @@ async function handlePlayerRoll(token: string) {
   await props.runGmAction(() => rollRoundChecks(props.gameKey, token))
 }
 
-const eligibleAiTeammates = computed(() => {
-  if (!props.isGm || !props.game?.solo_mode) return []
-  const mp = props.game?.multiplayer as Record<string, unknown> | undefined
-  const awayIds = new Set(
-    Array.isArray(mp?.away_players)
-      ? mp.away_players.map((p: unknown) => String((p as Record<string, unknown>)?.user_id || ''))
-      : [],
-  )
-  return props.players.filter((seat) => {
-    if (seat.control?.mode !== 'ai' || seat.user_id === props.activeUserId) return false
-    const rec = seat as unknown as Record<string, unknown>
-    if (rec.away || rec.is_away || (seat.control as Record<string, unknown> | undefined)?.away || awayIds.has(seat.user_id)) return false
-    const sheet = seat.character_sheet as Record<string, unknown> | undefined
-    if (sheet?.deceased) return false
-    const status = String(sheet?.status || seat.status || '')
-    if (status === 'downed' || status === 'stable' || status === 'dead' || status === 'unconscious') return false
-    if (typeof sheet?.hp === 'number' && Number.isFinite(sheet.hp) && sheet.hp <= 0) return false
-    return true
-  })
-})
+const eligibleAiTeammates = computed(() => selectAiTeammates(props))
 
 const emit = defineEmits<{
   refresh: []; 'load-older-log': []
@@ -450,6 +433,7 @@ watch([() => props.gameKey, rulesetEncounterDock], () => {
       />
       <PlayPendingBanner :game-key="gameKey" :game="game" :actor-id="authenticatedActorId || activeUserId" :is-gm="isGm" :readonly="viewerReadonly" :push-quick-confirm="game?.push_quick_confirm !== false" @refresh="emit('refresh')" />
 
+      <PlayWaitingNotice v-if="!combatActive && !lifecycleLocked && !isPreview && !pendingDecisions.length && !liveNarration" :game="game" />
       <PlayerRollPrompt v-if="game?.pending_player_roll && !viewerReadonly" :pending="game.pending_player_roll" :busy="submitting" dock @roll="handlePlayerRoll" />
 
       <div

@@ -19,6 +19,11 @@ from src.adventures.graph_v2 import ADVENTURE_GRAPH_FORMAT_V2, validate_graph_v2
 from src.adventures.runtime_validation import adventure_validator_for
 from src.adventures.compatibility import NARRATIVE_RUNTIME_ID
 from src.adventures.narrative_validation import validate_narrative_profile
+from src.adventures.source_blocks import (
+    validate_bundle_source_refs,
+    validate_resource_source_refs,
+    validate_source_entities,
+)
 
 _AUTOMATION_LEVELS = frozenset({"deterministic", "guided", "reference"})
 _ENCOUNTER_DIFFICULTIES = frozenset({"story", "standard", "challenging", "lethal"})
@@ -259,7 +264,18 @@ class AdventureBundleLoader:
             adventures = entities.get("adventure", {})
             if len(adventures) != 1:
                 raise AdventureBundleError("adventure package must contain one adventure")
-            validate_graph_v2(next(iter(adventures.values())))
+            adventure_entity = next(iter(adventures.values()))
+            validate_graph_v2(adventure_entity)
+            # R1-1：客观事实源文库（source_section / source_block）与节点
+            # source_refs 的目标存在性。结构闭集已由 validate_graph_v2
+            # fail closed；这里补 bundle 层的章节树/证据/悬空引用校验。
+            # 旧 bundle 无 source kind 时是空集，行为完全不变。
+            try:
+                validate_source_entities(entities)
+                validate_resource_source_refs(entities)
+                validate_bundle_source_refs(adventure_entity, entities)
+            except ValueError as exc:
+                raise AdventureBundleError(str(exc)) from exc
         else:
             self._validate_graph(entities)
         self._validate_scene_markers(entities)

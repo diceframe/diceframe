@@ -6,7 +6,7 @@ import { RouterLink } from 'vue-router'
 import { AlertTriangle, ArrowRight, CloudDownload, ExternalLink, Globe, Heart, Loader2, ShieldCheck, Star, Tag, User } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfModal from '@/components/ui/DfModal.vue'
-import DfProgressBar from '@/components/ui/DfProgressBar.vue'
+import MarketInstallProgress from '@/components/MarketInstallProgress.vue'
 import { pluginsApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import { normalizeLocale, useAppLocale } from '@/lib/i18n'
@@ -288,10 +288,7 @@ async function setRating(stars: number | null) {
       </section>
 
       <div v-if="busy && item" class="space-y-1">
-        <span class="text-[11px] font-medium text-[var(--accent-strong)]">
-          {{ t(item.installed && item.update_available ? 'updateInProgress' : 'installInProgress') }}
-        </span>
-        <DfProgressBar :label="t(item.installed && item.update_available ? 'updateInProgress' : 'installInProgress')" />
+        <MarketInstallProgress :transfer-key="item.id" :label="t(item.installed && item.update_available ? 'updateInProgress' : 'installInProgress')" />
       </div>
 
       <div class="text-[11px] font-mono text-[var(--text-muted)]">ID: {{ item.id }}</div>

@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 
 from aiohttp import web
+from src.webui.routes.market_transfer import track_transfer
 
 from src.plugin_host.package_limits import MAX_PLUGIN_PACKAGE_BYTES
 from src.webui.access_control import SEAT_TOKEN_HEADER
@@ -267,9 +268,10 @@ async def api_module_marketplace_install(request: web.Request) -> web.Response:
             status=400,
         )
     try:
-        result = await _get_api(request).install_marketplace_module(
-            request.match_info["module_id"], bool(body.get("overwrite")),
-        )
+        with track_transfer(request):
+            result = await _get_api(request).install_marketplace_module(
+                request.match_info["module_id"], bool(body.get("overwrite")),
+            )
     except ValueError as exc:
         logger.warning("module marketplace install rejected: %s", exc)
         detail = str(exc).strip()

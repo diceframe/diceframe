@@ -1,3 +1,4 @@
+import { marketPost } from '@/composables/marketTransfer'
 import { api } from '../client'
 import type { MarketplaceItem, MirrorSource, PluginInfo } from '../types'
 
@@ -10,7 +11,7 @@ export const pluginsApi = {
   },
   updateConfig: (id: string, config: Record<string, unknown>) =>
     api<{ ok?: boolean; error?: string; error_code?: string }>(`/plugins/${encodeURIComponent(id)}/config`, { method: 'PUT', body: JSON.stringify(config) }),
-  updatePlugin: (id: string) => api<{ ok?: boolean; up_to_date?: boolean }>(`/plugins/${encodeURIComponent(id)}/update`, { method: 'POST', body: '{}' }),
+  updatePlugin: (id: string) => marketPost<{ ok?: boolean; up_to_date?: boolean }>(id, `/plugins/${encodeURIComponent(id)}/update`, '{}'),
   tools: () => api<{ tools?: Array<Record<string, unknown>> }>('/plugins/tools'),
   uiExtensions: () => api<{ extensions?: Array<Record<string, unknown>>; views?: Array<Record<string, unknown>>; diagnostics?: Array<Record<string, unknown>> }>('/plugins/ui'),
   restartPlugin: (id: string) => api<{ ok?: boolean }>(`/plugins/${encodeURIComponent(id)}/restart`, { method: 'POST', body: '{}' }),
@@ -30,7 +31,7 @@ export const pluginsApi = {
   toggleRunning: (id: string, running: boolean) =>
     api<{ ok?: boolean; running?: boolean; status?: string; error?: string }>(`/plugins/${encodeURIComponent(id)}/${running ? 'start' : 'stop'}`, { method: 'POST', body: '{}' }),
   installMarket: (id: string, overwrite = false) =>
-    api<{ ok?: boolean; id?: string; up_to_date?: boolean; error?: string }>('/plugins/marketplace/install', { method: 'POST', body: JSON.stringify({ plugin_id: id, overwrite }) }),
+    marketPost<{ ok?: boolean; id?: string; up_to_date?: boolean; error?: string }>(id, '/plugins/marketplace/install', JSON.stringify({ plugin_id: id, overwrite })),
   installLocal: (form: FormData) =>
     api<{ ok?: boolean; id?: string; error?: string }>('/plugins/install', { method: 'POST', body: form }),
   hubDetail: (id: string) => api<Record<string, unknown>>(`/hub/plugins/${encodeURIComponent(id)}`),

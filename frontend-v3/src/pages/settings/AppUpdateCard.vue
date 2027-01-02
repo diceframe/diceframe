@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DfProgressBar from '@/components/ui/DfProgressBar.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { CheckCircle2, Download, ExternalLink, Power, RefreshCw, RotateCcw } from 'lucide-vue-next'
@@ -274,11 +275,12 @@ watch(() => route.query.focus, () => {
     <div v-if="updateStore.isAppBusy" class="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)]/45 p-3 space-y-1.5 text-xs">
       <div class="flex items-center justify-between gap-2 text-[var(--accent-strong)] font-medium">
         <span>{{ appState === 'verifying' ? t('updateVerifying') : t('updateDownloading') }}</span>
-        <span class="font-mono tabular-nums">{{ updateStore.appDownloadPercent }}%</span>
+        <span v-if="updateStore.appStatus?.total_bytes" class="font-mono tabular-nums">{{ updateStore.appDownloadPercent }}%</span>
       </div>
-      <div class="h-1.5 rounded-full bg-[var(--bg-surface-2)] overflow-hidden">
-        <div class="h-full rounded-full bg-[var(--accent)] transition-all duration-300" :style="{ width: `${updateStore.appDownloadPercent}%` }" />
-      </div>
+      <DfProgressBar
+        :label="appState === 'verifying' ? t('updateVerifying') : t('updateDownloading')"
+        :percent="updateStore.appStatus?.total_bytes ? updateStore.appDownloadPercent : undefined"
+      />
     </div>
 
     <div v-else-if="isStaged || isDone" class="rounded-xl border border-[color-mix(in_srgb,var(--success)_40%,transparent)] bg-[var(--success-soft)] px-3 py-2 text-xs text-[var(--success)]">

@@ -2850,6 +2850,7 @@
   "inputLimit": "输入上限",
   "install": "安装",
   "installPluginHelp": "安装 .dfplugin 文件；开源插件请从插件市场安装。",
+  "marketDownloading": "正在下载",
   "installInProgress": "正在安装…",
   "installPluginTitle": "安装插件",
   "installProject": "本地安装",

@@ -27,7 +27,7 @@ import { usePluginsPage } from './usePluginsPage'
 const router = useRouter()
 const { t } = useAppLocale()
 const {
-  skin, setSkin, activeTab, installed, market, contentItems, lorebooks, targetBookId, pluginThemes,
+  skin, setSkin, activeTab, installedPlugins, marketPlugins, contentItems, lorebooks, targetBookId, pluginThemes,
   tools, uiExtensions, uiDiagnostics, tunnelInfo, search, categoryFilter, loading, loaded, loadError,
   busyId, docsModal, hubDetailModal, hubDetailLoading, hubDetailBusy, uninstallTarget, uninstallDeleteData,
   postInstallPrompt, postInstallEnabling, updatingAll,
@@ -56,10 +56,10 @@ usePageRefresh(() => Promise.all([loadAll(), refreshTunnelStatus()]))
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="inline-flex flex-nowrap overflow-x-auto df-no-scrollbar max-w-full sm:flex-wrap items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-1 gap-1">
         <button type="button" class="h-8 px-3 shrink-0 whitespace-nowrap rounded-lg text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5" :class="activeTab === 'installed' ? 'bg-[var(--bg-surface-2)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="activeTab = 'installed'">
-          <span>{{ t('pluginsInstalledTab') }} ({{ installed.length }})</span>
+          <span>{{ t('pluginsInstalledTab') }} ({{ installedPlugins.length }})</span>
           <span v-if="updatableCount" class="px-1.5 py-0.25 rounded-full bg-[var(--warning-soft)] text-[var(--warning)] text-[10.5px] font-bold">{{ updatableCount }}</span>
         </button>
-        <button type="button" class="h-8 px-3 shrink-0 whitespace-nowrap rounded-lg text-xs font-semibold cursor-pointer" :class="activeTab === 'marketplace' ? 'bg-[var(--bg-surface-2)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="activeTab = 'marketplace'">{{ t('pluginMarketplaceTab') }} ({{ market.length }})</button>
+        <button type="button" class="h-8 px-3 shrink-0 whitespace-nowrap rounded-lg text-xs font-semibold cursor-pointer" :class="activeTab === 'marketplace' ? 'bg-[var(--bg-surface-2)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="activeTab = 'marketplace'">{{ t('pluginMarketplaceTab') }} ({{ marketPlugins.length }})</button>
         <button type="button" class="h-8 px-3 shrink-0 whitespace-nowrap rounded-lg text-xs font-semibold cursor-pointer" :class="activeTab === 'content' ? 'bg-[var(--bg-surface-2)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="activeTab = 'content'">{{ t('pluginContentTab') }} ({{ contentItems.length }})</button>
         <button type="button" class="h-8 px-3 shrink-0 whitespace-nowrap rounded-lg text-xs font-semibold cursor-pointer" :class="activeTab === 'themes' ? 'bg-[var(--bg-surface-2)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="activeTab = 'themes'">{{ t('pluginThemesTab') }}</button>
         <button type="button" class="h-8 px-3 shrink-0 whitespace-nowrap rounded-lg text-xs font-semibold cursor-pointer" :class="activeTab === 'tools' ? 'bg-[var(--bg-surface-2)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="activeTab = 'tools'">{{ t('pluginToolsTab') }} ({{ tools.length }})</button>
@@ -81,7 +81,6 @@ usePageRefresh(() => Promise.all([loadAll(), refreshTunnelStatus()]))
             { id: 'all', label: t('pluginCatAll') },
             { id: 'channel', label: t('pluginCatChannel') },
             { id: 'ruleset', label: t('pluginCatRuleset') },
-            { id: 'content', label: t('pluginCatContent') },
             { id: 'tool', label: t('pluginCatTool') },
             { id: 'theme', label: t('pluginCatTheme') },
           ] as const)"

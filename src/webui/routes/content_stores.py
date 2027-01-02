@@ -6,6 +6,7 @@ from zipfile import BadZipFile
 
 import aiohttp
 from aiohttp import web
+from src.webui.routes.market_transfer import track_transfer
 
 from src.webui.errors import error_payload
 from src.webui.access_control import SEAT_TOKEN_HEADER
@@ -46,7 +47,8 @@ async def content_stores(request: web.Request) -> web.Response:
         elif action == "browse":
             result = await service.browse(store_id)
         elif action == "install":
-            result = await service.install(store_id, body)
+            with track_transfer(request):
+                result = await service.install(store_id, body)
         elif action == "cover":
             result = await service.cover(store_id, body.get("id"), body.get("cover_sha256"))
         elif action == "official-cover":

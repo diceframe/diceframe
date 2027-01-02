@@ -37,6 +37,7 @@ from typing import Any
 from src.engine.world.contracts import RELATION_KINDS
 
 from src.adventures.gates import GateError, validate_gates
+from src.adventures.source_blocks import validate_node_source_refs
 
 ADVENTURE_GRAPH_FORMAT_V2 = "diceframe:adventure-graph-v2"
 
@@ -266,6 +267,9 @@ def validate_graph_v2(adventure: Any) -> dict[str, Any]:
             "name", "description", "gm_notes",
             # ADV2-04 / FIX-04 §6.1：node 完成后的 outcome 声明（唯一归属点）。
             "on_complete",
+            # R1-1：节点到客观事实源文库的显式引用（闭集校验见
+            # src/adventures/source_blocks.py；玩家投影剥离该字段）。
+            "source_refs",
         }
         if schema == 2:
             node_allowed.add("choice_mode")
@@ -349,6 +353,14 @@ def validate_graph_v2(adventure: Any) -> dict[str, Any]:
         }
         if gm_notes:
             nodes[node_id]["gm_notes"] = gm_notes
+        # R1-1：节点到源文库的显式引用；闭集/role/conditions 在
+        # source_blocks 校验（fail closed），bundle 层再补目标存在性。
+        try:
+            source_refs = validate_node_source_refs(raw, node_id)
+        except ValueError as exc:
+            raise AdventureGraphV2Error(f"node {node_id} source_refs: {exc}") from exc
+        if source_refs:
+            nodes[node_id]["source_refs"] = source_refs
         if choice_mode == "exclusive":
             nodes[node_id]["choice_mode"] = "exclusive"
         if node_type == ENDING_NODE_TYPE and any(
@@ -575,6 +587,9 @@ def project_graph_v2(graph: dict[str, Any], *, viewer_is_gm: bool = False) -> di
             projected.pop("npc_refs", None)
             projected.pop("encounter_ref", None)
             projected.pop("gm_notes", None)
+            # R1-1：source_refs 指向 GM-only 源文库，ref 本身就是剧透
+            # （块/章节身份、章节路径）。玩家投影永不携带。
+            projected.pop("source_refs", None)
             # A public node may have come from an older package which predates
             # the validator.  Do not expose its dangling GM chapter identity.
             if projected.get("chapter_id") not in visible_chapter_ids:
