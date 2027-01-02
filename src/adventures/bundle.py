@@ -15,6 +15,7 @@ ADVENTURE_GRAPH_FORMAT = "diceframe:adventure-graph-v1"
 _ID_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]*$")
 _REF_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]*:[a-z0-9][a-z0-9_.-]*$")
 _PACKAGE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_.:-]*$")
+from src.adventures.actor_view import validate_actor_views
 from src.adventures.graph_v2 import ADVENTURE_GRAPH_FORMAT_V2, validate_graph_v2
 from src.adventures.runtime_validation import adventure_validator_for
 from src.adventures.compatibility import NARRATIVE_RUNTIME_ID
@@ -274,6 +275,7 @@ class AdventureBundleLoader:
             try:
                 validate_source_entities(entities)
                 validate_resource_source_refs(entities)
+                validate_actor_views(entities)
                 validate_bundle_source_refs(adventure_entity, entities)
             except ValueError as exc:
                 raise AdventureBundleError(str(exc)) from exc

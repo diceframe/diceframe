@@ -845,6 +845,16 @@ def lighthouse_plan() -> dict[str, Any]:
                         },
                         {"ref": "source_block:keeper_exposure_rule", "role": "resolution"},
                     ],
+                    "actor_view": {
+                        "knowledge_refs": [
+                            "source_block:keeper_knowledge",
+                            "source_block:keeper_confession",
+                        ],
+                        "dialogue_refs": [
+                            "source_block:keeper_lie",
+                            "source_block:keeper_confession",
+                        ],
+                    },
                 },
             ],
             "handouts": [{

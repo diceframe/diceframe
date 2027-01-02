@@ -432,7 +432,10 @@ class PromptComposer:
                 gm_prompt,
                 lorebook_matches,
                 actions_text,
-                projection=turns_context.get("projection"),
+                projection=(
+                    turns_context.get("dialogue_projection")
+                    or turns_context.get("projection")
+                ),
                 scene_objective_view=(
                     structured_scene if isinstance(structured_scene, dict) else scene_view
                 ),
@@ -453,6 +456,8 @@ class PromptComposer:
                 meta_out=structured_meta,
             )
             structured_meta["source_reader"] = turns_context.get("source_reader")
+            structured_meta["adjudication_projection"] = turns_context.get("projection")
+            structured_meta["actor_view_boundary"] = turns_context.get("actor_view_boundary")
             if meta is not None:
                 meta.update(structured_meta)
             return text
