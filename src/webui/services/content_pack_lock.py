@@ -567,18 +567,20 @@ async def restamp_game_lock(
             return 200, {"ok": True, "locked": False, "stamp_fingerprint": new_fp}
 
         # Explicit / half-written saves: re-stamp ONLY when the saved record
-        # itself is self-consistent and runtime-bound. Never guess a missing or
-        # corrupt selection, and never fold global packages into its lock.
+        # itself is self-consistent and runtime-bound. Lookup runs across ALL
+        # installed host runtimes so explicit_games_only candidates remain
+        # re-verifiable, while never folding unselected global packages in.
         if not isinstance(modules, dict):
             return 409, {
                 "ok": False, "error_code": "RUN_READ_ONLY",
                 "error": t("webui.services.content_pack_lock.run_locked", packs="module_selection"),
             }
+        all_runtimes = tuple(_service_all_runtimes() or ()) if _service_all_runtimes is not None else runtimes
         record = sel_mod.rebindable_record(instance)
         pids = set(record["package_ids"]) if record is not None else set()
-        entries = candidate_entries(runtimes, instance, default_rt, pids=pids) if record is not None else {}
+        entries = candidate_entries(all_runtimes, instance, default_rt, pids=pids) if record is not None else {}
         comp_err = (
-            _l5b_composition_error(_scoped_runtimes(runtimes, pids), save_rt, default_rt)
+            _l5b_composition_error(_scoped_runtimes(all_runtimes, pids), save_rt, default_rt)
             if record is not None and set(entries) == pids and bool(entries)
             else "selection_not_restampable"
         )
@@ -616,3 +618,122 @@ async def restamp_game_lock(
             raise
         new_fp = str(pair[lock_mod.MODULE_NAME]["stamp_fingerprint"])
     return 200, {"ok": True, "locked": False, "stamp_fingerprint": new_fp}
+
+
+def repair_preview(instance: Any) -> dict[str, Any]:
+    """Pure read-only admin repair preview for one save (never mutates slots)."""
+
+    from src.engine.modules.ruleset_runtime import bound_runtime_id
+
+    sel = sel_mod.inspect_selection(instance)
+    status = lock_mod.evaluate(instance)
+    mode = str(sel.get("mode") or sel_mod.MODE_LEGACY)
+    diffs = list(status.get("diffs") or [])
+    missing_ids = sorted({
+        str(item.get("id") or "")
+        for item in diffs
+        if isinstance(item, Mapping) and item.get("change") == "not_enabled" and item.get("id")
+    })
+    comp_err = next(
+        (
+            str(item.get("detail") or item.get("change") or "")
+            for item in diffs
+            if isinstance(item, Mapping) and item.get("change") == "composition_failed"
+        ),
+        "",
+    )
+    state_ended = getattr(instance, "state", None) == GameState.ENDED
+    finale_writable = run_finale.writable(instance)
+    save_rt = str(bound_runtime_id(instance) or "")
+    restamp_allowed = False
+    restamp_blocked_reason = ""
+    hint = "none"
+
+    if not status.get("locked"):
+        restamp_blocked_reason = ""
+        hint = "none"
+    elif state_ended:
+        restamp_blocked_reason = "RUN_ENDED"
+        hint = "run_ended_read_only"
+    elif not finale_writable:
+        restamp_blocked_reason = "RUN_READ_ONLY"
+        hint = "run_ended_read_only"
+    elif mode == sel_mod.MODE_PROTECTED_INVALID:
+        record = sel_mod.rebindable_record(instance)
+        reasons = list(sel.get("reasons") or [])
+        if "selection_version_unknown" in reasons or "composition_policy_unsupported" in reasons:
+            restamp_blocked_reason = "selection_version_unknown"
+            hint = "upgrade_required"
+        elif record is None:
+            restamp_blocked_reason = reasons[0] if reasons else "module_selection_invalid"
+            hint = "manual_recovery_required"
+        else:
+            # Even when lock_mod.evaluate() returned early (missing/invalid lock
+            # slot), verify live inventory and scoped composition health so
+            # repair_preview() strictly agrees with restamp_game_lock().
+            pids = set(record["package_ids"])
+            if _service_get_runtimes is None or _service_default_rt is None:
+                restamp_blocked_reason = "inventory_unavailable"
+                hint = "manual_recovery_required"
+            else:
+                runtimes = tuple(_service_get_runtimes() or ())
+                all_runtimes = tuple(_service_all_runtimes() or ()) if _service_all_runtimes is not None else runtimes
+                default_rt = str(_service_default_rt() or "")
+                entries = candidate_entries(all_runtimes, instance, default_rt, pids=pids)
+                live_missing = sorted(pids - set(entries))
+                if live_missing:
+                    missing_ids = sorted(set(missing_ids) | set(live_missing))
+                    restamp_blocked_reason = "missing_selected_packages"
+                    hint = "restore_missing_packs"
+                else:
+                    live_comp = _l5b_composition_error(_scoped_runtimes(all_runtimes, pids), save_rt, default_rt)
+                    if live_comp:
+                        comp_err = live_comp
+                        restamp_blocked_reason = "composition_failed"
+                        hint = "manual_recovery_required"
+                    else:
+                        restamp_allowed = True
+                        hint = "review_and_restamp"
+    elif mode == sel_mod.MODE_LEGACY and any(
+        isinstance(item, Mapping) and item.get("change") == "stamp_invalid" for item in diffs
+    ):
+        # Legacy stamp_invalid returned early from evaluate() without running
+        # composition health; mirror restamp_game_lock()'s check here.
+        if _service_get_runtimes is None or _service_default_rt is None:
+            restamp_blocked_reason = "inventory_unavailable"
+            hint = "manual_recovery_required"
+        else:
+            runtimes = tuple(_service_get_runtimes() or ())
+            default_rt = str(_service_default_rt() or "")
+            live_comp = _l5b_composition_error(runtimes, save_rt, default_rt)
+            if live_comp:
+                comp_err = live_comp
+                restamp_blocked_reason = "composition_failed"
+                hint = "manual_recovery_required"
+            else:
+                restamp_allowed = True
+                hint = "review_and_restamp"
+    elif missing_ids:
+        restamp_blocked_reason = "missing_selected_packages"
+        hint = "restore_missing_packs"
+    elif comp_err:
+        restamp_blocked_reason = "composition_failed"
+        hint = "manual_recovery_required"
+    else:
+        restamp_allowed = True
+        hint = "review_and_restamp"
+
+    return {
+        "mode": mode,
+        "runtime_id": save_rt,
+        "stamped": bool(status.get("stamped")),
+        "locked": bool(status.get("locked")),
+        "stamp_fingerprint": str(status.get("stamp_fingerprint") or ""),
+        "diffs": diffs,
+        "missing_ids": missing_ids,
+        "composition_error": comp_err,
+        "restamp_allowed": restamp_allowed,
+        "restamp_blocked_reason": restamp_blocked_reason,
+        "recovery_hint_code": hint,
+        "module_selection": dict(status.get("module_selection") or {}) if isinstance(status.get("module_selection"), Mapping) else None,
+    }

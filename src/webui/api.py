@@ -707,6 +707,9 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
     def module_usages(self, module_id: str) -> dict[str, Any]:
         return modules.module_usages(self._module_dependencies, module_id)
 
+    def module_impact_preview(self, module_id: str, *, action: str = "update") -> dict[str, Any]:
+        return modules.module_impact_preview(self._module_dependencies, module_id, action=action)
+
     def preview_module_import(self, payload: bytes) -> dict[str, Any]:
         if self._plugins is None:
             return error_payload("webui.api.plugin_host_disabled", code="plugin_host_disabled")
@@ -738,11 +741,22 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
             require_content_pack=False,
         )
 
-    def guard_module_mutation(self, plugin_id: str, action: str) -> None:
-        """Package-mutation hook shared by every install/uninstall path."""
+    def guard_module_mutation(
+        self,
+        plugin_id: str,
+        action: str,
+        *,
+        emergency_revoke: bool = False,
+        expected_impact_fingerprint: str = "",
+    ) -> None:
+        """Package-mutation hook shared by every install/uninstall/disable path."""
 
         modules.assert_module_action_allowed(
-            self._module_dependencies, plugin_id, action,
+            self._module_dependencies,
+            plugin_id,
+            action,
+            emergency_revoke=emergency_revoke,
+            expected_impact_fingerprint=expected_impact_fingerprint,
         )
 
     def attach_package_hooks(self, plugin_host: Any) -> None:
@@ -1338,49 +1352,145 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
             viewer_is_gm=viewer_is_gm,
         )
 
-    async def update_plugin_config(self, plugin_id: str, changes: dict[str, Any]) -> dict[str, Any]:
-        if changes.get("enabled") is False:
-            modules.assert_module_action_allowed(
-                self._module_dependencies, plugin_id, "disable",
-            )
+    @staticmethod
+    def _revoke_summary(preview: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, int]]:
+        exact = list(preview.get("exact_games") or [])
+        conservative = list(preview.get("conservative_games") or [])
+        lock_only = list(preview.get("lock_only_games") or [])
+        seen: set[str] = set()
+        merged: list[dict[str, Any]] = []
+        for group_name, items in (
+            ("exact", exact),
+            ("conservative", conservative),
+            ("legacy_lock_only", lock_only),
+        ):
+            for row in items:
+                key = str(row.get("game_key") or "")
+                if key and key in seen:
+                    continue
+                if key:
+                    seen.add(key)
+                merged.append({**row, "impact_kind": group_name})
+        return merged, {
+            "exact_count": len(exact),
+            "conservative_count": len(conservative),
+            "lock_only_count": len(lock_only),
+        }
+
+    async def update_plugin_config(
+        self,
+        plugin_id: str,
+        changes: dict[str, Any],
+        *,
+        emergency_revoke: bool = False,
+        expected_impact_fingerprint: str = "",
+    ) -> dict[str, Any]:
+        disabling = changes.get("enabled") is False
+        affected_on_revoke: list[dict[str, Any]] = []
+        affected_summary: dict[str, int] = {}
+        if disabling:
+            if emergency_revoke:
+                preview = modules.module_impact_preview(
+                    self._module_dependencies, plugin_id, action="disable",
+                )
+                affected_on_revoke, affected_summary = self._revoke_summary(preview)
+            else:
+                modules.assert_module_action_allowed(
+                    self._module_dependencies,
+                    plugin_id,
+                    "disable",
+                    expected_impact_fingerprint=expected_impact_fingerprint,
+                )
         result = await plugins.update_plugin_config(
-            self._plugin_lifecycle_dependencies, plugin_id, changes,
+            self._plugin_lifecycle_dependencies,
+            plugin_id,
+            changes,
+            emergency_revoke=emergency_revoke,
+            expected_impact_fingerprint=expected_impact_fingerprint,
+            enforce_guard=disabling,
         )
         if result.get("ok"):
             # FIX-07：启用/禁用会改变模块贡献的内容 → 立刻刷新来源与 catalog 链，
             # 否则"启用模组后马上开局"会解析不到它的冒险（解析不得依赖
             # "碰巧同步过 registry"，与 §3.6 同一原则）。
             self.refresh_content_sources()
+            if disabling and emergency_revoke:
+                result["emergency_revoked"] = True
+                result["affected_games"] = affected_on_revoke
+                result["affected_summary"] = affected_summary
         return result
 
-    async def control_plugin(self, plugin_id: str, action: str) -> dict[str, Any]:
-        if action == "stop":
-            modules.assert_module_action_allowed(
-                self._module_dependencies, plugin_id, "disable",
-            )
+    async def control_plugin(
+        self,
+        plugin_id: str,
+        action: str,
+        *,
+        emergency_revoke: bool = False,
+        expected_impact_fingerprint: str = "",
+    ) -> dict[str, Any]:
+        stopping = action == "stop"
+        affected_on_revoke: list[dict[str, Any]] = []
+        affected_summary: dict[str, int] = {}
+        if stopping:
+            if emergency_revoke:
+                preview = modules.module_impact_preview(
+                    self._module_dependencies, plugin_id, action="stop",
+                )
+                affected_on_revoke, affected_summary = self._revoke_summary(preview)
+            else:
+                modules.assert_module_action_allowed(
+                    self._module_dependencies,
+                    plugin_id,
+                    "stop",
+                    expected_impact_fingerprint=expected_impact_fingerprint,
+                )
         result = await plugins.control_plugin(
-            self._plugin_lifecycle_dependencies, plugin_id, action,
+            self._plugin_lifecycle_dependencies,
+            plugin_id,
+            action,
+            emergency_revoke=emergency_revoke,
+            expected_impact_fingerprint=expected_impact_fingerprint,
+            enforce_guard=stopping,
         )
         if result.get("ok"):
             self.refresh_content_sources()
+            if stopping and emergency_revoke:
+                result["emergency_revoked"] = True
+                result["affected_games"] = affected_on_revoke
+                result["affected_summary"] = affected_summary
         return result
 
     async def install_plugin(
-        self, payload: bytes, overwrite: bool = False, expected_plugin_type: str = "",
+        self,
+        payload: bytes,
+        overwrite: bool = False,
+        expected_plugin_type: str = "",
+        *,
+        expected_impact_fingerprint: str = "",
     ) -> dict[str, Any]:
         result = await plugins.install_plugin(
-            self._plugin_lifecycle_dependencies, payload, overwrite,
+            self._plugin_lifecycle_dependencies,
+            payload,
+            overwrite,
             expected_plugin_type=expected_plugin_type,
+            expected_impact_fingerprint=expected_impact_fingerprint,
         )
         if result.get("ok"):
             self.refresh_content_sources()
         return result
 
     async def install_plugin_group(
-        self, payloads: list[bytes], overwrite: bool = False,
+        self,
+        payloads: list[bytes],
+        overwrite: bool = False,
+        *,
+        expected_impact_fingerprint: str = "",
     ) -> dict[str, Any]:
         result = await plugins.install_plugin_group(
-            self._plugin_lifecycle_dependencies, payloads, overwrite,
+            self._plugin_lifecycle_dependencies,
+            payloads,
+            overwrite,
+            expected_impact_fingerprint=expected_impact_fingerprint,
         )
         if result.get("ok"):
             self.refresh_content_sources()
@@ -1392,17 +1502,31 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
         )
 
     async def install_marketplace_plugin(
-        self, plugin_id: str, overwrite: bool = False, expected_plugin_type: str = "",
+        self,
+        plugin_id: str,
+        overwrite: bool = False,
+        expected_plugin_type: str = "",
+        *,
+        expected_impact_fingerprint: str = "",
     ) -> dict[str, Any]:
         result = await plugins.install_marketplace_plugin(
-            self._plugin_lifecycle_dependencies, plugin_id, overwrite,
+            self._plugin_lifecycle_dependencies,
+            plugin_id,
+            overwrite,
             expected_plugin_type=expected_plugin_type,
+            expected_impact_fingerprint=expected_impact_fingerprint,
         )
         if result.get("ok"):
             self.refresh_content_sources()
         return result
 
-    async def import_module(self, payload: bytes, overwrite: bool = False) -> dict[str, Any]:
+    async def import_module(
+        self,
+        payload: bytes,
+        overwrite: bool = False,
+        *,
+        expected_impact_fingerprint: str = "",
+    ) -> dict[str, Any]:
         """Install a local content-module package through the canonical host.
 
         FIX-01 §3.1：模组安装面只接受 data-only content-pack——类型门在服务端
@@ -1410,32 +1534,68 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
         """
 
         return await self.install_plugin(
-            payload, overwrite, expected_plugin_type=modules.MODULE_PLUGIN_TYPE,
+            payload,
+            overwrite,
+            expected_plugin_type=modules.MODULE_PLUGIN_TYPE,
+            expected_impact_fingerprint=expected_impact_fingerprint,
         )
 
     async def install_marketplace_module(
-        self, module_id: str, overwrite: bool = False,
+        self,
+        module_id: str,
+        overwrite: bool = False,
+        *,
+        expected_impact_fingerprint: str = "",
     ) -> dict[str, Any]:
         """Install a marketplace content module through the canonical host."""
 
         return await self.install_marketplace_plugin(
-            module_id, overwrite, expected_plugin_type=modules.MODULE_PLUGIN_TYPE,
+            module_id,
+            overwrite,
+            expected_plugin_type=modules.MODULE_PLUGIN_TYPE,
+            expected_impact_fingerprint=expected_impact_fingerprint,
         )
 
-    async def update_marketplace_plugin(self, plugin_id: str) -> dict[str, Any]:
-        modules.assert_module_action_allowed(self._module_dependencies, plugin_id, "update")
+    async def update_marketplace_plugin(
+        self,
+        plugin_id: str,
+        *,
+        expected_impact_fingerprint: str = "",
+    ) -> dict[str, Any]:
+        modules.assert_module_action_allowed(
+            self._module_dependencies,
+            plugin_id,
+            "update",
+            expected_impact_fingerprint=expected_impact_fingerprint,
+        )
         result = await plugins.update_marketplace_plugin(
-            self._plugin_lifecycle_dependencies, plugin_id,
+            self._plugin_lifecycle_dependencies,
+            plugin_id,
+            expected_impact_fingerprint=expected_impact_fingerprint,
         )
         if result.get("ok"):
             # 与市场安装 / 覆盖安装一致：新版本的内容和冒险立刻可解析。
             self.refresh_content_sources()
         return result
 
-    async def uninstall_plugin(self, plugin_id: str, delete_data: bool = False) -> dict[str, Any]:
-        modules.assert_module_action_allowed(self._module_dependencies, plugin_id, "uninstall")
+    async def uninstall_plugin(
+        self,
+        plugin_id: str,
+        delete_data: bool = False,
+        *,
+        expected_impact_fingerprint: str = "",
+    ) -> dict[str, Any]:
+        modules.assert_module_action_allowed(
+            self._module_dependencies,
+            plugin_id,
+            "uninstall",
+            expected_impact_fingerprint=expected_impact_fingerprint,
+        )
         result = await plugins.uninstall_plugin(
-            self._plugin_lifecycle_dependencies, plugin_id, delete_data,
+            self._plugin_lifecycle_dependencies,
+            plugin_id,
+            delete_data,
+            expected_impact_fingerprint=expected_impact_fingerprint,
         )
         if result.get("ok"):
             self.refresh_content_sources()

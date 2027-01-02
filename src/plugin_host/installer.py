@@ -244,7 +244,36 @@ class PluginInstaller:
             return False
         return str(self._storage.load_install_receipt(plugin_id).get("source", "")).startswith(STORE_PREFIX)
 
-    async def install_store_pack(self, selection: StoreSelection, payload: bytes) -> PluginPublicDetail:
+    def _call_guard(
+        self,
+        plugin_id: str,
+        action: str,
+        *,
+        expected_impact_fingerprint: str = "",
+    ) -> None:
+        if not expected_impact_fingerprint:
+            self._guard_package_mutation(plugin_id, action)
+            return
+        try:
+            params = inspect.signature(self._guard_package_mutation).parameters
+        except (TypeError, ValueError):
+            params = {}
+        supports_fp = "expected_impact_fingerprint" in params or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
+        )
+        if not supports_fp:
+            raise RuntimeError("configured package guard does not support expected_impact_fingerprint")
+        self._guard_package_mutation(
+            plugin_id, action, expected_impact_fingerprint=expected_impact_fingerprint,
+        )
+
+    async def install_store_pack(
+        self,
+        selection: StoreSelection,
+        payload: bytes,
+        *,
+        expected_impact_fingerprint: str = "",
+    ) -> PluginPublicDetail:
         async with self._install_lock(selection.package_id), self._publish_lock:
             self._recover_install_state()
             state = self.store_state(selection)
@@ -254,6 +283,7 @@ class PluginInstaller:
             return await self.install_from_zip_locked(
                 payload, overwrite=state == "update", allow_any_root=False,
                 expected_plugin_type="content-pack", selection=selection,
+                expected_impact_fingerprint=expected_impact_fingerprint,
             )
 
     async def install_from_zip(
@@ -263,6 +293,7 @@ class PluginInstaller:
         overwrite: bool = False,
         allow_any_root: bool = False,
         expected_plugin_type: str = "",
+        expected_impact_fingerprint: str = "",
     ) -> PluginPublicDetail:
         async with self._publish_lock:
             # 新安装前先收敛遗留 journal（与启动期相同的语义），锁内无在途事务。
@@ -272,6 +303,7 @@ class PluginInstaller:
                 overwrite=overwrite,
                 allow_any_root=allow_any_root,
                 expected_plugin_type=expected_plugin_type,
+                expected_impact_fingerprint=expected_impact_fingerprint,
             )
 
     async def install_from_zip_locked(
@@ -282,6 +314,7 @@ class PluginInstaller:
         allow_any_root: bool,
         expected_plugin_type: str,
         selection: StoreSelection | None = None,
+        expected_impact_fingerprint: str = "",
     ) -> PluginPublicDetail:
         if not payload:
             raise ValueError(t("plugin_host.host.package_empty"))
@@ -346,7 +379,11 @@ class PluginInstaller:
                 replacing_plugin_id=plugin_id if replacing_existing else "",
             )
             if replacing_existing:
-                self._guard_package_mutation(plugin_id, "overwrite")
+                self._call_guard(
+                    plugin_id,
+                    "overwrite",
+                    expected_impact_fingerprint=expected_impact_fingerprint,
+                )
 
             staging_dir = (self._plugins_dir / f".{plugin_id}.installing-{secrets.token_hex(6)}").resolve()
             backup_dir = (self._plugins_dir / f".{plugin_id}.backup-{secrets.token_hex(6)}").resolve()
@@ -434,17 +471,28 @@ class PluginInstaller:
         return self._public_detail(plugin_id)
 
     async def install_group_from_zips(
-        self, payloads: list[bytes], *, overwrite: bool = False,
+        self,
+        payloads: list[bytes],
+        *,
+        overwrite: bool = False,
+        expected_impact_fingerprint: str = "",
     ) -> list[PluginPublicDetail]:
         """Publish a preflighted package group as one recoverable transaction."""
 
         async with self._publish_lock:
             # 新安装前先收敛遗留 journal（与启动期相同的语义），锁内无在途事务。
             self._recover_install_state()
-            return await self.install_group_from_zips_locked(payloads, overwrite=overwrite)
+            return await self.install_group_from_zips_locked(
+                payloads, overwrite=overwrite,
+                expected_impact_fingerprint=expected_impact_fingerprint,
+            )
 
     async def install_group_from_zips_locked(
-        self, payloads: list[bytes], *, overwrite: bool,
+        self,
+        payloads: list[bytes],
+        *,
+        overwrite: bool,
+        expected_impact_fingerprint: str = "",
     ) -> list[PluginPublicDetail]:
         plan = self.plan_install_group(payloads, overwrite=overwrite)
         if not plan.get("ok"):
@@ -486,7 +534,11 @@ class PluginInstaller:
                     if staging.exists() or backup.exists():
                         raise ValueError(f"插件 {plugin_id} 存在未清理的组安装现场")
                     if target.exists() or plugin_id in self._plugins:
-                        self._guard_package_mutation(plugin_id, "overwrite")
+                        self._call_guard(
+                            plugin_id,
+                            "overwrite",
+                            expected_impact_fingerprint=expected_impact_fingerprint,
+                        )
                     planned_paths.append((plugin_id, source_dir, staging, backup, target))
 
                 for plugin_id, source_dir, staging, backup, target in planned_paths:
@@ -708,12 +760,14 @@ class PluginInstaller:
         *,
         overwrite: bool = False,
         expected_plugin_type: str = "",
+        expected_impact_fingerprint: str = "",
     ) -> dict[str, Any]:
         async with self._install_lock(plugin_id):
             return await self._install_from_marketplace_unlocked(
                 plugin_id,
                 overwrite=overwrite,
                 expected_plugin_type=expected_plugin_type,
+                expected_impact_fingerprint=expected_impact_fingerprint,
             )
 
     def _preflight_marketplace_version(
@@ -778,6 +832,7 @@ class PluginInstaller:
         *,
         overwrite: bool = False,
         expected_plugin_type: str = "",
+        expected_impact_fingerprint: str = "",
     ) -> dict[str, Any]:
         if self._external(plugin_id):
             raise invalid("changed")
@@ -846,12 +901,22 @@ class PluginInstaller:
             )
         )
         install_zip = self._install_from_zip_fn or self.install_from_zip
-        detail = await install_zip(
-            package["payload"],
-            overwrite=effective_overwrite,
-            allow_any_root=True,
-            expected_plugin_type=expected_plugin_type,
-        )
+        zip_kwargs: dict[str, Any] = {
+            "overwrite": effective_overwrite,
+            "allow_any_root": True,
+            "expected_plugin_type": expected_plugin_type,
+        }
+        if expected_impact_fingerprint:
+            try:
+                zip_params = inspect.signature(install_zip).parameters
+            except (TypeError, ValueError):
+                zip_params = {}
+            if "expected_impact_fingerprint" not in zip_params and not any(
+                p.kind == inspect.Parameter.VAR_KEYWORD for p in zip_params.values()
+            ):
+                raise RuntimeError("install_from_zip does not support expected_impact_fingerprint")
+            zip_kwargs["expected_impact_fingerprint"] = expected_impact_fingerprint
+        detail = await install_zip(package["payload"], **zip_kwargs)
         async with self._publish_lock:
             installed_runtime = self._plugins.get(plugin_id)
             if installed_runtime is not None and installed_runtime.source == "user":
@@ -879,11 +944,27 @@ class PluginInstaller:
                     )
         return {"source": package.get("source", {}), "marketplace": package.get("plugin", {}), **detail}
 
-    async def update_from_marketplace(self, plugin_id: str) -> dict[str, Any]:
+    async def update_from_marketplace(
+        self,
+        plugin_id: str,
+        *,
+        expected_impact_fingerprint: str = "",
+    ) -> dict[str, Any]:
         if plugin_id not in self._plugins:
             raise KeyError(t("plugin_host.host.plugin_missing", plugin_id=plugin_id))
         install_market = self._install_from_marketplace_fn or self.install_from_marketplace
-        return await install_market(plugin_id, overwrite=True)
+        kwargs: dict[str, Any] = {"overwrite": True}
+        if expected_impact_fingerprint:
+            try:
+                mkt_params = inspect.signature(install_market).parameters
+            except (TypeError, ValueError):
+                mkt_params = {}
+            if "expected_impact_fingerprint" not in mkt_params and not any(
+                p.kind == inspect.Parameter.VAR_KEYWORD for p in mkt_params.values()
+            ):
+                raise RuntimeError("install_from_marketplace does not support expected_impact_fingerprint")
+            kwargs["expected_impact_fingerprint"] = expected_impact_fingerprint
+        return await install_market(plugin_id, **kwargs)
 
     async def auto_update_safe_plugins(self) -> list[dict[str, Any]]:
         results: list[dict[str, Any]] = []
@@ -908,14 +989,30 @@ class PluginInstaller:
                 results.append({"id": plugin_id, "ok": False, "error": str(exc)})
         return results
 
-    async def uninstall(self, plugin_id: str, *, delete_data: bool = False) -> dict[str, Any]:
+    async def uninstall(
+        self,
+        plugin_id: str,
+        *,
+        delete_data: bool = False,
+        expected_impact_fingerprint: str = "",
+    ) -> dict[str, Any]:
         # 锁序与 install_from_marketplace 一致：先 _install_lock(plugin_id)，再 _publish_lock，
         # 避免并发卸载与安装交错导致的卸后重生或脏 marketplace.json。
         async with self._install_lock(plugin_id):
             async with self._publish_lock:
-                return await self.uninstall_locked(plugin_id, delete_data=delete_data)
+                return await self.uninstall_locked(
+                    plugin_id,
+                    delete_data=delete_data,
+                    expected_impact_fingerprint=expected_impact_fingerprint,
+                )
 
-    async def uninstall_locked(self, plugin_id: str, *, delete_data: bool = False) -> dict[str, Any]:
+    async def uninstall_locked(
+        self,
+        plugin_id: str,
+        *,
+        delete_data: bool = False,
+        expected_impact_fingerprint: str = "",
+    ) -> dict[str, Any]:
         runtime = self._require(plugin_id)
         if runtime.source == "builtin":
             raise ValueError(t("plugin_host.host.builtin_not_uninstallable"))
@@ -927,7 +1024,11 @@ class PluginInstaller:
             )
         # FIX-01 §3.5：删除 package bytes 前必须过 bound-save guard（与覆盖安装
         # 同一条 choke point，任何入口都绕不过）。
-        self._guard_package_mutation(plugin_id, "uninstall")
+        self._call_guard(
+            plugin_id,
+            "uninstall",
+            expected_impact_fingerprint=expected_impact_fingerprint,
+        )
         has_builtin_fallback = self._builtin_runtime_info(plugin_id) is not None
         was_enabled = bool(runtime.config.get("enabled"))
         was_running = bool(runtime.process is not None and runtime.process.returncode is None)

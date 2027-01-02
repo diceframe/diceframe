@@ -10,7 +10,7 @@ from src.plugin_host.mechanics.diagnostics import MechanicsRuntimeError
 from src.plugin_host.runtime_protocol import PluginInvocationError, PluginProtocolError
 from src.webui.errors import error_payload
 from src.webui.routes._common import _get_api, _require_confirmed_request, content_disposition_attachment
-from src.webui.services.modules import ModuleInUse
+from src.webui.services.modules import ModuleImpactStale, ModuleInUse
 from src.webui.services.plugins import SANDBOX_GATE_CODES
 from src.localization.messages import t
 from src.webui.viewer import viewer_for
@@ -32,6 +32,21 @@ def _module_in_use_response(exc: ModuleInUse) -> web.Response:
             "error_code": "MODULE_IN_USE",
             "module_id": exc.module_id,
             "action": exc.action,
+            "games": exc.games,
+        },
+        status=409,
+    )
+
+
+def _module_impact_stale_response(exc: ModuleImpactStale) -> web.Response:
+    return web.json_response(
+        {
+            "ok": False,
+            "error_code": "MODULE_IMPACT_STALE",
+            "module_id": exc.module_id,
+            "action": exc.action,
+            "expected_impact_fingerprint": exc.expected_fingerprint,
+            "actual_impact_fingerprint": exc.actual_fingerprint,
             "games": exc.games,
         },
         status=409,
@@ -167,11 +182,26 @@ async def api_plugin_config(request: web.Request) -> web.Response:
     denied=_require_confirmed_request(request)
     if denied is not None: return denied
     try:
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise ValueError("config body must be an object")
+        emergency_revoke = body.get("emergency_revoke") is True
+        expected_fp = str(body.get("expected_impact_fingerprint") or "").strip()
+        changes = {
+            k: v for k, v in body.items()
+            if k not in {"emergency_revoke", "expected_impact_fingerprint"}
+        }
+        kwargs: dict[str, Any] = {}
+        if emergency_revoke:
+            kwargs["emergency_revoke"] = True
+        if expected_fp:
+            kwargs["expected_impact_fingerprint"] = expected_fp
         result = await _get_api(request).update_plugin_config(
-            request.match_info["plugin_id"], await request.json(),
+            request.match_info["plugin_id"], changes, **kwargs,
         )
     except KeyError as exc:
         return _failure("webui.routes.plugins.plugin_not_found", exc, code="plugin_not_found", status=404)
+    except ModuleImpactStale as exc: return _module_impact_stale_response(exc)
     except ModuleInUse as exc: return _module_in_use_response(exc)
     except MechanicsRuntimeError as exc:
         if exc.code not in SANDBOX_GATE_CODES:
@@ -187,12 +217,27 @@ async def api_plugin_config(request: web.Request) -> web.Response:
 async def api_plugin_control(request: web.Request) -> web.Response:
     denied=_require_confirmed_request(request)
     if denied is not None: return denied
+    body: dict[str, Any] = {}
+    if request.can_read_body:
+        try:
+            raw = await request.json()
+            if isinstance(raw, dict):
+                body = raw
+        except Exception:
+            body = {}
+    kwargs: dict[str, Any] = {}
+    if body.get("emergency_revoke") is True:
+        kwargs["emergency_revoke"] = True
+    expected_fp = str(body.get("expected_impact_fingerprint") or "").strip()
+    if expected_fp:
+        kwargs["expected_impact_fingerprint"] = expected_fp
     try:
         result = await _get_api(request).control_plugin(
-            request.match_info["plugin_id"], request.match_info["action"],
+            request.match_info["plugin_id"], request.match_info["action"], **kwargs,
         )
     except KeyError as exc:
         return _failure("webui.routes.plugins.plugin_not_found", exc, code="plugin_not_found", status=404)
+    except ModuleImpactStale as exc: return _module_impact_stale_response(exc)
     except ModuleInUse as exc: return _module_in_use_response(exc)
     except MechanicsRuntimeError as exc:
         if exc.code not in SANDBOX_GATE_CODES:
@@ -212,9 +257,13 @@ async def api_plugin_install(request: web.Request) -> web.Response:
         payload = b""
         filename = ""
         overwrite = False
+        expected_fp = ""
         async for part in reader:
             if part.name in {"overwrite", "replace"}:
                 overwrite = (await part.text()).strip().lower() in {"1", "true", "yes", "on"}
+                continue
+            if part.name == "expected_impact_fingerprint":
+                expected_fp = (await part.text()).strip()
                 continue
             if part.name not in {"file", "package"}:
                 continue
@@ -234,7 +283,13 @@ async def api_plugin_install(request: web.Request) -> web.Response:
             return web.json_response({"ok":False,"error":t("webui.routes.plugins.dfplugin_file_missing"), "error_code": "route_plugins_dfplugin_file_missing"},status=400)
         if not filename.lower().endswith(".dfplugin"):
             return web.json_response({"ok":False,"error":t("webui.routes.plugins.install_dfplugin_only"), "error_code": "route_plugins_install_dfplugin_only"},status=400)
-        result = await _get_api(request).install_plugin(payload, overwrite)
+        result = await _get_api(request).install_plugin(
+            payload, overwrite, **({"expected_impact_fingerprint": expected_fp} if expected_fp else {}),
+        )
+    except ModuleImpactStale as exc:
+        return _module_impact_stale_response(exc)
+    except ModuleInUse as exc:
+        return _module_in_use_response(exc)
     except ValueError as exc:
         return _failure("webui.routes.plugins.plugin_request_rejected", exc, code="plugin_request_rejected", status=400)
     return web.json_response(result,status=200 if result.get("ok") else 400)
@@ -252,10 +307,14 @@ async def api_plugin_group_install(request: web.Request) -> web.Response:
         reader = await request.multipart()
         payloads: list[bytes] = []
         overwrite = False
+        expected_fp = ""
         total = 0
         async for part in reader:
             if part.name in {"overwrite", "replace"}:
                 overwrite = (await part.text()).strip().lower() in {"1", "true", "yes", "on"}
+                continue
+            if part.name == "expected_impact_fingerprint":
+                expected_fp = (await part.text()).strip()
                 continue
             if part.name not in {"file", "package", "files", "packages"}:
                 continue
@@ -278,7 +337,13 @@ async def api_plugin_group_install(request: web.Request) -> web.Response:
             return web.json_response(
                 error_payload("webui.routes.plugins.group_file_count_invalid"), status=400
             )
-        result = await _get_api(request).install_plugin_group(payloads, overwrite)
+        result = await _get_api(request).install_plugin_group(
+            payloads, overwrite, **({"expected_impact_fingerprint": expected_fp} if expected_fp else {}),
+        )
+    except ModuleImpactStale as exc:
+        return _module_impact_stale_response(exc)
+    except ModuleInUse as exc:
+        return _module_in_use_response(exc)
     except ValueError as exc:
         return _failure("webui.routes.plugins.plugin_request_rejected", exc, code="plugin_request_rejected", status=400)
     return web.json_response(result, status=200 if result.get("ok") else 400)
@@ -470,9 +535,16 @@ async def api_plugin_marketplace_install(request: web.Request) -> web.Response:
         body = await request.json()
         plugin_id = str(body.get("plugin_id") or "").strip()
         overwrite = bool(body.get("overwrite"))
+        expected_fp = str(body.get("expected_impact_fingerprint") or "").strip()
         if not plugin_id:
             return web.json_response({"ok":False,"error":t("webui.routes.plugins.plugin_id_missing"), "error_code": "route_plugins_plugin_id_missing"},status=400)
-        result = await _get_api(request).install_marketplace_plugin(plugin_id, overwrite)
+        result = await _get_api(request).install_marketplace_plugin(
+            plugin_id, overwrite, **({"expected_impact_fingerprint": expected_fp} if expected_fp else {}),
+        )
+    except ModuleImpactStale as exc:
+        return _module_impact_stale_response(exc)
+    except ModuleInUse as exc:
+        return _module_in_use_response(exc)
     except ValueError as exc:
         return _failure("webui.routes.plugins.plugin_request_rejected", exc, code="plugin_request_rejected", status=400)
     return web.json_response(result,status=200 if result.get("ok") else 400)
@@ -480,10 +552,22 @@ async def api_plugin_marketplace_install(request: web.Request) -> web.Response:
 async def api_plugin_marketplace_update(request: web.Request) -> web.Response:
     denied=_require_confirmed_request(request)
     if denied is not None: return denied
+    body: dict[str, Any] = {}
+    if request.can_read_body:
+        try:
+            raw = await request.json()
+            if isinstance(raw, dict):
+                body = raw
+        except Exception:
+            body = {}
+    expected_fp = str(body.get("expected_impact_fingerprint") or "").strip()
+    kwargs: dict[str, Any] = {"expected_impact_fingerprint": expected_fp} if expected_fp else {}
     try:
-        result = await _get_api(request).update_marketplace_plugin(request.match_info["plugin_id"])
+        result = await _get_api(request).update_marketplace_plugin(request.match_info["plugin_id"], **kwargs)
     except KeyError as exc:
         return _failure("webui.routes.plugins.plugin_not_found", exc, code="plugin_not_found", status=404)
+    except ModuleImpactStale as exc:
+        return _module_impact_stale_response(exc)
     except ModuleInUse as exc:
         return _module_in_use_response(exc)
     except ValueError as exc:
@@ -542,10 +626,16 @@ async def api_plugin_uninstall(request: web.Request) -> web.Response:
         body = await request.json()
     except Exception:
         body = {}
+    if not isinstance(body, dict):
+        body = {}
+    expected_fp = str(body.get("expected_impact_fingerprint") or "").strip()
+    kwargs: dict[str, Any] = {"expected_impact_fingerprint": expected_fp} if expected_fp else {}
     try:
-        result = await _get_api(request).uninstall_plugin(request.match_info["plugin_id"], bool(body.get("delete_data")))
+        result = await _get_api(request).uninstall_plugin(request.match_info["plugin_id"], bool(body.get("delete_data")), **kwargs)
     except KeyError as exc:
         return _failure("webui.routes.plugins.plugin_not_found", exc, code="plugin_not_found", status=404)
+    except ModuleImpactStale as exc:
+        return _module_impact_stale_response(exc)
     except ModuleInUse as exc:
         return _module_in_use_response(exc)
     except ValueError as exc:

@@ -65,6 +65,8 @@ def read_only_payload(instance) -> dict:
                 'diffs': list(status.get('diffs') or [])[:16],
                 'stamp_fingerprint': status.get('stamp_fingerprint') or '',
             }
+            if isinstance(status.get('module_selection'), dict):
+                payload['content_pack_lock']['module_selection'] = dict(status['module_selection'])
     return payload
 
 

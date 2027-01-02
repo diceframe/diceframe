@@ -156,13 +156,18 @@ async def _read_save_upload(reader) -> bytes:
 
 
 async def api_game_content_pack_lock(request: web.Request) -> web.Response:
-    """GM-only read of content-pack lock status and current diffs."""
+    """GM-only read of content-pack lock status, current diffs, and repair preview."""
     _inst, denied = _gm_only_inst(request, request.match_info["game_key"])
     if denied is not None:
         return denied
     from src.engine.modules import content_pack_lock
+    from src.webui.services import content_pack_lock as lock_service
 
-    return web.json_response({"ok": True, **content_pack_lock.evaluate(_inst)})
+    return web.json_response({
+        "ok": True,
+        **content_pack_lock.evaluate(_inst),
+        "repair_preview": lock_service.repair_preview(_inst),
+    })
 
 
 async def api_game_content_pack_lock_restamp(request: web.Request) -> web.Response:

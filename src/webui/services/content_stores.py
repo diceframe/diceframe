@@ -122,11 +122,16 @@ class ContentStores:
                 or row["version"] != candidate.get("version") or row["artifact"] != candidate.get("artifact")):
             raise invalid("changed")
         artifact = row["artifact"]
+        expected_fp = str(candidate.get("expected_impact_fingerprint") or "").strip()
         selection = StoreSelection(store_id, row["id"], row["version"], artifact["sha256"], row["state"])
         async with self.download_slot:
-            return await self._download_and_publish(url, selection, row)
+            return await self._download_and_publish(
+                url, selection, row, expected_impact_fingerprint=expected_fp,
+            )
 
-    async def _download_and_publish(self, url, selection, row):
+    async def _download_and_publish(
+        self, url, selection, row, *, expected_impact_fingerprint: str = "",
+    ):
         store_id = selection.store_id
         if self._lookup(store_id) != url:
             raise invalid("changed")
@@ -140,7 +145,12 @@ class ContentStores:
         async with self.lock:
             if self._lookup(store_id) != url:
                 raise invalid("changed")
-            await self.host.install_store_pack(selection, payload)
+            if expected_impact_fingerprint:
+                await self.host.install_store_pack(
+                    selection, payload, expected_impact_fingerprint=expected_impact_fingerprint,
+                )
+            else:
+                await self.host.install_store_pack(selection, payload)
             self.refresh()
             return {"id": row["id"], "version": row["version"]}
 

@@ -10,7 +10,7 @@ from aiohttp import web
 from src.webui.errors import error_payload
 from src.webui.access_control import SEAT_TOKEN_HEADER
 from src.plugin_host.store_catalog import StoreError, invalid
-from src.webui.services.modules import ModuleInUse
+from src.webui.services.modules import ModuleImpactStale, ModuleInUse
 from src.webui.services.module_validation import ModulePackageError
 from src.plugin_host.store_interactions import StoreInteractionError
 from ._common import _get_api, _require_confirmed_request, is_owner_or_local_host
@@ -62,6 +62,16 @@ async def content_stores(request: web.Request) -> web.Response:
         else:
             raise web.HTTPNotFound()
         return web.json_response({"ok": True, **result}, headers={"Cache-Control": "no-store"})
+    except ModuleImpactStale as exc:
+        return web.json_response({
+            "ok": False,
+            "error_code": "MODULE_IMPACT_STALE",
+            "module_id": exc.module_id,
+            "action": exc.action,
+            "expected_impact_fingerprint": exc.expected_fingerprint,
+            "actual_impact_fingerprint": exc.actual_fingerprint,
+            "games": exc.games,
+        }, status=409)
     except ModuleInUse as exc:
         return web.json_response({
             **error_payload("plugin_host.store_catalog.in_use", code="MODULE_IN_USE"), "module_id": exc.module_id,

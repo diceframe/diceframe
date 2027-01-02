@@ -42,6 +42,7 @@ from src.rulesets.builtin import build_default_ruleset_registry
 from src.webui.api import WebAPI
 from src.webui.run_write_admission import run_write_admission
 from src.webui.routes.games import register_games
+from src.webui.services.modules import ModuleInUse
 from src.webui.services import (
     character_cards,
     content_pack_lock as lock_svc,
@@ -813,8 +814,13 @@ async def test_disabled_or_missing_selected_package_never_silently_degrades_a_or
     pair = await _create_pair(env, tag="disable")
     rt = pair["runtime"]
 
-    en = await env.api.update_plugin_config(SUB_PID, {"enabled": False})
+    # C07: normal disable on a pack selected by A is blocked; emergency revoke
+    # still succeeds so high-risk permissions can be withdrawn immediately.
+    with pytest.raises(ModuleInUse):
+        await env.api.update_plugin_config(SUB_PID, {"enabled": False})
+    en = await env.api.update_plugin_config(SUB_PID, {"enabled": False}, emergency_revoke=True)
     assert en.get("ok") is True, en
+    assert en.get("emergency_revoked") is True
     assert pair["inst_a"].run_writable() is False  # C03 lock sees selected package disabled
     assert pair["inst_b"].run_writable() is True   # B did not select SUB_PID
 
@@ -894,11 +900,33 @@ async def test_hot_refresh_and_cold_restart_keep_explicit_games_isolated(env: An
     rt = pair["runtime"]
     inst_a, inst_b = pair["inst_a"], pair["inst_b"]
 
-    # B's package hot-updates with a new monster: B sees it, A neither sees it nor locks.
-    await _install_pack(
-        env, OTHER_PID, _other_pack_files(version="1.1.0", extra_monster=True),
-        scope=AVAILABILITY_EXPLICIT_GAMES_ONLY, overwrite=True,
+    # C07: normal overwrite on OTHER_PID while explicit game B selects it is
+    # blocked. Apply the updated files with a matching install receipt to simulate
+    # an external package refresh and keep asserting per-game runtime isolation
+    # and cold-restart lock behavior.
+    hot_files = _other_pack_files(version="1.1.0", extra_monster=True)
+    with pytest.raises(ModuleInUse):
+        await _install_pack(
+            env, OTHER_PID, hot_files,
+            scope=AVAILABILITY_EXPLICIT_GAMES_ONLY, overwrite=True,
+        )
+    other_dir = env.host.plugins[OTHER_PID].directory
+    for rel, content in hot_files.items():
+        target = other_dir / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content)
+    hot_manifest = json.loads(hot_files["plugin.json"].decode("utf-8"))
+    env.host._save_install_receipt(
+        OTHER_PID, hot_manifest,
+        artifact_hash="hot-refresh-fixture",
+        source="zip",
     )
+    env.host.discover()
+    for pid in (SUB_PID, OTHER_PID):
+        env.host.plugins[pid].config["enabled"] = True
+        env.host.plugins[pid].status = "enabled"
+        env.host.set_availability_scope(pid, AVAILABILITY_EXPLICIT_GAMES_ONLY)
+    env.api.refresh_content_sources()
     assert "c05_wolf_b_hot" in rt.content_catalog(inst_b).records_for("monster")
     assert "c05_wolf_b_hot" not in rt.content_catalog(inst_a).records_for("monster")
     assert lock_mod.evaluate(inst_a)["locked"] is False, lock_mod.evaluate(inst_a)["diffs"]
