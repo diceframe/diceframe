@@ -1,4 +1,6 @@
 # src/webui/routes/avatars.py 返回给请求方的提示。
 "zh-CN":
   avatar_missing: "头像不存在"
+  body_not_object: "请求体必须是 JSON 对象"
+  standing_portrait_generate_unavailable: "立绘 AI 生成接口尚未挂载"
   standing_portrait_missing: "立绘不存在"

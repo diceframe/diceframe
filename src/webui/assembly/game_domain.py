@@ -581,6 +581,7 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
             content_projection=getattr(handler, "content_projection", None),
             standing_portrait_file=standing_portrait_file,
             materialize_plugin_portrait=_plugin_portrait_materializer(deps, get_plugin_host),
+            save_avatar_upload=deps.save_avatar_upload,
         ),
         voice_profile_exists=deps.voice_profile_exists or (lambda _voice: True),
         save_character_card=_save_character_card,

@@ -50,6 +50,8 @@ from src.webui.services.ui_actions import UiActionDependencies, dispatch_ui_acti
 from src.webui.services import combat_extension as combat_extension_service
 from src.webui.services import adventure_rewards, adventure_runtime
 from src.webui.services import creator_playtest
+from src.webui.services.social_phone import SocialPhoneDependencies, SocialPhoneService
+from src.webui.services.stage_auto_assets import StageAutoAssetsDependencies, StageAutoAssetsService
 from src.gameplays.contracts import GameplayProviderRegistry, project_gameplay_view
 from src.game_preferences import UNSET
 from src.commands import adventure_effects
@@ -254,6 +256,30 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
         self._system = platform.system
         self._announcements = platform.announcements
         self._generated_images = platform.generated_images
+        self.social_phone_service = SocialPhoneService(
+            SocialPhoneDependencies(
+                get_instance=self.get_game_instance,
+                save_instance=self._reg.save,
+                get_llm_client=lambda: self._llm_client,
+                llm_configuration_error=self._llm_configuration_error,
+                load_rule_for_game=self._load_rule_for_game,
+                imagegen=self._imagegen,
+                avatar_file=lambda asset_id: self.avatar_file(asset_id),
+                standing_portrait_file=lambda asset_id: self.standing_portrait_file(asset_id),
+            )
+        )
+        self.stage_auto_assets_service = StageAutoAssetsService(
+            StageAutoAssetsDependencies(
+                get_instance=self.get_game_instance,
+                save_instance=self._reg.save,
+                generate_standing_portrait=self.generate_standing_portrait,
+                imagegen=self._imagegen,
+                standing_portrait_file=self.standing_portrait_file,
+                avatar_file=self.avatar_file,
+                generated_image_file=self.generated_image_file,
+                save_avatar_upload=self.save_avatar_upload,
+            )
+        )
 
         content_domain = assemble_content_creator_domain(
             ContentCreatorDomainDependencies(
@@ -608,6 +634,9 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
                 "mode_id": mode.mode_id,
                 "progression_mode": mode.progression_mode,
                 "bot_surface": mode.bot_surface,
+                "default_story_mode": mode.default_story_mode,
+                "default_stage_view": mode.default_stage_view,
+                "ui_view": mode.ui_view,
                 "source": "builtin",
                 "available": True,
             }
@@ -623,6 +652,9 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
                 "mode_id": mode.mode_id,
                 "progression_mode": mode.progression_mode,
                 "bot_surface": mode.bot_surface,
+                "default_story_mode": mode.default_story_mode,
+                "default_stage_view": mode.default_stage_view,
+                "ui_view": mode.ui_view,
                 "source": "provider",
                 "provider_registered": provider_registered,
                 "turn_driver_bound": turn_driver_bound,
@@ -3017,6 +3049,33 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
     def delete_standing_portrait(self, asset_id: str) -> dict[str, Any]:
         return self._standing_portraits.delete(asset_id)
 
+    async def generate_standing_portrait(
+        self,
+        *,
+        prompt: str,
+        owner_id: str = "",
+        style: str = "",
+        reference_asset_id: str = "",
+        emotion: str = "",
+        tolerance: int = 42,
+        feather: int = 2,
+        remove_bg: bool = True,
+        preview_only: bool = False,
+    ) -> dict[str, Any]:
+        return await self._standing_portraits.generate(
+            prompt=prompt,
+            imagegen=self._imagegen,
+            owner_id=owner_id,
+            style=style,
+            reference_asset_id=reference_asset_id,
+            emotion=emotion,
+            tolerance=tolerance,
+            feather=feather,
+            remove_bg=remove_bg,
+            preview_only=preview_only,
+            extra_reference_lookups=(self.avatar_file, self.generated_image_file),
+        )
+
     def image_generation_status(self) -> dict[str, Any]:
         return self._generated_images.public_config()
 
@@ -3465,7 +3524,8 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
                            advancement_authority: Any = UNSET,
                            unclaimed_control_default: str = "",
                            world_ref: dict[str, Any] | None = None,
-                           book_bindings: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+                           book_bindings: list[dict[str, Any]] | None = None,
+                           initial_cast: list[dict[str, Any]] | None = None) -> dict[str, Any]:
         return await self._game_lifecycle.create_game(
             world_id=world_id, game_name=game_name, group_name=group_name,
             rule_id=rule_id, solo=solo, lorebook_world_id=lorebook_world_id,
@@ -3488,6 +3548,8 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
             unclaimed_control_default=unclaimed_control_default,
             world_ref=world_ref,
             book_bindings=book_bindings,
+            initial_cast=initial_cast,
+            standing_portrait_file=self.standing_portrait_file,
         )
 
     # ---- 重开引用码 ----

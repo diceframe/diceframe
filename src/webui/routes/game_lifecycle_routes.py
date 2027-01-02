@@ -64,6 +64,7 @@ async def api_create_game(request: web.Request) -> web.Response:
         unclaimed_control_default=str(body.get("unclaimed_control_default", "") or ""),
         world_ref=body.get("world_ref"),
         book_bindings=body.get("book_bindings"),
+        initial_cast=body.get("initial_cast"),
     )
     return web.json_response(result)
 

@@ -236,6 +236,7 @@ class CharacterAssetDependencies:
     # Materializes a declared plugin image reference into a local ``upload``
     # avatar. Default None keeps plugin references fail-closed at write edges.
     materialize_plugin_portrait: Callable[[str, str], dict[str, Any] | None] | None = None
+    save_avatar_upload: Callable[[str, str], dict[str, Any]] | None = None
 
 
 @dataclass(frozen=True)
@@ -975,7 +976,8 @@ async def _update_character_authority(
             "error": damage_dice_error,
             "error_code": "invalid_damage_dice",
         }
-    if "portrait" in updates:
+    portrait_was_supplied = "portrait" in updates
+    if portrait_was_supplied:
         try:
             portrait = _validated_portrait(
                 dependencies.assets, updates.pop("portrait"),
@@ -1014,6 +1016,9 @@ async def _update_character_authority(
                 cs.pop("standing_portrait", None)
             else:
                 cs["standing_portrait"] = standing
+                _maybe_bind_avatar_from_standing(
+                    dependencies.assets, cs, standing, explicit_portrait_updated=portrait_was_supplied,
+                )
         if standing_expressions_present:
             updates.pop("standing_portrait_expressions")
             if standing_expressions is None:
@@ -1201,6 +1206,36 @@ MAX_STANDING_PORTRAIT_EXPRESSIONS = 16
 _VOICE_PROFILE_ID_RE = re.compile(r"^personal:[a-f0-9]{32}$")
 _PLUGIN_VOICE_PREFIX = "plugin:"
 MAX_VOICE_PROFILE_ID_CHARS = 200
+
+
+def _maybe_bind_avatar_from_standing(
+    assets: CharacterAssetDependencies,
+    target: dict[str, Any],
+    standing_ref: dict[str, str] | None,
+    *,
+    explicit_portrait_updated: bool = False,
+) -> None:
+    if (
+        explicit_portrait_updated
+        or not isinstance(standing_ref, dict)
+        or not standing_ref.get("asset_id")
+        or assets.standing_portrait_file is None
+        or assets.save_avatar_upload is None
+    ):
+        return
+    from src.webui.services.standing_portraits import (
+        derive_avatar_from_standing_portrait,
+        has_custom_avatar,
+    )
+
+    if has_custom_avatar(target.get("portrait")):
+        return
+    derived = derive_avatar_from_standing_portrait(
+        assets.standing_portrait_file(standing_ref["asset_id"]),
+        assets.save_avatar_upload,
+    )
+    if derived is not None:
+        target["portrait"] = derived
 
 
 def _validated_standing_portrait(
@@ -1412,6 +1447,7 @@ async def update_npc_standing_portrait(
                 npc.pop("standing_portrait", None)
             else:
                 npc["standing_portrait"] = normalized
+                _maybe_bind_avatar_from_standing(dependencies.assets, npc, normalized)
         if expressions_present:
             if normalized_expressions is None:
                 npc.pop("standing_portrait_expressions", None)
@@ -1420,6 +1456,7 @@ async def update_npc_standing_portrait(
         await dependencies.games.save_instance(inst)
         return {
             "ok": True,
+            "portrait": npc.get("portrait"),
             "standing_portrait": npc.get("standing_portrait"),
             "standing_portrait_expressions": npc.get("standing_portrait_expressions"),
         }

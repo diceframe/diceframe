@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from src.commands import gm_review_flow
+from src.gameplays.builtin import DEFAULT_GAMEPLAYS
 from src.engine.game_instance import GameState
 from src.engine.health import health_payload
 from src.engine.language import DEFAULT_LANGUAGE, localized_field, normalize_language
@@ -356,6 +357,7 @@ def game_detail(
             proposal, viewer_uid=viewer_uid, viewer_is_gm=effective_gm,
         )
     ]
+    ui_view, default_stage_view = _projected_gameplay_meta(dependencies, instance)
     detail = {
         "game_key": _GAME_KEY_SEP.join(instance.game_key),
         "run_id": instance.run_id,
@@ -446,6 +448,9 @@ def game_detail(
             getattr(instance, "adventure_binding", {}) or {}
         ),
         "play_mode": _public_play_mode(instance),
+        "ui_view": ui_view,
+        "default_stage_view": default_stage_view,
+        "phone_unread": _projected_phone_unread(instance),
         "game_profile": routing_descriptor(instance),
         "manual_rolls": _public_manual_rolls(instance, viewer_uid),
         "last_round_failure": project_round_failure(
@@ -513,18 +518,58 @@ def _attitude_tier(score: int) -> str:
     return "devoted"
 
 
+def _projected_gameplay_meta(
+    dependencies: GameQueryDependencies,
+    instance: Any,
+) -> tuple[str, bool]:
+    mode_id = _public_play_mode(instance)
+    provider_registry = getattr(dependencies, "gameplay_provider_registry", None)
+    mode = None
+    if provider_registry is not None:
+        mode = provider_registry.gameplays.get(mode_id)
+    if mode is None:
+        mode = DEFAULT_GAMEPLAYS.get(mode_id)
+    if mode is None:
+        return ("tabletop", False)
+    return (mode.ui_view, bool(mode.default_stage_view))
+
+
+def _projected_phone_unread(instance: Any) -> int:
+    raw = module_hooks.ask(module_hooks.STATE_READ, instance, "social_phone_unread", default=0)
+    if isinstance(raw, bool):
+        return 0
+    try:
+        return max(0, int(raw or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
 def _project_bonds(instance: Any, *, viewer_is_gm: bool) -> list[dict[str, Any]]:
     """Project authoritative affection scores & plot relations into ruleset-agnostic bond cards."""
     rows: dict[str, dict[str, Any]] = {}
     raw_scores = module_hooks.read_value(instance, module_hooks.AFFECTION_SCORES) or {}
+    show_score = bool(viewer_is_gm or game_config.solo_mode(instance))
+    pre_scores: dict[str, Any] | None = None
+    log = getattr(instance, "log", None)
+    if isinstance(log, list) and log and isinstance(log[-1], dict):
+        raw_pre = log[-1].get("pre_affection")
+        if isinstance(raw_pre, dict) and isinstance(raw_pre.get("scores"), dict):
+            pre_scores = raw_pre["scores"]
+        elif int(log[-1].get("round", 0) or 0) > 0:
+            # Rounds that started with empty scores omit pre_affection.
+            pre_scores = {}
     for subject, val in raw_scores.items():
         row: dict[str, Any] = {
             "subject": subject,
             "tier": _attitude_tier(val),
             "source": "affection",
         }
-        if viewer_is_gm:
+        if show_score:
             row["score"] = val
+            if pre_scores is not None:
+                prev = pre_scores.get(subject, 0)
+                if type(prev) is int and val != prev:
+                    row["last_delta"] = val - prev
         rows[subject] = row
     pt = getattr(instance, "plot_tracker", None)
     relations = getattr(pt, "relations", None) if pt else None

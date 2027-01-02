@@ -133,6 +133,12 @@ def _normalize_generated_image(raw: bytes, purpose: str) -> bytes:
                 raise ImageAssetError("生成图片尺寸不能小于 128×128")
             if width > 12288 or height > 12288 or width * height > MAX_IMAGE_PIXELS:
                 raise ImageAssetError("生成图片尺寸过大")
+            if purpose == "standing_portrait":
+                image = ImageOps.exif_transpose(source).convert("RGBA")
+                image.thumbnail((2048, 4096), Image.Resampling.LANCZOS)
+                output = io.BytesIO()
+                image.save(output, format="WEBP", quality=90, method=6)
+                return output.getvalue()
             image = ImageOps.exif_transpose(source).convert("RGB")
             if purpose == "avatar":
                 image = ImageOps.fit(image, (512, 512), Image.Resampling.LANCZOS)

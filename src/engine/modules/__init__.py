@@ -48,4 +48,6 @@ from src.engine.modules import (  # noqa: F401
     gm_review,
     campaign_eval,
     puzzles,
+    social_phone,
+    stage_assets,
 )

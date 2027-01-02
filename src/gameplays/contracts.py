@@ -13,12 +13,15 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 import inspect
+import re
 from typing import Any, Protocol
 
 BOT_SURFACE_FULL = "full"
 BOT_SURFACE_READ_ONLY = "read_only"
 BOT_SURFACE_NONE = "none"
 BOT_SURFACES = frozenset({BOT_SURFACE_FULL, BOT_SURFACE_READ_ONLY, BOT_SURFACE_NONE})
+STORY_MODES = frozenset({"prose", "dialogue"})
+_UI_VIEW_RE = re.compile(r"^[a-z][a-z0-9_-]*$")
 
 # The tabletop narrative round pipeline (``RoundProcessor``).
 TURN_DRIVER_NARRATIVE_ROUND = "narrative_round"
@@ -63,6 +66,9 @@ class GameplayMode:
     validate_create: CreateValidator
     turn_driver: str
     progression_mode: str = "narrative_round"
+    default_story_mode: str = "prose"
+    default_stage_view: bool = False
+    ui_view: str = "tabletop"
 
 
 class GameplayRegistry:
@@ -79,6 +85,18 @@ class GameplayRegistry:
         if mode.progression_mode not in {"narrative_round", "scene"}:
             raise ValueError(
                 f"invalid progression mode for {mode.mode_id!r}: {mode.progression_mode!r}"
+            )
+        if mode.default_story_mode not in STORY_MODES:
+            raise ValueError(
+                f"invalid default story mode for {mode.mode_id!r}: {mode.default_story_mode!r}"
+            )
+        if not isinstance(mode.default_stage_view, bool):
+            raise ValueError(
+                f"invalid default stage view for {mode.mode_id!r}: {mode.default_stage_view!r}"
+            )
+        if not isinstance(mode.ui_view, str) or not _UI_VIEW_RE.fullmatch(mode.ui_view):
+            raise ValueError(
+                f"invalid ui view for {mode.mode_id!r}: {mode.ui_view!r}"
             )
         if not mode.turn_driver:
             raise ValueError(f"gameplay mode {mode.mode_id!r} declares no turn driver")

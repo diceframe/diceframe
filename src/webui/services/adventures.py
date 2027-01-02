@@ -29,6 +29,7 @@ from src.adventures import (
     adventure_display_text,
     is_builtin_adventure_directory,
 )
+from src.adventures.gates import gates_satisfied
 from src.adventures.progress import ending_node_id
 from src.adventures.reveals import (
     handout_entity_id,
@@ -45,7 +46,8 @@ from src.adventures.graph_v2 import (
     validate_graph_v2,
 )
 from src.engine.language import DEFAULT_LANGUAGE, localized_text, normalize_language
-from src.engine.modules import adventure_runtime_state
+from src.engine.modules import affection, adventure_runtime_state, game_config
+from src.engine.world.read import world_entities
 from src.rulesets.registry import RulesetRuntimeRegistry
 
 _DIRECTORY_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]*$")
@@ -1087,6 +1089,68 @@ def game_adventure_projection(
             projection["progress"]["completion_suggestions"] = projected_suggestions
     visible_choices = {node['id']: {transition.get('choice_id') for transition in node.get('transitions', [])} for node in projection['nodes'] if node.get('choice_mode') == 'exclusive'}
     if visible_choices:
+        raw_nodes_by_id = {
+            str(node.get("id") or ""): node
+            for node in graph.get("nodes", [])
+            if isinstance(node, dict)
+        }
+        entities = world_entities(getattr(instance, "world_state", None))
+        npcs = getattr(instance, "npcs", None)
+        known_npcs = npcs if isinstance(npcs, dict) else {}
+        is_solo = bool(game_config.solo_mode(instance))
+        for node in projection.get("nodes", []):
+            if node.get("choice_mode") != "exclusive":
+                continue
+            raw_node = raw_nodes_by_id.get(str(node.get("id") or ""), {})
+            raw_by_choice = {
+                str(item.get("choice_id") or ""): item
+                for item in raw_node.get("transitions", [])
+                if isinstance(item, dict)
+            }
+            enriched_transitions: list[dict[str, Any]] = []
+            for transition in node.get("transitions", []):
+                choice_id = str(transition.get("choice_id") or "")
+                raw_transition = raw_by_choice.get(choice_id)
+                raw_conditions = list(raw_transition.get("conditions") or []) if isinstance(raw_transition, dict) else []
+                available = gates_satisfied(
+                    raw_conditions,
+                    instance=instance,
+                    progress=progress,
+                    rules_evaluator=None,
+                )
+                lock_hints: list[dict[str, Any]] = []
+                if not available:
+                    for gate in raw_conditions:
+                        if not isinstance(gate, dict) or gate.get("type") != "affection.score":
+                            continue
+                        subject = str(gate.get("id") or "")
+                        entity = entities.get(subject)
+                        entity_is_gm_only = isinstance(entity, dict) and str(entity.get("visibility") or "public") == "gm"
+                        is_public_subject = viewer_is_gm or (
+                            not entity_is_gm_only
+                            and (
+                                is_solo
+                                or subject in known_npcs
+                                or (isinstance(entity, dict) and str(entity.get("visibility") or "public") == "public")
+                            )
+                        )
+                        if not is_public_subject:
+                            continue
+                        current_score = affection.score(instance, subject)
+                        required_score = int(gate["value"])
+                        if current_score is None or current_score < required_score:
+                            lock_hints.append({
+                                "type": "affection.score",
+                                "subject": subject,
+                                "required": required_score,
+                                "current": current_score,
+                            })
+                enriched_transitions.append({
+                    **transition,
+                    "available": available,
+                    "lock_hints": lock_hints,
+                })
+            node["transitions"] = enriched_transitions
         selected = progress.get('selected_choices', {})
         projection['progress']['selected_choices'] = {node_id: choice for node_id, choice in selected.items() if node_id in visible_choices and choice in visible_choices[node_id]} if isinstance(selected, dict) else {}
         requests = progress.get('choice_requests', [])

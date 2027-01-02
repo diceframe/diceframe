@@ -35,4 +35,7 @@ GAL = GameplayMode(
     validate_create=_validate_create,
     turn_driver=TURN_DRIVER_NARRATIVE_ROUND,
     progression_mode="scene",
+    default_story_mode="dialogue",
+    default_stage_view=True,
+    ui_view="gal",
 )

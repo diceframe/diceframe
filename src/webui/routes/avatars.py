@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from aiohttp import web
 
+from src.webui.errors import error_payload
 from src.webui.routes._common import _get_api
 from src.localization.messages import t
 
@@ -79,6 +80,43 @@ async def api_standing_portrait_delete(request: web.Request) -> web.Response:
     return web.json_response(result, status=200 if result.get("ok") else 400)
 
 
+async def api_standing_portrait_generate(request: web.Request) -> web.Response:
+    api = _get_api(request)
+    generate = getattr(api, "generate_standing_portrait", None)
+    if not callable(generate):
+        return web.json_response(
+            error_payload(
+                "webui.routes.avatars.standing_portrait_generate_unavailable",
+                code="standing_portrait_generate_unavailable",
+            ),
+            status=503,
+        )
+    try:
+        body = await request.json()
+    except Exception:
+        return web.json_response(
+            error_payload("webui.routes.avatars.body_not_object", code="body_not_object"),
+            status=400,
+        )
+    if not isinstance(body, dict):
+        return web.json_response(
+            error_payload("webui.routes.avatars.body_not_object", code="body_not_object"),
+            status=400,
+        )
+    result = await generate(
+        prompt=body.get("prompt", ""),
+        owner_id=str(body.get("owner_id") or request.get("user_id") or ""),
+        style=body.get("style", ""),
+        reference_asset_id=body.get("reference_asset_id", ""),
+        emotion=body.get("emotion", ""),
+        tolerance=body.get("tolerance", 42),
+        feather=body.get("feather", 2),
+        remove_bg=bool(body.get("remove_bg", True)),
+        preview_only=bool(body.get("preview_only", False)),
+    )
+    return web.json_response(result, status=200 if result.get("ok") else 400)
+
+
 def register_avatars(app: web.Application) -> None:
     app.router.add_get("/api/avatars", api_avatar_list)
     app.router.add_post("/api/avatars", api_avatar_upload)
@@ -87,5 +125,6 @@ def register_avatars(app: web.Application) -> None:
     app.router.add_post("/api/games/{game_key}/avatars", api_game_avatar_upload)
     app.router.add_get("/api/games/{game_key}/avatars/{asset_id}", api_game_avatar_file)
     app.router.add_post("/api/standing-portraits", api_standing_portrait_upload)
+    app.router.add_post("/api/standing-portraits/generate", api_standing_portrait_generate)
     app.router.add_get("/api/standing-portraits/{asset_id}", api_standing_portrait_file)
     app.router.add_delete("/api/standing-portraits/{asset_id}", api_standing_portrait_delete)

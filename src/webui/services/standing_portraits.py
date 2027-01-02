@@ -18,7 +18,10 @@ from pathlib import Path
 from typing import Any, Callable
 
 from PIL import Image, ImageOps, UnidentifiedImageError
+from src.imagegen.contracts import ImageGenerationRequest, ImageReference
 from src.localization.messages import t
+from src.webui.errors import error_payload
+from src.webui.services.portrait_matting import mat_portrait_bytes
 
 MAX_UPLOAD_BYTES = 8 * 1024 * 1024
 MAX_IMAGE_PIXELS = 24_000_000
@@ -118,6 +121,238 @@ def validate_standing_portrait_ref(
     return {"kind": "upload", "asset_id": asset_id}
 
 
+def has_custom_avatar(portrait: Any) -> bool:
+    """Return True only when portrait is an explicit non-builtin avatar asset."""
+    if not isinstance(portrait, dict):
+        return False
+    kind = str(portrait.get("kind") or "").strip().lower()
+    if kind in {"upload", "generated"}:
+        return bool(str(portrait.get("asset_id") or "").strip())
+    if kind == "plugin":
+        return bool(str(portrait.get("plugin_id") or "").strip() and str(portrait.get("path") or "").strip())
+    return False
+
+
+def derive_avatar_from_standing_portrait(
+    standing_path: Path | None,
+    save_avatar_upload: Callable[[str, str], dict[str, Any]] | None,
+) -> dict[str, str] | None:
+    """Crop a clean head-and-shoulders square avatar from a transparent standing portrait.
+
+    Composites onto a soft dark studio backdrop so dialogue bubbles and sidebars
+    display a crisp character headshot without replacing any user-uploaded avatar.
+    """
+    if standing_path is None or save_avatar_upload is None or not standing_path.is_file():
+        return None
+    try:
+        with Image.open(standing_path) as source:
+            rgba = ImageOps.exif_transpose(source).convert("RGBA")
+            w, h = rgba.size
+            if w < MIN_WIDTH or h < MIN_HEIGHT:
+                return None
+            bbox = rgba.getbbox()
+            if bbox is None:
+                left, top, right, bottom = 0, 0, w, h
+            else:
+                left, top, right, bottom = bbox
+            bw = max(right - left, 1)
+            bh = max(bottom - top, 1)
+            # Frame the head/upper-bust region squarely based on character proportions.
+            aspect = bh / bw
+            crop_ratio = 0.40 if aspect >= 1.3 else 0.72
+            side = int(round(min(max(bh * crop_ratio, 128), max(bw, 128), w, h)))
+            side = max(64, min(side, w, h))
+            cx = (left + right) / 2.0
+            crop_left = int(round(cx - side / 2.0))
+            crop_left = max(0, min(crop_left, w - side))
+            headroom = int(round(side * 0.06))
+            crop_top = max(0, min(top - headroom, h - side))
+            head = rgba.crop((crop_left, crop_top, crop_left + side, crop_top + side))
+            backdrop = Image.new("RGBA", head.size, (30, 37, 54, 255))
+            composited = Image.alpha_composite(backdrop, head).convert("RGB")
+            buf = io.BytesIO()
+            composited.save(buf, format="PNG")
+            encoded = base64.b64encode(buf.getvalue()).decode("ascii")
+        saved = save_avatar_upload(encoded, "standing_headshot.png")
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
+        return None
+    portrait = saved.get("portrait") if isinstance(saved, dict) and saved.get("ok") else None
+    if isinstance(portrait, dict) and portrait.get("asset_id"):
+        return {"kind": "upload", "asset_id": str(portrait["asset_id"])}
+    return None
+
+
+def _store_portrait_payload(portraits_dir: Path, payload: bytes) -> str:
+    asset_id = hashlib.sha256(payload).hexdigest()
+    path = portraits_dir / f"{asset_id}.webp"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists():
+        tmp_path = path.with_suffix(".webp.tmp")
+        tmp_path.write_bytes(payload)
+        tmp_path.replace(path)
+    return asset_id
+
+
+def _load_reference_portrait(
+    portraits_dir: Path,
+    asset_id: str,
+    extra_reference_lookups: tuple[Callable[[str], Path | None], ...] = (),
+) -> ImageReference | None:
+    path = standing_portrait_file(portraits_dir, asset_id)
+    if path is None:
+        for lookup in extra_reference_lookups:
+            try:
+                candidate = lookup(asset_id)
+            except Exception:
+                candidate = None
+            if candidate is not None and candidate.is_file():
+                path = candidate
+                break
+    if path is None:
+        return None
+    try:
+        content = path.read_bytes()
+    except OSError:
+        return None
+    if not content:
+        return None
+    suffix = path.suffix.lower()
+    if suffix == ".png":
+        content_type = "image/png"
+        file_name = "reference.png"
+    elif suffix in {".jpg", ".jpeg"}:
+        content_type = "image/jpeg"
+        file_name = "reference.jpg"
+    else:
+        content_type = "image/webp"
+        file_name = "base_portrait.webp"
+    return ImageReference(
+        character_id="subject",
+        content=content,
+        content_type=content_type,
+        file_name=file_name,
+    )
+
+
+async def generate_standing_portrait(
+    portraits_dir: Path,
+    imagegen: Any | None,
+    *,
+    prompt: str,
+    owner_id: str = "",
+    style: str = "",
+    reference_asset_id: str = "",
+    emotion: str = "",
+    tolerance: int = 42,
+    feather: int = 2,
+    remove_bg: bool = True,
+    preview_only: bool = False,
+    extra_reference_lookups: tuple[Callable[[str], Path | None], ...] = (),
+) -> dict[str, Any]:
+    """Generate a standing portrait via imagegen, optionally with reference locking & matting."""
+    if imagegen is None or not getattr(imagegen, "available", False):
+        return error_payload("webui.services.standing_portraits.imagegen_unavailable")
+    clean_prompt = str(prompt or "").strip()
+    if not clean_prompt:
+        return error_payload("webui.services.standing_portraits.prompt_empty")
+
+    try:
+        clamped_tolerance = max(0, min(100, int(tolerance)))
+    except (TypeError, ValueError):
+        clamped_tolerance = 42
+    try:
+        clamped_feather = max(0, min(4, int(feather)))
+    except (TypeError, ValueError):
+        clamped_feather = 2
+
+    references: tuple[ImageReference, ...] = ()
+    clean_ref_id = str(reference_asset_id or "").strip()
+    if clean_ref_id:
+        ref = _load_reference_portrait(
+            portraits_dir,
+            clean_ref_id,
+            extra_reference_lookups=extra_reference_lookups,
+        )
+        if ref is None:
+            return error_payload("webui.services.standing_portraits.reference_missing")
+        references = (ref,)
+
+    clean_emotion = str(emotion or "").strip().lower()
+    effective_prompt = clean_prompt
+    context: dict[str, Any] = {"manual": True}
+    if clean_emotion:
+        context["emotion"] = clean_emotion
+        effective_prompt = f"{clean_prompt}\nExpression/emotion: {clean_emotion}."
+    if references:
+        context["avatar_reference_names"] = {"subject": "character"}
+        effective_prompt = (
+            f"{effective_prompt}\nKeep exact hair, face, outfit, and art style from the reference portrait."
+        )
+
+    request = ImageGenerationRequest(
+        prompt=effective_prompt,
+        purpose="standing_portrait",
+        owner_type="standing_portrait",
+        owner_id=str(owner_id or "")[:300],
+        style=str(style or "").strip(),
+        context=context,
+        reference_images=references,
+    )
+    try:
+        gen_result = await imagegen.generate(request)
+    except Exception as exc:
+        return error_payload(
+            "webui.services.standing_portraits.generation_failed",
+            reason=str(exc),
+        )
+
+    generated_path = imagegen.assets.file(gen_result.asset_id)
+    if generated_path is None:
+        return error_payload("webui.services.standing_portraits.generated_missing")
+    try:
+        raw_bytes = generated_path.read_bytes()
+    except OSError:
+        return error_payload("webui.services.standing_portraits.generated_missing")
+
+    try:
+        if remove_bg:
+            payload, matted = mat_portrait_bytes(
+                raw_bytes,
+                tolerance=clamped_tolerance,
+                feather=clamped_feather,
+                output_format="WEBP",
+            )
+        else:
+            payload = _normalized_standing_portrait(raw_bytes)
+            matted = False
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError) as exc:
+        return error_payload(
+            "webui.services.standing_portraits.generation_failed",
+            reason=str(exc),
+        )
+
+    if len(payload) > MAX_UPLOAD_BYTES:
+        return error_payload("webui.services.standing_portraits.encoded_too_large")
+
+    if preview_only:
+        encoded = base64.b64encode(payload).decode("ascii")
+        return {
+            "ok": True,
+            "preview_data_url": f"data:image/webp;base64,{encoded}",
+            "generation_id": gen_result.generation_id,
+            "raw_asset_id": gen_result.asset_id,
+            "matted": matted,
+        }
+
+    asset_id = _store_portrait_payload(portraits_dir, payload)
+    return {
+        "ok": True,
+        "standing_portrait": {"kind": "upload", "asset_id": asset_id},
+        "generation_id": gen_result.generation_id,
+        "matted": matted,
+    }
+
+
 class StandingPortraitService:
     """Content-addressed standing-portrait storage rooted at one directory."""
 
@@ -125,9 +360,41 @@ class StandingPortraitService:
         self,
         portraits_dir: Path,
         is_referenced: Callable[[str], bool] | None = None,
+        imagegen: Any | None = None,
     ) -> None:
         self._portraits_dir = portraits_dir
         self._is_referenced = is_referenced
+        self._imagegen = imagegen
+
+    async def generate(
+        self,
+        *,
+        prompt: str,
+        imagegen: Any | None = None,
+        owner_id: str = "",
+        style: str = "",
+        reference_asset_id: str = "",
+        emotion: str = "",
+        tolerance: int = 42,
+        feather: int = 2,
+        remove_bg: bool = True,
+        preview_only: bool = False,
+        extra_reference_lookups: tuple[Callable[[str], Path | None], ...] = (),
+    ) -> dict[str, Any]:
+        return await generate_standing_portrait(
+            self._portraits_dir,
+            imagegen if imagegen is not None else self._imagegen,
+            prompt=prompt,
+            owner_id=owner_id,
+            style=style,
+            reference_asset_id=reference_asset_id,
+            emotion=emotion,
+            tolerance=tolerance,
+            feather=feather,
+            remove_bg=remove_bg,
+            preview_only=preview_only,
+            extra_reference_lookups=extra_reference_lookups,
+        )
 
     def save_upload(self, file_data: str, file_name: str = "") -> dict[str, Any]:
         return save_standing_portrait_upload(self._portraits_dir, file_data, file_name)
