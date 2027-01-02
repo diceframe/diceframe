@@ -2440,6 +2440,24 @@ that authors do not fill in. Older bundles without `provenance` but with complet
 evidence remain readable as extracted without rewriting; evidence-less legacy blocks are
 rejected rather than relabelled as authored. Missing or unknown provenance fails closed.
 
+Scene anchoring (R1-5) is separate from progress flow: `progress["scene_anchor_ref"]`
+is the GM's explicit scene choice (`scene:<id>`), written only by server commands
+`set_scene_anchor`/`clear_scene_anchor`; AI models have no write channel. A missing
+key in older saves means unset, and malformed saved values fail closed. Each round
+resolves the base scene as GM explicit anchor, then the scene of a valid explicit
+focus node, then a caller-injected authoritative `position_scene_ref`; with none the
+projection reports `scene_status = "unresolved"` and never reuses a stale or
+off-scene focus. The base scene entity determines `current_scene` and its present
+resources (the scene itself and its `npc_refs`). Only active nodes matching the
+anchor scene become plot overlay candidates: a compatible explicit focus wins,
+exactly one candidate is applied automatically, zero leaves a free scene, and
+several are only listed in `plot_candidate_node_ids` without automatic merging. An
+explicit GM anchor conflicting with a valid explicit focus records
+`scene_anchor_conflict`, keeps the base scene and pauses the plot overlay. Base and
+overlay resource `source_refs` obey the same role routing, four-state conditions and
+fail-closed composition budget; the projection is read-only and never advances
+activations.
+
 ### 15.4.2 Free-game plans, intermissions and finales
 
 `modules.run_story` (schema 1) owns a per-run plan, revision, current/revealed/

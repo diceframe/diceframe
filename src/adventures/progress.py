@@ -27,6 +27,7 @@ progress
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from src.adventures.gates import GateError, gates_satisfied
@@ -34,6 +35,8 @@ from src.adventures.graph_v2 import ENDING_NODE_TYPE
 
 MAX_HISTORY = 100
 NARRATION_ACTIVATIONS_KEY = "narration_activations"
+SCENE_ANCHOR_KEY = "scene_anchor_ref"
+_SCENE_ANCHOR_RE = re.compile(r"^scene:[a-z0-9][a-z0-9_.-]*$")
 
 
 class ProgressError(ValueError):
@@ -162,6 +165,42 @@ def clear_focused_node(progress: dict[str, Any]) -> None:
     """Drop the explicit focus; projection falls back to the authoritative position."""
 
     progress["focused_node_id"] = ""
+
+
+def scene_anchor_ref(progress: Any) -> str:
+    """The GM's explicit scene anchor (``scene:<id>``), or ``""`` when unset.
+
+    R1-5: separate from ``focused_node_id`` — this is the base scene for the
+    current scene projection. Missing key is the legacy/default unset state;
+    a malformed saved value fails closed instead of being silently ignored.
+    """
+
+    if not isinstance(progress, dict) or SCENE_ANCHOR_KEY not in progress:
+        return ""
+    value = progress.get(SCENE_ANCHOR_KEY)
+    if value == "":
+        return ""
+    if not isinstance(value, str) or not _SCENE_ANCHOR_RE.fullmatch(value):
+        raise ProgressError(f"saved {SCENE_ANCHOR_KEY} is invalid")
+    return value
+
+
+def set_scene_anchor(progress: dict[str, Any], scene_ref: str) -> None:
+    """Record the GM's explicit scene choice (server command only, idempotent).
+
+    AI models have no channel to write this field; projection verifies the
+    referenced scene entity exists in the bundle.
+    """
+
+    if not isinstance(scene_ref, str) or not _SCENE_ANCHOR_RE.fullmatch(scene_ref):
+        raise ProgressError(f"scene anchor must be a scene ref: {scene_ref!r}")
+    progress[SCENE_ANCHOR_KEY] = scene_ref
+
+
+def clear_scene_anchor(progress: dict[str, Any]) -> None:
+    """Drop the explicit scene choice; projection falls back to focus/position."""
+
+    progress[SCENE_ANCHOR_KEY] = ""
 
 
 def _append_history(progress: dict[str, Any], entry: dict[str, Any]) -> None:
@@ -370,11 +409,13 @@ def complete_milestone(
 __all__ = [
     "MAX_HISTORY",
     "NARRATION_ACTIVATIONS_KEY",
+    "SCENE_ANCHOR_KEY",
     "ChoiceRequired",
     "ProgressError",
     "activation_record",
     "begin_activation",
     "clear_focused_node",
+    "clear_scene_anchor",
     "complete_milestone",
     "complete_node",
     "complete_objective",
@@ -382,6 +423,8 @@ __all__ = [
     "ensure_activation",
     "mark_narration_presented",
     "new_progress",
+    "scene_anchor_ref",
     "set_focused_node",
+    "set_scene_anchor",
     "validate_narration_activations",
 ]
