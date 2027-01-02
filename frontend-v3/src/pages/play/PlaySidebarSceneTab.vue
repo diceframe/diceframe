@@ -4,6 +4,8 @@ import { Image, ImagePlus, Map } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfImageLightbox from '@/components/common/DfImageLightbox.vue'
 import AdventureReaderPanel from '@/features/play/AdventureReaderPanel.vue'
+import ActorDossierDrawer from '@/features/play/ActorDossierDrawer.vue'
+import { useActorDossier } from '@/composables/useActorDossier'
 import SceneCard from '@/features/rulesets/SceneCard.vue'
 import type { RulesetGameplayScene } from '@/features/rulesets/contracts/playContract'
 import MapGraphPanel from './MapGraphPanel.vue'
@@ -56,6 +58,11 @@ const props = withDefaults(defineProps<{
 
 const sceneSubTab = defineModel<'locations' | 'tactical' | 'gallery' | 'reader'>('sceneSubTab', { required: true })
 const { t } = useAppLocale()
+const actorDossier = useActorDossier()
+
+function openActor(ref: string) {
+  if (props.isGm && ref) void actorDossier.openActor(props.gameKey, props.runId || props.game.run_id || '', ref)
+}
 const lightboxSrc = ref('')
 const lightboxAlt = ref('')
 
@@ -70,6 +77,11 @@ function openGalleryImage(img: { asset_id: string; prompt?: string }) {
     <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 p-3.5 space-y-1.5">
       <h3 class="text-[10.5px] font-bold uppercase tracking-wider text-[var(--accent-strong)]">{{ t('currentScene') }}</h3>
       <p class="text-[13px] text-[var(--text-primary)] leading-relaxed">{{ game.scene || game.world_name }}</p>
+      <div v-if="isGm && npcs.length" class="flex flex-wrap gap-1.5 pt-1">
+        <DfButton v-for="(npc, i) in npcs.slice(0, 6)" :key="String(npc.id || i)" size="xs" variant="outline" class="h-auto px-2 py-0.5 text-[11px]" @click="openActor(`npc:${npc.id || npc.npc_id || ''}`)">
+          {{ npc.character_name || npc.name }}
+        </DfButton>
+      </div>
     </div>
 
     <button
@@ -157,11 +169,16 @@ function openGalleryImage(img: { asset_id: string; prompt?: string }) {
     <div v-if="npcs.length" class="space-y-2 pt-2 border-t border-[var(--border-subtle)]">
       <h4 class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('loreTypeNpc') }} ({{ npcs.length }})</h4>
       <div v-for="(npc, i) in npcs" :key="String(npc.id || i)" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/65 p-3">
-        <div class="text-xs font-bold text-[var(--text-primary)]">{{ npc.character_name || npc.name }}</div>
+        <DfButton v-if="isGm && (npc.id || npc.npc_id)" size="xs" variant="ghost" class="h-auto p-0 text-xs font-bold text-[var(--text-primary)]" @click="openActor(`npc:${npc.id || npc.npc_id}`)">
+          {{ npc.character_name || npc.name }}
+        </DfButton>
+        <div v-else class="text-xs font-bold text-[var(--text-primary)]">{{ npc.character_name || npc.name }}</div>
         <div v-if="npc.description || npc.role" class="text-[11px] text-[var(--text-muted)] mt-0.5 line-clamp-2">{{ npc.description || npc.role }}</div>
       </div>
     </div>
   </div>
+
+  <ActorDossierDrawer v-if="isGm" :game-key="gameKey" :run-id="runId || game.run_id || ''" :rule-id="game.rule_id || ''" />
 
   <DfImageLightbox :src="lightboxSrc" :alt="lightboxAlt" @close="lightboxSrc = ''" />
 </template>

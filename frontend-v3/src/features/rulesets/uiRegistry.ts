@@ -37,6 +37,8 @@ export interface RulesetUiRegistration {
   playEncounterDock?: Component
   /** Optional ruleset-specific quick actions surfaced in PlayComposerToolsMenu. */
   playToolsActions?: readonly RulesetPlayToolAction[]
+  /** Optional read-only ruleset mechanics card used inside the generic actor dossier. */
+  actorDossierPanel?: Component
   /** Optional default battlemap resolver for a rule id. */
   defaultBattlemap?: (ruleId?: string) => string
 }

@@ -11,6 +11,7 @@ export interface GmScenePayload {
   adventure?: Record<string, unknown> | null
   recipe?: string
   scene_view?: Record<string, unknown>
+  graph_projection?: Record<string, unknown>
   progress?: Record<string, unknown>
   source_catalog?: ReaderCatalog
   reveals?: Array<Record<string, unknown>>
