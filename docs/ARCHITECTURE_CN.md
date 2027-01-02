@@ -2459,6 +2459,8 @@ closed），投影只读、不推进 activation。
 
 共享源文读取与 Assistant 迁移（R3b-1）：`src/adventures/source_reading.py` 的 `AdventureSourceReader` 提供规则中立的只读语义：目录（仅标题/路径/块计数，不含正文）、精确块读取（完整正文，不做 600 字预览截断）、章节按完整块分页续读（`cursor` 必须属于当前章节，永不返回半块）、显式关系（父/子章节、`see_also` 出边与显式反向引用）及限定章节子树的有界检索（只返回逻辑块 ref/名称/路径，不返回片段正文）。`src/adventures/source_reading.py` 的 `AdventureSourceService` 在任何解析/读取前强制严格 GM 身份、当前 `run_id`、已绑定冒险与 `binding_matches`；成功响应统一携带 `run_id`、冒险身份（`adventure_id`/`version`/`content_digest`）与请求 ref。Assistant 的 `query_module_knowledge` 不再以 600 字裁剪输出 `source_block`/`source_section`，源文读取改由新工具 `read_adventure_source` 调用同一 GM 服务；玩家安全路径与玩家 API 不暴露该服务。
 
+主叙事只读源文查阅（R3b-2）：仅 `context_recipe: structured` 且 `context_trace` 已有结构化执行信息时，`AdventureSceneContext.turn_context_view` 附带只读 `AdventureSourceReader`，`round_processor` 依投影 `sources.references` 生成白名单交给 `call_llm_with_tag_retry`，在流式/非流式生成前运行 `src/commands/source_lookup.py` 的有界只读循环。循环要求显式同意（`TRPG_SOURCE_LOOKUP_CONSENT` 默认开启、显式 `0` 关闭）、provider 同时声明 `tool_calls` 与 `on_demand_source_reading` 且 `call_tools` 可用；请求数上限为 `min(max_tool_calls, max(1, max_model_calls - 1))`，累计读取不超过 `max_source_reads`；每个 ref 必须精确属于当前投影 references，越界记 `rejected_refs`；块返回完整正文，章节返回首页完整块并在未读完时标注 `next_cursor`；读取失败/调用异常只降级本轮并记明状态。查阅结果仅以本地化临时区块追加到本轮 user context，不写存档、不推进进度、不公开或写入世界状态；GM-only `context_trace.source_lookup` 记录状态、档位、工作类型、每次调用 token/工具调用/错误、读取与拒绝/失败明细，`execution` 合并 `source_lookup_status` 与 `tool_calls`。`src/llm/source_lookup.py` 只提供本地化的提示、工具 schema 与原文区块渲染。
+
 ### 15.4.2 自由计划、幕间成长与结团
 
 `modules.run_story`（schema 1）拥有当前 run 的轻量计划、revision、当前场景、

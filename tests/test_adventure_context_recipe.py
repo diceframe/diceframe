@@ -13,6 +13,7 @@ from src.adventures.bundle import AdventureBundleError, AdventureBundleLoader
 from src.adventures.graph_v2 import validate_graph_v2
 from src.adventures.progress import new_progress, set_scene_anchor
 from src.adventures.scene_context import AdventureSceneContext
+from src.adventures.source_reading import AdventureSourceReader
 from src.commands.prompt_composer import PromptComposer
 from src.engine.game_instance import GameInstance
 from src.engine.modules import adventure_runtime_state, table_chronicle
@@ -169,6 +170,7 @@ def test_adventure_scene_context_structured_projection_feeds_prompt_composer(tmp
     view = context.turn_context_view(instance)
 
     assert view["recipe"] == "structured"
+    assert isinstance(view["source_reader"], AdventureSourceReader)
     projection = view["projection"]
     assert projection["current_scene"]["ref"] == "scene:tavern"
     assert projection["scene_status"] == "node_focused"

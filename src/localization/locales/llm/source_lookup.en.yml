@@ -1,0 +1,10 @@
+# src/llm/source_lookup.py
+"en":
+  system_prompt: "You prepare read-only source lookups for the tabletop RPG game master before narration.\n\nYou may read ONLY these approved source references:\n%{refs}\n\nIf the current turn needs the full text of any of them (for example, the player asks about a topic that is only listed by title), call the read_adventure_source tool with the exact refs you need.\nNever invent or request refs outside the approved list. Call the tool with an empty refs list ([]) when no lookup is needed or when you have read enough."
+  tool_description: "Read the full text of approved adventure source references (read-only; never changes game state)."
+  refs_description: "Exact source refs to read, chosen only from the approved list. Use [] when no more reads are needed."
+  excerpts_heading: "## Source Excerpts Looked Up This Turn (Authored Material · Read Only)"
+  path_label: "Chapter: %{path}"
+  section_path_label: "Chapter path: %{path}"
+  path_separator: " / "
+  section_more_blocks: "(Showing %{returned} of %{total} blocks in this chapter; more blocks remain. Next cursor: %{cursor}.)"

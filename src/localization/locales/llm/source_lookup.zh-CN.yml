@@ -1,0 +1,10 @@
+# src/llm/source_lookup.py
+"zh-CN":
+  system_prompt: "你在叙事生成前为桌面角色扮演游戏的主持人准备只读源文查阅。\n\n你只能查阅以下已批准的源文引用：\n%{refs}\n\n如果本轮需要其中某项的完整正文（例如玩家追问只以标题列出的话题），请调用 read_adventure_source 工具并传入你需要的精确引用。\n不得编造或请求列表之外的引用。不需要查阅或已经读够时，请以空的引用列表（[]）调用工具。"
+  tool_description: "读取已批准的冒险源文引用的完整正文（只读，绝不改变游戏状态）。"
+  refs_description: "要从已批准列表中读取的精确源文引用；不需要继续读取时传 []。"
+  excerpts_heading: "## 本轮查阅的设定原文（只读｜GM 内部资料）"
+  path_label: "章节：%{path}"
+  section_path_label: "章节路径：%{path}"
+  path_separator: " / "
+  section_more_blocks: "（本章节共 %{total} 块，本次显示前 %{returned} 块，还有后续块；下一页游标：%{cursor}。）"

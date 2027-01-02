@@ -58,6 +58,7 @@ from src.commands.round_llm import (
     call_llm_with_tag_retry,
     invoke_on_reset,
 )
+from src.commands.source_lookup import source_lookup_spec_from_context
 from src.engine.story import StoryFormatError
 from src.llm.client import OutputTruncatedError
 from src.commands.round_actions import (
@@ -882,6 +883,8 @@ class RoundProcessor:
         world_events_text = format_world_events_block(instance)
 
         gm_prompt = self._prompt.compose_gm_prompt(instance, rule_appendix, world_data=world_data)
+        provider_capabilities = discover_provider_capabilities(self.llm_client)
+        context_meta: dict[str, Any] = {}
         context = await self._prompt.build_user_context(
             instance, gm_prompt, lorebook_matches, actions_text,
             provider_name=provider_name, world_data=world_data,
@@ -890,7 +893,10 @@ class RoundProcessor:
             world_legality_text=world_legality_text,
             world_events_text=world_events_text,
             authoritative_events_text=pending_combat_events_text,
-            provider_capabilities=discover_provider_capabilities(self.llm_client))
+            provider_capabilities=provider_capabilities,
+            meta=context_meta,
+        )
+        source_lookup_spec = source_lookup_spec_from_context(instance, context_meta)
 
         context = await append_multistep_analysis(
             self.llm_client, instance, context, actions_text, self.analysis_max_tokens)
@@ -934,6 +940,7 @@ class RoundProcessor:
             quality_repair_instruction=lambda issues: build_quality_repair_instruction(
                 instance.language, issues,
             ),
+            source_lookup=source_lookup_spec,
         )
         if buffered_stream is not None:
             await buffered_stream.flush()
@@ -1264,7 +1271,10 @@ class RoundProcessor:
                 )
         combat_narrative.consume_pending_events(instance, pending_combat_event_ids)
         instance.set_latest_log_tags_summary(summarize_tags(data))
-        instance.record_llm_usage(response.total_tokens, calls=0)
+        instance.record_llm_usage(
+            response.total_tokens + int(getattr(response, "source_lookup_tokens", 0) or 0),
+            calls=0,
+        )
 
         self._state_applier.tick_madness(instance)
 

@@ -12,6 +12,11 @@ from typing import Any
 from src.commands.narrative_application import apply_parsed_data_to_response as _apply_parsed
 from src.commands.narrative_quality import NarrativeQualityError
 from src.commands.round_helpers import should_multi_step, validate_dice_constraint
+from src.commands.source_lookup import (
+    SourceLookupSpec,
+    record_source_lookup_trace,
+    run_source_lookup,
+)
 from src.engine import module_hooks
 from src.engine.intent.lexicon import intent_matches
 from src.commands.protocol_repair import append_protocol_repair_instruction
@@ -724,6 +729,7 @@ async def call_llm_with_tag_retry(
     public_narration_context: str = "",
     quality_gate: Callable[[Any, dict], Sequence[str] | Awaitable[Sequence[str]]] | None = None,
     quality_repair_instruction: Callable[[Sequence[str]], str] | None = None,
+    source_lookup: SourceLookupSpec | None = None,
 ) -> tuple[Any, dict]:
     """调用 LLM、解析标签并执行有界的协议/质量修复。
 
@@ -749,6 +755,16 @@ async def call_llm_with_tag_retry(
         billed = int(getattr(attempt_response, "total_tokens", 0) or 0)
         if billed > 0 and hasattr(instance, "record_llm_usage"):
             instance.record_llm_usage(billed, calls=0)
+
+    lookup_tokens = 0
+    if source_lookup is not None:
+        lookup_result = await run_source_lookup(
+            llm_client, instance, source_lookup, user_context=context,
+        )
+        record_source_lookup_trace(instance, lookup_result)
+        if lookup_result.text:
+            context = f"{context}\n\n{lookup_result.text}" if context else lookup_result.text
+        lookup_tokens = lookup_result.total_tokens
 
     while True:
         attempt_started = time.perf_counter()
@@ -931,6 +947,8 @@ async def call_llm_with_tag_retry(
         )
     response.token_budget_initial = narrative_max_tokens
     response.token_budget_used = max_budget_used
+    if lookup_tokens:
+        response.source_lookup_tokens = lookup_tokens
     return response, data
 
 
