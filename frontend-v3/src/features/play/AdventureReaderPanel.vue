@@ -8,6 +8,7 @@ import DfImageLightbox from '@/components/common/DfImageLightbox.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import { useAppLocale } from '@/lib/i18n'
 import { useAdventureReader } from '@/composables/useAdventureReader'
+import { useActorDossier } from '@/composables/useActorDossier'
 import {
   provenanceLabelKey,
   readerBlockOrder,
@@ -25,6 +26,7 @@ const props = defineProps<{
 
 const { t } = useAppLocale()
 const reader = useAdventureReader(() => props.gameKey, () => props.runId)
+const actorDossier = useActorDossier()
 const lightboxSrc = ref('')
 const lightboxAlt = ref('')
 
@@ -69,6 +71,23 @@ function openLightbox(img: { image_url: string; name: string }) {
 function sectionName(sectionRef: string): string {
   const catalog = reader.catalog.value as ReaderCatalog | null
   return catalog?.sections?.find(item => item.ref === sectionRef)?.title || sectionRef
+}
+
+const sceneActors = computed(() => {
+  const projection = reader.scene.value?.graph_projection
+  if (!projection) return []
+  const rows = [...(Array.isArray(projection.npcs) ? projection.npcs : []), ...(Array.isArray(projection.monsters) ? projection.monsters : [])]
+  return rows.filter((row): row is Record<string, unknown> => Boolean(row && typeof row === 'object'))
+    .map(row => ({ ref: `npc:${row.id || row.npc_id}`, name: String(row.name || row.id || '') }))
+    .filter(item => item.name && !item.ref.endsWith(':'))
+})
+
+function openCandidate(ref: string) {
+  if (ref.startsWith('npc:') || ref.startsWith('monster:')) {
+    void actorDossier.openActor(props.gameKey, props.runId, ref)
+    return
+  }
+  void reader.openBlock(ref)
 }
 
 function candidatePath(item: Record<string, unknown>): string {
@@ -126,7 +145,7 @@ function blockOrderLabel(ref: string): string {
         </div>
         <ul v-if="reader.searchCandidates.value.length" class="space-y-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-2">
           <li v-for="item in reader.searchCandidates.value" :key="String(item.ref)">
-            <DfButton size="xs" variant="ghost" class="w-full justify-start h-auto rounded-md px-2 py-1 font-normal text-left" @click="reader.openBlock(String(item.ref))">
+            <DfButton size="xs" variant="ghost" class="w-full justify-start h-auto rounded-md px-2 py-1 font-normal text-left" @click="openCandidate(String(item.ref))">
               <span class="font-mono">{{ item.name || item.ref }}</span>
               <span class="ml-2 text-[var(--text-muted)]">{{ candidatePath(item) }}</span>
             </DfButton>
@@ -201,6 +220,15 @@ function blockOrderLabel(ref: string): string {
           <DfButton v-for="img in images" :key="img.ref" size="xs" variant="outline" class="w-full h-auto p-0 rounded-lg overflow-hidden bg-[var(--bg-surface-1)] flex-col" @click="openLightbox(img)">
             <img :src="img.image_url" :alt="img.name" class="w-full aspect-video object-cover" />
             <span class="block px-2 py-1 text-[11px] truncate text-[var(--text-secondary)]">{{ img.name }}</span>
+          </DfButton>
+        </div>
+      </section>
+
+      <section v-if="sceneActors.length" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/60 p-3 space-y-2">
+        <h4 class="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">{{ t('actorDossierSceneActors') }}</h4>
+        <div class="flex flex-wrap gap-1.5">
+          <DfButton v-for="actor in sceneActors" :key="actor.ref" size="xs" variant="outline" class="h-auto px-2 py-1 text-[11px]" @click="openCandidate(actor.ref)">
+            {{ actor.name }}
           </DfButton>
         </div>
       </section>

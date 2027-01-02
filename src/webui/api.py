@@ -1935,6 +1935,7 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
             game_adventure_projection=self.game_adventure_projection,
             progress_snapshot=adventure_runtime_state.progress_snapshot,
             last_context_trace=table_chronicle.last_context_trace,
+            reveals_snapshot=adventures.stored_reveals,
         )
         self._gm_scene_workbench_service = service
         return service

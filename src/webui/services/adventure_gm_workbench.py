@@ -19,8 +19,9 @@ from src.adventures.source_reading import (
 )
 
 DEEP_LINK_REF_PREFIXES = (
-    "source_block:", "source_section:", "scene:", "npc:", "handout:", "node:",
+    "source_block:", "source_section:", "scene:", "npc:", "monster:", "handout:", "node:",
 )
+ACTOR_REF_PREFIXES = ("npc:", "monster:")
 PROGRESS_KEYS = (
     "active_nodes", "completed_nodes", "closed_nodes", "node_closures",
     "focused_node_id", "scene_anchor", "scene_anchor_conflict",
@@ -50,6 +51,7 @@ class GmSceneWorkbenchDependencies:
     game_adventure_projection: Callable[[str, bool, str], dict[str, Any] | None]
     progress_snapshot: Callable[[Any], dict[str, Any]]
     last_context_trace: Callable[[Any], dict[str, Any] | None]
+    reveals_snapshot: Callable[[Any], dict[str, Any]] | None = None
 
 
 def ai_audit_payload(trace: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -259,6 +261,108 @@ class AdventureGmWorkbenchService:
             section_ref=str(section_ref), limit=limit,
         )
 
+    def _actor_block(self, game_key: str, run_id: str, owner: str, ref: str,
+                     *, role: str = "", usage_hint: str = "") -> dict[str, Any]:
+        try:
+            payload = self._source_service.read_block(str(game_key), str(run_id), str(owner), ref)
+        except SourceReadingError as exc:
+            if exc.code == "source_ref_unknown":
+                return {"ref": ref, "missing": True, "role": role, "usage_hint": usage_hint}
+            raise
+        block = dict(payload.get("block") or {})
+        block["role"] = role
+        block["usage_hint"] = usage_hint
+        return block
+
+    def actor_dossier(self, game_key: str, run_id: str, owner: str, ref: str) -> dict[str, Any]:
+        """Four-view GM actor dossier over immutable template + run state (R5a-3)."""
+
+        game, toc = self._authorize(game_key, run_id, owner)
+        raw, actor_id = _validate_ref(ref)
+        prefix, _, _ = raw.partition(":")
+        if f"{prefix}:" not in ACTOR_REF_PREFIXES:
+            raise GmSceneWorkbenchError("source_ref_invalid", "ref must be npc: or monster:", status=400)
+        resolution = self._deps.resolve_adventure(game)
+        bundle = getattr(resolution, "bundle", resolution)
+        entities = getattr(bundle, "entities", None)
+        entities = entities if isinstance(entities, dict) else {}
+        table = entities.get(prefix)
+        entity = table.get(actor_id) if isinstance(table, dict) else None
+        if not isinstance(entity, dict):
+            raise GmSceneWorkbenchError("source_ref_unknown", "actor is not in the bound adventure", status=404)
+
+        source_refs = [
+            dict(item) for item in (entity.get("source_refs") or [])
+            if isinstance(item, dict)
+        ]
+        raw_view = entity.get("actor_view")
+        actor_view = raw_view if isinstance(raw_view, dict) else None
+        knowledge_refs = [
+            str(item) for item in (actor_view.get("knowledge_refs") or []) if isinstance(item, str)
+        ] if actor_view else []
+        dialogue_refs = [
+            str(item) for item in (actor_view.get("dialogue_refs") or []) if isinstance(item, str)
+        ] if actor_view else []
+        read = lambda entry: self._actor_block(
+            game_key, run_id, owner, str(entry.get("ref") or ""),
+            role=str(entry.get("role") or ""),
+            usage_hint=str(entry.get("usage_hint") or ""),
+        )
+        truth = [read(item) for item in source_refs if str(item.get("ref") or "").startswith("source_block:")]
+        knowledge = [read({"ref": item}) for item in knowledge_refs if item.startswith("source_block:")]
+        dialogue = [read({"ref": item}) for item in dialogue_refs if item.startswith("source_block:")]
+        exposure = [
+            {"ref": item, "usage_hint": str((actor_view or {}).get("usage_hint") or "")}
+            for item in dialogue_refs + knowledge_refs
+        ]
+        statblock = entity.get("statblock")
+        progress = sanitized_progress(self._deps.progress_snapshot(game))
+        reveals_snapshot = self._deps.reveals_snapshot
+        revealed = sorted(str(key) for key in (reveals_snapshot(game) or {})) if reveals_snapshot else []
+        return {
+            "ok": True,
+            "ref": raw,
+            "name": str(entity.get("name") or actor_id),
+            "permissions": {"gm_only": True, "run_id": str(run_id), "player_has_secret_access": False},
+            "adventure": toc.get("adventure") or {},
+            "deep_link": _deep_link(
+                game_key, str((toc.get("adventure") or {}).get("adventure_id") or ""), raw,
+            ),
+            "roleplay": {
+                "actor_view_declared": actor_view is not None,
+                "truth": truth,
+                "knowledge": knowledge,
+                "dialogue": dialogue,
+                "exposure": exposure,
+                "description": str(entity.get("description") or ""),
+            },
+            "mechanics": {
+                "available": isinstance(statblock, dict) and bool(statblock),
+                "statblock": statblock if isinstance(statblock, dict) else None,
+                "template_ref": raw,
+            },
+            "run": {
+                "known_refs": list(progress.get("known_refs") or []) if isinstance(progress.get("known_refs"), list) else [],
+                "revealed": revealed,
+                "active_nodes": list(progress.get("active_nodes") or []) if isinstance(progress.get("active_nodes"), list) else [],
+                "closed_nodes": list(progress.get("closed_nodes") or []) if isinstance(progress.get("closed_nodes"), list) else [],
+                "focused_node_id": progress.get("focused_node_id") or "",
+                "scene_anchor": progress.get("scene_anchor") or "",
+            },
+            "source": {
+                "source_refs": source_refs,
+                "actor_view": actor_view,
+                "provenance": [
+                    {"ref": item.get("ref"), "provenance": item.get("provenance"), "evidence": item.get("evidence")}
+                    for item in truth if item.get("provenance") or item.get("evidence")
+                ],
+                "see_also_refs": [
+                    ref for item in truth
+                    for ref in (item.get("see_also_refs") or []) if isinstance(ref, str)
+                ],
+            },
+        }
+
 
 def build_gm_scene_service(
     *,
@@ -269,6 +373,7 @@ def build_gm_scene_service(
     game_adventure_projection: Callable[[str, bool, str], dict[str, Any] | None],
     progress_snapshot: Callable[[Any], dict[str, Any]],
     last_context_trace: Callable[[Any], dict[str, Any] | None],
+    reveals_snapshot: Callable[[Any], dict[str, Any]] | None = None,
 ) -> AdventureGmWorkbenchService:
     """Explicit composition helper for the WebAPI composition root."""
 
@@ -280,6 +385,7 @@ def build_gm_scene_service(
         game_adventure_projection=game_adventure_projection,
         progress_snapshot=progress_snapshot,
         last_context_trace=last_context_trace,
+        reveals_snapshot=reveals_snapshot,
     ))
 
 

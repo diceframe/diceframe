@@ -123,8 +123,25 @@ async def api_gm_search(request: web.Request) -> web.Response:
         return _handle_error(exc)
 
 
+async def api_gm_actor(request: web.Request) -> web.Response:
+    service, owner, denied = _service_and_owner(request, request.match_info["game_key"])
+    if denied is not None:
+        return denied
+    try:
+        result = service.actor_dossier(
+            request.match_info["game_key"],
+            str(request.query.get("run_id") or ""),
+            owner,
+            str(request.query.get("ref") or ""),
+        )
+        return web.json_response(result)
+    except Exception as exc:  # noqa: BLE001 - typed fail-closed error mapping
+        return _handle_error(exc)
+
+
 def register(app: web.Application) -> None:
     app.router.add_get("/api/games/{game_key}/gm/scene", api_gm_current_scene)
     app.router.add_get("/api/games/{game_key}/gm/source", api_gm_read_source)
     app.router.add_get("/api/games/{game_key}/gm/relations", api_gm_relations)
     app.router.add_get("/api/games/{game_key}/gm/search", api_gm_search)
+    app.router.add_get("/api/games/{game_key}/gm/actor", api_gm_actor)

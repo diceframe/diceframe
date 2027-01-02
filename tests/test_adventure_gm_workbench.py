@@ -246,6 +246,33 @@ def test_free_scene_and_node_focus_share_one_projection(tmp_path: Path) -> None:
     assert free["projection"] is not None
 
 
+def test_actor_dossier_four_views_keep_truth_and_speakable_separate(tmp_path: Path) -> None:
+    service, instance, _progress = _service(tmp_path)
+    dossier = service.actor_dossier(GAME_KEY, str(instance.run_id), GM_UID, "npc:keeper")
+    assert dossier["ok"] and dossier["ref"] == "npc:keeper"
+    assert dossier["roleplay"]["actor_view_declared"] is True
+    truth_text = " ".join(str(item.get("text") or "") for item in dossier["roleplay"]["truth"])
+    dialogue_text = " ".join(str(item.get("text") or "") for item in dossier["roleplay"]["dialogue"])
+    assert "SECRET_SENTINEL" in truth_text
+    assert "SECRET_SENTINEL" not in dialogue_text
+    assert "OPENING_SENTINEL" in dialogue_text
+    assert dossier["roleplay"]["exposure"]
+    assert dossier["mechanics"]["available"] is False
+    assert dossier["mechanics"]["statblock"] is None
+    assert dossier["run"]["active_nodes"] == ["opening"]
+    assert dossier["source"]["actor_view"]["knowledge_refs"] == ["source_block:keeper_truth"]
+    assert dossier["source"]["source_refs"]
+
+    with pytest.raises(PermissionError):
+        service.actor_dossier(GAME_KEY, str(instance.run_id), P1_UID, "npc:keeper")
+    with pytest.raises(GmSceneWorkbenchError) as foreign:
+        service.actor_dossier(GAME_KEY, str(instance.run_id), GM_UID, "npc:ghost")
+    assert foreign.value.code == "source_ref_unknown"
+    # Template entity remains immutable after dossier reads.
+    entity = service._deps.resolve_adventure(instance).bundle.entities["npc"]["keeper"]
+    assert "actor_view" in entity and "statblock" not in entity
+
+
 def test_missing_or_changed_dependency_reports_reason_without_mixing_packages(tmp_path: Path) -> None:
     service, instance, _progress = _service(tmp_path)
     broken = build_gm_scene_service(
@@ -321,6 +348,11 @@ async def test_read_only_gm_routes_enforce_player_boundary_and_keep_legacy_api(t
         assert src.status == 200 and "TAIL_SENTINEL" in (await src.json())["block"]["text"]
         stale = await gm_client.get(f"/api/games/{GAME_KEY}/gm/scene", params={"run_id": "old"})
         assert stale.status == 409 and (await stale.json())["error_code"] == "run_mismatch"
+        actor = await gm_client.get(
+            f"/api/games/{GAME_KEY}/gm/actor",
+            params={"run_id": str(instance.run_id), "ref": "npc:keeper"},
+        )
+        assert actor.status == 200 and "SECRET_SENTINEL" in await actor.text()
         # Legacy read-only projection route remains registered.
         legacy = await gm_client.get(f"/api/games/{GAME_KEY}/adventure")
         assert legacy.status == 200
@@ -331,7 +363,7 @@ async def test_read_only_gm_routes_enforce_player_boundary_and_keep_legacy_api(t
     player_client = TestClient(TestServer(make_app(P1_UID)))
     await player_client.start_server()
     try:
-        for path in ("scene", "source", "relations", "search"):
+        for path in ("scene", "source", "relations", "search", "actor"):
             denied = await player_client.get(
                 f"/api/games/{GAME_KEY}/gm/{path}",
                 params={"run_id": str(instance.run_id), "ref": "source_block:keeper_truth", "q": "SECRET"},

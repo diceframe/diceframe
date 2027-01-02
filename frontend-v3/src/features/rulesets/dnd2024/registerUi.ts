@@ -18,6 +18,7 @@ export function registerDnd2024Ui(): void {
     encounterPrep: defineAsyncComponent(() => import('./combat/EncounterPrepPanel.vue')),
     fieldPanel: defineAsyncComponent(() => import('./field/Dnd2024FieldPanel.vue')),
     authoritativeBuilder: defineAsyncComponent(() => import('./builder/AuthoritativeCharacterBuilder.vue')),
+    actorDossierPanel: defineAsyncComponent(() => import('./ActorDossierMechanicsCard.vue')),
     defaultBattlemap: defaultBattlemapForRule,
   })
 }
