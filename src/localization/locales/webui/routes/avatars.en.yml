@@ -1,4 +1,6 @@
 # src/webui/routes/avatars.py 返回给请求方的提示。
 "en":
   avatar_missing: "The avatar does not exist"
+  body_not_object: "Request body must be a JSON object"
+  standing_portrait_generate_unavailable: "Standing portrait AI generation is not wired"
   standing_portrait_missing: "The standing portrait does not exist"

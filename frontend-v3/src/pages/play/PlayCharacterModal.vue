@@ -8,6 +8,8 @@ import RoleplayProfileEditor, { type RoleplayProfile } from '@/components/common
 import PersonaProfileEditor from '@/pages/characters/PersonaProfileEditor.vue'
 import { blankPersonaProfile, personaProfileOf, personaProfilePayload, type PersonaProfileFields } from '@/pages/characters/personaProfile'
 import VoicePicker from '@/components/common/VoicePicker.vue'
+import StandingPortraitField from '@/features/portraits/StandingPortraitField.vue'
+import type { StandingPortraitExpressions, StandingPortraitRef } from '@/api/modules/standingPortraits'
 import AdvancementWorkbenchHost from '@/features/rulesets/workbench/components/AdvancementWorkbenchHost.vue'
 import GmAuthoritativeAdjustPanel from './GmAuthoritativeAdjustPanel.vue'
 import { gamesApi } from '@/api/endpoints'
@@ -45,6 +47,9 @@ const draft = ref<CharacterFormDraft>({
 const saving = ref(false)
 const advModalOpen = ref(false)
 const voiceProfile = ref('')
+const standingPortrait = ref<StandingPortraitRef | null>(null)
+const standingPortraitExpressions = ref<StandingPortraitExpressions>({})
+const standingPortraitDirty = ref(false)
 const roleplayProfile = ref<RoleplayProfile | null>(null)
 const personaProfile = ref<PersonaProfileFields>(blankPersonaProfile())
 const proposals = ref<Array<Record<string, unknown>>>([])
@@ -84,6 +89,12 @@ function syncFromPlayer() {
     ),
   }
   voiceProfile.value = String(sheet.voice_profile || '')
+  const sp = sheet.standing_portrait && typeof sheet.standing_portrait === 'object' ? (sheet.standing_portrait as StandingPortraitRef) : null
+  standingPortrait.value = sp && sp.kind === 'upload' && sp.asset_id ? { ...sp } : null
+  standingPortraitExpressions.value = sheet.standing_portrait_expressions && typeof sheet.standing_portrait_expressions === 'object'
+    ? { ...(sheet.standing_portrait_expressions as StandingPortraitExpressions) }
+    : {}
+  standingPortraitDirty.value = false
   roleplayProfile.value = (sheet.roleplay_profile || null) as RoleplayProfile | null
   personaProfile.value = personaProfileOf(sheet)
   advModalOpen.value = false
@@ -120,6 +131,14 @@ async function saveSheet() {
   if (!props.player) return
   saving.value = true
   try {
+    const standingPayload = standingPortraitDirty.value || standingPortrait.value || Object.keys(standingPortraitExpressions.value || {}).length
+      ? {
+          standing_portrait: standingPortrait.value,
+          standing_portrait_expressions: Object.keys(standingPortraitExpressions.value || {}).length
+            ? standingPortraitExpressions.value
+            : null,
+        }
+      : {}
     if (isAuthoritative.value) {
       await gamesApi.updateCharacterProfile(props.gameKey, props.player.user_id, {
         character_name: draft.value.character_name.trim(),
@@ -133,6 +152,7 @@ async function saveSheet() {
         race: draft.value.race.trim(),
         background: draft.value.background.trim(),
         portrait: draft.value.portrait,
+        ...standingPayload,
         voice_profile: voiceProfile.value || null,
         roleplay_profile: roleplayProfile.value,
         profile: personaProfilePayload(personaProfile.value, { includeBackstory: false }),
@@ -147,6 +167,7 @@ async function saveSheet() {
         max_hp: Number(draft.value.max_hp) || 1,
         background: draft.value.background.trim(),
         portrait: draft.value.portrait,
+        ...standingPayload,
         voice_profile: voiceProfile.value || null,
         roleplay_profile: roleplayProfile.value,
         profile: personaProfilePayload(personaProfile.value, { includeBackstory: false }),
@@ -212,6 +233,15 @@ watch(() => props.open, (v) => {
 
       <!-- Voice & Roleplay Profile (P1-13) -->
       <div class="pt-3 border-t border-[var(--border-subtle)] space-y-3">
+        <StandingPortraitField
+          v-if="!isAuthoritative"
+          v-model:standing-portrait="standingPortrait"
+          v-model:standing-portrait-expressions="standingPortraitExpressions"
+          v-model:voice-profile="voiceProfile"
+          :character-name="draft.character_name"
+          :language="locale"
+          @updated="standingPortraitDirty = true"
+        />
         <VoicePicker v-if="!isAuthoritative" v-model="voiceProfile" :language="locale" compact />
         <PersonaProfileEditor v-model="personaProfile" hide-backstory />
         <RoleplayProfileEditor v-model="roleplayProfile" compact />

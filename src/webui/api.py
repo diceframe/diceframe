@@ -36,6 +36,7 @@ from src.rulesets.builtin import (
 from src.rulesets.plugin_runtime_source import PluginRulesetRuntimeSource
 from src.rulesets.registry import RulesetRuntimeRegistry
 from src.webui import content_sources, rule_loading
+from src.webui.image_asset_api import ImageAssetApiMixin
 from src.webui.generation_api import GenerationApiMixin
 from src.webui.gm_review_api import GmReviewApiMixin
 from src.webui.rest_api import RestApiMixin
@@ -50,6 +51,8 @@ from src.webui.services.ui_actions import UiActionDependencies, dispatch_ui_acti
 from src.webui.services import combat_extension as combat_extension_service
 from src.webui.services import adventure_rewards, adventure_runtime
 from src.webui.services import creator_playtest
+from src.webui.services.social_phone import SocialPhoneDependencies, SocialPhoneService
+from src.webui.services.stage_auto_assets import StageAutoAssetsDependencies, StageAutoAssetsService
 from src.gameplays.contracts import GameplayProviderRegistry, project_gameplay_view
 from src.game_preferences import UNSET
 from src.commands import adventure_effects
@@ -105,7 +108,7 @@ def _ruleset_tool_builders() -> dict[str, Any]:
     return {"core:dnd2024": dnd2024_tools}
 
 
-class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
+class WebAPI(ImageAssetApiMixin, GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
     """WebUI 数据接口，供前端页面调用。
 
     方法签名保持简单，便于通过 HTTP/WebSocket 暴露。
@@ -254,6 +257,30 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
         self._system = platform.system
         self._announcements = platform.announcements
         self._generated_images = platform.generated_images
+        self.social_phone_service = SocialPhoneService(
+            SocialPhoneDependencies(
+                get_instance=self.get_game_instance,
+                save_instance=self._reg.save,
+                get_llm_client=lambda: self._llm_client,
+                llm_configuration_error=self._llm_configuration_error,
+                load_rule_for_game=self._load_rule_for_game,
+                imagegen=self._imagegen,
+                avatar_file=lambda asset_id: self.avatar_file(asset_id),
+                standing_portrait_file=lambda asset_id: self.standing_portrait_file(asset_id),
+            )
+        )
+        self.stage_auto_assets_service = StageAutoAssetsService(
+            StageAutoAssetsDependencies(
+                get_instance=self.get_game_instance,
+                save_instance=self._reg.save,
+                generate_standing_portrait=self.generate_standing_portrait,
+                imagegen=self._imagegen,
+                standing_portrait_file=self.standing_portrait_file,
+                avatar_file=self.avatar_file,
+                generated_image_file=self.generated_image_file,
+                save_avatar_upload=self.save_avatar_upload,
+            )
+        )
 
         content_domain = assemble_content_creator_domain(
             ContentCreatorDomainDependencies(
@@ -608,6 +635,9 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
                 "mode_id": mode.mode_id,
                 "progression_mode": mode.progression_mode,
                 "bot_surface": mode.bot_surface,
+                "default_story_mode": mode.default_story_mode,
+                "default_stage_view": mode.default_stage_view,
+                "ui_view": mode.ui_view,
                 "source": "builtin",
                 "available": True,
             }
@@ -623,6 +653,9 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
                 "mode_id": mode.mode_id,
                 "progression_mode": mode.progression_mode,
                 "bot_surface": mode.bot_surface,
+                "default_story_mode": mode.default_story_mode,
+                "default_stage_view": mode.default_stage_view,
+                "ui_view": mode.ui_view,
                 "source": "provider",
                 "provider_registered": provider_registered,
                 "turn_driver_bound": turn_driver_bound,
@@ -2995,74 +3028,6 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
             require_seat_proof=require_seat_proof,
         )
 
-    def save_avatar_upload(self, file_data: str, file_name: str = "") -> dict[str, Any]:
-        return self._avatars.save_upload(file_data, file_name)
-
-    def avatar_file(self, asset_id: str) -> Path | None:
-        return self._avatars.file(asset_id)
-
-    def list_user_avatars(self) -> dict[str, Any]:
-        return self._avatars.list_user_avatars()
-
-    def delete_avatar(self, asset_id: str) -> dict[str, Any]:
-        return self._avatars.delete(asset_id)
-
-    # GAL P8：立绘资产（透明保留、content-addressed，见 standing_portraits）。
-    def save_standing_portrait_upload(self, file_data: str, file_name: str = "") -> dict[str, Any]:
-        return self._standing_portraits.save_upload(file_data, file_name)
-
-    def standing_portrait_file(self, asset_id: str) -> Path | None:
-        return self._standing_portraits.file(asset_id)
-
-    def delete_standing_portrait(self, asset_id: str) -> dict[str, Any]:
-        return self._standing_portraits.delete(asset_id)
-
-    def image_generation_status(self) -> dict[str, Any]:
-        return self._generated_images.public_config()
-
-    async def optimize_image_prompt(self, **request: Any) -> dict[str, Any]:
-        return await self._generated_images.optimize_prompt(**request)
-
-    def storyboard_draft(self, game_key: str, user_id: str, round_number: int = 0) -> dict[str, Any]:
-        return self._generated_images.storyboard_draft(game_key, user_id, round_number)
-
-    async def analyze_storyboard(self, game_key: str, user_id: str, round_number: int = 0, panel_count: int | None = None) -> dict[str, Any]:
-        return await self._generated_images.analyze_storyboard(game_key, user_id, round_number, panel_count)
-
-    def preview_image_prompt(self, game_key: str, user_id: str, prompt: str, panels: Any = None) -> dict[str, Any]:
-        return self._generated_images.preview_prompt(game_key, user_id, prompt, panels)
-
-    async def generate_generated_image(self, **request: Any) -> dict[str, Any]:
-        return await self._generated_images.generate_image(**request)
-
-    async def generate_current_round_image(
-        self, game_key: str, user_id: str, prompt: str, round_number: int,
-        panels: Any = None, use_avatar_references: bool = False,
-        panel_count: int | None = None,
-        combine_avatar_references: bool = True,
-    ) -> dict[str, Any]:
-        return await self._generated_images.generate_current_round(
-            game_key, user_id, prompt, round_number, panels, use_avatar_references, panel_count,
-            combine_avatar_references,
-        )
-
-    def list_game_generated_images(
-        self, game_key: str, user_id: str, *, purpose: str = "", viewer_is_gm: bool = False,
-    ) -> list[dict[str, Any]]:
-        return self._generated_images.list_game_images(
-            game_key, user_id, purpose=purpose, viewer_is_gm=viewer_is_gm,
-        )
-
-    async def use_generated_image_as_map_background(
-        self, game_key: str, user_id: str, asset_id: str,
-    ) -> dict[str, Any]:
-        return await self._generated_images.use_as_map_background(
-            game_key, user_id, asset_id,
-        )
-
-    def generated_image_file(self, asset_id: str) -> Path | None:
-        return self._generated_images.image_file(asset_id)
-
     def save_scene_image_upload(self, file_data: str, file_name: str = "") -> dict[str, Any]:
         return self._scene_images.save_upload(file_data, file_name)
 
@@ -3465,7 +3430,8 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
                            advancement_authority: Any = UNSET,
                            unclaimed_control_default: str = "",
                            world_ref: dict[str, Any] | None = None,
-                           book_bindings: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+                           book_bindings: list[dict[str, Any]] | None = None,
+                           initial_cast: list[dict[str, Any]] | None = None) -> dict[str, Any]:
         return await self._game_lifecycle.create_game(
             world_id=world_id, game_name=game_name, group_name=group_name,
             rule_id=rule_id, solo=solo, lorebook_world_id=lorebook_world_id,
@@ -3488,6 +3454,8 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
             unclaimed_control_default=unclaimed_control_default,
             world_ref=world_ref,
             book_bindings=book_bindings,
+            initial_cast=initial_cast,
+            standing_portrait_file=self.standing_portrait_file,
         )
 
     # ---- 重开引用码 ----

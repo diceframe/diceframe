@@ -213,6 +213,8 @@ export function buildCardPayload(params: {
   portrait: unknown
   voice_profile: string
   roleplay_profile: unknown
+  standing_portrait?: { kind: 'upload'; asset_id: string } | null
+  standing_portrait_expressions?: Record<string, { kind: 'upload'; asset_id: string }> | null
   profile?: Record<string, string>
   attrs: Array<{ key: string; value: number }>
   skills: Array<{ name: string; value: number }>
@@ -249,6 +251,8 @@ export function buildCardPayload(params: {
     portrait: params.portrait,
     voice_profile: params.voice_profile || '',
     roleplay_profile: params.roleplay_profile,
+    ...(params.standing_portrait !== undefined ? { standing_portrait: params.standing_portrait } : {}),
+    ...(params.standing_portrait_expressions !== undefined ? { standing_portrait_expressions: params.standing_portrait_expressions } : {}),
     ...(params.profile ? { profile: params.profile } : {}),
     ...(Object.keys(attributes).length ? { attributes } : {}),
     ...(skills.length ? { skills } : {}),
@@ -273,6 +277,8 @@ export function extractCardEditorFields(card: CharacterCard) {
     equipment: parseEquipmentList(sheet.equipment ?? rec.equipment),
     inventory: parseInventoryList(sheet.inventory ?? rec.inventory),
     portrait: (card.portrait || sheet.portrait || null) as CharacterCard['portrait'] | null,
+    standing_portrait: ((rec.standing_portrait || sheet.standing_portrait || null) as { kind: 'upload'; asset_id: string } | null),
+    standing_portrait_expressions: ((rec.standing_portrait_expressions || sheet.standing_portrait_expressions || {}) as Record<string, { kind: 'upload'; asset_id: string }>),
     voice_profile: String(rec.voice_profile || sheet.voice_profile || ''),
     roleplay_profile: (rec.roleplay_profile || sheet.roleplay_profile || null) as Record<string, unknown> | null,
   }

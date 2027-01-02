@@ -10,6 +10,7 @@ import PlayAtmosphereBackdrop from './PlayAtmosphereBackdrop.vue'
 import PlayEmptyState from './PlayEmptyState.vue'
 import PlayHeaderBar from './PlayHeaderBar.vue'
 import PlayModalsHost from './PlayModalsHost.vue'
+import PlayPluggableOverlays from './PlayPluggableOverlays.vue'
 import PlayWorkspace from './PlayWorkspace.vue'
 import { resolveRulesetUi } from '@/features/rulesets/uiRegistry'
 import type { JsonRecord } from '@/features/rulesets/api'
@@ -121,6 +122,8 @@ watch(cinemaMode, (val) => {
 })
 const boardOpen = ref(false)
 const mobileStageTab = ref<'board' | 'chat'>('board')
+const stageOpen = ref(false); const phoneOpen = ref(false); const portraitStudioOpen = ref(false); const phoneUnread = ref(0)
+watch(() => game.value?.phone_unread, (v) => { if (typeof v === 'number' && Number.isFinite(v)) phoneUnread.value = v }, { immediate: true })
 
 // Modals
 const rollModalOpen = ref(false); const askGmModalOpen = ref(false)
@@ -356,7 +359,7 @@ onBeforeUnmount(() => {
       :game="game" :game-key="gameKey" :players="players"
       :rule-display-name="ruleDisplayName" :scene-backdrop-url="playBackdropUrl"
       :mode="mode"
-      :board-open="boardOpen"
+      :board-open="boardOpen" :stage-open="stageOpen" :phone-unread="phoneUnread"
       :cinema-mode="cinemaMode"
       :dock-side="dockSide"
       :is-gm="isGm"
@@ -366,7 +369,8 @@ onBeforeUnmount(() => {
       :auto-speak="autoSpeak"
       :unread-table-talk="unreadTableTalk"
       @back="router.push('/overview')"
-      @toggle-board="toggleBoard"
+      @toggle-board="toggleBoard" @toggle-stage="stageOpen = !stageOpen"
+      @open-phone="phoneOpen = true" @open-portraits="portraitStudioOpen = true"
       @toggle-cinema="cinemaMode = !cinemaMode"
       @toggle-dock="dockSide = dockSide === 'left' ? 'right' : 'left'"
       @toggle-theme="toggleThemeMode" @toggle-auto-speak="toggleAutoSpeak" @stop-audio="stopAudio"
@@ -417,7 +421,7 @@ onBeforeUnmount(() => {
       :log-dice-reveal-mode="logDiceRevealMode" :round-images="roundImages"
       :adventure-choice="adventureChoice" :director-proposal="directorProposal"
       :live-narration="liveNarration" :live-story="liveStory" :stream-reset-reason="streamResetReason"
-      :speaking-key="speakingKey" :is-preview="isPreview" :delegate="delegate"
+      :speaking-key="speakingKey" :auto-speak="autoSpeak" :stage-open="stageOpen" :is-preview="isPreview" :delegate="delegate"
       :cinema-mode="cinemaMode" :dock-side="dockSide" :dock-width="dockWidth" :is-md-up="isMdUp"
       :start-resize="startResize" :creating-board="creatingBoard"
       :select-play-user="selectPlayUser" :toggle-board="toggleBoard" :on-scene-combat-started="onSceneCombatStarted"
@@ -451,6 +455,12 @@ onBeforeUnmount(() => {
       @open-adventure="deepWorkbenchTab = 'adventure'; deepWorkbenchOpen = true"
       @free-roll="rollModalOpen = true" @ask-gm="askGmModalOpen = true"
       @open-director="directorModalOpen = true" @open-ruleset="rulesetDrawerOpen = true"
+      @exit-stage="stageOpen = false" @toggle-voice="toggleAutoSpeak" @open-portraits="portraitStudioOpen = true"
+    />
+    <PlayPluggableOverlays
+      v-model:phone-open="phoneOpen" v-model:portrait-studio-open="portraitStudioOpen" v-model:phone-unread="phoneUnread"
+      :game-key="gameKey" :actor-uid="authenticatedActorId || activeUserId" :players="players" :npcs="npcs" :language="game?.language || ''" :scene-name="game?.scene || game?.world_name || ''" :is-gm="isGm"
+      @open-stage="stageOpen = true" @meet-action="submitAction($event)" @speak="handleSpeak" @refresh="loadGame()"
     />
 
     <PlayModalsHost

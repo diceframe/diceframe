@@ -5,6 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ChevronDown, Compass, FolderSearch, MessageSquare, Sliders, User, Users, X } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfTabs, { type DfTabItem } from '@/components/ui/DfTabs.vue'
+import { selectAiTeammates } from './eligibleAiTeammates'
 import PlayRail from './PlayRail.vue'
 import PlayChronicle from './PlayChronicle.vue'
 import PlayCombatSplitPane from './PlayCombatSplitPane.vue'
@@ -19,6 +20,7 @@ import PlayWaitingNotice from './PlayWaitingNotice.vue'
 import PlayPendingBanner from './PlayPendingBanner.vue'
 import PlayRoundFailureBanner from './PlayRoundFailureBanner.vue'
 import PlaySidebar from './PlaySidebar.vue'
+import PlayStagePane from './PlayStagePane.vue'
 import TacticalBoardPanel from './TacticalBoardPanel.vue'
 import PlayCombatLiveBar from '@/features/rulesets/PlayCombatLiveBar.vue'
 import SceneCard from '@/features/rulesets/SceneCard.vue'
@@ -40,7 +42,7 @@ type SeatOps = ReturnType<typeof usePlaySeatOps>
 
 const props = defineProps<{
   game: GameDetail | null
-  gameKey: string
+  gameKey: string; stageOpen?: boolean; autoSpeak?: boolean
   players: PlayerSeat[]
   npcs: Array<Record<string, unknown>>
   ruleAttrs: Array<Record<string, unknown>>
@@ -99,16 +101,11 @@ const props = defineProps<{
   handleDeleteScene: TacticalOps['deleteScene']
   handleMoveToken: TacticalOps['moveToken']
   handleUpdateToken: TacticalOps['updateToken']
-  handleAddWall: TacticalOps['addWall']
-  handleAddLight: TacticalOps['addLight']
-  handleUpdateScene: TacticalOps['updateScene']
-  handleAddToken: TacticalOps['addToken']
-  handleDeleteToken: TacticalOps['deleteToken']
-  handleAddEncounter: TacticalOps['addEncounter']
-  setTurn: TacticalOps['setTurn']
-  copySeatLink: SeatOps['copySeatLink']
-  setPlayerAway: SeatOps['setPlayerAway']
-  setPlayerControl: SeatOps['setPlayerControl']
+  handleAddWall: TacticalOps['addWall']; handleAddLight: TacticalOps['addLight']
+  handleUpdateScene: TacticalOps['updateScene']; handleAddToken: TacticalOps['addToken']
+  handleDeleteToken: TacticalOps['deleteToken']; handleAddEncounter: TacticalOps['addEncounter']
+  setTurn: TacticalOps['setTurn']; copySeatLink: SeatOps['copySeatLink']
+  setPlayerAway: SeatOps['setPlayerAway']; setPlayerControl: SeatOps['setPlayerControl']
   kickPlayer: SeatOps['kickPlayer']
   runGmAction: (fn: () => Promise<unknown>, successKey?: string) => Promise<void>
   clearLiveNarration: () => void
@@ -116,13 +113,11 @@ const props = defineProps<{
   handleForceAdvance: () => Promise<void>
   handleEndCombat: () => Promise<void>
   handleLuckDecision: (check: CheckResult, spend: boolean) => Promise<void>
-  handleSpeak: (key: string, text: string) => Promise<void>
+  handleSpeak: (key: string, text: string, opts?: { voice?: string }) => Promise<void>
   submitAction: (text: string, selectedSkill?: string) => Promise<ActionSubmitResult>
   submitCombatMessage: (text: string) => Promise<ActionSubmitResult>
-  toggleCombatSplit: () => void
-  openCombatFullscreen: () => void
-  toggleCombatFullscreen: () => void
-  closeCombatStage: () => void
+  toggleCombatSplit: () => void; openCombatFullscreen: () => void
+  toggleCombatFullscreen: () => void; closeCombatStage: () => void
   submitRulesetIntent: (payload: JsonRecord) => Promise<void>
   resolveCombatDecision: (dec: RulesetPendingDecision, option: string, extra?: JsonRecord) => Promise<void>
   toggleDelegate: () => void
@@ -134,26 +129,7 @@ async function handlePlayerRoll(token: string) {
   await props.runGmAction(() => rollRoundChecks(props.gameKey, token))
 }
 
-const eligibleAiTeammates = computed(() => {
-  if (!props.isGm || !props.game?.solo_mode) return []
-  const mp = props.game?.multiplayer as Record<string, unknown> | undefined
-  const awayIds = new Set(
-    Array.isArray(mp?.away_players)
-      ? mp.away_players.map((p: unknown) => String((p as Record<string, unknown>)?.user_id || ''))
-      : [],
-  )
-  return props.players.filter((seat) => {
-    if (seat.control?.mode !== 'ai' || seat.user_id === props.activeUserId) return false
-    const rec = seat as unknown as Record<string, unknown>
-    if (rec.away || rec.is_away || (seat.control as Record<string, unknown> | undefined)?.away || awayIds.has(seat.user_id)) return false
-    const sheet = seat.character_sheet as Record<string, unknown> | undefined
-    if (sheet?.deceased) return false
-    const status = String(sheet?.status || seat.status || '')
-    if (status === 'downed' || status === 'stable' || status === 'dead' || status === 'unconscious') return false
-    if (typeof sheet?.hp === 'number' && Number.isFinite(sheet.hp) && sheet.hp <= 0) return false
-    return true
-  })
-})
+const eligibleAiTeammates = computed(() => selectAiTeammates(props))
 
 const emit = defineEmits<{
   refresh: []; 'load-older-log': []
@@ -163,7 +139,7 @@ const emit = defineEmits<{
   'open-payment-quote': [quote: PendingQuoteAction]; 'open-preferences': []; 'open-room-password': []
   'open-lorebook-select': []; 'open-storyboard': []; 'open-manual-rolls': []; 'open-story-portraits': []
   'open-scene-image': []; 'open-combat': []; 'open-adventure': []; 'free-roll': []; 'ask-gm': []
-  'open-director': []; 'open-ruleset': []
+  'open-director': []; 'open-ruleset': []; 'exit-stage': []; 'toggle-voice': []; 'open-portraits': []
 }>()
 
 const sidebarOpen = defineModel<boolean>('sidebarOpen', { required: true })
@@ -381,8 +357,16 @@ watch([() => props.gameKey, rulesetEncounterDock], () => {
             ? (mobileStageTab === 'chat' ? 'flex-1 lg:flex-none lg:w-[clamp(330px,34%,430px)] lg:shrink-0 lg:border-l lg:border-[var(--border-subtle)]' : 'hidden lg:flex w-[clamp(330px,34%,430px)] shrink-0 border-l border-[var(--border-subtle)]')
             : (combatSplitActive && combatActive ? 'flex-1 lg:flex-none lg:w-[clamp(340px,36%,450px)] lg:shrink-0' : 'flex-1 min-w-0')"
         >
+          <PlayStagePane
+            v-if="stageOpen && !boardOpen && !(combatSplitActive && combatActive)"
+            :game-key="gameKey" :game="game" :game-log="gameLog" :npcs="npcs" :players="players"
+            :play-backdrop-url="playBackdropUrl" :live-story="liveStory" :live-narration="liveNarration"
+            :submitting="submitting" :pending-action="submitting ? (optimisticAction?.text || '') : ''"
+            :speaking-key="speakingKey" :auto-speak="autoSpeak" :round-number="game?.round_number || 1" :combat-active="combatActive" :is-gm="isGm"
+            @exit-stage="emit('exit-stage')" @toggle-voice="emit('toggle-voice')" @open-portraits="emit('open-portraits')" @open-scene-image="emit('open-scene-image')" @refresh="emit('refresh')" @speak="handleSpeak"
+          />
           <PlayChronicle
-            ref="chronicleRef"
+            v-else ref="chronicleRef"
             :game-key="gameKey" :game="game" :log="gameLog" :log-total="logTotal" :loading-older-log="loadingOlderLog"
             :players="players" :npcs="npcs" :rule-id="String(game?.rule_id || '')"
             :actor-id="authenticatedActorId || activeUserId" :viewer-query="viewerQuery" :is-gm="isGm"

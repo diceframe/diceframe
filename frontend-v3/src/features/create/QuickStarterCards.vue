@@ -98,8 +98,11 @@ async function launchStarter() {
       narrative_perspective: 'immersive',
       story_mode: 'dialogue',
       lorebook_policy: 'world_default',
+      ...(item.playMode ? { play_mode: item.playMode } : {}),
+      ...(item.solo !== undefined ? { solo: item.solo, solo_mode: item.solo } : {}),
+      ...(item.adventureId ? { adventure_id: item.adventureId } : {}),
       players: [{ character_name: chosenName }],
-    })
+    } as Parameters<typeof gamesApi.create>[0])
     if (res.ok === false) throw new Error(res.error || t('requestFailed'))
     await gamesStore.load()
     const gk = String(res.game_key || '')
@@ -137,7 +140,10 @@ async function launchStarter() {
       </DfButton>
     </div>
 
-    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3" :class="compact ? '' : 'lg:grid-cols-4'">
+    <div
+      class="grid grid-cols-1 sm:grid-cols-2 gap-3"
+      :class="compact ? '' : starters.length >= 5 ? 'lg:grid-cols-5' : 'lg:grid-cols-4'"
+    >
       <button
         v-for="item in starters"
         :key="item.id"

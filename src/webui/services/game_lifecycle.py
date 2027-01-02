@@ -6,14 +6,18 @@ from src.engine.modules import game_config
 
 import json
 import logging
+from pathlib import Path
+import re
 import secrets
 import shutil
 import time
-from typing import Any
+from typing import Any, Callable
 
+from src.commands.affection_effects import settle_affection
 from src.commands.game_lifecycle import RunInitializationError
 from src.engine.game_instance import GameState
 from src.engine.modules import adventure_runtime_state, content_binding, progression_state, room_access
+from src.engine.world.read import world_entities
 from src.content_modules.refs import ContentRef, ContentRefError, parse_content_ref
 from src.engine.language import DEFAULT_LANGUAGE, normalize_language
 from src.gameplays.builtin import DEFAULT_GAMEPLAYS
@@ -47,6 +51,258 @@ from src.webui.errors import error_payload
 logger = logging.getLogger("trpg")
 
 _NS = "webui.services.game_lifecycle"
+_MAX_INITIAL_CAST = 64
+_MAX_CAST_NAME_CHARS = 80
+_MAX_CAST_TEXT_CHARS = 4000
+_MAX_CAST_CARD_ID_CHARS = 200
+_MAX_CAST_EXPRESSIONS = 16
+_EXPRESSION_KEY_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,31}$")
+
+
+def _validate_cast_portrait_ref(
+    value: Any,
+    portrait_lookup: Callable[[str], Path | None] | None,
+) -> dict[str, str] | None:
+    from src.webui.portrait_bindings import validate_standing_portrait_ref
+
+    if value is None or value == {}:
+        return None
+    if portrait_lookup is None:
+        raise ValueError(t("webui.services.characters.standing_portrait_service_unconfigured"))
+    return validate_standing_portrait_ref(value, portrait_lookup)
+
+
+def _validate_initial_cast(
+    initial_cast: Any,
+    portrait_lookup: Callable[[str], Path | None] | None,
+) -> list[dict[str, Any]]:
+    """Validate optional cast members materialized as NPCs before round 0."""
+    if initial_cast is None:
+        return []
+    if not isinstance(initial_cast, list):
+        raise ValueError("initial_cast must be a list")
+    if len(initial_cast) > _MAX_INITIAL_CAST:
+        raise ValueError(f"initial_cast exceeds {_MAX_INITIAL_CAST} entries")
+
+    from src.webui.portrait_bindings import _validated_voice_profile
+
+    normalized: list[dict[str, Any]] = []
+    for raw in initial_cast:
+        if not isinstance(raw, dict):
+            raise ValueError("initial_cast entry must be an object")
+        name = str(raw.get("name") or "").strip()
+        if not name or len(name) > _MAX_CAST_NAME_CHARS:
+            raise ValueError("initial_cast entry requires a valid name")
+        npc_key = str(raw.get("npc_key") or "").strip()
+        if len(npc_key) > _MAX_CAST_NAME_CHARS:
+            raise ValueError("initial_cast npc_key is too long")
+        persona = raw.get("persona")
+        if persona is not None and not isinstance(persona, str):
+            raise ValueError("initial_cast persona must be a string")
+        description = raw.get("description")
+        if description is not None and not isinstance(description, str):
+            raise ValueError("initial_cast description must be a string")
+        card_id = raw.get("card_id")
+        if card_id is not None and (not isinstance(card_id, str) or len(card_id) > _MAX_CAST_CARD_ID_CHARS):
+            raise ValueError("initial_cast card_id is invalid")
+        portrait = raw.get("portrait")
+        if portrait is not None and not isinstance(portrait, dict):
+            raise ValueError("initial_cast portrait must be an object")
+        standing_portrait = _validate_cast_portrait_ref(
+            raw.get("standing_portrait"), portrait_lookup,
+        )
+        raw_expressions = raw.get("standing_portrait_expressions")
+        expressions: dict[str, dict[str, str]] | None = None
+        if raw_expressions is not None and raw_expressions != {}:
+            if not isinstance(raw_expressions, dict):
+                raise ValueError("initial_cast standing_portrait_expressions must be an object")
+            if len(raw_expressions) > _MAX_CAST_EXPRESSIONS:
+                raise ValueError(
+                    f"initial_cast standing_portrait_expressions exceeds {_MAX_CAST_EXPRESSIONS} entries"
+                )
+            expressions = {}
+            for label, ref in raw_expressions.items():
+                key = str(label or "")
+                if not _EXPRESSION_KEY_RE.fullmatch(key):
+                    raise ValueError(f"invalid standing portrait expression label: {label!r}")
+                checked = _validate_cast_portrait_ref(ref, portrait_lookup)
+                if checked is None:
+                    raise ValueError(f"missing standing portrait for expression: {label!r}")
+                expressions[key] = checked
+        voice_profile = _validated_voice_profile(raw.get("voice_profile")) if "voice_profile" in raw else None
+        raw_affection = raw.get("initial_affection")
+        initial_affection = 0
+        if raw_affection is not None:
+            if type(raw_affection) is not int or not -100 <= raw_affection <= 100:
+                raise ValueError("initial_cast initial_affection must be an integer between -100 and 100")
+            initial_affection = raw_affection
+        normalized.append({
+            "name": name,
+            "npc_key": npc_key,
+            "persona": persona.strip()[:_MAX_CAST_TEXT_CHARS] if isinstance(persona, str) else None,
+            "description": description.strip()[:_MAX_CAST_TEXT_CHARS] if isinstance(description, str) else None,
+            "card_id": card_id.strip() if isinstance(card_id, str) and card_id.strip() else None,
+            "portrait": dict(portrait) if isinstance(portrait, dict) and portrait else None,
+            "standing_portrait": standing_portrait,
+            "standing_portrait_expressions": expressions,
+            "voice_profile": voice_profile,
+            "initial_affection": initial_affection,
+        })
+    return normalized
+
+
+def _is_public_lorebook_entry(entry: dict[str, Any]) -> bool:
+    visible_to = entry.get("visible_to")
+    if visible_to is None:
+        return True
+    if isinstance(visible_to, list):
+        return "*" in visible_to
+    return False
+
+
+def _match_starter_npc_entry(
+    entity_id: str,
+    entity_name: str,
+    entries: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    for entry in entries:
+        entry_id = str(entry.get("id") or "")
+        if entry_id in {entity_id, f"npc_{entity_id}", f"npc:{entity_id}"}:
+            return entry
+    for entry in entries:
+        entry_id = str(entry.get("id") or "")
+        if entry_id.endswith(f"_{entity_id}") or entry_id.endswith(f":{entity_id}"):
+            return entry
+    if entity_name:
+        for entry in entries:
+            if str(entry.get("name") or "").strip() == entity_name:
+                return entry
+    return None
+
+
+def _materialize_world_seed_npcs(
+    dependencies: GameLifecycleDependencies,
+    instance: Any,
+    *,
+    world_id: str,
+    source_world_id: str,
+    language: str,
+) -> None:
+    """Register public world-seed NPC entities into instance.npcs without overwriting existing keys."""
+    entities = world_entities(getattr(instance, "world_state", None))
+    public_npcs = [
+        (entity_id, entity)
+        for entity_id, entity in entities.items()
+        if isinstance(entity, dict)
+        and str(entity.get("kind") or "") == "npc"
+        and str(entity.get("visibility") or "public") == "public"
+    ]
+    if not public_npcs:
+        return
+
+    starter_entries: list[dict[str, Any]] = []
+    loader = getattr(dependencies, "load_world_template", None)
+    if callable(loader):
+        template = None
+        for candidate in (source_world_id, world_id):
+            if not candidate:
+                continue
+            loaded = loader(candidate, language)
+            if isinstance(loaded, dict):
+                template = loaded
+                break
+        raw_lorebook = (template or {}).get("starter_lorebook")
+        if isinstance(raw_lorebook, list):
+            starter_entries = [
+                entry for entry in raw_lorebook
+                if isinstance(entry, dict)
+                and str(entry.get("type") or "") == "npc"
+                and _is_public_lorebook_entry(entry)
+            ]
+
+    existing_entity_ids = {
+        str(npc.get("world_entity_id") or "")
+        for npc in instance.npcs.values()
+        if isinstance(npc, dict) and npc.get("world_entity_id")
+    }
+    for entity_id, entity in public_npcs:
+        if entity_id in existing_entity_ids:
+            continue
+        entity_name = str(entity.get("name") or "").strip()
+        matched = _match_starter_npc_entry(entity_id, entity_name, starter_entries)
+        name = str((matched or {}).get("name") or entity_name).strip()[:_MAX_CAST_NAME_CHARS]
+        if not name or name in instance.npcs:
+            continue
+        record: dict[str, Any] = {
+            "name": name,
+            "character_name": name,
+            "world_entity_id": entity_id,
+        }
+        description = str((matched or {}).get("content") or entity.get("description") or "").strip()
+        if description:
+            record["description"] = description[:_MAX_CAST_TEXT_CHARS]
+        portrait = (matched or {}).get("portrait")
+        if isinstance(portrait, dict) and portrait:
+            record["portrait"] = dict(portrait)
+        instance.npcs[name] = record
+        existing_entity_ids.add(entity_id)
+
+
+def _register_initial_cast(
+    instance: Any,
+    cast_entries: list[dict[str, Any]],
+    affection_config: Any,
+) -> None:
+    """Register validated initial_cast entries into instance.npcs and optional initial affection."""
+    for entry in cast_entries:
+        name = entry["name"]
+        explicit_key = entry["npc_key"]
+        target_key = explicit_key or name
+        if explicit_key and target_key not in instance.npcs:
+            for existing_key, existing_npc in instance.npcs.items():
+                if (
+                    isinstance(existing_npc, dict)
+                    and existing_npc.get("world_entity_id") == explicit_key
+                ):
+                    target_key = existing_key
+                    break
+        record = dict(instance.npcs.get(target_key) or {})
+        record["name"] = name
+        record["character_name"] = name
+        if entry["persona"] is not None:
+            record["persona"] = entry["persona"]
+            record["description"] = entry["persona"]
+        elif entry["description"] is not None:
+            record["description"] = entry["description"]
+        if entry["card_id"] is not None:
+            record["card_id"] = entry["card_id"]
+        if entry["portrait"] is not None:
+            record["portrait"] = dict(entry["portrait"])
+        if entry["standing_portrait"] is not None:
+            record["standing_portrait"] = dict(entry["standing_portrait"])
+        if entry["standing_portrait_expressions"] is not None:
+            record["standing_portrait_expressions"] = {
+                label: dict(ref)
+                for label, ref in entry["standing_portrait_expressions"].items()
+            }
+        if entry["voice_profile"] is not None:
+            record["voice_profile"] = entry["voice_profile"]
+        instance.npcs[target_key] = record
+
+        initial_affection = entry["initial_affection"]
+        if initial_affection and affection_config is not None:
+            remaining = initial_affection
+            cap = max(1, int(affection_config.max_delta_per_round))
+            while remaining:
+                chunk = max(-cap, min(cap, remaining))
+                applied = settle_affection(
+                    instance,
+                    [{"subject": target_key, "delta": chunk, "reason": "initial_cast"}],
+                    affection_config,
+                )
+                if not applied:
+                    break
+                remaining -= chunk
 
 
 def _saved_world_id(
@@ -220,23 +476,26 @@ async def create_game(
     unclaimed_control_default: str = "",
     world_ref: dict[str, Any] | None = None,
     book_bindings: list[dict[str, Any]] | None = None,
+    initial_cast: list[dict[str, Any]] | None = None,
+    standing_portrait_file: Callable[[str], Path | None] | None = None,
 ) -> dict[str, Any]:
     if not dependencies.handler or not dependencies.registry:
         return {"ok": False, "error": t("webui.services.game_lifecycle.system_not_ready"), "error_code": "game_lifecycle_system_not_ready"}
     defaults = validate_preferences(getattr(dependencies, 'get_game_defaults', lambda: {})())
     narrative_perspective = defaults['narrative_perspective'] if narrative_perspective is UNSET else narrative_perspective
-    story_mode = defaults['story_mode'] if story_mode is UNSET else story_mode
+    requested_story_mode = story_mode
     gm_style_override = defaults['gm_style_override'] if gm_style_override is UNSET else gm_style_override
     advancement_mode = defaults['advancement_mode'] if advancement_mode is UNSET else advancement_mode
     advancement_authority = defaults['advancement_authority'] if advancement_authority is UNSET else advancement_authority
-    try:
-        normalized_story_mode = validate_story_mode(story_mode)
-    except (TypeError, ValueError):
-        return {
-            "ok": False,
-            "error_code": "INVALID_STORY_MODE",
-            "error": t("webui.services.game_lifecycle.story_mode_invalid"),
-        }
+    if requested_story_mode is not UNSET:
+        try:
+            validate_story_mode(requested_story_mode)
+        except (TypeError, ValueError):
+            return {
+                "ok": False,
+                "error_code": "INVALID_STORY_MODE",
+                "error": t("webui.services.game_lifecycle.story_mode_invalid"),
+            }
     if player_roll_mode is UNSET:
         player_roll_mode = "off"
     try:
@@ -336,6 +595,31 @@ async def create_game(
     ))
     if gameplay_rejection is not None:
         return gameplay_rejection.as_response()
+    if requested_story_mode is UNSET:
+        effective_story_mode = (
+            gameplay.default_story_mode
+            if gameplay.default_story_mode != "prose"
+            else defaults["story_mode"]
+        )
+    else:
+        effective_story_mode = requested_story_mode
+    try:
+        normalized_story_mode = validate_story_mode(effective_story_mode)
+    except (TypeError, ValueError):
+        return {
+            "ok": False,
+            "error_code": "INVALID_STORY_MODE",
+            "error": t("webui.services.game_lifecycle.story_mode_invalid"),
+        }
+    portrait_lookup = standing_portrait_file or getattr(dependencies, "standing_portrait_file", None)
+    try:
+        normalized_initial_cast = _validate_initial_cast(initial_cast, portrait_lookup)
+    except ValueError as exc:
+        return {
+            "ok": False,
+            "error_code": "invalid_initial_cast",
+            "error": str(exc),
+        }
 
     unique_id = f"{world_id}_{time.time_ns()}"
     game_key = ("web", unique_id, "web_bot")
@@ -537,6 +821,19 @@ async def create_game(
                 "error_code": "ADVENTURE_RUNTIME_INIT_FAILED",
                 "error": t("webui.services.game_lifecycle.adventure_init_failed", exc=exc),
             }
+    _materialize_world_seed_npcs(
+        dependencies,
+        instance,
+        world_id=world_id,
+        source_world_id=source_world_id,
+        language=resolved_language,
+    )
+    if normalized_initial_cast:
+        _register_initial_cast(
+            instance,
+            normalized_initial_cast,
+            getattr(selected_rule, "affection", None),
+        )
     transaction.advance(CreationPhase.INSTANCE_CONFIGURED)
     instance.set_scene_image(selected_scene_image)
     instance.set_map_background(selected_map_background)

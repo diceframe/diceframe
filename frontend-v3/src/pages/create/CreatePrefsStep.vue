@@ -35,6 +35,7 @@ defineProps<{
   mapBackgroundChoice: string
   mapBackgroundFileName: string
   isSeedMode?: boolean
+  isGalRule?: boolean
   bindQqGroup?: boolean
   botAdapterInstalled?: boolean
   botAdapterReady?: boolean
@@ -202,7 +203,7 @@ function onPickMapBg(e: Event) {
     </div>
 
     <!-- Optional QQ group binding after creation -->
-    <div v-if="!isSeedMode" :class="[CREATE_SECTION_PANEL_CLASS, 'space-y-2']">
+    <div v-if="!isSeedMode && !isGalRule" :class="[CREATE_SECTION_PANEL_CLASS, 'space-y-2']">
       <div class="flex items-center justify-between gap-3">
         <div class="space-y-0.5">
           <span class="block text-xs font-semibold text-[var(--text-primary)]">{{ t('createBotBindTitle') }}</span>
@@ -228,7 +229,7 @@ function onPickMapBg(e: Event) {
     </div>
 
     <!-- Map Background Picker -->
-    <div v-if="!isSeedMode" data-guide-target="create-map-background" :class="[CREATE_SECTION_PANEL_CLASS, 'space-y-3']">
+    <div v-if="!isSeedMode && !isGalRule" data-guide-target="create-map-background" :class="[CREATE_SECTION_PANEL_CLASS, 'space-y-3']">
       <input ref="mapBgInput" type="file" :accept="MAP_BACKGROUND_ACCEPT" class="hidden" @change="onPickMapBg" />
       <div class="flex items-center gap-2 text-xs font-semibold text-[var(--text-secondary)]">
         <MapIcon class="h-3.5 w-3.5 text-[var(--accent-strong)]" />

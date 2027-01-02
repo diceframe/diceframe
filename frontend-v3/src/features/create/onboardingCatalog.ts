@@ -46,6 +46,9 @@ export interface QuickStarterBlueprint {
   worldCandidates: string[]
   ruleCandidates: string[]
   playstyle: RulePlaystyle
+  adventureId?: string
+  playMode?: 'free' | 'adventure' | 'gal'
+  solo?: boolean
 }
 
 export interface ResolvedQuickStarter {
@@ -58,6 +61,9 @@ export interface ResolvedQuickStarter {
   worldName: string
   ruleId: string
   playstyle: RulePlaystyle
+  adventureId?: string
+  playMode?: 'free' | 'adventure' | 'gal'
+  solo?: boolean
 }
 
 const INVESTIGATION_RE = /(coc|cthulhu|investigat|horror|mystery|sanity|occult|克苏鲁|调查|悬疑|恐怖)/i
@@ -184,6 +190,19 @@ export const QUICK_STARTER_BLUEPRINTS: QuickStarterBlueprint[] = [
     ruleCandidates: ['base_d20', 'base_d20_en', 'dnd5e'],
     playstyle: 'combat',
   },
+  {
+    id: 'starter-lighthouse-summer',
+    titleKey: 'starterLighthouseTitle',
+    taglineKey: 'starterLighthouseTagline',
+    badgeKey: 'starterLighthouseBadge',
+    defaultHeroKey: 'starterLighthouseHero',
+    worldCandidates: ['horizon_strait', 'horizon_strait_en'],
+    ruleCandidates: ['gal_narrative'],
+    adventureId: 'core:lighthouse_summer',
+    playMode: 'gal',
+    solo: true,
+    playstyle: 'story',
+  },
 ]
 
 function pickWorld(worlds: WorldSummary[], candidates: string[], preferEn: boolean): WorldSummary | undefined {
@@ -230,6 +249,9 @@ export function resolveQuickStarters(
       worldName: String(world.name || world.world_name || worldId),
       ruleId: rule.rule_id,
       playstyle: bp.playstyle,
+      ...(bp.adventureId ? { adventureId: bp.adventureId } : {}),
+      ...(bp.playMode ? { playMode: bp.playMode } : {}),
+      ...(bp.solo !== undefined ? { solo: bp.solo } : {}),
     })
   }
   return resolved

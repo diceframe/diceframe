@@ -68,6 +68,10 @@ from src.webui.character_sheet_authority import (
     field_requires_gm_failure,
     player_field_violations,
 )
+from src.webui.portrait_bindings import (
+    _maybe_bind_avatar_from_standing, _validated_standing_portrait,
+    _validated_standing_portrait_expressions, _validated_voice_profile,
+)
 from src.localization.messages import t
 from src.webui.errors import error_payload
 
@@ -236,6 +240,7 @@ class CharacterAssetDependencies:
     # Materializes a declared plugin image reference into a local ``upload``
     # avatar. Default None keeps plugin references fail-closed at write edges.
     materialize_plugin_portrait: Callable[[str, str], dict[str, Any] | None] | None = None
+    save_avatar_upload: Callable[[str, str], dict[str, Any]] | None = None
 
 
 @dataclass(frozen=True)
@@ -975,7 +980,8 @@ async def _update_character_authority(
             "error": damage_dice_error,
             "error_code": "invalid_damage_dice",
         }
-    if "portrait" in updates:
+    portrait_was_supplied = "portrait" in updates
+    if portrait_was_supplied:
         try:
             portrait = _validated_portrait(
                 dependencies.assets, updates.pop("portrait"),
@@ -1014,6 +1020,9 @@ async def _update_character_authority(
                 cs.pop("standing_portrait", None)
             else:
                 cs["standing_portrait"] = standing
+                _maybe_bind_avatar_from_standing(
+                    dependencies.assets, cs, standing, explicit_portrait_updated=portrait_was_supplied,
+                )
         if standing_expressions_present:
             updates.pop("standing_portrait_expressions")
             if standing_expressions is None:
@@ -1196,67 +1205,6 @@ def validate_character_portrait(
 
 # ---- GAL P8：立绘 / 表情差分 / 音色绑定 --------------------------------------
 
-_EXPRESSION_LABEL_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
-MAX_STANDING_PORTRAIT_EXPRESSIONS = 16
-_VOICE_PROFILE_ID_RE = re.compile(r"^personal:[a-f0-9]{32}$")
-_PLUGIN_VOICE_PREFIX = "plugin:"
-MAX_VOICE_PROFILE_ID_CHARS = 200
-
-
-def _validated_standing_portrait(
-    dependencies: CharacterAssetDependencies, value: Any,
-) -> dict[str, str] | None:
-    from src.webui.services.standing_portraits import validate_standing_portrait_ref
-
-    if dependencies.standing_portrait_file is None:
-        if value is None or value == {}:
-            return None
-        raise ValueError(t("webui.services.characters.standing_portrait_service_unconfigured"))
-    return validate_standing_portrait_ref(value, dependencies.standing_portrait_file)
-
-
-def _validated_standing_portrait_expressions(
-    dependencies: CharacterAssetDependencies, value: Any,
-) -> dict[str, dict[str, str]] | None:
-    if value is None or value == {}:
-        return None
-    if not isinstance(value, dict):
-        raise ValueError(t("webui.services.characters.expressions_must_be_object"))
-    if len(value) > MAX_STANDING_PORTRAIT_EXPRESSIONS:
-        raise ValueError(t("webui.services.characters.too_many_expressions", max_standing_portrait_expressions=MAX_STANDING_PORTRAIT_EXPRESSIONS))
-    normalized: dict[str, dict[str, str]] = {}
-    for label, reference in value.items():
-        if not _EXPRESSION_LABEL_RE.fullmatch(str(label or "")):
-            raise ValueError(t("webui.services.characters.expression_label_invalid", label=repr(label)))
-        item = _validated_standing_portrait(dependencies, reference)
-        if item is None:
-            raise ValueError(t("webui.services.characters.expression_missing_portrait", label=repr(label)))
-        normalized[str(label)] = item
-    return normalized
-
-
-def _validated_voice_profile(value: Any) -> str | None:
-    """Validate a voice id shape (speech vocabulary); existence is checked at use."""
-
-    if value is None or value == "":
-        return None
-    if not isinstance(value, str):
-        raise ValueError(t("webui.services.characters.voice_binding_not_string"))
-    text = value.strip()
-    if not text or len(text) > MAX_VOICE_PROFILE_ID_CHARS:
-        raise ValueError(t("webui.services.characters.voice_binding_invalid"))
-    if text.startswith("personal:") and not _VOICE_PROFILE_ID_RE.fullmatch(text):
-        raise ValueError(t("webui.services.characters.personal_voice_id_invalid"))
-    if text.startswith(_PLUGIN_VOICE_PREFIX) and len(text) <= len(_PLUGIN_VOICE_PREFIX):
-        raise ValueError(t("webui.services.characters.plugin_voice_id_invalid"))
-    if text.startswith("archetype:"):
-        from src.tts.archetypes import ARCHETYPE_REF_MAP
-
-        if text not in ARCHETYPE_REF_MAP:
-            raise ValueError(t("webui.services.characters.voice_binding_invalid"))
-    return text
-
-
 def _project_npc_bindings(row: dict[str, Any], dependencies: CharacterDependencies) -> None:
     """Drop voice bindings whose profile no longer exists (fail closed).
 
@@ -1412,6 +1360,7 @@ async def update_npc_standing_portrait(
                 npc.pop("standing_portrait", None)
             else:
                 npc["standing_portrait"] = normalized
+                _maybe_bind_avatar_from_standing(dependencies.assets, npc, normalized)
         if expressions_present:
             if normalized_expressions is None:
                 npc.pop("standing_portrait_expressions", None)
@@ -1420,6 +1369,7 @@ async def update_npc_standing_portrait(
         await dependencies.games.save_instance(inst)
         return {
             "ok": True,
+            "portrait": npc.get("portrait"),
             "standing_portrait": npc.get("standing_portrait"),
             "standing_portrait_expressions": npc.get("standing_portrait_expressions"),
         }

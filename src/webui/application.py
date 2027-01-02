@@ -38,6 +38,8 @@ from src.webui.routes.asr import register_asr
 from src.webui.routes.assistant import register_assistant
 from src.webui.routes.auth import register_auth
 from src.webui.routes.avatars import register_avatars
+from src.webui.routes.social_phone import register_social_phone_routes
+from src.webui.routes.stage_assets import register_stage_assets_routes
 from src.webui.routes.bot import register_bot
 from src.webui.routes.character_cards import register_character_cards
 from src.webui.routes.content import register_content
@@ -241,6 +243,8 @@ def register_routes(
     register_mcp(application)
     register_content_review(application)
     register_avatars(application)
+    register_social_phone_routes(application)
+    register_stage_assets_routes(application)
     register_scene_images(application)
     register_maps(application)
     register_tactical_scene(application)

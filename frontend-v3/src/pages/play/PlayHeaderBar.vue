@@ -5,17 +5,21 @@ import {
   ArrowLeft,
   Compass,
   HelpCircle,
+  ImagePlus,
   Maximize2,
   MessageSquare,
   Minimize2,
   Moon,
   PanelLeft,
   PanelRight,
+  Smartphone,
+  Sparkles,
   Square,
   Sun,
   Volume2,
   VolumeX,
 } from 'lucide-vue-next'
+import DfBadge from '@/components/ui/DfBadge.vue'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfMoreMenu from '@/components/ui/DfMoreMenu.vue'
 import type { DfMoreMenuItem } from '@/components/ui/moreMenu'
@@ -33,6 +37,8 @@ const props = defineProps<{
   sceneBackdropUrl: string
   mode: string
   boardOpen: boolean
+  stageOpen?: boolean
+  phoneUnread?: number
   cinemaMode: boolean
   dockSide: 'left' | 'right'
   isGm: boolean
@@ -46,6 +52,9 @@ const props = defineProps<{
 const emit = defineEmits<{
   back: []
   'toggle-board': []
+  'toggle-stage': []
+  'open-phone': []
+  'open-portraits': []
   'toggle-cinema': []
   'toggle-dock': []
   'toggle-theme': []
@@ -60,7 +69,32 @@ const emit = defineEmits<{
 const { t } = useAppLocale()
 const playbookOpen = ref(false)
 
+const showPhoneEntry = computed(() => Boolean(props.game?.default_stage_view || (props.phoneUnread && props.phoneUnread > 0)))
+
 const mobileMoreItems = computed<DfMoreMenuItem[]>(() => [
+  {
+    id: 'stage-view',
+    label: props.stageOpen ? t('playToggleBubbleView') : t('playToggleStageView'),
+    icon: Sparkles,
+    iconClass: props.stageOpen ? 'text-[var(--accent-strong)]' : '',
+    onSelect: () => emit('toggle-stage'),
+  },
+  ...(showPhoneEntry.value
+    ? [{
+        id: 'social-phone',
+        label: t('playOpenSocialPhone'),
+        icon: Smartphone,
+        onSelect: () => emit('open-phone'),
+      }]
+    : []),
+  ...(props.stageOpen
+    ? [{
+        id: 'portrait-studio',
+        label: t('playOpenPortraitStudio'),
+        icon: ImagePlus,
+        onSelect: () => emit('open-portraits'),
+      }]
+    : []),
   {
     id: 'auto-speak',
     label: t('ttsAutoSpeak'),
@@ -174,6 +208,48 @@ const mobileMoreItems = computed<DfMoreMenuItem[]>(() => [
         >
           {{ unreadTableTalk > 9 ? '9+' : unreadTableTalk }}
         </span>
+      </DfButton>
+      <DfButton
+        v-if="game"
+        size="xs"
+        :variant="stageOpen ? 'primary' : 'outline'"
+        class="hidden sm:inline-flex"
+        data-testid="play-toggle-stage-btn"
+        :title="stageOpen ? t('playToggleBubbleView') : t('playToggleStageView')"
+        :aria-label="stageOpen ? t('playToggleBubbleView') : t('playToggleStageView')"
+        :aria-pressed="Boolean(stageOpen)"
+        @click="emit('toggle-stage')"
+      >
+        <Sparkles class="h-3.5 w-3.5" aria-hidden="true" />
+        <span class="hidden md:inline">{{ stageOpen ? t('playToggleBubbleView') : t('playToggleStageView') }}</span>
+      </DfButton>
+      <DfButton
+        v-if="game && showPhoneEntry"
+        size="xs"
+        variant="outline"
+        class="hidden sm:inline-flex relative"
+        data-testid="play-open-phone-btn"
+        :title="t('playOpenSocialPhone')"
+        :aria-label="t('playOpenSocialPhone')"
+        @click="emit('open-phone')"
+      >
+        <Smartphone class="h-3.5 w-3.5" aria-hidden="true" />
+        <span class="hidden xl:inline">{{ t('playOpenSocialPhone') }}</span>
+        <DfBadge v-if="phoneUnread && phoneUnread > 0" variant="danger" size="sm" data-testid="play-phone-unread-badge">
+          {{ phoneUnread > 9 ? '9+' : phoneUnread }}
+        </DfBadge>
+      </DfButton>
+      <DfButton
+        v-if="game && stageOpen"
+        size="icon"
+        variant="ghost"
+        class="hidden sm:inline-flex"
+        data-testid="play-open-portraits-btn"
+        :title="t('playOpenPortraitStudio')"
+        :aria-label="t('playOpenPortraitStudio')"
+        @click="emit('open-portraits')"
+      >
+        <ImagePlus class="h-4 w-4" aria-hidden="true" />
       </DfButton>
       <DfButton data-guide-target="play-board-toggle" size="xs" :variant="boardOpen ? 'primary' : 'outline'" :title="t('tacticalBoard')" :aria-label="t('tacticalBoard')" @click="emit('toggle-board')">
         <Compass class="h-3.5 w-3.5" />

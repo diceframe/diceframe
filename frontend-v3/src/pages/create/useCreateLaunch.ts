@@ -127,6 +127,7 @@ export function useCreateLaunch(state: CreateWizardState, hooks: CreateLaunchHoo
         supportsAdvancement: state.supportsAdvancement.value, advancementMode: state.advancementMode.value, advancementAuthority: state.advancementAuthority.value,
         gmStyleFollowWorld: state.gmStyleFollowWorld.value, gmTone: state.gmTone.value, gmVerbosity: state.gmVerbosity.value, gmPace: state.gmPace.value, gmCustomInstructions: state.gmCustomInstructions.value,
         openRoom: state.openRoom.value, roomPassword: state.roomPassword.value, mapBackground: selectedMapBackground, players: playersPayload,
+        initialCast: state.initialCast.value,
       })
       const res = await gamesApi.create({
         ...payload,

@@ -11,6 +11,7 @@ import CreatePartyStep from './CreatePartyStep.vue'
 import CreatePrefsStep from './CreatePrefsStep.vue'
 import CreateStep1World from './CreateStep1World.vue'
 import CreateWizardRail from './CreateWizardRail.vue'
+import CreateGalCastStep from '@/features/gal/CreateGalCastStep.vue'
 import RuleAiStudioModal from '@/pages/workspace/RuleAiStudioModal.vue'
 import { catalogApi } from '@/api/endpoints'
 import QuickStarterCards from '@/features/create/QuickStarterCards.vue'
@@ -55,7 +56,7 @@ const {
   step, launchMode, rules, worlds, loading, loadError, catalogueReady, hasSavedDraft, starterOpen,
   showStarterSection, creating, craftingWorld, craftingRule, selectedRuleId, selectedRule, lorebookPolicy,
   selectedLorebookIds, excludedDefaultLorebookIds, aiSeed, seedCode, creatingFromSeed, soloMode, playerRollMode,
-  openRoom, roomPassword, party, importEmbeddedLore, ruleBuilder, difficulty, narrativePerspective,
+  openRoom, roomPassword, party, initialCast, importEmbeddedLore, ruleBuilder, difficulty, narrativePerspective,
   storyMode, advancementMode, advancementAuthority, gmStyleFollowWorld, gmTone, gmVerbosity, gmPace,
   gmCustomInstructions, coverFileName, coverPreview, mapBackgroundChoice, mapBackgroundFile, mapBackgroundFileName,
   bindQqGroup, launchSuccessModal, reviewModal, partyStepRef, requiresAuthoritativeRule, isGalRule, isDicelessRule,
@@ -145,9 +146,20 @@ onMounted(() => { restoreDraft(); void loadOptions() })
             @restore-default-lorebooks="excludedDefaultLorebookIds = []"
           />
 
+          <CreateGalCastStep
+            v-else-if="step === 2 && isGalRule"
+            v-model:initial-cast="initialCast"
+            :party="party" :cards="cards" :selected-rule="selectedRule"
+            :selected-adventure="launchMode === 'adventure' ? (selectedAdventure as Record<string, unknown> | null) : null"
+            :game-language="gameLanguage" :import-embedded-lore="importEmbeddedLore"
+            @update:import-embedded-lore="importEmbeddedLore = $event"
+            @update-seat="updateSeat" @refresh-cards="refreshCardsList"
+          />
+
           <CreatePartyStep
             v-else-if="step === 2"
             ref="partyStepRef"
+            v-model:initial-cast="initialCast"
             :party="party" :cards="cards" :rule-builder="ruleBuilder" :solo-mode="soloMode" :open-room="openRoom"
             :room-password="roomPassword" :is-gal-rule="isGalRule" :active-rule-id="selectedRuleId"
             :active-ruleset-runtime-id="activeRulesetRuntimeId"
@@ -172,6 +184,7 @@ onMounted(() => { restoreDraft(); void loadOptions() })
             :gm-style-follow-world="gmStyleFollowWorld" :gm-tone="gmTone" :gm-verbosity="gmVerbosity" :gm-pace="gmPace"
             :gm-custom-instructions="gmCustomInstructions" :cover-file-name="coverFileName" :cover-preview="coverPreview"
             :map-background-choice="mapBackgroundChoice" :map-background-file-name="mapBackgroundFileName" :is-seed-mode="launchMode === 'seed'"
+            :is-gal-rule="isGalRule"
             :bind-qq-group="bindQqGroup" :bot-adapter-installed="botAdapterInstalled" :bot-adapter-ready="botAdapterReady" :bot-adapter-name="botAdapterName"
             @update:bind-qq-group="bindQqGroup = $event"
             @update:game-language="gameLanguage = $event" @update:difficulty="difficulty = $event"

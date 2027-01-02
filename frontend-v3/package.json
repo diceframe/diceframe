@@ -33,6 +33,7 @@
     "marked": "^18.0.9",
     "phaser": "^4.2.1",
     "pinia": "^3.0.4",
+    "pixi.js": "^8.24.0",
     "qrcode-generator": "^2.0.4",
     "reka-ui": "^2.11.0",
     "tailwind-merge": "^3.0.0",

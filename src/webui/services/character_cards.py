@@ -204,6 +204,34 @@ def _valid_timestamp(value: Any) -> int | None:
     return valid_card_timestamp(value)
 
 
+def _sanitize_card_standing_portrait(value: Any) -> dict[str, str] | None:
+    if not isinstance(value, dict):
+        return None
+    from src.webui.portrait_bindings import ASSET_ID_RE
+
+    kind = str(value.get("kind") or "").strip()
+    asset_id = str(value.get("asset_id") or "").strip()
+    if kind == "upload" and ASSET_ID_RE.fullmatch(asset_id):
+        return {"kind": "upload", "asset_id": asset_id}
+    return None
+
+
+def _sanitize_card_standing_expressions(value: Any) -> dict[str, dict[str, str]]:
+    if not isinstance(value, dict):
+        return {}
+    cleaned: dict[str, dict[str, str]] = {}
+    for raw_key, raw_ref in value.items():
+        if len(cleaned) >= 16:
+            break
+        key = str(raw_key or "").strip().lower()
+        if not key or len(key) > 32:
+            continue
+        ref = _sanitize_card_standing_portrait(raw_ref)
+        if ref is not None:
+            cleaned[key] = ref
+    return cleaned
+
+
 def _to_character_card(character: dict, source: str = "") -> dict[str, Any]:
     cs = character.get("character_sheet", {}) if isinstance(character.get("character_sheet"), dict) else character
     name = character.get("character_name") or cs.get("character_name") or "冒险者"
@@ -232,6 +260,14 @@ def _to_character_card(character: dict, source: str = "") -> dict[str, Any]:
     ):
         value = cs.get(key, character.get(key, default))
         card[key] = copy.deepcopy(value)
+    standing_raw = cs.get("standing_portrait", character.get("standing_portrait"))
+    standing_clean = _sanitize_card_standing_portrait(standing_raw)
+    if standing_clean:
+        card["standing_portrait"] = standing_clean
+    expressions_raw = cs.get("standing_portrait_expressions", character.get("standing_portrait_expressions"))
+    expressions_clean = _sanitize_card_standing_expressions(expressions_raw)
+    if expressions_clean:
+        card["standing_portrait_expressions"] = expressions_clean
     # Item instance identity: the per-sheet counter must travel with the rows
     # it numbered, otherwise minting after a card round-trip could collide.
     if "item_instance_sequence" in cs or "item_instance_sequence" in character:
@@ -572,6 +608,18 @@ def update_character_card(
                 updated.pop("portrait", None)
             elif isinstance(patch["portrait"], dict):
                 updated["portrait"] = patch["portrait"]
+        if "standing_portrait" in patch:
+            standing_clean = _sanitize_card_standing_portrait(patch["standing_portrait"])
+            if standing_clean is None:
+                updated.pop("standing_portrait", None)
+            else:
+                updated["standing_portrait"] = standing_clean
+        if "standing_portrait_expressions" in patch:
+            expressions_clean = _sanitize_card_standing_expressions(patch["standing_portrait_expressions"])
+            if not expressions_clean:
+                updated.pop("standing_portrait_expressions", None)
+            else:
+                updated["standing_portrait_expressions"] = expressions_clean
         if "roleplay_profile" in patch:
             from src.engine.roleplay_profile import validate_roleplay_profile
 

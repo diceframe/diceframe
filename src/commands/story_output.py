@@ -8,6 +8,7 @@ from typing import Any
 from src.commands.tag_parser import parse_tag_state
 from src.engine.language import normalize_language
 from src.engine.story import (
+    CANONICAL_EMOTIONS,
     STORY_VERSION,
     StoryFormatError,
     _is_json_syntax_line,
@@ -120,7 +121,9 @@ async def ensure_story_response(instance: Any, response: Any, llm_client: Any, *
             response = await llm_client.call(
                 system_prompt=system_prompt,
                 user_message=user_message + "\n\nRewrite the public body as narration/dialogue NDJSON lines; "
-                    "use roster IDs or new:local_handle. Keep the required --- state tags after it.",
+                    "use roster IDs or new:local_handle. Dialogue lines may include optional "
+                    '"emotion" from: ' + ", ".join(sorted(CANONICAL_EMOTIONS))
+                    + ". Keep the required --- state tags after it.",
                 temperature=0.7, max_tokens=max_tokens,
             )
             response.total_tokens += previous_tokens

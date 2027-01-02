@@ -22,6 +22,17 @@ MAX_TEXT = 12000
 MAX_CAST = 120
 SPEAKER_ID = re.compile(r"^[sg]_[a-f0-9]{20}$")
 NEW_SPEAKER = re.compile(r"^new:[A-Za-z0-9_-]{1,64}$")
+CANONICAL_EMOTIONS = frozenset({
+    "neutral", "happy", "shy", "angry", "sad", "surprised", "serious", "smug",
+})
+
+
+def _emotion(value: Any) -> str:
+    if isinstance(value, str):
+        normalized = value.strip().lower()
+        if normalized in CANONICAL_EMOTIONS:
+            return normalized
+    return "neutral"
 
 
 class StoryFormatError(ValueError):
@@ -345,7 +356,12 @@ def parse_story(
                 else:
                     speaker_id = _opaque(instance, "g", f"new:{round_number}:{revision}:{ref}")
                     introduced.setdefault(name, set()).add(ref)
-                segment.update(kind="dialogue", speaker_id=speaker_id, speaker_name=name)
+                segment.update(
+                    kind="dialogue",
+                    speaker_id=speaker_id,
+                    speaker_name=name,
+                    emotion=_emotion(row.get("emotion")),
+                )
                 if candidate and candidate["name"] == name and candidate.get("portrait"):
                     segment["portrait"] = copy.deepcopy(candidate["portrait"])
         elif row.get("kind") != "narration":
@@ -386,7 +402,12 @@ def public_story(instance: Any, raw: Any) -> dict[str, Any] | None:
         ref, name = row.get("speaker_id"), row.get("speaker_name")
         if row.get("kind") == "dialogue" and isinstance(ref, str) and SPEAKER_ID.fullmatch(ref) and isinstance(name, str) and name.strip():
             ref = aliases.get(ref, ref)
-            segment.update(kind="dialogue", speaker_id=ref, speaker_name=_segment_text(name)[:80])
+            segment.update(
+                kind="dialogue",
+                speaker_id=ref,
+                speaker_name=_segment_text(name)[:80],
+                emotion=_emotion(row.get("emotion")),
+            )
             portrait = _portrait(overrides[ref] if ref in overrides else row.get("portrait"))
             if portrait:
                 segment["portrait"] = portrait
@@ -459,7 +480,10 @@ def story_prompt(instance: Any, history: list[dict] | None = None) -> str:
         "write NDJSON: exactly one JSON object per line, with no code fence or surrounding array. "
         "Each object is a narrative beat in story order. Use these exact shapes:\n"
         '{"kind":"narration","text":"public scene or action description"}\n'
-        '{"kind":"dialogue","speaker":"roster ID or new:local_handle","name":"public name","text":"spoken words only"}\n'
+        '{"kind":"dialogue","speaker":"roster ID or new:local_handle","name":"public name","text":"spoken words only","emotion":"neutral"}\n'
+        'For dialogue beats, optional "emotion" must be one of: '
+        + ", ".join(sorted(CANONICAL_EMOTIONS))
+        + ' (omit or use "neutral" when unsure).\n'
         "Narration and dialogue may alternate. Keep the response concise (normally 3–8 beats within the existing length limit). "
         "Only NPCs may receive GM-written dialogue. Never speak or choose for a player's character. "
         "Use the exact speaker ID from the roster for a returning character; never identify or merge characters by display name. "

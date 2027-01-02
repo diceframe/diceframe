@@ -101,6 +101,7 @@ export interface StorySegment {
   text: string
   speaker_id?: string
   speaker_name?: string
+  emotion?: string
   portrait?: CharacterPortrait | null
 }
 
@@ -256,6 +257,10 @@ export interface GameDetail {
   scene?: string
   scene_image?: SceneImageRef | null
   solo_mode?: boolean
+  play_mode?: string
+  ui_view?: string
+  default_stage_view?: boolean
+  phone_unread?: number
   language?: string
   narrative_perspective?: 'auto' | 'immersive' | 'third_person' | string
   story_mode?: 'prose' | 'dialogue' | string
@@ -281,7 +286,7 @@ export interface GameDetail {
   plot_tracker?: PlotTracker
   table_chronicle?: TableChronicleProjection
   table_surface?: TableSurfaceProjection
-  bonds?: Array<{ name?: string; subject?: string; tier: string; score?: number | null; note?: string }>
+  bonds?: Array<{ name?: string; subject?: string; tier: string; score?: number | null; last_delta?: number; note?: string }>
   pending_luck_decisions?: CheckResult[]
   pending_push_decisions?: CheckResult[]
   round_check_results?: CheckResult[]
@@ -306,6 +311,11 @@ export interface MemoryEntry {
   confidence?: number
   round?: number
   kind?: string
+  [key: string]: unknown
+}
+
+export interface CreateGamePayload {
+  initial_cast?: Array<Record<string, unknown>>
   [key: string]: unknown
 }
 

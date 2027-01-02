@@ -6,7 +6,7 @@ import { errorMessage, setCurrentGameKey } from '@/api/client'
 import type { GameDetail, LogEntry, PlayerSeat, PrivateMessage, RuleSummary } from '@/api/types'
 import type { PlayViewerQuery } from '@/api/modules/games'
 import type { GameRefreshScope } from '@/composables/gameSse'
-import { playDeepApi } from '@/features/rulesets/api'
+import { playDeepApi, type JsonRecord } from '@/features/rulesets/api'
 import { requestTravelRefresh } from '@/features/map/travelRefresh'
 import { getSavedPlayUserId, setSavedPlayUserId } from '@/lib/ruleDisplay'
 import {
@@ -55,6 +55,7 @@ export interface PlayGameLoaderDeps {
   sceneBackdropUrl: Ref<string>
   roundImages: Ref<Record<number, string[]>>
   adventureChoice: Ref<InlineAdventureChoice | null>
+  onAdventurePayload?: (raw: JsonRecord | null) => void
   loading: Ref<boolean>
   loadError: Ref<string>
   submitting: Ref<boolean>
@@ -317,6 +318,15 @@ export function usePlayGameLoader(deps: PlayGameLoaderDeps) {
       }
       if (want('gameplay')) void deps.loadGameplay(targetKey)
       if (want('travel')) requestTravelRefresh()
+      const currentGame = deps.game.value as unknown as JsonRecord | null
+      const hasBoundAdventure = Boolean(
+        currentGame?.adventure_id
+        || currentGame?.adventure
+        || currentGame?.play_mode === 'adventure'
+        || currentGame?.play_mode === 'gal'
+        || currentGame?.ui_view === 'gal',
+      )
+      const shouldSyncAdventure = full || (hasBoundAdventure && (want('detail') || want('log')))
       if (full) {
         void loadGroupedRoundImages(targetKey, () => epoch === loadEpoch).then((grouped) => {
           if (grouped) deps.roundImages.value = grouped
@@ -324,9 +334,19 @@ export function usePlayGameLoader(deps: PlayGameLoaderDeps) {
         if (!deps.routeQuery.value.user && !deps.routeQuery.value.share && !activePeerGameClient()) {
           void endpoints.claimGm(targetKey).catch(() => {})
         }
+      }
+      if (shouldSyncAdventure) {
         void endpoints.adventure(targetKey)
-          .then((res) => { if (epoch === loadEpoch) deps.adventureChoice.value = extractPendingAdventureChoice(res) })
-          .catch(() => { if (epoch === loadEpoch) deps.adventureChoice.value = null })
+          .then((res) => {
+            if (epoch !== loadEpoch || targetKey !== deps.gameKey.value) return
+            deps.adventureChoice.value = extractPendingAdventureChoice(res)
+            deps.onAdventurePayload?.(res)
+          })
+          .catch(() => {
+            if (epoch !== loadEpoch || targetKey !== deps.gameKey.value) return
+            deps.adventureChoice.value = null
+            deps.onAdventurePayload?.(null)
+          })
       }
     } catch (err) {
       if (epoch !== loadEpoch || targetKey !== deps.gameKey.value) return

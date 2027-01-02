@@ -21,6 +21,11 @@ PURPOSE_PROMPT_SUFFIXES = {
     "item": "Single isolated item illustration, centered composition, no text, no interface elements.",
     "map": "Simple practical top-down tabletop map, clear terrain, rooms and paths, restrained colors, no labels, no interface elements.",
     "freeform": "No text or interface elements unless explicitly requested.",
+    "standing_portrait": (
+        "Single character full-body or half-body standing portrait, vertical composition, "
+        "centered complete figure with clear head and silhouette, single solid uniform background "
+        "with no shadows, no text, no frame, no watermark."
+    ),
 }
 
 DEFAULT_PROMPT_CHAR_LIMIT = 12_000
@@ -40,6 +45,7 @@ class ImageGenerationService:
         self.model = str(config.get("imagegen_model") or "").strip()
         self.square_size = str(config.get("imagegen_square_size") or "1024x1024").strip()
         self.landscape_size = str(config.get("imagegen_landscape_size") or "1792x1024").strip()
+        self.portrait_size = str(config.get("imagegen_portrait_size") or "1024x1536").strip()
         self.quality = str(config.get("imagegen_quality") or "").strip()
         self.style_prefix = str(config.get("imagegen_style_prefix") or "").strip()
         self.timeout_seconds = float(config.get("imagegen_timeout_seconds") or 120)
@@ -113,7 +119,7 @@ class ImageGenerationService:
         size = self._size_for(request, purpose)
         try:
             references = tuple(request.reference_images or ())
-            if references and purpose != "scene":
+            if references and purpose not in {"scene", "standing_portrait"}:
                 raise ImageGenerationError("头像参考图仅支持场景生图，地图生图不会上传头像")
             if references and not getattr(provider, "supports_reference_images", False):
                 raise ImageGenerationError("当前图像服务商不支持头像参考图，请关闭该选项后重试")
@@ -150,10 +156,12 @@ class ImageGenerationService:
             )
             request.context["prompt_budget"] = prompt_budget
             async with self._semaphore:
+                gen_kwargs: dict[str, Any] = {"size": size, "quality": self.quality}
+                if purpose == "standing_portrait":
+                    gen_kwargs["transparent"] = True
                 if references:
-                    generated = await provider.generate(composed_prompt, size=size, quality=self.quality, reference_images=references)
-                else:
-                    generated = await provider.generate(composed_prompt, size=size, quality=self.quality)
+                    gen_kwargs["reference_images"] = references
+                generated = await provider.generate(composed_prompt, **gen_kwargs)
             body = generated.body
             if storyboard_metadata:
                 request.context.setdefault("storyboard", {}).update(storyboard_metadata)
@@ -278,6 +286,8 @@ class ImageGenerationService:
         }
 
     def _size_for(self, request: ImageGenerationRequest, purpose: str) -> str:
+        if purpose == "standing_portrait":
+            return self.portrait_size
         ratio = str(request.aspect_ratio or "").strip()
         if ratio in {"1:1", "square"} or purpose in {"avatar", "item"}:
             return self.square_size

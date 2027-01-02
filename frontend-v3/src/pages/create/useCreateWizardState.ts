@@ -9,6 +9,7 @@ import { peekApiCache } from '@/api/client'
 import { useAdventureSelection } from '@/features/create/adventureSelection'
 import { defaultCardControl } from '@/features/create/cardControl'
 import { GAL_RULE_ID } from '@/features/create/galMode'
+import type { InitialCastDraft } from '@/features/gal/initialCast'
 import type { RuleBuilderDiscovery } from '@/features/rulesets/builderHelper'
 import { useAppLocale } from '@/lib/i18n'
 import { resolveRuleTitle } from '@/lib/ruleDisplay'
@@ -75,6 +76,7 @@ export function useCreateWizardState() {
   const party = ref<PartyDraft[]>([
     { id: 'seat-1', character_name: '', race: '', class: '', background: '', control: defaultCardControl(0) },
   ])
+  const initialCast = ref<InitialCastDraft[]>([])
   const importEmbeddedLore = ref(true)
   const ruleBuilder = ref<RuleBuilderDiscovery>({ supported: false, quickPresets: [], genericChoices: null })
 
@@ -240,6 +242,7 @@ export function useCreateWizardState() {
     openRoom,
     roomPassword,
     party,
+    initialCast,
     importEmbeddedLore,
     ruleBuilder,
     difficulty,

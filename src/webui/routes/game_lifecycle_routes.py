@@ -64,6 +64,7 @@ async def api_create_game(request: web.Request) -> web.Response:
         unclaimed_control_default=str(body.get("unclaimed_control_default", "") or ""),
         world_ref=body.get("world_ref"),
         book_bindings=body.get("book_bindings"),
+        initial_cast=body.get("initial_cast"),
     )
     return web.json_response(result)
 
@@ -71,6 +72,7 @@ async def api_create_game(request: web.Request) -> web.Response:
 _LIFECYCLE_ERROR_STATUS = {
     "GAME_NOT_FOUND": 404,
     "WORLD_NOT_FOUND": 404,
+    "invalid_initial_cast": 400,
     "INVALID_WORLD_ID": 400,
     "INVALID_WORLD_REF": 422,
     "INVALID_STORY_MODE": 400,
