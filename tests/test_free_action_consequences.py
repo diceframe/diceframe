@@ -330,3 +330,20 @@ def test_free_action_facts_are_bounded_and_fail_closed() -> None:
         normalize_free_action_facts([{"key": "a", "value": 1}, {"key": "a", "value": 2}])
     with pytest.raises(FreeActionError):
         normalize_free_action_facts([{"key": "a", "value": 1, "visibility": "secret"}])
+
+
+@pytest.mark.parametrize("outcome", ["closed", "failed"])
+def test_terminal_node_cannot_reopen_on_parallel_transition(outcome):
+    from src.adventures.progress import complete_node, new_progress, ProgressError
+
+    graph = _graph()
+    graph["start_node_ids"] = ["tavern", "main_hall"]
+    state = new_progress(graph)
+    close_node(state, graph, "main_hall", outcome=outcome, reason="unavailable")
+    assert complete_node(state, graph, "tavern") == []
+    assert not state["active_nodes"]
+    with pytest.raises(ProgressError):
+        complete_node(state, graph, "main_hall")
+    state["active_nodes"] = ["main_hall"]
+    with pytest.raises(ProgressError):
+        validate_closure_state(state)

@@ -217,6 +217,7 @@ def _node_map(graph: dict[str, Any]) -> dict[str, dict[str, Any]]:
 def validate_choice_state(progress: dict[str, Any], graph: dict[str, Any]) -> None:
     if not isinstance(progress, dict):
         raise ProgressError('adventure progress is invalid')
+    validate_closure_state(progress)
     choices = {node['id']: {transition['choice_id'] for transition in node['transitions']} for node in graph['nodes'] if node.get('choice_mode') == 'exclusive'}
     selected = progress.get('selected_choices', {})
     requests = progress.get('choice_requests', [])
@@ -346,7 +347,7 @@ def complete_node(
     activated: list[str] = []
     for transition in transitions:
         target = str(transition.get("to") or "")
-        if target in active or target in completed:
+        if target in active or target in completed or target in (progress.get(CLOSED_NODES_KEY) or []):
             continue  # 回流/并行边：目标已开放则 no-op。
         conditions = transition.get("conditions") or []
         try:
@@ -431,6 +432,14 @@ def validate_closure_state(progress: Any) -> None:
         or any(not isinstance(row, dict) for row in closures)
     ):
         raise ProgressError("saved node_closures are invalid")
+    terminal = set(closed or [])
+    if len(terminal) != len(closed or []) or any(
+        node in (progress.get(key) or []) for node in terminal
+        for key in ("active_nodes", "completed_nodes")
+    ):
+        raise ProgressError("closed node has conflicting progress")
+    if any(str(row.get("node_id") or "") not in terminal for row in closures or []):
+        raise ProgressError("closure record without terminal node")
 
 
 def node_closure_record(progress: Any, node_id: str) -> dict[str, Any] | None:
@@ -497,6 +506,8 @@ def close_node(
         "round": int(round_number),
         "recorded_at": str(recorded_at or ""),
     }
+    if len(progress.get(CLOSED_NODES_KEY) or []) >= MAX_NODE_CLOSURES:
+        raise ProgressError("closure limit reached")
     active.remove(wanted)
     closed = progress.setdefault(CLOSED_NODES_KEY, [])
     if wanted not in closed:
