@@ -33,6 +33,7 @@ from src.adventures.gates import GateError, gates_satisfied
 from src.adventures.graph_v2 import ENDING_NODE_TYPE
 
 MAX_HISTORY = 100
+NARRATION_ACTIVATIONS_KEY = "narration_activations"
 
 
 class ProgressError(ValueError):
@@ -43,11 +44,86 @@ class ChoiceRequired(ProgressError):
     """A choice node is completable, but only a person may pick its route."""
 
 
+def _valid_activation(record: Any) -> bool:
+    return (
+        isinstance(record, dict)
+        and type(record.get("seq")) is int
+        and record["seq"] >= 1
+        and type(record.get("presented")) is bool
+    )
+
+
+def _activation_records(progress: dict[str, Any]) -> dict[str, Any]:
+    records = progress.get(NARRATION_ACTIVATIONS_KEY)
+    if records is None:
+        return {}
+    if not isinstance(records, dict) or any(
+        not isinstance(node_id, str) or not _valid_activation(record)
+        for node_id, record in records.items()
+    ):
+        raise ProgressError(f"saved {NARRATION_ACTIVATIONS_KEY} are invalid")
+    return records
+
+
+def validate_narration_activations(progress: dict[str, Any]) -> None:
+    """Saved-shape gate for the activation store; corrupt state fails closed."""
+
+    _activation_records(progress)
+
+
+def activation_record(progress: dict[str, Any], node_id: str) -> dict[str, Any] | None:
+    """Read one node's current activation record (``None`` = never activated)."""
+
+    return _activation_records(progress).get(node_id)
+
+
+def ensure_activation(progress: dict[str, Any], node_id: str) -> dict[str, Any]:
+    """Return the current activation record, creating the first one if missing.
+
+    节点激活时由进度层种子化（``new_progress`` / ``complete_node``）；本函数
+    兜底覆盖旧存档/恢复路径缺记录的 active 节点——首 activation 从 seq 1、
+    未呈现开始（保守方向：宁可重呈现，不静默吞掉入场）。
+    """
+
+    records = _activation_records(progress)
+    record = records.get(node_id)
+    if record is None:
+        record = {"seq": 1, "presented": False}
+        progress.setdefault(NARRATION_ACTIVATIONS_KEY, {})[node_id] = record
+    return record
+
+
+def begin_activation(progress: dict[str, Any], node_id: str) -> dict[str, Any]:
+    """Start a new activation for ``node_id``: seq increments, presented resets.
+
+    合法重入（重激活）再次呈现入场 narration；首次激活 seq=1。
+    """
+
+    records = _activation_records(progress)
+    previous = records.get(node_id)
+    seq = int(previous["seq"]) + 1 if previous is not None else 1
+    record = {"seq": seq, "presented": False}
+    progress.setdefault(NARRATION_ACTIVATIONS_KEY, {})[node_id] = record
+    return record
+
+
+def mark_narration_presented(progress: dict[str, Any], node_id: str) -> dict[str, Any]:
+    """Record that this activation's entry narration was presented (idempotent).
+
+    呈现确认属于真实回合生成/确认接缝（服务端命令，R3 接线）；不在视图
+    formatter 里记录。成功后同一 activation 不逐轮重复；失败重试仍可读。
+    """
+
+    record = ensure_activation(progress, node_id)
+    record["presented"] = True
+    return record
+
+
 def new_progress(graph: dict[str, Any]) -> dict[str, Any]:
     """Initial progress for one validated v2 graph."""
 
     start_nodes = list(graph.get("start_node_ids") or [])
-    return {
+    progress: dict[str, Any] = {
         "active_nodes": start_nodes,
         "completed_nodes": [],
         "completed_objectives": [],
@@ -56,6 +132,9 @@ def new_progress(graph: dict[str, Any]) -> dict[str, Any]:
             {"kind": "node_activated", "id": node_id} for node_id in start_nodes
         ],
     }
+    for node_id in start_nodes:
+        ensure_activation(progress, node_id)
+    return progress
 
 
 def ending_node_id(progress: Any) -> str:
@@ -177,6 +256,7 @@ def complete_node(
 
     nodes = _node_map(graph)
     validate_choice_state(progress, graph)
+    validate_narration_activations(progress)
     if "ending_node_id" in progress:
         raise ProgressError(f"adventure has ended: {progress.get('ending_node_id')!r}")
     if node_id not in nodes:
@@ -240,6 +320,7 @@ def complete_node(
         if satisfied:
             active.append(target)
             activated.append(target)
+            begin_activation(progress, target)
             _append_history(progress, {"kind": "node_activated", "id": target})
     return activated
 
@@ -288,13 +369,19 @@ def complete_milestone(
 
 __all__ = [
     "MAX_HISTORY",
+    "NARRATION_ACTIVATIONS_KEY",
     "ChoiceRequired",
     "ProgressError",
+    "activation_record",
+    "begin_activation",
     "clear_focused_node",
     "complete_milestone",
     "complete_node",
     "complete_objective",
     "ending_node_id",
+    "ensure_activation",
+    "mark_narration_presented",
     "new_progress",
     "set_focused_node",
+    "validate_narration_activations",
 ]

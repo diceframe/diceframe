@@ -1,11 +1,13 @@
-"""SceneProjection 契约测试（R1-2，主计划 §3.5/§4/§8.1）。
+"""SceneProjection 契约测试（R1-2/R1-3，主计划 §3.5/§4/§8.1）。
 
 覆盖：focus 权威生产者（GM 显式选择优先、回落权威位置、失效回落、
 无 focus 不猜测）、role 路由（focus 的 narration/guidance/reference、
 全部 active 的 resolution）、并行 active 不串场、同 ref 去重保留全部
 role/via/条件、source_section 不内联、see_also 一跳不递归、条件求值
 （排除/通过/无法求值保持入口）、资源 source_refs 白名单校验、确定性
-（同一运行状态两次投影相等）。
+（同一运行状态两次投影相等）、activation/presentation 状态机（种子/
+确认/重激活/旧存档兜底）与组合预算 fail closed（单块长度、单 focus
+内联块数、每节点 resolution 块数）。
 """
 
 from __future__ import annotations
@@ -19,8 +21,23 @@ import pytest
 
 from src.adventures.bundle import AdventureBundleError, AdventureBundleLoader
 from src.adventures.graph_v2 import ADVENTURE_GRAPH_FORMAT_V2, validate_graph_v2
-from src.adventures.progress import ProgressError, clear_focused_node, new_progress, set_focused_node
-from src.adventures.scene_projection import project_scene_sources
+from src.adventures.progress import (
+    NARRATION_ACTIVATIONS_KEY,
+    ProgressError,
+    activation_record,
+    begin_activation,
+    clear_focused_node,
+    complete_node,
+    mark_narration_presented,
+    new_progress,
+    set_focused_node,
+    validate_narration_activations,
+)
+from src.adventures.scene_projection import (
+    MAX_INLINE_BLOCK_CHARS,
+    SceneProjectionBudgetError,
+    project_scene_sources,
+)
 from src.adventures.source_blocks import (
     SOURCE_BLOCK_PREFIX,
     SOURCE_REFS_FIELD,
@@ -346,21 +363,38 @@ def test_conditions_excluded_passed_and_unevaluable() -> None:
     assert projection["applicability"]["excluded_by_run_state"] == [
         {"ref": SOURCE_BLOCK_PREFIX + "gate_resolution", "role": "resolution", "via": "node:gate"},
     ]
-    # 无法求值（无 evaluator）→ 保持为查阅入口，不排除
+    assert projection["applicability"]["unresolved_conditions"] == []
+
+    # 无 evaluator 不等于条件满足：自动 inline/resolution 均为空，只保留 GM 查阅入口。
     projection = project_scene_sources(graph, progress_or_default(record), entities)
-    assert {item["ref"] for item in projection["sources"]["resolution"]} == {
-        SOURCE_BLOCK_PREFIX + "gate_resolution",
+    assert projection["sources"]["inline"] == []
+    assert projection["sources"]["resolution"] == []
+    assert {item["ref"] for item in projection["sources"]["references"]} == {
+        SOURCE_BLOCK_PREFIX + "quest_terms", SOURCE_BLOCK_PREFIX + "gate_resolution",
     }
     assert projection["applicability"]["excluded_by_run_state"] == []
+    assert projection["applicability"]["unresolved_conditions"] == [
+        {"ref": SOURCE_BLOCK_PREFIX + "quest_terms", "role": "gm_guidance",
+         "via": "node:gate", "reason": "evaluator_unavailable"},
+        {"ref": SOURCE_BLOCK_PREFIX + "gate_resolution", "role": "resolution",
+         "via": "node:gate", "reason": "evaluator_unavailable"},
+    ]
 
     def broken(conditions: list) -> bool:
         raise RuntimeError("state unavailable")
 
+    # 求值器异常同样不得自动带入正文或作出肯定完成判断；异常文本不外泄。
     projection = project_scene_sources(graph, progress_or_default(record), entities,
                                        gate_evaluator=broken)
-    assert {item["ref"] for item in projection["sources"]["resolution"]} == {
-        SOURCE_BLOCK_PREFIX + "gate_resolution",
-    }
+    assert projection["sources"]["inline"] == []
+    assert projection["sources"]["resolution"] == []
+    assert projection["applicability"]["unresolved_conditions"] == [
+        {"ref": SOURCE_BLOCK_PREFIX + "quest_terms", "role": "gm_guidance",
+         "via": "node:gate", "reason": "evaluation_failed"},
+        {"ref": SOURCE_BLOCK_PREFIX + "gate_resolution", "role": "resolution",
+         "via": "node:gate", "reason": "evaluation_failed"},
+    ]
+    assert "state unavailable" not in str(projection)
 
 
 def test_projection_is_deterministic_for_same_run_state() -> None:
@@ -439,3 +473,151 @@ def test_scene_projection_module_has_no_ruleset_imports() -> None:
         elif isinstance(node, ast.ImportFrom) and node.module:
             imported.add(node.module)
     assert sorted(name for name in imported if name.startswith("src.rulesets")) == []
+
+
+# ---- R1-3：activation/presentation 状态机 -----------------------------------------
+
+
+def test_activation_lifecycle_seed_mark_and_reactivate() -> None:
+    progress = new_progress(_adventure())
+    record = activation_record(progress, "gate")
+    assert record == {"seq": 1, "presented": False}  # 入场即种子化
+    assert activation_record(progress, "throne") is None  # 未激活无记录
+    presented = mark_narration_presented(progress, "gate")
+    assert presented["presented"] is True and presented["seq"] == 1
+    mark_narration_presented(progress, "gate")  # 幂等
+    assert activation_record(progress, "gate")["seq"] == 1
+    reopened = begin_activation(progress, "gate")  # 合法重激活
+    assert reopened == {"seq": 2, "presented": False}
+    assert validate_narration_activations(progress) is None
+    with pytest.raises(ProgressError, match="invalid"):
+        validate_narration_activations({NARRATION_ACTIVATIONS_KEY: {"gate": {"seq": 0, "presented": False}}})
+    with pytest.raises(ProgressError, match="invalid"):
+        validate_narration_activations({NARRATION_ACTIVATIONS_KEY: {"gate": {"seq": 1, "presented": "yes"}}})
+    # 旧存档无该键 → 合法（兜底在 ensure）
+    assert validate_narration_activations({}) is None
+
+
+def test_legacy_active_node_without_record_gets_conservative_fallback() -> None:
+    record, entities, progress = _setup_graph_and_entities()
+    del progress[NARRATION_ACTIVATIONS_KEY]  # 旧存档：无 activation 记录
+    projection = project_scene_sources(_validated(record), progress, entities)
+    inline = {item["ref"] for item in projection["sources"]["inline"]}
+    # 保守方向：入场 narration 照常呈现，不静默吞掉
+    assert SOURCE_BLOCK_PREFIX + "quest_terms" in inline
+    mark_narration_presented(progress, "gate")  # 兜底建 seq1 并确认
+    assert activation_record(progress, "gate") == {"seq": 1, "presented": True}
+
+
+def test_complete_node_seeds_activation_for_new_targets() -> None:
+    record, entities, progress = _setup_graph_and_entities()
+    graph = _validated(record)
+    complete_node(progress, graph, "gate")
+    assert activation_record(progress, "gate")["seq"] == 1  # 已完成节点的记录保留
+    assert activation_record(progress, "throne") == {"seq": 1, "presented": False}
+
+
+def test_projection_skips_presented_narration_but_keeps_guidance() -> None:
+    gate = _node("gate", "scene", chapter_id="ch1", source_refs=[
+        {"ref": SOURCE_BLOCK_PREFIX + "quest_terms", "role": "narration"},
+        {"ref": SOURCE_BLOCK_PREFIX + "gate_guidance", "role": "gm_guidance"},
+    ])
+    record = _adventure(nodes=[gate])
+    graph = _validated(record)
+    entities = _entities(
+        _section(), _block(),
+        _block("gate_guidance", name="城门指示", text="守卫要求通行证。"),
+    )
+    progress = new_progress(graph)
+    projection = project_scene_sources(graph, progress, entities)
+    assert {item["ref"] for item in projection["sources"]["inline"]} == {
+        SOURCE_BLOCK_PREFIX + "quest_terms", SOURCE_BLOCK_PREFIX + "gate_guidance",
+    }
+    assert projection["applicability"]["presented_narration"] == []
+    mark_narration_presented(progress, "gate")
+    projection = project_scene_sources(graph, progress, entities)
+    # 已呈现 narration 不逐轮重复；gm_guidance 是 focus 持续指示不受影响
+    assert {item["ref"] for item in projection["sources"]["inline"]} == {
+        SOURCE_BLOCK_PREFIX + "gate_guidance",
+    }
+    assert projection["applicability"]["presented_narration"] == [
+        {"ref": SOURCE_BLOCK_PREFIX + "quest_terms", "role": "narration", "via": "node:gate"},
+    ]
+    begin_activation(progress, "gate")  # 合法重激活 → 再次呈现
+    projection = project_scene_sources(graph, progress, entities)
+    assert SOURCE_BLOCK_PREFIX + "quest_terms" in {
+        item["ref"] for item in projection["sources"]["inline"]
+    }
+    assert projection["applicability"]["presented_narration"] == []
+
+
+# ---- R1-3：组合预算 fail closed ----------------------------------------------------
+
+
+def test_budget_inline_block_length_fails_closed_without_truncation() -> None:
+    gate = _node("gate", "scene", chapter_id="ch1", source_refs=[
+        {"ref": SOURCE_BLOCK_PREFIX + "quest_terms", "role": "gm_guidance"},
+    ])
+    record = _adventure(nodes=[gate])
+    graph = _validated(record)
+    entities = _entities(_section(), _block(text="长" * (MAX_INLINE_BLOCK_CHARS + 1)))
+    with pytest.raises(SceneProjectionBudgetError, match=f"budget: {MAX_INLINE_BLOCK_CHARS}"):
+        project_scene_sources(graph, new_progress(graph), entities)
+    # 恰好在预算内 → 通过
+    entities = _entities(_section(), _block(text="长" * MAX_INLINE_BLOCK_CHARS))
+    projection = project_scene_sources(graph, new_progress(graph), entities)
+    assert len(projection["sources"]["inline"]) == 1
+
+
+def test_budget_inline_blocks_per_focus_fails_closed() -> None:
+    refs = [{"ref": SOURCE_BLOCK_PREFIX + f"blk_{index}", "role": "gm_guidance"}
+            for index in range(4)]
+    gate = _node("gate", "scene", chapter_id="ch1", source_refs=refs)
+    record = _adventure(nodes=[gate])
+    graph = _validated(record)
+    entities = _entities(
+        _section(),
+        *[_block(f"blk_{index}", name=f"块{index}", text="x") for index in range(4)],
+    )
+    with pytest.raises(SceneProjectionBudgetError, match="inline blocks"):
+        project_scene_sources(graph, new_progress(graph), entities)
+    # 恰好 3 块 → 通过
+    gate["source_refs"] = refs[:3]
+    graph = _validated(record)
+    entities = _entities(
+        _section(),
+        *[_block(f"blk_{index}", name=f"块{index}", text="x") for index in range(3)],
+    )
+    projection = project_scene_sources(graph, new_progress(graph), entities)
+    assert len(projection["sources"]["inline"]) == 3
+
+
+def test_budget_resolution_blocks_per_node_fails_closed() -> None:
+    gate = _node("gate", "scene", chapter_id="ch1", source_refs=[
+        {"ref": SOURCE_BLOCK_PREFIX + "gate_resolution_a", "role": "resolution"},
+        {"ref": SOURCE_BLOCK_PREFIX + "gate_resolution_b", "role": "resolution"},
+    ])
+    record = _adventure(nodes=[gate])
+    graph = _validated(record)
+    entities = _entities(
+        _section(), _block(),
+        _block("gate_resolution_a", name="收束甲", text="x"),
+        _block("gate_resolution_b", name="收束乙", text="x"),
+    )
+    with pytest.raises(SceneProjectionBudgetError, match="resolution blocks"):
+        project_scene_sources(graph, new_progress(graph), entities)
+    # 条件未满足的 resolution 被排除，不计入预算
+    gate["source_refs"][1]["conditions"] = [
+        {"type": "world.fact_equals", "key": "road.blocked", "value": True},
+    ]
+    graph = _validated(record)
+
+    def evaluator(conditions: list) -> bool:
+        return conditions[0]["key"] != "road.blocked"
+
+    projection = project_scene_sources(
+        graph, new_progress(graph), entities, gate_evaluator=evaluator,
+    )
+    assert {item["ref"] for item in projection["sources"]["resolution"]} == {
+        SOURCE_BLOCK_PREFIX + "gate_resolution_a",
+    }
