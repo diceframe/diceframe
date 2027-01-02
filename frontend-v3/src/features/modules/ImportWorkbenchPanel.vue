@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, provide, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   AlertTriangle, CheckCircle2, Download, Layers, PackageCheck, PlayCircle, RefreshCw,
@@ -15,9 +15,12 @@ import { errorMessage } from '@/api/client'
 import { downloadResponse } from '@/lib/browser'
 import { useAppLocale } from '@/lib/i18n'
 import { useImportWorkbench } from '@/composables/useImportWorkbench'
+import { useWorkbenchSourceAuthoring } from '@/composables/useWorkbenchSourceAuthoring'
 import { useToastStore } from '@/stores/useToastStore'
 import WorkbenchDraftList from './WorkbenchDraftList.vue'
 import WorkbenchSectionForm from './WorkbenchSectionForm.vue'
+import WorkbenchSourceAuthoringPanel from './WorkbenchSourceAuthoringPanel.vue'
+import { SOURCE_AUTHORING_KEY } from './sourceAuthoringContext'
 import { workbenchApi, type WorkbenchPatchOp } from './api'
 import { shortDigest, statusBadgeVariant, statusLabelKey } from './workbenchFieldModel'
 
@@ -63,6 +66,20 @@ const activeSectionFields = computed(() => {
   const sections = descriptor.value?.sections || []
   return sections.find(section => section.section_id === activeSectionId.value)?.fields || []
 })
+
+const authoring = useWorkbenchSourceAuthoring(
+  activeDraft,
+  (draft) => {
+    activeDraft.value = draft
+    void workbench.refreshDrafts()
+  },
+  async (draftId) => {
+    await workbench.selectDraft(draftId)
+  },
+)
+provide(SOURCE_AUTHORING_KEY, authoring)
+
+const sourceDescriptor = computed(() => descriptor.value?.source_authoring || null)
 
 const activePlan = computed<Record<string, unknown>>(() => activeDraft.value?.plan || {})
 
@@ -265,6 +282,15 @@ function goModules() {
               :disabled="!canActOnDraft"
               :saving="patching"
               @save="onSaveSection"
+            />
+          </section>
+
+          <section v-if="sourceDescriptor" class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-4 sm:p-5 space-y-4">
+            <h3 class="text-sm font-semibold text-[var(--text-primary)]">{{ t('importWorkbenchSourceAuthoringTitle') }}</h3>
+            <WorkbenchSourceAuthoringPanel
+              :plan="activePlan"
+              :descriptor="sourceDescriptor"
+              :disabled="!canActOnDraft"
             />
           </section>
         </div>

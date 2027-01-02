@@ -227,6 +227,16 @@ export interface WorkbenchProfileSection {
   fields: string[]
 }
 
+export interface WorkbenchSourceAuthoringDescriptor {
+  provenance: { kinds: string[]; keys: string[]; evidence_keys: string[]; max_evidence_per_block: number }
+  sections: { keys: string[]; resolutions: string[]; max_records: number }
+  blocks: { keys: string[]; max_text_chars: number; max_title_chars: number }
+  references: { entry_keys: string[]; roles: string[]; prefixes: string[]; max_per_node: number; usage_hint_required_roles: string[]; sensitive_roles: string[] }
+  actor_view: { knowledge_key: string; dialogue_key: string; keys: string[]; max_refs: number; allowed_on: string[] }
+  batch: { operations: string[]; identity: string[]; max_changed_nodes: number; max_target_nodes: number; sensitive_roles: string[]; default_chapter_spread: boolean }
+  shared_references: { status: string; resolution: string }
+}
+
 export interface WorkbenchProfileDescriptor {
   runtime: string
   profile: string
@@ -235,6 +245,51 @@ export interface WorkbenchProfileDescriptor {
   description: string
   status: string
   sections: WorkbenchProfileSection[]
+  source_authoring?: WorkbenchSourceAuthoringDescriptor | null
+}
+
+export interface WorkbenchSourceRefEntry {
+  ref: string
+  role: string
+  conditions?: unknown[]
+  usage_hint?: string
+}
+
+export interface WorkbenchBatchDiff {
+  node_id: string
+  chapter_id: string
+  scene_ref: string
+  status: 'insert' | 'update' | 'delete' | 'unchanged'
+  before: WorkbenchSourceRefEntry[]
+  after: WorkbenchSourceRefEntry[]
+  entry: WorkbenchSourceRefEntry | null
+  previous: WorkbenchSourceRefEntry | null
+}
+
+export interface WorkbenchBatchPreview {
+  ok: boolean
+  has_changes: boolean
+  changed_node_count: number
+  candidate_digest: string
+  base_digest: string
+  current_digest: string
+  base_digest_matched: boolean
+  operation: string
+  entry: WorkbenchSourceRefEntry
+  target_node_ids: string[]
+  diff: WorkbenchBatchDiff[]
+  reference: { ref: string; name: string; section_path: string } | null
+  excluded_targets: Array<{ node_id: string; reasons: string[]; has_entry: boolean; chapter_id: string; scene_ref: string }>
+  affected_chapters: string[]
+  affected_scenes: string[]
+  issues: ImporterIssue[]
+}
+
+export interface WorkbenchBatchBody {
+  base_digest: string
+  target_node_ids: string[]
+  operation: 'upsert' | 'remove'
+  entry: Partial<WorkbenchSourceRefEntry> & { ref: string; role: string }
 }
 
 export interface WorkbenchReviewSummary {
@@ -302,6 +357,31 @@ export const workbenchApi = {
     }),
   install: (draftId: string, body: { overwrite?: boolean; base_digest?: string }) =>
     api<{ ok?: boolean; draft: WorkbenchDraft }>(`${workbenchDraftPath(draftId)}/install`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  createBlankAuthored: (input: Record<string, unknown>) =>
+    api<{ ok?: boolean; draft: WorkbenchDraft }>('/importer/workbench/drafts', {
+      method: 'POST',
+      body: JSON.stringify({ source: 'blank_authored', ...input }),
+    }),
+  previewSourceRefs: (draftId: string, body: WorkbenchBatchBody) =>
+    api<{ ok?: boolean; preview: WorkbenchBatchPreview }>(`${workbenchDraftPath(draftId)}/source-refs/preview`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  applySourceRefs: (draftId: string, body: WorkbenchBatchBody) =>
+    api<{ ok?: boolean; draft: WorkbenchDraft }>(`${workbenchDraftPath(draftId)}/source-refs/apply`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  updateActorView: (draftId: string, body: {
+    base_digest: string
+    npc_id: string
+    knowledge_refs: string[]
+    dialogue_refs: string[]
+  }) =>
+    api<{ ok?: boolean; draft: WorkbenchDraft }>(`${workbenchDraftPath(draftId)}/actor-view`, {
       method: 'POST',
       body: JSON.stringify(body),
     }),
