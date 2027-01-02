@@ -368,10 +368,30 @@ async def test_owner_confirm_guards_and_legacy_upload_mode_preserved(tmp_path, m
             assert (await client.post(path, json={})).status == 403, path
 
         # Existing one-shot plan.json wizard still works unchanged.
+        from tools.df_import.dispatch import resolve_import_adapter
+
+        _, importer_adapter = resolve_import_adapter(sample_plan())
+        monkeypatch.setattr(
+            type(importer_adapter), "doctor",
+            lambda _self, plan, build_dir, **kwargs: _fake_doctor(plan, build_dir, **kwargs),
+        )
         form = FormData()
         form.add_field("plan", json.dumps(sample_plan()).encode("utf-8"), filename="plan.json")
         response = await client.post("/api/importer/jobs", data=form, headers=_CONFIRM)
         assert response.status == 202
+        job_id = (await response.json())["job"]["job_id"]
+        # Daemon import workers open a LorebookStore during smoke; never let this
+        # thread outlive the test and rebind process-global peewee connections.
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            status_resp = await client.get(f"/api/importer/jobs/{job_id}")
+            assert status_resp.status == 200
+            current = (await status_resp.json())["job"]
+            if current["status"] in {"needs_fix", "succeeded", "failed"}:
+                break
+            await asyncio.sleep(0.05)
+        else:
+            raise AssertionError("one-shot importer job did not finish before test exit")
 
 
 @pytest.mark.asyncio
