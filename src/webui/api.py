@@ -1339,6 +1339,16 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
     def read_plugin_docs(self, plugin_id: str, *, locale: str = "") -> dict[str, Any]:
         return plugins.read_plugin_docs(self._plugin_host_dependencies, plugin_id, locale=locale)
 
+    def legacy_game_allows_plugin(self, plugin_id: str) -> bool:
+        return plugins.legacy_game_allows_plugin(self._plugin_host_dependencies, plugin_id)
+
+    def plugin_rulebook_accessible_for_game(
+        self, plugin_id: str, *, is_legacy: bool = False,
+    ) -> bool:
+        return plugins.plugin_rulebook_accessible_for_game(
+            self._plugin_host_dependencies, plugin_id, is_legacy=is_legacy,
+        )
+
     def list_plugin_rulebooks(self, plugin_id: str, *, viewer_is_gm: bool = False) -> dict[str, Any]:
         return plugins.list_plugin_rulebooks(
             self._plugin_host_dependencies, plugin_id, viewer_is_gm=viewer_is_gm,

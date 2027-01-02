@@ -176,14 +176,51 @@ def adventure_query_tools(deps: AdventureQueryToolDependencies) -> tuple[AgentTo
                     str(getattr(game, "game_id", "") or ""),
                 ) if scope
             }
+            from src.engine.modules.module_selection import (
+                MODE_EXPLICIT,
+                MODE_PROTECTED_INVALID,
+                inspect_selection,
+            )
+
+            sel_status = inspect_selection(game)
+            sel_mode = sel_status.get("mode")
+            selected_ids = set(sel_status.get("selected_ids") or ())
+            content = (getattr(game, "modules", {}) or {}).get("content_binding", {})
+            book_ref_pairs = {
+                (str(ref.get("source_id") or ""), str(ref.get("id") or ""))
+                for ref in (content.get("book_refs") or [])
+                if isinstance(ref, Mapping)
+                and str(ref.get("source_kind") or "") in {"module", "plugin"}
+                and str(ref.get("kind") or "lorebook") == "lorebook"
+            } if isinstance(content, Mapping) else set()
             bindings = lorebook.list_bindings(scope_kind="game") or []
-            book_ids = sorted({
+            candidate_ids = sorted({
                 str(row.get("book_id") or "")
                 for row in bindings
                 if isinstance(row, Mapping)
+                and row.get("enabled", True)
                 and str(row.get("scope_id") or "") in scopes
                 and str(row.get("book_id") or "")
             })
+            book_ids: list[str] = []
+            for bid in candidate_ids:
+                book = (
+                    lorebook.get_lorebook(bid)
+                    if hasattr(lorebook, "get_lorebook")
+                    else None
+                )
+                if isinstance(book, Mapping):
+                    if not book.get("enabled", True):
+                        continue
+                    source_kind = str(book.get("source_kind") or "").strip().lower()
+                    if source_kind in {"module", "plugin"}:
+                        if sel_mode == MODE_PROTECTED_INVALID:
+                            continue
+                        if sel_mode == MODE_EXPLICIT:
+                            source_id = str(book.get("source_id") or "")
+                            if source_id not in selected_ids and (source_id, bid) not in book_ref_pairs:
+                                continue
+                book_ids.append(bid)
             for book_id in book_ids:
                 entries = lorebook.list_book_entries(book_id) or []
                 for entry in entries:

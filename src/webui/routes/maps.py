@@ -30,7 +30,12 @@ _CONVERSION_STATUS = {
 async def api_map_locations(request: web.Request) -> web.Response:
     api = _get_api(request)
     game_key = request.match_info["game_key"]
-    viewer = viewer_for(request, api.get_game_instance(game_key))
+    inst = api.get_game_instance(game_key)
+    if inst is None:
+        return web.json_response({"error": t("webui.errors.game_not_found"), "error_code": "game_not_found"}, status=404)
+    viewer = viewer_for(request, inst)
+    if not viewer.is_member:
+        return web.json_response({"ok": False, "code": "GAME_MEMBER_REQUIRED", "error_code": "GAME_MEMBER_REQUIRED"}, status=403)
     result = api.get_map_locations(game_key, viewer=viewer)
     return web.json_response(result)
 
@@ -45,8 +50,13 @@ async def api_map_background_upload(request: web.Request) -> web.Response:
 
 
 async def api_game_map_background_file(request: web.Request) -> web.StreamResponse:
-    path = _get_api(request).map_background_asset(
-        request.match_info["game_key"],
+    api = _get_api(request)
+    game_key = request.match_info["game_key"]
+    inst = api.get_game_instance(game_key) if hasattr(api, "get_game_instance") else None
+    if inst is not None and not viewer_for(request, inst).is_member:
+        return web.json_response({"ok": False, "code": "GAME_MEMBER_REQUIRED", "error_code": "GAME_MEMBER_REQUIRED"}, status=403)
+    path = api.map_background_asset(
+        game_key,
         str(request.match_info["asset_id"] or ""),
     )
     if path is None:

@@ -55,7 +55,11 @@ async def api_game_adventure_projection(request: web.Request) -> web.Response:
     api = _get_api(request)
     game_key = request.match_info["game_key"]
     instance = api.get_game_instance(game_key)
+    if instance is None:
+        return web.json_response({"error": t("webui.errors.game_not_found"), "error_code": "game_not_found"}, status=404)
     viewer = viewer_for(request, instance)
+    if not viewer.is_member:
+        return web.json_response({"ok": False, "code": "GAME_MEMBER_REQUIRED", "error_code": "GAME_MEMBER_REQUIRED"}, status=403)
     result = api.game_adventure_projection(game_key, viewer_is_gm=viewer.is_gm, viewer_uid=viewer.uid)
     return (
         web.json_response(result)
@@ -149,6 +153,8 @@ async def api_game_scene_image_file(request: web.Request) -> web.StreamResponse:
     inst = api.get_game_instance(game_key)
     if not inst:
         return web.json_response({"error": t("webui.errors.game_not_found"), "error_code": "game_not_found"}, status=404)
+    if not viewer_for(request, inst).is_member:
+        return web.json_response({"ok": False, "code": "GAME_MEMBER_REQUIRED", "error_code": "GAME_MEMBER_REQUIRED"}, status=403)
     use_default = request.query.get("default", "").lower() in {"1", "true", "yes"}
     reference = (
         api.resolve_default_scene_image(inst.world_id, inst.rule_id)
