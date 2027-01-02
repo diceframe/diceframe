@@ -764,6 +764,7 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
                 items.append({
                     "id": pid,
                     "source_id": store_id,
+                    "channel_kind": "static_store",
                     "version": str(row.get("version") or ""),
                     "plugin_type": "content-pack",
                     "trust_level": "community",

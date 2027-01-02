@@ -23,6 +23,7 @@ import io
 import json
 import os
 import re
+import stat
 import tempfile
 import threading
 import zipfile
@@ -34,6 +35,7 @@ from typing import Any
 from src.net.downloads import store_archive_timeout
 from src.plugin_host.manifest_validation import valid_plugin_id
 from src.plugin_host.package_limits import MAX_PLUGIN_PACKAGE_BYTES
+from src.plugin_host.store_catalog import StoreError, validate_static_pack
 
 MAX_FIELD_LEN = 128
 MAX_RECEIPTS = 256
@@ -296,6 +298,59 @@ def _archive_manifest_id(payload: bytes) -> str:
         return ""
 
 
+def _validate_static_store_archive(payload: bytes, check_dir: Path) -> str:
+    """Safely unpack into an isolated directory and run ``validate_static_pack``."""
+
+    check_dir.mkdir(parents=True, exist_ok=True)
+    root_resolved = check_dir.resolve()
+    total_size = 0
+    try:
+        with zipfile.ZipFile(io.BytesIO(payload), "r") as archive:
+            for info in archive.infolist():
+                raw = info.filename.replace("\\", "/")
+                parts = [p for p in raw.split("/") if p]
+                mode = stat.S_IFMT(info.external_attr >> 16)
+                if (
+                    raw.startswith("/")
+                    or (len(raw) > 1 and raw[1] == ":")
+                    or any(p in {".", ".."} for p in parts)
+                    or mode not in {0, stat.S_IFREG, stat.S_IFDIR}
+                    or info.flag_bits & 1
+                ):
+                    return "unsafe archive member in static store package"
+                total_size += max(0, int(info.file_size))
+                if total_size > MAX_PLUGIN_PACKAGE_BYTES * 2:
+                    return "static store archive exceeds unpacked size limit"
+                if info.is_dir():
+                    continue
+                target = (root_resolved / Path(*parts)).resolve()
+                if not target.is_relative_to(root_resolved):
+                    return "archive member escapes staging directory"
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(archive.read(info))
+        manifests = [
+            p for p in root_resolved.rglob("plugin.json")
+            if p.parent == root_resolved or p.parent.parent == root_resolved
+        ]
+        if len(manifests) != 1:
+            return "static store archive must contain exactly one plugin.json"
+        pkg_root = manifests[0].parent
+        manifest = json.loads(manifests[0].read_text(encoding="utf-8"))
+        if not isinstance(manifest, dict):
+            return "static store plugin.json must be an object"
+        schema_name = str(manifest.get("config_schema") or "config.schema.json").strip()
+        schema_path = (pkg_root / schema_name).resolve()
+        if not schema_path.is_relative_to(pkg_root):
+            return "static store config_schema escapes package root"
+        schema = json.loads(schema_path.read_text(encoding="utf-8")) if schema_path.is_file() else {}
+        if not isinstance(schema, dict):
+            return "static store config_schema must be an object"
+        validate_static_pack(manifest, schema, pkg_root)
+    except (StoreError, ValueError, OSError, zipfile.BadZipFile, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        return str(exc) or "static store package rejected"
+    return ""
+
+
 def _fail(code: str, *, req_id: str = "", detail: str = "", **extra: Any) -> dict[str, Any]:
     out: dict[str, Any] = {
         "ok": False,
@@ -485,6 +540,15 @@ async def execute_grouped_acquisition(
                         actual_archive_id=archive_id,
                         detail=f"downloaded archive id {archive_id!r} does not match expected {pid!r}",
                     )
+                if str(step.get("channel_kind") or "").strip().lower() == "static_store":
+                    static_err = _validate_static_store_archive(payload, staging_dir / f"check-{idx}")
+                    if static_err:
+                        return _fail(
+                            "package_verification_failed",
+                            req_id=req_id,
+                            package_id=pid,
+                            detail=f"static store archive rejected: {static_err}",
+                        )
                 downloaded_payloads.append(payload)
 
             # 5. Mandatory post-download real-package replanning (TOCTOU protection — BL-2/BL-6)

@@ -57,6 +57,12 @@ _HIGH_RISK_PERMISSIONS = frozenset({
     "tunnel.publish",
     "bot.extend",
 })
+_STATIC_STORE_ALLOWED_PERMISSIONS = frozenset({
+    "content.read",
+    "content.import",
+    "map.assets",
+    "plugin.config",
+})
 
 
 @dataclass(frozen=True)
@@ -146,8 +152,10 @@ def _candidate_manifest(entry: Mapping[str, Any], plugin_id: str) -> dict[str, A
         manifest["requires"] = dict(entry["requires"])
     if "contributes" not in manifest and isinstance(entry.get("contributes"), dict):
         manifest["contributes"] = dict(entry["contributes"])
-    if "entrypoint" not in manifest and isinstance(entry.get("entrypoint"), list):
-        manifest["entrypoint"] = list(entry["entrypoint"])
+    if "entrypoint" not in manifest and "entrypoint" in entry:
+        manifest["entrypoint"] = entry["entrypoint"]
+    if "prebuilt_ui" not in manifest and "prebuilt_ui" in entry:
+        manifest["prebuilt_ui"] = entry["prebuilt_ui"]
     return manifest
 
 
@@ -947,6 +955,28 @@ def build_acquisition_plan(
                 "detail": f"unsupported runtime type for {plugin_id}",
             })
 
+        # F04: Self-hosted static content stores never admit external runtimes or executable payloads.
+        channel_kind = str(entry.get("channel_kind") or "").strip().lower()
+        if action != "already_satisfied" and channel_kind == "static_store":
+            has_entry = manifest.get("entrypoint") is not None
+            has_prebuilt_ui = bool(manifest.get("prebuilt_ui"))
+            disallowed_perms = sorted(set(candidate_permissions) - _STATIC_STORE_ALLOWED_PERMISSIONS)
+            if (
+                plugin_type != "content-pack"
+                or has_entry
+                or has_prebuilt_ui
+                or risk_level in {"unrestricted-process", "sandbox"}
+                or disallowed_perms
+            ):
+                blockers.append({
+                    "code": "static_store_external_runtime_forbidden",
+                    "package_id": plugin_id,
+                    "source_id": chosen_source,
+                    "plugin_type": plugin_type,
+                    "disallowed_permissions": disallowed_perms,
+                    "detail": f"static store cannot serve external runtime or privileged package: {plugin_id}",
+                })
+
         # Fail-closed C07 save impact preview for upgrade & reinstall (B1)
         impact: dict[str, Any] | None = None
         blocked_by_saves = False
@@ -1017,6 +1047,7 @@ def build_acquisition_plan(
             "action": action,
             "source_id": chosen_source,
             "source_key": f"{chosen_source}:{plugin_id}",
+            "channel_kind": channel_kind,
             "plugin_type": plugin_type,
             "installed_plugin_type": installed_type,
             "installed_version": installed_version,
