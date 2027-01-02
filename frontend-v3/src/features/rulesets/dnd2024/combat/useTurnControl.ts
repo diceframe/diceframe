@@ -23,13 +23,16 @@ export function useTurnControl(options: {
   const gameplayOverride = ref<GameplayResponse | null>(null)
   const overrideVersion = ref(0)
   let overrideKey = options.gameKey()
+  let generation = 0
 
   watch(() => options.gameKey(), key => {
     if (key !== overrideKey) {
+      generation++
+      controlBusy.value = false
       overrideKey = key
       gameplayOverride.value = null
     }
-  })
+  }, { flush: 'sync' })
 
   watch(() => options.gameplayRes(), (res) => {
     if (!gameplayOverride.value || !res) return
@@ -44,25 +47,29 @@ export function useTurnControl(options: {
 
   async function runControlCommand(action: TurnControlCommandAction, actorRef?: string): Promise<boolean> {
     if (controlBusy.value) return false
+    const requestGeneration = generation
     controlBusy.value = true
     try {
       const res = await rulesetGameplayApi.submitTurnControl(options.gameKey(), {
         action,
         ...(actorRef ? { actor_ref: actorRef } : {}),
       })
+      if (requestGeneration !== generation) return false
       if (!res || res.ok === false) {
         toast.error(String(res?.error || t('turnControlFailed')))
         return false
       }
+      if (responseVersion(res) < responseVersion(effectiveGameplayRes.value)) return true
       overrideVersion.value = responseVersion(res)
       gameplayOverride.value = res
       return true
     } catch (err) {
+      if (requestGeneration !== generation) return false
       const message = err instanceof Error && err.message ? err.message : t('turnControlFailed')
       toast.error(message)
       return false
     } finally {
-      controlBusy.value = false
+      if (requestGeneration === generation) controlBusy.value = false
     }
   }
 
