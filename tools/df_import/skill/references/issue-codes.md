@@ -20,6 +20,7 @@
 | `plan_reference_unresolved` | blocker | 引用了不存在的对象：`transitions[].to`、`start_node_ids`、`node.chapter_id`、`objectives/milestones.node_ids`、`progress_event` 的目标、`encounter_ref`、遭遇 `enemies[].ref`、`smoke_encounters`、`expected_terminal_nodes`；也包括 Plan v1 不支持的 `scene_ref`、`npc_refs` 与 `item_reward`/`ref`（分别缺场景记录、通用 NPC 记录和物品目录）。补齐声明、删掉不支持的字段或修正拼写。 |
 | `plan_source_pages_missing` | warning | 节点没写 `source_pages`。补上来源页码（便于溯源与人工抽检）；无页的纯原创（authored-only）内容可保留此 warning。 |
 | `plan_guidance_channel_missing` | warning | 新 tactical Plan 既无 `source_library` 正文也无 legacy `world.book`。按需补源文库，或确认这是仅含结构化资源的极简输入。 |
+| `plan_actor_view_outside_source_refs` | blocker | NPC `actor_view.knowledge_refs` / `actor_view.dialogue_refs` 引用了未列入该 NPC 自身 `source_refs` 的源引用。只保留该 NPC `source_refs` 已声明的引用；若确需对白或扮演引用该块，先把它显式加入该 NPC 的 `source_refs`（GM-only 真相块不要放进可说白名单）。 |
 | `open_question_blocking` | blocker | `open_questions[]` 中有 `blocking: true`。解决该问题后改为 `false` 并写 `handling`，或删除该条。 |
 
 ## 2. `doctor`：包与目录契约
