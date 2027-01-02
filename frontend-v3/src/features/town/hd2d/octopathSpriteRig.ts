@@ -51,40 +51,40 @@ export interface Hd2dActorInstance {
 
 function defaultFallbackSheetUrl(id: string, themeId?: string): string {
   const qyPool = [
-    '/v2-assets/town-assets/worlds/qingyun/characters/su_mochen/spritesheet.webp',
-    '/v2-assets/town-assets/worlds/qingyun/characters/shen_shuang/spritesheet.webp',
-    '/v2-assets/town-assets/worlds/qingyun/characters/hua_niang/spritesheet.webp',
-    '/v2-assets/town-assets/worlds/qingyun/characters/gu_qing/spritesheet.webp',
-    '/v2-assets/town-assets/worlds/qingyun/characters/lu_weng/spritesheet.webp',
-    '/v2-assets/town-assets/worlds/qingyun/characters/a_zhu/spritesheet.webp',
-    '/v2-assets/town-assets/worlds/qingyun/characters/liu_shan/spritesheet.webp',
+    '/shared-assets/town-assets/worlds/qingyun/characters/su_mochen/spritesheet.webp',
+    '/shared-assets/town-assets/worlds/qingyun/characters/shen_shuang/spritesheet.webp',
+    '/shared-assets/town-assets/worlds/qingyun/characters/hua_niang/spritesheet.webp',
+    '/shared-assets/town-assets/worlds/qingyun/characters/gu_qing/spritesheet.webp',
+    '/shared-assets/town-assets/worlds/qingyun/characters/lu_weng/spritesheet.webp',
+    '/shared-assets/town-assets/worlds/qingyun/characters/a_zhu/spritesheet.webp',
+    '/shared-assets/town-assets/worlds/qingyun/characters/liu_shan/spritesheet.webp',
   ]
   const mbPool = [
-    '/v2-assets/town-assets/worlds/mistbrook/characters/aelin/spritesheet.webp',
-    '/v2-assets/town-assets/worlds/mistbrook/characters/bram/spritesheet.webp',
-    '/v2-assets/town-assets/worlds/mistbrook/characters/clara/spritesheet.webp',
-    '/v2-assets/town-assets/worlds/mistbrook/characters/finn/spritesheet.webp',
-    '/v2-assets/town-assets/worlds/mistbrook/characters/maeve/spritesheet.webp',
-    '/v2-assets/town-assets/worlds/mistbrook/characters/orik/spritesheet.webp',
-    '/v2-assets/town-assets/worlds/mistbrook/characters/raven/spritesheet.webp',
+    '/shared-assets/town-assets/worlds/mistbrook/characters/aelin/spritesheet.webp',
+    '/shared-assets/town-assets/worlds/mistbrook/characters/bram/spritesheet.webp',
+    '/shared-assets/town-assets/worlds/mistbrook/characters/clara/spritesheet.webp',
+    '/shared-assets/town-assets/worlds/mistbrook/characters/finn/spritesheet.webp',
+    '/shared-assets/town-assets/worlds/mistbrook/characters/maeve/spritesheet.webp',
+    '/shared-assets/town-assets/worlds/mistbrook/characters/orik/spritesheet.webp',
+    '/shared-assets/town-assets/worlds/mistbrook/characters/raven/spritesheet.webp',
   ]
   const svPool = [
-    '/v2-assets/town-assets/worlds/snow_village/characters/sv_aelin/spritesheet.webp',
-    '/v2-assets/town-assets/worlds/snow_village/characters/sv_raven/spritesheet.webp',
-    '/v2-assets/town-assets/worlds/snow_village/characters/sv_maeve/spritesheet.webp',
-    '/v2-assets/town-assets/worlds/snow_village/characters/sv_bram/spritesheet.webp',
-    '/v2-assets/town-assets/worlds/snow_village/characters/sv_clara/spritesheet.webp',
-    '/v2-assets/town-assets/worlds/snow_village/characters/sv_orik/spritesheet.webp',
-    '/v2-assets/town-assets/worlds/snow_village/characters/sv_finn/spritesheet.webp',
+    '/shared-assets/town-assets/worlds/snow_village/characters/sv_aelin/spritesheet.webp',
+    '/shared-assets/town-assets/worlds/snow_village/characters/sv_raven/spritesheet.webp',
+    '/shared-assets/town-assets/worlds/snow_village/characters/sv_maeve/spritesheet.webp',
+    '/shared-assets/town-assets/worlds/snow_village/characters/sv_bram/spritesheet.webp',
+    '/shared-assets/town-assets/worlds/snow_village/characters/sv_clara/spritesheet.webp',
+    '/shared-assets/town-assets/worlds/snow_village/characters/sv_orik/spritesheet.webp',
+    '/shared-assets/town-assets/worlds/snow_village/characters/sv_finn/spritesheet.webp',
   ]
   const tiPool = [
-    '/v2-assets/town-assets/worlds/tropical_island/characters/ti_diver/spritesheet.webp',
-    '/v2-assets/town-assets/worlds/tropical_island/characters/ti_shen/spritesheet.webp',
-    '/v2-assets/town-assets/worlds/tropical_island/characters/ti_su/spritesheet.webp',
-    '/v2-assets/town-assets/worlds/tropical_island/characters/ti_hua/spritesheet.webp',
-    '/v2-assets/town-assets/worlds/tropical_island/characters/ti_gu/spritesheet.webp',
-    '/v2-assets/town-assets/worlds/tropical_island/characters/ti_lu/spritesheet.webp',
-    '/v2-assets/town-assets/worlds/tropical_island/characters/ti_liu/spritesheet.webp',
+    '/shared-assets/town-assets/worlds/tropical_island/characters/ti_diver/spritesheet.webp',
+    '/shared-assets/town-assets/worlds/tropical_island/characters/ti_shen/spritesheet.webp',
+    '/shared-assets/town-assets/worlds/tropical_island/characters/ti_su/spritesheet.webp',
+    '/shared-assets/town-assets/worlds/tropical_island/characters/ti_hua/spritesheet.webp',
+    '/shared-assets/town-assets/worlds/tropical_island/characters/ti_gu/spritesheet.webp',
+    '/shared-assets/town-assets/worlds/tropical_island/characters/ti_lu/spritesheet.webp',
+    '/shared-assets/town-assets/worlds/tropical_island/characters/ti_liu/spritesheet.webp',
   ]
   const pool =
     themeId === 'qingyun' || themeId === 'bianjing'
@@ -229,7 +229,7 @@ export function createHd2dActor(
 
   const loadImageUrl = (targetUrl: string, allowFallback: boolean) => {
     const resolvedUrl =
-      targetUrl.startsWith('/v2-assets/town-assets/worlds/') && !targetUrl.includes('?')
+      targetUrl.startsWith('/shared-assets/town-assets/worlds/') && !targetUrl.includes('?')
         ? `${targetUrl}?v=px2`
         : targetUrl
     textureLoader.load(

@@ -44,7 +44,7 @@ describe('town scene assets helpers', () => {
 
     expect(resolveTmjUrl('/custom/map.tmj', 'qingyun')).toBe('/custom/map.tmj')
     expect(resolveTmjUrl('/worlds/bianjing/map.tmj', 'qingyun')).toBe(
-      '/v2-assets/town-assets/worlds/qingyun/map.tmj',
+      '/shared-assets/town-assets/worlds/qingyun/map.tmj',
     )
     expect(resolveBackgroundUrl('/custom/bg.png', 'qingyun', '/fallback.png')).toBe('/custom/bg.png')
     expect(resolveBackgroundUrl('/world_map.png', 'qingyun', '/fallback.png')).toBe('/fallback.png')

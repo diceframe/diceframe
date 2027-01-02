@@ -12,7 +12,6 @@ interface MultiplayerRoster {
 
 /**
  * Determine whether a locally cached player uid is still an active member of this game.
- * Mirrors frontend-v2/src/utils/joinIdentity.ts.
  */
 export function isStoredPlayerMember(detail: GameDetail | Partial<GameDetail> | null | undefined, uid: string): boolean {
   if (!uid || !detail) return false

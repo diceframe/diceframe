@@ -33,7 +33,7 @@ Main/fallback models, embedding, images and OpenAI-compatible/GPT-SoVITS speech 
 | Managed Docker / NAS | Download, apply, and automatically roll back from Settings |
 | Legacy Docker image or base-runtime update | Pull the latest image and recreate the container |
 
-> **Frontend UI Bundle (Hot Update) & legacy V2 fallback**: In addition to full application updates, signed frontend UI bundles can download and apply silently without restarting the backend under **System → Settings → About & Maintenance → Frontend UI Bundle (Hot Update)**, with one-click rollback to the bundled UI. That section also offers the temporary fallback link to the frozen legacy V2 interface (`/legacy/`).
+> **Frontend UI Bundle (Hot Update)**: In addition to full application updates, signed frontend UI bundles can download and apply silently without restarting the backend under **System → Settings → About & Maintenance → Frontend UI Bundle (Hot Update)**, with one-click rollback to the bundled UI.
 
 Updating the application does not delete saves or settings. Backing up the complete `data/` folder before an upgrade is still recommended.
 

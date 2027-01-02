@@ -15,9 +15,6 @@ from __future__ import annotations
 
 #: One entry per hotspot, ``path -> line count``.
 SIZE_BASELINE: dict[str, int] = {
-    "frontend-v2/src/features/admin/SettingsView.vue": 2308,
-    "frontend-v2/src/features/lorebook/LorebookView.vue": 1778,
-    "frontend-v2/src/features/rulesets/dnd2024/combat/Dnd2024CombatPanel.vue": 1770,
     "src/engine/economy.py": 1639,
     # Recorded at its current size when the window-owner dice routing landed
     # (+3 lines: the routing call and its comment, next to the dice-entropy
@@ -48,11 +45,4 @@ SIZE_BASELINE: dict[str, int] = {
     "src/rulesets/dnd2024/features/models.py": 1617,
     "src/rulesets/dnd2024/combat/spell_resolution.py": 1508,
     "src/webui/services/characters.py": 1961,
-    # DiceFrame Worlds (/town) phase 1: the independent runtime UI landed as
-    # large single-purpose modules (store / wizard / HUD / copy). Extraction is
-    # tracked; these entries may not grow further.
-    "frontend-v2/src/features/town/store.ts": 2545,
-    "frontend-v2/src/features/town/copy.ts": 3302,
-    "frontend-v2/src/features/town/components/TownHud.vue": 2749,
-    "frontend-v2/src/features/town/components/NewTownWizardModal.vue": 3177,
 }

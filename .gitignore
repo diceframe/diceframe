@@ -9,7 +9,7 @@ __pycache__/
 *.pyo
 .venv/
 
-# 依赖目录（根目录曾被误提交 Vitest 缓存；frontend-v2 有自己的 .gitignore）
+# 依赖目录（根目录曾被误提交 Vitest 缓存）
 node_modules/
 
 # IDE
@@ -21,8 +21,7 @@ node_modules/
 .DS_Store
 Thumbs.db
 
-# 前端 build 产物
-static-v2/
+# 构建与索引生成产物
 src/webui/assistant_knowledge_index.json
 
 # 运行日志

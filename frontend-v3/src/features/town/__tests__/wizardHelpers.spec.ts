@@ -21,8 +21,9 @@ function card(overrides: Partial<DfCharacterCardPreview> = {}): DfCharacterCardP
 
 describe('town wizard helpers', () => {
   it('adds sprite cache busting only to world asset urls without an existing query', () => {
+    expect(withSpriteCacheBust('/shared-assets/town-assets/worlds/a.png')).toBe('/shared-assets/town-assets/worlds/a.png?v=px3')
     expect(withSpriteCacheBust('/v2-assets/town-assets/worlds/a.png')).toBe('/v2-assets/town-assets/worlds/a.png?v=px3')
-    expect(withSpriteCacheBust('/v2-assets/town-assets/worlds/a.png?v=1')).toBe('/v2-assets/town-assets/worlds/a.png?v=1')
+    expect(withSpriteCacheBust('/shared-assets/town-assets/worlds/a.png?v=1')).toBe('/shared-assets/town-assets/worlds/a.png?v=1')
     expect(withSpriteCacheBust('/api/town/custom-portraits/x.png')).toBe('/api/town/custom-portraits/x.png')
   })
 
@@ -49,7 +50,7 @@ describe('town wizard helpers', () => {
   it('resolves a DiceFrame card avatar from direct url, builtin portrait or fallback', () => {
     expect(resolveDfCardAvatarUrl(card({ avatarUrl: '/avatar.png' }), '/fallback.png')).toBe('/avatar.png')
     expect(resolveDfCardAvatarUrl(card({ portrait: { kind: 'builtin', id: 'dnd5e:1' } }), '/fallback.png')).toBe(
-      '/v2-assets/avatars/v3/dnd5e/realistic-2.jpg',
+      '/shared-assets/avatars/v3/dnd5e/realistic-2.jpg',
     )
     expect(resolveDfCardAvatarUrl(card(), '/fallback.png')).toBe('/fallback.png')
   })

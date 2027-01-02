@@ -159,7 +159,7 @@ async function submitImport() {
           <p class="tw-df-sub">{{ store.copy.v2.customSpriteDesc }}</p>
           <div class="tw-custom-actions">
             <a
-              href="/v2-assets/town-assets/worlds/templates/reference-21frame.png"
+              href="/shared-assets/town-assets/worlds/templates/reference-21frame.png"
               download="reference-21frame.png"
               class="tw-link-btn"
             >

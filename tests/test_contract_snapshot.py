@@ -54,19 +54,19 @@ async def test_create_game_contract_snapshot(web_api):
 
     backend_keys: set[str] = set(party) | set(solo)
     frontend = _ts_interface_fields(
-        ROOT / "frontend-v2" / "src" / "api" / "types.ts", "GameMutationResponse"
+        ROOT / "frontend-v3" / "src" / "api" / "types" / "games.ts", "GameMutationResponse"
     )
     missing = [k for k in sorted(backend_keys) if k not in frontend]
     assert not missing, (
         f"后端 create_game 返回了前端 GameMutationResponse 未声明的字段: {missing}\n"
-        f"请在 frontend-v2/src/api/types.ts 补声明，否则前端会静默拿到 undefined。"
+        f"请在 frontend-v3/src/api/types/games.ts 补声明，否则前端会静默拿到 undefined。"
     )
 
 
 def test_ts_interface_fields_extractor():
     """提取器自身冒烟：应抓到 GameMutationResponse 的已知字段。"""
     frontend = _ts_interface_fields(
-        ROOT / "frontend-v2" / "src" / "api" / "types.ts", "GameMutationResponse"
+        ROOT / "frontend-v3" / "src" / "api" / "types" / "games.ts", "GameMutationResponse"
     )
     for key in ("ok", "game_key", "world_name", "generated_password", "players"):
         assert key in frontend, f"前端 GameMutationResponse 应声明 {key}"

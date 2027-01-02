@@ -148,26 +148,26 @@ def test_package_init_relative_ruleset_import_is_rejected(tmp_path: Path) -> Non
 
 
 def test_new_generic_frontend_concrete_ruleset_import_is_rejected(tmp_path: Path) -> None:
-    component = tmp_path / "frontend-v2/src/features/rulesets/NewPanel.vue"
+    component = tmp_path / "frontend-v3/src/features/rulesets/NewPanel.vue"
     component.parent.mkdir(parents=True)
     component.write_text(
         '<script setup lang="ts">\n'
         "import { submitRulesetIntent } from './dnd2024/api'\n"
-        "import CombatPanel from '@/features/rulesets/dnd2024/combat/Dnd2024CombatPanel.vue'\n"
+        "import CombatPanel from '@/features/rulesets/dnd2024/combat/GridCombatBoard.vue'\n"
         "</script>\n",
         encoding="utf-8",
     )
 
     debt = scan_frontend_concrete_ruleset_debt(tmp_path)
     assert DependencyDebt(
-        "frontend-v2/src/features/rulesets/NewPanel.vue",
+        "frontend-v3/src/features/rulesets/NewPanel.vue",
         "concrete_import",
-        "frontend-v2/src/features/rulesets/dnd2024/api",
+        "frontend-v3/src/features/rulesets/dnd2024/api",
     ) in debt
     assert DependencyDebt(
-        "frontend-v2/src/features/rulesets/NewPanel.vue",
+        "frontend-v3/src/features/rulesets/NewPanel.vue",
         "concrete_import",
-        "frontend-v2/src/features/rulesets/dnd2024/combat/Dnd2024CombatPanel.vue",
+        "frontend-v3/src/features/rulesets/dnd2024/combat/GridCombatBoard.vue",
     ) in debt
     with pytest.raises(AssertionError):
         assert_debt_matches_allowlist(
@@ -282,14 +282,14 @@ def _sized(root: Path, relative: str, lines: int) -> None:
 def test_size_ratchet_tracks_hotspots_only_and_moves_one_way(tmp_path: Path) -> None:
     _sized(tmp_path, "src/hot.py", 1600)
     _sized(tmp_path, "src/ordinary.py", 1500)
-    _sized(tmp_path, "frontend-v2/src/features/View.vue", 1501)
+    _sized(tmp_path, "frontend-v3/src/features/View.vue", 1501)
     # Translation dictionaries and wire-type declarations are not active logic.
-    _sized(tmp_path, "frontend-v2/src/i18n/messages/en.ts", 3000)
-    _sized(tmp_path, "frontend-v2/src/api/types.ts", 2000)
+    _sized(tmp_path, "frontend-v3/src/i18n/locales/en.json", 3000)
+    _sized(tmp_path, "frontend-v3/src/api/types/games.ts", 2000)
 
     hotspots = scan_file_size_hotspots(tmp_path)
     assert hotspots == {
-        "src/hot.py": 1600, "frontend-v2/src/features/View.vue": 1501,
+        "src/hot.py": 1600, "frontend-v3/src/features/View.vue": 1501,
     }
     recorded = dict(hotspots)
 

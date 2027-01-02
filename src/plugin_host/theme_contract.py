@@ -13,8 +13,8 @@ from typing import Any
 
 THEME_COPY_LOCALES = frozenset({"zh-CN", "en", "ja", "de", "ru"})
 # Host-owned opt-in list. Decorations only: never consent, security, destructive,
-# install/permission, account, payment or error copy. Keep this list in sync with
-# frontend-v2/src/i18n/themeCopy.ts; tests/test_plugin_content_pack.py enforces it.
+# install/permission, account, payment or error copy. Every key must exist in
+# frontend-v3/src/i18n/locales/{en,zh-CN}.json; tests/test_plugin_content_pack.py enforces it.
 THEME_COPY_KEYS = frozenset({
     "overviewTitle",
     "overviewSubtitle",

@@ -180,16 +180,12 @@ def build_package(
     if build_frontend_assets:
         build_release.build_frontend(app_dir)
     else:
-        prebuilt = ROOT / "static-v2"
-        if not (prebuilt / "index.html").is_file():
-            raise RuntimeError("--skip-frontend requires a prebuilt static-v2/index.html")
-        shutil.copytree(prebuilt, app_dir / "static-v2", dirs_exist_ok=True)
         prebuilt_v3 = ROOT / "static-v3"
         if not (prebuilt_v3 / "index.html").is_file():
             raise RuntimeError("--skip-frontend requires a prebuilt static-v3/index.html")
         shutil.copytree(prebuilt_v3, app_dir / "static-v3", dirs_exist_ok=True)
         build_ui_bundle.write_builtin_manifest(app_dir / "static-v3")
-    shutil.rmtree(app_dir / "frontend-v2", ignore_errors=True)
+        build_release.write_legacy_v2_compat_stub(app_dir)
     shutil.rmtree(app_dir / "frontend-v3", ignore_errors=True)
     _assert_lock_covers_requirements()
     site_packages = package_dir / "runtime" / "site-packages"

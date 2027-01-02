@@ -6,7 +6,10 @@ export const SPRITE21_STYLE_HINT =
   'Authentic 32-bit HD-2D pixel art RPG character spritesheet in Octopath Traveler style, crisp dark ink outlines'
 
 export function withSpriteCacheBust(url: string): string {
-  if (url.startsWith('/v2-assets/town-assets/worlds/') && !url.includes('?')) {
+  if (
+    (url.startsWith('/shared-assets/town-assets/worlds/') || url.startsWith('/v2-assets/town-assets/worlds/'))
+    && !url.includes('?')
+  ) {
     return `${url}?v=px3`
   }
   return url

@@ -126,7 +126,8 @@ BUILTIN_ADVENTURES_DIR = RUNTIME_PATHS.builtin_adventures_dir
 RULES_DIR = RUNTIME_PATHS.rules_dir
 WORLDS_DIR = RUNTIME_PATHS.worlds_dir
 ADVENTURES_DIR = RUNTIME_PATHS.adventures_dir
-STATIC_V2_DIR = RUNTIME_PATHS.static_v2_dir
+STATIC_V3_DIR = RUNTIME_PATHS.static_v3_dir
+STATIC_SHARED_DIR = RUNTIME_PATHS.static_shared_dir
 
 def _atomic_write_json(path: Path, data: dict) -> None:
     CONFIG_STORE.atomic_write_json(path, data)
@@ -305,7 +306,8 @@ def _application_dependencies() -> ApplicationDependencies:
     return ApplicationDependencies(
         data_dir=DATA_DIR,
         host_data_dir=CONFIG_FILE.parent,
-        static_v2_dir=STATIC_V2_DIR,
+        static_v3_dir=STATIC_V3_DIR,
+        static_shared_dir=STATIC_SHARED_DIR,
         cors_origins=WEB_CORS_ORIGINS,
         transport=TRANSPORT,
         config_state=STATE,

@@ -645,7 +645,7 @@ The architecture intent is: **routes own HTTP shape, services own use cases, Web
 
 ## 3.3 Frontend Structure
 
-The default frontend lives under `frontend-v3/` (built to `static-v3/`, served at `/`, and supporting signed frontend hot-update bundles via `src/webui/ui_bundles.py` and [ADR-0018](adr/0018-frontend-bundle-hot-update.md)). The legacy `frontend-v2/` codebase (`static-v2/`) is retained as a frozen compatibility snapshot at `/legacy/` and receives no new features.
+The frontend lives under `frontend-v3/` (built to `static-v3/`, served at `/`, and supporting signed frontend hot-update bundles via `src/webui/ui_bundles.py` and [ADR-0018](adr/0018-frontend-bundle-hot-update.md)). The legacy `frontend-v2/` codebase has been retired and removed; `/legacy/` redirects to `/` and shared static assets live in `static-shared/` (served at `/shared-assets/` with `/v2-assets/` retained as a read-compatibility alias).
 
 `frontend-v3/` uses Vue 3 + TypeScript + Tailwind CSS + `reka-ui` primitives with independent five-locale catalogs (no `@v2-i18n` coupling):
 
@@ -676,21 +676,7 @@ Frontend rules:
 - Do not treat whether a button is visible as authorization;
 - UI capability gating is an experience layer only; the server must validate again.
 
-> **Frozen legacy note (`frontend-v2/` at `/legacy/`)**: The `frontend-v2/` internal paths noted immediately below (`useRulesetGameplay.ts`, `useGame.ts`, `FriendJoinPanel.vue`, `styles/index.css`) document the frozen `/legacy/` snapshot; all new UI work and fixes land in `frontend-v3/` and must pass `cd frontend-v3 && npm run check`.
-
-Ruleset gameplay projections are owned by `features/play/useRulesetGameplay.ts`, sharing one available-actions response for declarative panels and the action catalogue. Fetching requires only the backend's `authoritative_intents` capability, not `deterministic_combat` or sequential/composite actions; combat tools retain their separate capability gate. A game, viewer, GM-role or runtime switch immediately clears the projection and invalidates old requests. Rounds, ruleset-state signals and visible-page polling refresh it.
-
-Play-state synchronization is owned by `composables/useGame.ts`. Because [Cloudflare Quick Tunnels do not support SSE](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/#limitations), `.trycloudflare.com` player pages fetch the current game snapshot through the existing APIs every two seconds, skipping ticks while a refresh is in flight. Local and custom-domain pages retain SSE; P2P subscriptions take precedence. Polling reuses the existing permission filtering, closed-entrance handling and connection cleanup.
-
-The homepage's “Join friends” entry is owned by `features/peer/FriendJoinPanel.vue`. `joinInvitation.ts` classifies regular invitation URLs and `DFP2-` direct-connect codes locally without probing remote hosts or consuming credentials. Regular URLs retain their original origin, deployment path, backend parameter and seat credential and open only after an explicit click. Direct codes enter the existing P2P flow with its connection consent intact. The Hub entry switch gates experimental direct connect only; ordinary invitation joining remains available. The play invitation dialog links to official multiplayer documentation without attaching game or invitation credentials.
-
-Global styles load through the single `frontend-v2/src/styles/index.css` entry.
-`shared.css` owns document and control primitives, `navigation.css` owns application
-and section navigation, and `pages/<feature>.css` owns each feature's global layout,
-states and media queries. Component styles remain with their feature; tokens,
-Tailwind and Markdown keep separate boundaries. The old `styles.css` / `styles/v2.css`
-cascade and historical patch sheets are retired. Edit the relevant owner instead of
-adding another late override sheet. See the [style guide](../frontend-v2/src/styles/README.md).
+Global styles and semantic tokens live in `frontend-v3/src/styles/app.css` (Tailwind v4 `@theme` bridge and multi-genre skins; see [frontend-v3/DESIGN_SYSTEM.md](../frontend-v3/DESIGN_SYSTEM.md)). Component styles stay `scoped`.
 
 Content and management sections share the [navigation layout contract](ENGINEERING_RULES.md#141-navigation-layout-contract), including header handoff, nested sticky menu spacing and browser acceptance criteria.
 

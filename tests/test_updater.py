@@ -688,12 +688,14 @@ async def test_portable_rollback_targets_previous_slot_and_stages_launcher(
     assert Path(signal["launcher_path"]).is_file()
 
 
-def _write_source_archive(path: Path, version: str = "1.7.0") -> None:
+def _write_source_archive(
+    path: Path, version: str = "1.7.0", *, static_dir: str = "static-v3"
+) -> None:
     top = f"DiceFrame-v{version}-windows"
     with zipfile.ZipFile(path, "w") as package:
         package.writestr(f"{top}/web_server.py", "# new server")
         package.writestr(f"{top}/src/version.py", '__version__ = "1.7.0"')
-        package.writestr(f"{top}/static-v2/index.html", "<html>new</html>")
+        package.writestr(f"{top}/{static_dir}/index.html", "<html>new</html>")
 
 
 @pytest.mark.asyncio
@@ -707,8 +709,8 @@ async def test_source_apply_creates_backup_and_requires_restart(
     (root / "web_server.py").write_text("# old server", encoding="utf-8")
     (root / "src").mkdir()
     (root / "src" / "version.py").write_text("old", encoding="utf-8")
-    (root / "static-v2").mkdir()
-    (root / "static-v2" / "index.html").write_text("old", encoding="utf-8")
+    (root / "static-v3").mkdir()
+    (root / "static-v3" / "index.html").write_text("old", encoding="utf-8")
     archive = updater_dir / "source.zip"
     _write_source_archive(archive)
     old_backup = updater_dir / "backup-20000101-000000"
@@ -752,8 +754,8 @@ def test_source_apply_restores_backup_when_install_fails(
     (root / "web_server.py").write_text("# old server", encoding="utf-8")
     (root / "src").mkdir()
     (root / "src" / "version.py").write_text("old", encoding="utf-8")
-    (root / "static-v2").mkdir()
-    (root / "static-v2" / "index.html").write_text("old", encoding="utf-8")
+    (root / "static-v3").mkdir()
+    (root / "static-v3" / "index.html").write_text("old", encoding="utf-8")
     archive = updater_dir / "source.zip"
     _write_source_archive(archive)
     monkeypatch.delenv("TRPG_INSTALL_ROOT", raising=False)
@@ -782,7 +784,7 @@ def test_source_apply_restores_backup_when_install_fails(
 
     assert (root / "web_server.py").read_text(encoding="utf-8") == "# old server"
     assert (root / "src" / "version.py").read_text(encoding="utf-8") == "old"
-    assert (root / "static-v2" / "index.html").read_text(encoding="utf-8") == "old"
+    assert (root / "static-v3" / "index.html").read_text(encoding="utf-8") == "old"
 
 
 def test_restart_state_is_preserved_while_signal_exists(tmp_path):

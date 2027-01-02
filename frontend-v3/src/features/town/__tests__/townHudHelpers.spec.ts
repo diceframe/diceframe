@@ -62,7 +62,7 @@ describe('town HUD helpers', () => {
       minimapBackgroundUrl({ thumbnailUrl: '/thumb.jpg', themeId: 'qingyun' }, ''),
     ).toBe('/thumb.jpg')
     expect(minimapBackgroundUrl({ themeId: 'qingyun' }, '')).toBe(
-      '/v2-assets/town-assets/worlds/qingyun/thumbnail.jpg',
+      '/shared-assets/town-assets/worlds/qingyun/thumbnail.jpg',
     )
   })
 

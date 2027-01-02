@@ -1,7 +1,7 @@
 /**
  * Minimum length for a room password being set now. The server enforces the
  * same rules; passwords are NEVER trimmed anywhere (create, change, or join).
- * Mirrors frontend-v2/src/utils/roomPassword.ts & src/engine/modules/room_access.py.
+ * Mirrors src/engine/modules/room_access.py.
  */
 export const ROOM_PASSWORD_MIN_LENGTH = 6
 

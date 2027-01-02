@@ -36,7 +36,7 @@ internal static partial class DiceFrameLauncher
     };
     private const int AppWindowStartTimeoutSeconds = 30;
     private const long LauncherLogMaxBytes = 1024 * 1024;
-    // 与 frontend-v2/src/api/connection.ts 的 ACCESS_TOKEN_KEY 一致（内置前端没有独立后端地址）。
+    // 与 frontend-v3/src/api/client.ts 的 ACCESS_TOKEN_KEY 一致（内置前端没有独立后端地址）。
     private const string FrontendAccessTokenKey = "trpg_access_token";
     private const string SplashHtml =
         "<!doctype html><html><head><meta charset=\"utf-8\"><title>DiceFrame</title>"

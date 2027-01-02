@@ -1,7 +1,7 @@
 """Local, memory-only Hub subset for browser E2E (never imported by product code).
 
-Contract sources: src/hub_client.py, frontend-v2/src/features/peer/inviteCode.ts,
-and frontend-v2/src/peer/{protocol/signaling,session/MultiPeerConnectionSession}.ts.
+Contract sources: src/hub_client.py, frontend-v3/src/peer/inviteCode.ts,
+and frontend-v3/src/peer/{protocol/signaling,session/MultiPeerConnectionSession}.ts.
 Invites are decoded in the browser; there is no invite-resolution HTTP endpoint.
 WS authenticate carries peer_id/token. authenticated and peer-waiting acknowledge
 it; peer-ready announces only host/guest neighbors via peer_id. Directed offer,

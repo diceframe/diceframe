@@ -637,7 +637,7 @@ src/webui/
 
 ## 3.3 前端结构
 
-当前默认前端位于 `frontend-v3/`（构建输出至 `static-v3/`，由根路径 `/` 托管，并支持经 `src/webui/ui_bundles.py` 与 [ADR-0018](adr/0018-frontend-bundle-hot-update.md) 签名的前端热更新包）。旧版 `frontend-v2/`（输出 `static-v2/`）已作为冻结兼容快照保留在 `/legacy/`，不再承接新功能开发。
+前端位于 `frontend-v3/`（构建输出至 `static-v3/`，由根路径 `/` 托管，并支持经 `src/webui/ui_bundles.py` 与 [ADR-0018](adr/0018-frontend-bundle-hot-update.md) 签名的前端热更新包）。旧版 `frontend-v2/` 已退役移除，历史 `/legacy/` 路由 302 重定向至 `/`，共享静态资源目录 `static-shared/` 同时经 `/shared-assets/` 与 `/v2-assets/`（读兼容别名）提供。
 
 `frontend-v3/` 采用 Vue 3 + TypeScript + Tailwind CSS + `reka-ui` 原语架构，并维护独立五语目录（禁止耦合 `@v2-i18n`）：
 
@@ -668,20 +668,7 @@ frontend-v3/src/
 - 不把按钮是否显示当成权限检查；
 - UI capability gating 只是体验层，服务端仍需重新校验。
 
-> **冻结兼容层注记（`frontend-v2/` `/legacy/`）**：下文保留的 `frontend-v2/` 路径说明（如 `useRulesetGameplay.ts`、`useGame.ts`、`FriendJoinPanel.vue`、`styles/index.css`）描述 `/legacy/` 冻结快照的既有内部结构；新功能与前端缺陷修复一律在 `frontend-v3/` 实现并通过 `cd frontend-v3 && npm run check` 门禁。
-
-规则 gameplay 投影由 `features/play/useRulesetGameplay.ts` 管理，复用 available-actions 同时同步声明式 panels 与动作目录。取数只要求后端声明 `authoritative_intents`，不依赖 `deterministic_combat` 或顺序/组合动作能力；战斗工具仍单独按战斗能力展示。game、viewer、GM 视角或 runtime 切换会立即清空投影并使旧请求失效；回合、规则状态信号与可见页面轮询负责刷新。
-
-游玩状态同步由 `composables/useGame.ts` 管理。由于 [Cloudflare Quick Tunnels 不支持 SSE](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/#limitations)，`.trycloudflare.com` 玩家页每 2 秒通过原有 API 获取当前局快照，已有刷新未完成时跳过。本机和自定义域名沿用 SSE；P2P 优先使用原有订阅。轮询复用既有权限过滤、入口关闭处理和连接清理。
-
-首页“加入好友”由 `features/peer/FriendJoinPanel.vue` 提供，`joinInvitation.ts` 在本地识别普通邀请链接与 `DFP2-` 直连码，不探测远端或消费凭据。普通链接保留原站点、部署路径、后端参数与席位凭据，经玩家明确点击后打开；直连码交给现有 P2P 流程，连接前仍需隐私同意。Hub 的入口开关只控制实验性直连，不隐藏普通链接加入。游玩邀请弹窗提供独立的官方联机文档链接，不携带游戏或邀请凭据。
-
-全局样式通过 `frontend-v2/src/styles/index.css` 单一入口加载：共享基础与控件归
-`shared.css`，应用和二级导航归 `navigation.css`，各页面的布局、状态与媒体查询归
-`pages/<feature>.css`。组件内样式继续由所属功能维护；tokens、Tailwind 和 Markdown
-保持各自边界。旧 `styles.css` / `styles/v2.css` 及多轮覆盖补丁表已退役，修改页面时
-直接编辑所属样式，不再追加同页覆盖层。组织规则与外观对照方法见
-[样式说明](../frontend-v2/src/styles/README.md)。
+全局样式通过 `frontend-v3/src/styles/app.css` 统一管理（Tailwind v4 `@theme` 桥接语义 token 与多题材皮肤，详见 [frontend-v3/DESIGN_SYSTEM.md](../frontend-v3/DESIGN_SYSTEM.md)）。组件样式保持 `scoped` 隔离。
 
 内容与管理栏目共用导航停靠契约；顶栏移出、二级导航接替及页面内菜单间距的约束与验收见 [工程规则 §14.1](ENGINEERING_RULES.md#141-navigation-layout-contract)。
 

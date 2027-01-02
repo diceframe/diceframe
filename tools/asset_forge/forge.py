@@ -3,7 +3,7 @@
 
 Generates, cleans (chroma-key / white-bg cutout + foot-baseline anchor alignment +
 optional pixel grid snapping), and packs theme art packs into:
-    frontend-v2/public/town-assets/<theme_id>/manifest.json
+    static-shared/town-assets/<theme_id>/manifest.json
 
 Players never need an image generation API key: maintainers or creators run this
 offline once per theme pack, and the client hot-loads any present PNG slots while
@@ -23,7 +23,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 THEMES_DIR = ROOT / "src" / "town" / "themes"
-DEFAULT_OUT_ROOT = ROOT / "frontend-v2" / "public" / "town-assets"
+DEFAULT_OUT_ROOT = ROOT / "static-shared" / "town-assets"
 
 STYLE_PRESETS: dict[str, str] = {
     "handpainted": (

@@ -56,7 +56,7 @@
 > **由谁拦 / 已知缺口（引用本条前必须知道）**：
 > - 契约版本号目前在 `src/webui/services/ui_bundles.py`（`UI_API_CONTRACT_VERSION`）与 `scripts/build_ui_bundle.py`（`API_CONTRACT_VERSION`）两处维护，且安装校验仅检上界（`req_contract > host`），收敛单一来源与下界校验见 §四 T-4。
 > - `static-v3/` 已进 `.gitignore`；`Dockerfile`（经 `scripts/build_docker_update.py`）与 `scripts/build_release.py` 会构建/打包 `frontend-v3` 并把版本写入内置 `ui-manifest.json`（版本同 `frontend-v3/package.json`，发布产物断言 `static-v3/index.html`、`ui-manifest.json` 与 assets 存在）；`sha256sums.json` 目前仅由 `build_ui_bundle.py` 打进热更包并对经 `install` 装入的热更包生效，内置包无 `sha256sums.json` 基线（见 §四 T-5）。
-> - `vite.config.ts` 已设置 `publicDir: false`，静态资源统一来自仓库根 `static-shared/`（开发服务器中间件提供 `/v2-assets` 与 `/shared-assets`），不再复用或打包 `frontend-v2/public`；热更包只含 V3 构建产物。
+> - `vite.config.ts` 已设置 `publicDir: false`，静态资源统一来自仓库根 `static-shared/`（开发服务器中间件提供 `/shared-assets` 与 `/v2-assets` 读兼容别名）；热更包只含 V3 构建产物。
 
 ---
 
@@ -79,8 +79,8 @@
 ### 2. 减少热点文件冲突的约定
 - **API 按域拆分**：`src/api/endpoints.ts` 仅为兼容聚合 barrel（10 行），核心域接口按域维护在 `src/api/modules/*.ts`，新领域专属接口优先建在 `src/features/<domain>/api.ts`，调用统一的 `api()` / `apiBlob()` 客户端。
 - **可复用逻辑下沉 Composables**：通用异步防重入用 `useAsyncAction`、表单校验用 `useFormValidation`，页面复杂状态与生命周期副作用抽入 `src/composables/use*.ts` 并配套 Vitest 单测。
-- **不要把 `frontend-v2` 改动和 `frontend-v3` 改动混在同一个 PR**：`v2` 维护 PR 与 `v3` 开发 PR 严格分分支、分 PR。
-- **静态资产单份存放**：公共图集、立绘与小镇资源统一存放于仓库根 `static-shared/`（`vite.config.ts` 设置 `publicDir: false`，开发服务器中间件挂载 `/v2-assets` 与 `/shared-assets`），不向 `static-v3/` 复制，也不复用 `frontend-v2/public`；业务代码与 i18n 已和 `frontend-v2` 完全解耦。
+- **旧版 `frontend-v2` 已退役移除**：所有前端开发均在 `frontend-v3/` 进行。
+- **静态资产单份存放**：公共图集、立绘与小镇资源统一存放于仓库根 `static-shared/`（`vite.config.ts` 设置 `publicDir: false`，开发服务器中间件挂载 `/shared-assets` 与 `/v2-assets` 读兼容别名），不向 `static-v3/` 复制。
 - **不要手工编辑 `static-v3/`**：`static-v3/` 始终由 `cd frontend-v3 && npm run build` 自动生成。
 
 ---
@@ -144,7 +144,7 @@ python -m pytest tests/test_audit_v3_design_system.py tests/test_static_cache_po
 
 ### 已落地（保留编号便于历史引用）
 
-- **T-6** `vite.config.ts` 已设置 `publicDir: false`，静态资源由仓库根 `static-shared/` 单份提供（开发服务器挂载 `/v2-assets`、`/shared-assets`），不再复用或打包 `frontend-v2/public`。
+- **T-6** `vite.config.ts` 已设置 `publicDir: false`，静态资源由仓库根 `static-shared/` 单份提供（开发服务器挂载 `/shared-assets` 与 `/v2-assets` 读兼容别名）。
 - **T-7** `.github/workflows/ci.yml` 已新增 `frontend-v3` job（`npm ci --legacy-peer-deps` → `npm run check` → `npm run build`）。
 
 ---

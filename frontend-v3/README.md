@@ -53,7 +53,7 @@ frontend-v3/
     ├── composables/          # 可复用逻辑与异步/表单/流式/战术棋盘状态（useAsyncAction / useFormValidation / useGameStream / useGameAudio / useSidebarResize / useTacticalSceneState / useOverviewWorkspace / useLorebookWorkspace）
     ├── features/             # 高内聚领域模块（rulesets / play-panels / assistant / honors / modules / tactical-scene / content-review / town）
     ├── i18n/
-    │   ├── index.ts          # 独立 vue-i18n 实例与语言自动检测（零 frontend-v2 源码耦合）
+    │   ├── index.ts          # 独立 vue-i18n 实例与语言自动检测
     │   └── locales/          # 五语 JSON 词条（zh-CN / en / ja / de / ru）
     ├── pages/                # 路由页面编排（按域分目录，新文件 <= 500 行）
     ├── router/               # 路由与守卫（懒加载）
@@ -61,7 +61,7 @@ frontend-v3/
     └── styles/               # app.css 语义 token、@theme 桥接与多题材皮肤（禁止在 SFC 写非 scoped 样式）
 ```
 
-> 关于静态资源：公共图集、立绘与小镇资源统一存放于仓库根目录 `static-shared/`，由后端 `/v2-assets/` 与 `/shared-assets/` 单份提供（`vite.config.ts` 中 `publicDir: false`，不向 `static-v3/` 重复复制，确保热更新包与安装包精简且后续下线 V2 零耦合）；**业务源码与 i18n 已与 `frontend-v2` 完全解耦**。
+> 关于静态资源：公共图集、立绘与小镇资源统一存放于仓库根目录 `static-shared/`，由后端 `/shared-assets/` 单份提供（同时保留 `/v2-assets/` 读兼容别名供既有存档与插件使用；`vite.config.ts` 中 `publicDir: false`，不向 `static-v3/` 重复复制，确保热更新包与安装包精简）。
 
 ---
 

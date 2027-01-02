@@ -93,7 +93,7 @@ const {
           <span>{{ store.copy.v4.copySpritePromptBtn }}</span>
         </button>
         <a
-          href="/v2-assets/town-assets/worlds/templates/reference-21frame.png"
+          href="/shared-assets/town-assets/worlds/templates/reference-21frame.png"
           download="diceframe-21frame-template.png"
           class="town-btn town-btn-sm"
         >

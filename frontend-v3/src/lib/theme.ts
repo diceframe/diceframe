@@ -45,22 +45,22 @@ export const BACKGROUND_OPTIONS: ReadonlyArray<{ id: BackgroundSlot; titleKey: s
 
 
 const BUILTIN_SCENE_URLS: Record<string, string> = {
-  dnd5e: '/v2-assets/ui/campaign-mountain-city.jpg',
-  ashen_throne: '/v2-assets/ui/dnd-ashen-throne.webp',
-  mountain_city: '/v2-assets/ui/campaign-mountain-city.jpg',
-  moonlit_ruins: '/v2-assets/ui/campaign-moonlit-ruins.jpg',
-  dark_fantasy: '/v2-assets/ui/dark-fantasy-atmosphere.jpg',
-  freeform_fantasy: '/v2-assets/ui/rules/rule-freeform-fantasy.webp',
-  freeform_coc: '/v2-assets/ui/rules/rule-freeform-coc.webp',
-  freeform_coc_harbor: '/v2-assets/ui/rules/rule-freeform-coc-harbor.webp',
-  freeform_coc_town: '/v2-assets/ui/rules/rule-freeform-coc-town.webp',
-  freeform_cyberpunk: '/v2-assets/ui/rules/rule-freeform-cyberpunk.webp',
-  freeform_cyberpunk_alley: '/v2-assets/ui/rules/rule-freeform-cyberpunk-alley.webp',
-  freeform_cyberpunk_rooftops: '/v2-assets/ui/rules/rule-freeform-cyberpunk-rooftops.webp',
-  freeform_wuxia: '/v2-assets/ui/rules/rule-freeform-wuxia.webp',
-  freeform_wuxia_mountains: '/v2-assets/ui/rules/rule-freeform-wuxia-mountains.webp',
-  freeform_wuxia_riverside: '/v2-assets/ui/rules/rule-freeform-wuxia-riverside.webp',
-  tavern_free: '/v2-assets/ui/rules/rule-tavern-free.webp',
+  dnd5e: '/shared-assets/ui/campaign-mountain-city.jpg',
+  ashen_throne: '/shared-assets/ui/dnd-ashen-throne.webp',
+  mountain_city: '/shared-assets/ui/campaign-mountain-city.jpg',
+  moonlit_ruins: '/shared-assets/ui/campaign-moonlit-ruins.jpg',
+  dark_fantasy: '/shared-assets/ui/dark-fantasy-atmosphere.jpg',
+  freeform_fantasy: '/shared-assets/ui/rules/rule-freeform-fantasy.webp',
+  freeform_coc: '/shared-assets/ui/rules/rule-freeform-coc.webp',
+  freeform_coc_harbor: '/shared-assets/ui/rules/rule-freeform-coc-harbor.webp',
+  freeform_coc_town: '/shared-assets/ui/rules/rule-freeform-coc-town.webp',
+  freeform_cyberpunk: '/shared-assets/ui/rules/rule-freeform-cyberpunk.webp',
+  freeform_cyberpunk_alley: '/shared-assets/ui/rules/rule-freeform-cyberpunk-alley.webp',
+  freeform_cyberpunk_rooftops: '/shared-assets/ui/rules/rule-freeform-cyberpunk-rooftops.webp',
+  freeform_wuxia: '/shared-assets/ui/rules/rule-freeform-wuxia.webp',
+  freeform_wuxia_mountains: '/shared-assets/ui/rules/rule-freeform-wuxia-mountains.webp',
+  freeform_wuxia_riverside: '/shared-assets/ui/rules/rule-freeform-wuxia-riverside.webp',
+  tavern_free: '/shared-assets/ui/rules/rule-tavern-free.webp',
 }
 
 const DB_NAME = 'diceframe-local-appearance-v1'

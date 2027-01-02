@@ -1,7 +1,7 @@
 /**
  * Per-card seat control contract for game creation (human / ai / unclaimed).
  *
- * Mirrors backend Player Control Contract and frontend-v2/src/features/create/cardControl.ts.
+ * Mirrors backend Player Control Contract.
  * Slot 0 is always the GM seat and can only toggle human <-> ai (never unclaimed).
  * Additional slots default to 'unclaimed' so seats wait for players instead of auto-acting.
  */

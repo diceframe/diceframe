@@ -10,9 +10,9 @@ export const MAX_MAP_BACKGROUND_BYTES = 8 * 1024 * 1024
 export const MAP_BACKGROUND_ACCEPT = 'image/jpeg,image/png,image/webp'
 
 export const BUILTIN_MAP_BACKGROUNDS = [
-  { id: 'fantasy-region-v1', url: '/v2-assets/ui/maps/fantasy-region-v1.webp' },
-  { id: 'occult-town-v1', url: '/v2-assets/ui/maps/occult-town-v1.webp' },
-  { id: 'cyber-city-v1', url: '/v2-assets/ui/maps/cyber-city-v1.webp' },
+  { id: 'fantasy-region-v1', url: '/shared-assets/ui/maps/fantasy-region-v1.webp' },
+  { id: 'occult-town-v1', url: '/shared-assets/ui/maps/occult-town-v1.webp' },
+  { id: 'cyber-city-v1', url: '/shared-assets/ui/maps/cyber-city-v1.webp' },
 ] as const
 
 export function validateMapBackgroundFile(file: File): void {

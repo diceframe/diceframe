@@ -22,13 +22,13 @@ logs/
 .env.*
 !.env.example
 
-frontend-v2/node_modules/
-frontend-v2/.vite/
-frontend-v2/test-results/
-frontend-v2/playwright-report/
-frontend-v2/*.tsbuildinfo
-frontend-v2/dist/
-static-v2/assets/
+frontend-v3/node_modules/
+frontend-v3/.vite/
+frontend-v3/test-results/
+frontend-v3/playwright-report/
+frontend-v3/*.tsbuildinfo
+frontend-v3/dist/
+static-v3/assets/
 
 # 本地发行构建缓存与 zip 不属于镜像运行时
 dist/*
