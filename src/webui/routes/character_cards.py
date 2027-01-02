@@ -148,6 +148,23 @@ async def api_character_card_save(request: web.Request) -> web.Response:
     return web.json_response(result, status=200 if result.get("ok") else 422)
 
 
+def _card_update_status(result: dict[str, Any]) -> int:
+    """HTTP status for a card PUT: 200 only on success, 4xx on business failure.
+
+    Service failures keep their existing payloads (``ok: False`` + code); the
+    status must reflect them so generic HTTP clients do not report a rejected
+    edit as applied.
+    """
+    if result.get("ok"):
+        return 200
+    code = declared_error_code(result)
+    if code in {"character_cards_card_missing_with_id", "CHARACTER_NOT_FOUND"}:
+        return 404
+    if code == "card_payload_too_large":
+        return 413
+    return 422
+
+
 async def api_character_card_update(request: web.Request) -> web.Response:
     try:
         body = await request.json()
@@ -179,7 +196,7 @@ async def api_character_card_update(request: web.Request) -> web.Response:
         result = api.update_character_card(card_id, body, expected_owner_scope=expected_scope)
     except TypeError:
         result = api.update_character_card(card_id, body)
-    return web.json_response(result)
+    return web.json_response(result, status=_card_update_status(result))
 
 
 async def api_character_card_profile_update(request: web.Request) -> web.Response:
