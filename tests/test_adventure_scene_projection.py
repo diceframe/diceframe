@@ -266,6 +266,34 @@ def test_section_reference_never_inlines_prose() -> None:
     assert SOURCE_SECTION_PREFIX + "quest_start" in references
 
 
+def test_same_id_source_kinds_keep_direct_and_see_also_targets() -> None:
+    shared_block = _block("quest_start", name="同名正文块")
+    linked = _block(
+        "quest_terms",
+        see_also_refs=[SOURCE_SECTION_PREFIX + "quest_start", SOURCE_BLOCK_PREFIX + "quest_start"],
+    )
+    record = _adventure(nodes=[_node(
+        "gate", "scene", chapter_id="ch1",
+        source_refs=[
+            {"ref": SOURCE_SECTION_PREFIX + "quest_start", "role": "gm_guidance"},
+            {"ref": SOURCE_BLOCK_PREFIX + "quest_start", "role": "gm_guidance"},
+            {"ref": SOURCE_BLOCK_PREFIX + "quest_terms", "role": "gm_guidance"},
+        ],
+    )])
+    entities = _entities(_section(), shared_block, linked)
+    projection = project_scene_sources(_validated(record), progress_or_default(record), entities)
+
+    inline = {item["ref"]: item for item in projection["sources"]["inline"]}
+    assert inline[SOURCE_BLOCK_PREFIX + "quest_start"]["text"] == shared_block["text"]
+    references = {item["ref"]: item for item in projection["sources"]["references"]}
+    section = references[SOURCE_SECTION_PREFIX + "quest_start"]
+    assert section["title"] == "任务开始"
+    assert section["via"] == ["node:gate", SOURCE_BLOCK_PREFIX + "quest_terms"]
+    block = references[SOURCE_BLOCK_PREFIX + "quest_start"]
+    assert block["title"] == "同名正文块"
+    assert block["via"] == [SOURCE_BLOCK_PREFIX + "quest_terms"]
+
+
 def test_see_also_builds_one_hop_index_without_recursion() -> None:
     block = _block(see_also_refs=[SOURCE_SECTION_PREFIX + "background"])
     deeper = _block("deeper", see_also_refs=[SOURCE_SECTION_PREFIX + "quest_start"])

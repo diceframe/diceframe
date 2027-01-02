@@ -178,6 +178,19 @@ def _add_reference(
         entry["usage_hint"] = usage_hint
 
 
+def _source_target(
+    ref: str, blocks: dict[str, dict[str, Any]], sections: dict[str, dict[str, Any]],
+) -> dict[str, Any] | None:
+    """Resolve the typed ref in its own namespace; IDs may overlap across kinds."""
+
+    kind, _, identity = ref.partition(":")
+    if kind == "source_block":
+        return blocks.get(identity)
+    if kind == "source_section":
+        return sections.get(identity)
+    return None
+
+
 def _route_entry(
     entry: dict[str, Any], via: str, blocks: dict[str, dict[str, Any]],
     sections: dict[str, dict[str, Any]], gate_evaluator: GateEvaluator | None,
@@ -199,9 +212,7 @@ def _route_entry(
             if record not in excluded:  # focus 与 active 两轮遍历可能命中同一条目
                 excluded.append(record)
             return
-    target = blocks.get(ref.partition(":")[2])
-    if target is None:
-        target = sections.get(ref.partition(":")[2]) or {}
+    target = _source_target(ref, blocks, sections)
     if target is None:
         return
     if target.get("kind") == "source_block" and role in ("narration", "gm_guidance", "resolution"):
@@ -289,9 +300,7 @@ def project_scene_sources(
     # 3) inline 块的 see_also 一跳索引：目标标题/路径/via=来源块，不递归。
     for ref, entry in inline.items():
         for see_also_ref in entry["see_also"]:
-            target = sections.get(see_also_ref.partition(":")[2]) or blocks.get(
-                see_also_ref.partition(":")[2],
-            )
+            target = _source_target(see_also_ref, blocks, sections)
             if target is None:
                 continue  # bundle 层已 fail closed；运行期防御跳过
             _add_reference(references, see_also_ref, target, ref, None, sections)
