@@ -348,6 +348,7 @@ watch([() => props.gameKey, rulesetEncounterDock], () => {
         <PlayCombatSplitPane
           v-if="combatSplitActive && combatActive"
           :game-key="gameKey"
+          :run-id="String(game?.run_id || '')"
           :rule-id="String(game?.rule_id || '')"
           :ruleset-id="rulesetRuntimeId"
           :actor-id="activeUserId"

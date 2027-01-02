@@ -11,6 +11,8 @@ import CombatDecisionBanner from './CombatDecisionBanner.vue'
 import CombatInitiativeStrip from './CombatInitiativeStrip.vue'
 import CombatRecentEvents from './CombatRecentEvents.vue'
 import CombatTargetContextCard from './CombatTargetContextCard.vue'
+import CombatEncounterContextPanel from './CombatEncounterContextPanel.vue'
+import ActorDossierDrawer from '@/features/play/ActorDossierDrawer.vue'
 import CombatTheaterArena from './CombatTheaterArena.vue'
 import type { AdjudicableCondition } from './ConditionAdjudicator.vue'
 import GridCombatBoard from './GridCombatBoard.vue'
@@ -33,7 +35,10 @@ import type {
 
 const props = withDefaults(defineProps<{
   gameKey: string
+  runId?: string
   ruleId?: string
+  graphProjection?: Record<string, unknown> | null
+  focusedNodeId?: string
   actorId: string
   isGm?: boolean
   gameplayRes: GameplayResponse | null
@@ -43,7 +48,10 @@ const props = withDefaults(defineProps<{
   canFullscreen?: boolean
   showClose?: boolean
 }>(), {
+  runId: '',
   ruleId: '',
+  graphProjection: null,
+  focusedNodeId: '',
   isGm: false,
   busy: false,
   splitLayout: false,
@@ -115,6 +123,15 @@ const sceneObjects = computed<RulesetSceneObject[]>(() => (
 const currentActorId = computed(() => String(combat.value?.current_actor_id || ''))
 const currentActor = computed(() => actors.value.find(a => a.actor_id === currentActorId.value) || null)
 const selectedTarget = computed(() => actors.value.find(a => a.actor_id === selectedTargetId.value) || null)
+const encounterContextProps = computed(() => ({
+  gameplayRes: (props.gameplayRes || null) as unknown as JsonRecord,
+  isGm: props.isGm,
+  selectedActorId: selectedTargetId.value,
+  gameKey: props.gameKey,
+  runId: props.runId,
+  graphProjection: props.graphProjection,
+  focusedNodeId: props.focusedNodeId,
+}))
 
 const initiativeActors = computed<RulesetCombatActor[]>(() => {
   const order = Array.isArray(combat.value?.initiative) ? combat.value.initiative : []
@@ -347,6 +364,7 @@ function rollTreasure(): void {
         />
       </div>
       <CombatAdjudicationsPanel :adjudications="adjudications" :is-gm="isGm" :busy="busy" @resolve="emit('submit', $event)" />
+      <CombatEncounterContextPanel v-bind="encounterContextProps" />
       <CombatRecentEvents :events="recentEvents" floating />
     </div>
     <!-- Bottom Centered Floating Game Action Dock -->
@@ -437,6 +455,8 @@ function rollTreasure(): void {
       :target="selectedTarget"
       :distance-ft="distanceToTarget"
       :rule-id="ruleId"
+      :game-key="gameKey"
+      :run-id="runId"
       :is-gm="isGm"
       :condition-catalog="conditionCatalog"
       :adjudication-targets="adjudicationTargets"
@@ -446,6 +466,8 @@ function rollTreasure(): void {
       @adjudicate-condition="emit('submit', $event)"
       @roll-treasure="rollTreasure"
     />
+
+    <CombatEncounterContextPanel v-bind="encounterContextProps" />
 
     <CombatAdjudicationsPanel
       :adjudications="adjudications"
@@ -471,5 +493,6 @@ function rollTreasure(): void {
 
     <!-- Compact Recent Combat Events -->
     <CombatRecentEvents :events="recentEvents" />
+    <ActorDossierDrawer v-if="isGm" :game-key="gameKey" :run-id="runId" :rule-id="ruleId" />
   </div>
 </template>
