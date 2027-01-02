@@ -64,20 +64,25 @@ class ModuleResources:
             raise ValueError("installed content module not found")
         return runtime
 
-    def active_content_packs(self) -> list[tuple[str, Any]]:
-        """Enabled, active content-pack runtimes in deterministic order.
+    def active_content_packs(self, *, instance: Any = None) -> list[tuple[str, Any]]:
+        """Enabled, active content-pack runtimes in deterministic order (scoped when ``instance`` is given)."""
 
-        Public query so view projection does not reach into
-        ``deps.modules.plugin_host.plugins`` and disabled/failed/unnamed packs
-        never leak into game surfaces.
-        """
+        from src.plugin_host.availability_scope import AVAILABILITY_GLOBAL
+        from src.webui.content_scope import allowed_plugin_ids_for_instance
 
         host = self.deps.modules.plugin_host
         plugins = getattr(host, "plugins", {})
         if not isinstance(plugins, Mapping):
             return []
+        allowed = allowed_plugin_ids_for_instance(instance)
+        scope_fn = getattr(host, "availability_scope", None)
         rows: list[tuple[str, Any]] = []
         for module_id, runtime in sorted(plugins.items(), key=lambda pair: str(pair[0])):
+            pid = str(module_id)
+            if allowed is not None and pid not in allowed:
+                continue
+            if allowed is None and callable(scope_fn) and scope_fn(pid) != AVAILABILITY_GLOBAL:
+                continue
             manifest = getattr(runtime, "manifest", None)
             if not isinstance(manifest, Mapping) or manifest.get("plugin_type") != "content-pack":
                 continue
@@ -86,7 +91,7 @@ class ModuleResources:
             config = getattr(runtime, "config", None)
             if isinstance(config, Mapping) and config.get("enabled") is False:
                 continue
-            rows.append((str(module_id), runtime))
+            rows.append((pid, runtime))
         return rows
 
     def catalog(self, module_id: str) -> PluginContentCatalog:

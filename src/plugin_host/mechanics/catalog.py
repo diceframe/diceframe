@@ -42,6 +42,7 @@ class MechanicsSource:
     directory: Path
     manifest: Mapping[str, Any]
     enabled: bool
+    availability_scope: str = "global"
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,6 +106,32 @@ class MechanicsCatalog:
     @classmethod
     def from_host(cls, host: Any) -> "MechanicsCatalog":
         return cls.from_sources(host.mechanics_sources())
+
+    @classmethod
+    def from_host_for_plugins(
+        cls, host: Any, plugin_ids: frozenset[str] | set[str],
+    ) -> "MechanicsCatalog":
+        """Build a scoped catalog containing strictly ``plugin_ids`` (including explicit-only)."""
+
+        if not plugin_ids:
+            return cls()
+        try:
+            sources = host.mechanics_sources(include_explicit_only=True)
+        except TypeError:
+            sources = host.mechanics_sources()
+        return cls.from_sources(s for s in sources if s.plugin_id in plugin_ids)
+
+    def subset(self, plugin_ids: frozenset[str] | set[str] | None) -> "MechanicsCatalog":
+        """Return an immutable slice restricted to ``plugin_ids`` (``None`` = unchanged)."""
+
+        if plugin_ids is None:
+            return self
+        if not plugin_ids:
+            return MechanicsCatalog()
+        return MechanicsCatalog(
+            entries=tuple(entry for entry in self.entries if entry.plugin_id in plugin_ids),
+            diagnostics=tuple(diag for diag in self.diagnostics if diag.plugin_id in plugin_ids),
+        )
 
     @classmethod
     def from_sources(cls, sources: Iterable[MechanicsSource]) -> "MechanicsCatalog":

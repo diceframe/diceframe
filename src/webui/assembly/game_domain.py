@@ -252,19 +252,35 @@ def _build_mechanics_hook_service(get_plugin_host: Callable[[], Any]):
     if host is None:
         return None
     from src.plugin_host.mechanics import MechanicsCatalog, MechanicsHookService
+    from src.webui.content_scope import allowed_plugin_ids_for_instance
 
-    cache: dict[str, Any] = {"revision": None, "catalog": None}
+    cache: dict[str, Any] = {"revision": None, "global": None, "all": None}
 
-    def catalog() -> Any:
-        # Rebuild only when discovery/config changed; guest bytes and their
-        # digests are otherwise hashed on every single hook call.
+    def _refresh() -> None:
+        # Rebuild only when discovery/config changed; caches hold immutable
+        # read-only package entries only — never per-game private state.
         revision = getattr(host, "mechanics_revision", None)
-        if revision is None or cache["catalog"] is None or cache["revision"] != revision:
-            cache["catalog"] = MechanicsCatalog.from_host(host)
+        if revision is None or cache["global"] is None or cache["revision"] != revision:
+            cache["global"] = MechanicsCatalog.from_host(host)
+            try:
+                all_sources = host.mechanics_sources(include_explicit_only=True)
+            except TypeError:
+                all_sources = host.mechanics_sources()
+            cache["all"] = MechanicsCatalog.from_sources(all_sources)
             cache["revision"] = revision
-        return cache["catalog"]
 
-    return MechanicsHookService(catalog)
+    def global_catalog() -> Any:
+        _refresh()
+        return cache["global"]
+
+    def scoped_catalog(instance: Any) -> Any:
+        allowed = allowed_plugin_ids_for_instance(instance)
+        _refresh()
+        if allowed is None:
+            return cache["global"]
+        return cache["all"].subset(allowed)
+
+    return MechanicsHookService(global_catalog, scoped_catalog=scoped_catalog)
 
 
 def _mechanics_runtime_binding(runtime_id: str):
@@ -848,11 +864,16 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
             rule_id=rule_id,
         )
 
-    def _build_custom_view_records_provider() -> Callable[[], tuple[dict[str, Any], bool]]:
+    def _build_custom_view_records_provider() -> Callable[..., tuple[dict[str, Any], bool]]:
         from collections import OrderedDict
         from copy import deepcopy
         import threading
+        from src.engine.module_state import ModuleStateError
         from src.webui import content_sources
+        from src.webui.content_scope import (
+            allowed_plugin_ids_for_instance,
+            instance_scope_runtimes,
+        )
 
         cache: OrderedDict[tuple[Any, ...], tuple[dict[str, Any], bool]] = OrderedDict()
         cache_lock = threading.Lock()
@@ -890,13 +911,26 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
             entries.sort(key=lambda item: (item[0], item[1], item[2]))
             return tuple(entries)
 
-        def _provider() -> tuple[dict[str, Any], bool]:
+        def _provider(instance: Any = None) -> tuple[dict[str, Any], bool]:
             host = get_plugin_host()
-            # B05: explicit-games-only candidates never feed the declarative
-            # view projection consumed by existing (old) games.
-            global_scope = getattr(host, "global_scope_plugins", None)
-            runtimes = tuple(global_scope()) if callable(global_scope) else ()
+            allowed = allowed_plugin_ids_for_instance(instance)
+            if allowed is not None:
+                if not allowed:
+                    return {}, False
+                try:
+                    runtimes = instance_scope_runtimes(host, instance) or ()
+                except ModuleStateError:
+                    return {}, False
+                scope_key: tuple[Any, ...] = ("explicit", tuple(sorted(allowed)))
+            else:
+                # B05: explicit-games-only candidates never feed the declarative
+                # view projection consumed by existing (old) games.
+                global_scope = getattr(host, "global_scope_plugins", None)
+                runtimes = tuple(global_scope()) if callable(global_scope) else ()
+                scope_key = ("global",)
             key = (
+                scope_key,
+                getattr(host, "mechanics_revision", None),
                 _plugin_fp(runtimes),
                 id(content_sources.composed_catalog_sources),
                 id(content_sources.build_composed_dnd_sources),

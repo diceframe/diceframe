@@ -307,26 +307,42 @@ def _module_applies_to_game(
 
 
 def _installed_views_modules(
-    resources: Any, *, runtime_id: str = "", adventure_source_id: str = "",
+    resources: Any,
+    *,
+    runtime_id: str = "",
+    adventure_source_id: str = "",
+    instance: Any = None,
 ) -> tuple[str, ...]:
-    """Active enabled content packs declaring views that apply to this game."""
+    """Active enabled content packs declaring views that apply to this game (scoped to ``instance``)."""
+
+    from src.webui.content_scope import allowed_plugin_ids_for_instance
 
     query = getattr(resources, "active_content_packs", None)
-    rows = query() if callable(query) else ()
+    if callable(query):
+        try:
+            rows = query(instance=instance)
+        except TypeError:
+            rows = query()
+    else:
+        rows = ()
+    allowed = allowed_plugin_ids_for_instance(instance)
     ids: list[str] = []
     for module_id, runtime in rows:
+        pid = str(module_id)
+        if allowed is not None and pid not in allowed:
+            continue
         manifest = getattr(runtime, "manifest", None)
         if not isinstance(manifest, Mapping) or manifest.get("plugin_type") != "content-pack":
             continue
         if not _module_applies_to_game(
-            manifest, str(module_id), runtime_id, adventure_source_id,
+            manifest, pid, runtime_id, adventure_source_id,
         ):
             continue
         entries = manifest.get("declared_contributions")
         if isinstance(entries, list) and any(
             isinstance(entry, Mapping) and entry.get("kind") == "views" for entry in entries
         ):
-            ids.append(str(module_id))
+            ids.append(pid)
     return tuple(ids)
 
 
@@ -885,7 +901,10 @@ async def project_game_views(
     static_surfaces: list[dict[str, Any]] = []
     if resources is not None:
         installed_ids = _installed_views_modules(
-            resources, runtime_id=runtime_id, adventure_source_id=adventure_source_id,
+            resources,
+            runtime_id=runtime_id,
+            adventure_source_id=adventure_source_id,
+            instance=snapshot,
         )
         custom_sink: Mapping[str, Any] = {}
         custom_ok = False
@@ -896,8 +915,12 @@ async def project_game_views(
                 dependencies, "custom_view_records_provider", None,
             )
             if callable(provider):
+                from src.webui.content_scope import call_with_optional_instance
+
                 try:
-                    custom_sink, custom_ok = await asyncio.to_thread(provider)
+                    custom_sink, custom_ok = await asyncio.to_thread(
+                        call_with_optional_instance, provider, instance=snapshot,
+                    )
                 except Exception as exc:
                     logger.warning("custom view records provider failed (%s); using raw module records", exc)
                     custom_sink, custom_ok = {}, False
