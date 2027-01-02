@@ -28,7 +28,7 @@ from src.adventures.graph_v2 import (
     project_graph_v2,
     validate_graph_v2,
 )
-from src.adventures.progress import new_progress
+from src.adventures.progress import new_progress, set_scene_anchor
 from src.adventures.scene_projection import project_scene_sources
 from src.adventures.source_blocks import (
     SOURCE_BLOCK_PREFIX,
@@ -141,6 +141,19 @@ def _prov_block(
         entity["evidence"] = []
     entity.update(overrides)
     return entity
+
+
+
+def _scene(scene_id: str = "gate") -> dict:
+    return {
+        "schema_version": 1,
+        "kind": "scene",
+        "id": scene_id,
+        "source_ref": "diceframe-original:example",
+        "automation_level": "guided",
+        "name": "城门",
+        "description": "",
+    }
 
 
 def _entities(*entities: dict) -> dict[str, dict[str, dict]]:
@@ -455,17 +468,19 @@ def test_three_provenance_kinds_are_consumed_by_scene_projection() -> None:
     adapted = _prov_block(
         "adapted_terms", "adapted", relation="translation", text="改编条款正文。",
     )
-    entities = _entities(_section(), authored, extracted, adapted)
+    entities = _entities(_section(), authored, extracted, adapted, _scene())
     validate_source_entities(entities)
     graph = validate_graph_v2(_adventure(nodes=[
-        _node("gate", "scene", chapter_id="ch1", source_refs=[
+        _node("gate", "scene", chapter_id="ch1", scene_ref="scene:gate", source_refs=[
             {"ref": SOURCE_BLOCK_PREFIX + "authored_terms", "role": "gm_guidance"},
             {"ref": SOURCE_BLOCK_PREFIX + "extracted_terms", "role": "narration"},
             {"ref": SOURCE_BLOCK_PREFIX + "adapted_terms", "role": "resolution"},
         ]),
         _node("throne", "scene", chapter_id="ch1"),
     ]))
-    projection = project_scene_sources(graph, new_progress(graph), entities)
+    progress = new_progress(graph)
+    set_scene_anchor(progress, "scene:gate")
+    projection = project_scene_sources(graph, progress, entities)
     inline = {entry["ref"]: entry for entry in projection["sources"]["inline"]}
     resolution = {entry["ref"]: entry for entry in projection["sources"]["resolution"]}
     authored_inline = inline[SOURCE_BLOCK_PREFIX + "authored_terms"]

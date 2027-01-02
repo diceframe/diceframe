@@ -2436,6 +2436,18 @@ D&D 均通过 `adventure_formats` 声明 v2，CoC/自定义规则不依赖显示
 证据的 bundle 按 extracted 兼容读取且不写回；无证据旧块拒绝加载，不能洗成原创。
 缺失或未知来源一律 fail closed。
 
+场景锚点（R1-5）与进度分离：`progress["scene_anchor_ref"]` 是 GM 显式场景选择
+（`scene:<id>`，只由服务端命令 `set_scene_anchor`/`clear_scene_anchor` 写入，AI 模型
+无写通道；旧档缺键等同未设置，非法存档值 fail closed）。每轮投影按「GM 显式锚点 →
+合法显式焦点节点的场景 → 调用方注入的权威位置 `position_scene_ref`」确定基础场景；
+都无则 `scene_status = "unresolved"`，不沿用失效或指向别处的旧焦点。基础场景实体
+决定 `current_scene` 与其在场资源（场景自身及 `npc_refs`）；只有与锚点场景匹配的
+active 节点成为剧情覆盖候选——显式焦点兼容则优先，恰一个候选自动覆盖，零个为自由
+场景，多个候选只列出 `plot_candidate_node_ids` 而不自动合并。GM 显式锚点与合法显式
+焦点指向不同场景时记录 `scene_anchor_conflict`，保留基础场面并暂停剧情覆盖。基础层
+与覆盖层资源的 `source_refs` 同受 role 路由、条件四态与组合预算约束（超窗 fail
+closed），投影只读、不推进 activation。
+
 ### 15.4.2 自由计划、幕间成长与结团
 
 `modules.run_story`（schema 1）拥有当前 run 的轻量计划、revision、当前场景、
