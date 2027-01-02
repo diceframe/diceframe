@@ -64,6 +64,10 @@ _NOOP_EVENTS = frozenset({
     "dnd2024.cunning_strike.skipped",
     # 拨挡攻击把这一次伤害压小了：明细在事件里，HP 变化由随后的 resource.changed 承担。
     "dnd2024.damage.reduced",
+    # C03 D4 步进序列：started 记录首段与剩余步骤，step 记录续段完成；
+    # 进度本身由 turn_control 信封持有，reducer 不改战斗状态。
+    "dnd2024.multiattack.sequence.started",
+    "dnd2024.multiattack.sequence.step",
     # Multiattack 提前收尾的回执：剩余几击没打出去，原因写在事件里。
     "dnd2024.multiattack.truncated",
     "dnd2024.multiattack.part_skipped",

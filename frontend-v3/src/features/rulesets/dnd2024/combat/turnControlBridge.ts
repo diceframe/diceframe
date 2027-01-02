@@ -11,6 +11,27 @@ export interface TurnControlReceipt {
   [key: string]: unknown
 }
 
+export interface TurnSequenceStep {
+  step_index?: number
+  step_id?: string
+  attack_id?: string
+  kind?: string
+  [key: string]: unknown
+}
+
+export interface TurnSequenceProgress {
+  sequence_id?: string
+  actor_id?: string
+  action_id?: string
+  total_steps?: number
+  current_step?: TurnSequenceStep | null
+  remaining_steps?: TurnSequenceStep[]
+  completed_step_ids?: string[]
+  receipt_refs?: string[]
+  last_receipt_ref?: string
+  [key: string]: unknown
+}
+
 export interface TurnControlProjection {
   actor_ref?: string | null
   decision_session_id?: string | null
@@ -24,11 +45,14 @@ export interface TurnControlProjection {
   timeline_id?: string | null
   configured?: boolean
   legal_choice_types?: string[]
+  sequence_progress?: TurnSequenceProgress | null
   [key: string]: unknown
 }
 
+// C03: a managed Multiattack starts a pausable step sequence; its follow-up
+// steps are ordinary `attack` intents fenced by sequence_id / step_id.
 export const B04_TURN_INTENT_TYPES = [
-  'attack', 'move', 'dodge', 'dash', 'disengage', 'hide', 'end_turn', 'spellcasting',
+  'attack', 'multiattack', 'move', 'dodge', 'dash', 'disengage', 'hide', 'end_turn', 'spellcasting',
 ] as const
 
 const TURN_INTENT_SET = new Set<string>(B04_TURN_INTENT_TYPES)
@@ -41,6 +65,7 @@ const LEGACY_TURN_TYPES = new Set<string>([
 
 const RECEIPT_LABEL_KEYS: Record<string, string> = {
   attack: 'turnControlAttack',
+  multiattack: 'turnControlMultiattack',
   move: 'combatMoveBtn',
   dodge: 'combatDodge',
   dash: 'combatDash',
@@ -106,16 +131,56 @@ export function resolveIsOwnTurn(args: {
   )
 }
 
+export function sequenceProgressOf(
+  turnControl: TurnControlProjection | null | undefined,
+): TurnSequenceProgress | null {
+  const raw = turnControl?.sequence_progress
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const progress = raw as TurnSequenceProgress
+  if (typeof progress.sequence_id !== 'string' || !progress.sequence_id) return null
+  if (!progress.current_step || typeof progress.current_step !== 'object') return null
+  return progress
+}
+
+function sequenceActionRow(
+  row: RulesetCombatAction, progress: TurnSequenceProgress,
+): RulesetCombatAction | null {
+  const type = String(row.type || '')
+  // While a sequence is open no fresh whole-batch Multiattack is offered.
+  if (type === 'multiattack') return null
+  if (type !== 'attack') return row
+  const step = progress.current_step
+  const attackId = String(step?.attack_id || '')
+  const weapons = (row.weapons || []).filter(weapon => (
+    !attackId || String(weapon.id || weapon.weapon_ref || '') === attackId
+  ))
+  if (!weapons.length) return null
+  const targets = (row.targets || []).filter(target => (
+    target.is_dead !== true && (target.hp === undefined || Number(target.hp) > 0)
+  ))
+  return { ...row, weapons, targets }
+}
+
 export function filterDockActions(
   actions: RulesetCombatAction[],
-  opts: { currentActorId: string; isEnemyTurn: boolean; canControl: boolean; turnControlDeclared?: boolean },
+  opts: {
+    currentActorId: string
+    isEnemyTurn: boolean
+    canControl: boolean
+    turnControlDeclared?: boolean
+    turnControl?: TurnControlProjection | null
+  },
 ): RulesetCombatAction[] {
   if (opts.turnControlDeclared === false || !opts.isEnemyTurn) return actions
   if (opts.canControl) {
-    return actions.filter(row => (
-      TURN_INTENT_SET.has(String(row.type || ''))
-      && (!row.actor_id || row.actor_id === opts.currentActorId)
-    ))
+    const progress = sequenceProgressOf(opts.turnControl)
+    return actions
+      .filter(row => (
+        TURN_INTENT_SET.has(String(row.type || ''))
+        && (!row.actor_id || row.actor_id === opts.currentActorId)
+      ))
+      .map(row => (progress ? sequenceActionRow(row, progress) : row))
+      .filter((row): row is RulesetCombatAction => row !== null)
   }
   return actions.filter(row => (
     row.actor_id !== opts.currentActorId && !TURN_INTENT_SET.has(String(row.type || ''))
@@ -130,7 +195,7 @@ export function withTurnFences(
   if (!TURN_INTENT_SET.has(String(payload.type || ''))) return { ...payload }
   if (!canControlCurrentTurn(turnControl, currentActorId)) return { ...payload }
   const tc = turnControl!
-  return {
+  const fenced: JsonRecord = {
     ...payload,
     actor_id: payload.actor_id || tc.actor_ref || currentActorId,
     session_id: tc.decision_session_id,
@@ -141,6 +206,20 @@ export function withTurnFences(
     ...(typeof tc.controller_epoch === 'number' ? { controller_epoch: tc.controller_epoch } : {}),
     ...(typeof tc.timeline_id === 'string' && tc.timeline_id ? { timeline_id: tc.timeline_id } : {}),
   }
+  // C03: a continuation Attack step must carry the active sequence fences;
+  // explicit client values win so idempotent retries stay byte-identical.
+  const progress = sequenceProgressOf(tc)
+  const step = progress?.current_step
+  if (String(payload.type || '') === 'attack' && progress && step) {
+    fenced.sequence_id = typeof payload.sequence_id === 'string' && payload.sequence_id
+      ? payload.sequence_id
+      : String(progress.sequence_id || '')
+    fenced.step_id = typeof payload.step_id === 'string' && payload.step_id
+      ? payload.step_id
+      : String(step.step_id || '')
+    if (!fenced.action_id) fenced.action_id = String(progress.action_id || '')
+  }
+  return fenced
 }
 
 export function receiptLabelKey(type: string): string {

@@ -7779,6 +7779,10 @@
   "turnControlFailed": "Zugsteuerung fehlgeschlagen",
   "turnControlAttack": "Angriff",
   "turnControlIntentGeneric": "Aktion",
+  "turnControlMultiattack": "Mehrfachangriff",
+  "turnControlSequenceTitle": "Mehrfachangriff-Sequenz",
+  "turnControlSequenceStep": "Schritt {current} von {total}",
+  "turnControlSequenceRemaining": "{count} Schritt(e) verbleibend",
   "turnControlChecks": "{count} Proben",
   "turnControlDamage": "Schaden {count}",
   "turnControlPositions": "{count} Bewegungen"

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  B04_TURN_INTENT_TYPES,
   canControlCurrentTurn,
   extractTurnControl,
   filterDockActions,
@@ -7,6 +8,7 @@ import {
   receiptDamageTotal,
   receiptLabelKey,
   resolveIsOwnTurn,
+  sequenceProgressOf,
   withTurnFences,
 } from '../turnControlBridge'
 
@@ -181,5 +183,81 @@ describe('turnControlBridge', () => {
     expect(receiptLabelKey('move')).toBe('combatMoveBtn')
     expect(receiptLabelKey('end_turn')).toBe('combatEndTurn')
     expect(receiptLabelKey('unknown_thing')).toBe('turnControlIntentGeneric')
+    expect(receiptLabelKey('multiattack')).toBe('turnControlMultiattack')
+  })
+
+  it('narrows the controlled dock to the active multiattack continuation step', () => {
+    expect(B04_TURN_INTENT_TYPES).toContain('multiattack')
+    const progress = {
+      sequence_id: 'seq_s', actor_id: ENEMY, action_id: 'multiattack-0',
+      total_steps: 2, completed_step_ids: ['seq_s:0'],
+      current_step: { step_index: 1, step_id: 'seq_s:1', attack_id: 'spear', kind: 'attack' },
+      remaining_steps: [{ step_index: 1, step_id: 'seq_s:1', attack_id: 'spear', kind: 'attack' }],
+    }
+    const tc = controlledTc({ sequence_progress: progress })
+    expect(sequenceProgressOf(tc)?.sequence_id).toBe('seq_s')
+    expect(sequenceProgressOf(controlledTc())).toBeNull()
+    const actions = [
+      { type: 'multiattack', actor_id: ENEMY, action_id: 'multiattack-0' },
+      {
+        type: 'attack', actor_id: ENEMY,
+        weapons: [{ id: 'spear', name: 'Spear' }, { id: 'shortbow', name: 'Shortbow' }],
+        targets: [
+          { actor_id: 'player:gm', name: 'Game Master', hp: 0, is_dead: true },
+          { actor_id: HERO, name: 'Hero', hp: 12 },
+        ],
+      },
+      { type: 'end_turn', actor_id: ENEMY },
+    ]
+    const filtered = filterDockActions(actions, {
+      currentActorId: ENEMY, isEnemyTurn: true, canControl: true,
+      turnControlDeclared: true, turnControl: tc,
+    })
+    expect(filtered.map(a => a.type)).toEqual(['attack', 'end_turn'])
+    const attack = filtered[0] as unknown as {
+      weapons: Array<{ id?: string }>; targets: Array<{ actor_id?: string }>
+    }
+    expect(attack.weapons.map(w => w.id)).toEqual(['spear'])
+    expect(attack.targets.map(tg => tg.actor_id)).toEqual([HERO])
+    // Without an open sequence the same catalog keeps multiatack and every option.
+    const plain = filterDockActions(actions, {
+      currentActorId: ENEMY, isEnemyTurn: true, canControl: true,
+      turnControlDeclared: true, turnControl: controlledTc(),
+    })
+    expect(plain.map(a => a.type)).toEqual(['multiattack', 'attack', 'end_turn'])
+  })
+
+  it('stamps continuation sequence fences and fences step-mode multiattack', () => {
+    const tc = controlledTc({
+      sequence_progress: {
+        sequence_id: 'seq_s', actor_id: ENEMY, action_id: 'multiattack-0',
+        total_steps: 2, completed_step_ids: ['seq_s:0'],
+        current_step: { step_index: 1, step_id: 'seq_s:1', attack_id: 'spear', kind: 'attack' },
+        remaining_steps: [{ step_index: 1, step_id: 'seq_s:1', attack_id: 'spear', kind: 'attack' }],
+      },
+    })
+    const step = withTurnFences(
+      { type: 'attack', actor_id: ENEMY, target_id: HERO, attack_id: 'spear' }, tc, ENEMY,
+    )
+    expect(step).toMatchObject({
+      type: 'attack', actor_id: ENEMY, target_id: HERO, attack_id: 'spear',
+      sequence_id: 'seq_s', step_id: 'seq_s:1', action_id: 'multiattack-0',
+      session_id: 'sess-1', combat_revision: 7, controller_epoch: 3,
+    })
+    const replay = withTurnFences({
+      type: 'attack', actor_id: ENEMY, target_id: HERO, attack_id: 'spear',
+      sequence_id: 'seq_s', step_id: 'seq_s:1', action_id: 'multiattack-0',
+    }, tc, ENEMY)
+    expect(replay).toMatchObject({
+      sequence_id: 'seq_s', step_id: 'seq_s:1', action_id: 'multiattack-0',
+    })
+    const fencedMulti = withTurnFences({
+      type: 'multiattack', actor_id: ENEMY, action_id: 'multiattack-0',
+      target_id: HERO, sequence_mode: 'step',
+    }, controlledTc(), ENEMY)
+    expect(fencedMulti).toMatchObject({
+      type: 'multiattack', sequence_mode: 'step',
+      session_id: 'sess-1', combat_revision: 7, controller_epoch: 3,
+    })
   })
 })

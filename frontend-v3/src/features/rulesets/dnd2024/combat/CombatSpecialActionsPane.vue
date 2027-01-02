@@ -18,6 +18,8 @@ const props = defineProps<{
   currentActor: RulesetCombatActor | null
   targetId: string
   busy?: boolean
+  /** C03: managed turns start a pausable step sequence instead of a whole batch. */
+  managedSequence?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -229,14 +231,17 @@ function stageAction(): void {
     return
   }
   if (row.type === 'multiattack') {
+    // C03 D4: managed turns resolve one attack step per submission; the next
+    // step is chosen from the catalog (and may pick a fresh target).
     emit('stage', {
       type: 'multiattack',
       actor_id: row.actor_id,
       action_id: row.action_id,
       target_id: chosenTargetId.value,
+      ...(props.managedSequence ? { sequence_mode: 'step' } : {}),
       ...(chosenMultiChoice.value ? { choice: chosenMultiChoice.value } : {}),
       ...(multiDamageTypes.value ? { damage_type: chosenDamageType.value } : {}),
-      ...(chosenSequence.value.length ? { sequence: [...chosenSequence.value] } : {}),
+      ...(!props.managedSequence && chosenSequence.value.length ? { sequence: [...chosenSequence.value] } : {}),
     })
   }
 }
@@ -295,7 +300,7 @@ function stageAction(): void {
       test-id="multiattack-damage-type"
     />
 
-    <div v-if="selected.type === 'multiattack' && multiPool" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+    <div v-if="selected.type === 'multiattack' && multiPool && !managedSequence" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
       <DfField v-for="(_, idx) in chosenSequence" :key="idx" :label="`#${idx + 1}`" class="space-y-0.5">
         <DfSelect v-model="chosenSequence[idx]" size="xs" class="rounded-lg">
           <option v-for="atk in multiPool.attacks" :key="atk.id" :value="atk.id">{{ atk.name || atk.id }}</option>

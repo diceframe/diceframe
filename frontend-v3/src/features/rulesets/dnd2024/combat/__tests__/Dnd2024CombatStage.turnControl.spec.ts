@@ -404,4 +404,55 @@ describe('Dnd2024CombatStage B04 GM manual control', () => {
     expect(payload).toMatchObject({ type: 'dodge' })
     expect(payload).not.toHaveProperty('session_id')
   })
+
+  it('projects multiattack sequence progress and stages the narrowed continuation step', async () => {
+    const progress = {
+      sequence_id: 'seq_s', actor_id: ENEMY, action_id: 'multiattack-0',
+      total_steps: 2, completed_step_ids: ['seq_s:0'],
+      current_step: { step_index: 1, step_id: 'seq_s:1', attack_id: 'spear', kind: 'attack' },
+      remaining_steps: [{ step_index: 1, step_id: 'seq_s:1', attack_id: 'spear', kind: 'attack' }],
+      receipt_refs: ['batch-1'], last_receipt_ref: 'batch-1',
+    }
+    const baseAttack = baseActions()[0]
+    const wrapper = mountStage(gameplayRes({
+      actions: [
+        { type: 'multiattack', actor_id: ENEMY, action_id: 'multiattack-0', label: 'Multiattack', targets: [ACTORS[0]] },
+        {
+          ...baseAttack,
+          weapons: [
+            { id: 'spear', name: 'Spear', range: 5, damage: '1d6' },
+            { id: 'shortbow', name: 'Shortbow', range: 80, damage: '1d6' },
+          ],
+          targets: [ACTORS[0], { actor_id: 'player:downed', name: 'Downed', hp: 0, max_hp: 10, is_dead: true }],
+        },
+        ...baseActions().slice(1),
+      ],
+      turnControl: turnControl({ sequence_progress: progress }),
+    }))
+    await flushPromises()
+
+    const dock = wrapper.findComponent(CombatActionDock)
+    const dockTypes = dock.props('actions').map((a: { type: string }) => a.type)
+    expect(dockTypes).not.toContain('multiattack')
+    const attackRow = dock.props('actions').find((a: { type: string }) => a.type === 'attack') as unknown as {
+      weapons?: Array<{ id?: string }>
+      targets?: Array<{ actor_id?: string }>
+    }
+    expect((attackRow.weapons || []).map(w => w.id)).toEqual(['spear'])
+    expect((attackRow.targets || []).map(tg => tg.actor_id)).toEqual([HERO])
+
+    const panel = wrapper.find('[data-testid="combat-turn-sequence-progress"]')
+    expect(panel.exists()).toBe(true)
+    expect(panel.text()).toContain('2')
+
+    dock.vm.$emit('stage', { type: 'attack', actor_id: ENEMY, target_id: HERO, attack_id: 'spear' })
+    await flushPromises()
+    const submitted = (wrapper.emitted('submit') || []).map(call => call[0] as Record<string, unknown>)
+    const step = submitted.find(payload => payload.type === 'attack')
+    expect(step).toMatchObject({
+      type: 'attack', actor_id: ENEMY, target_id: HERO, attack_id: 'spear',
+      sequence_id: 'seq_s', step_id: 'seq_s:1', action_id: 'multiattack-0',
+      session_id: 'sess-1', combat_revision: 11, controller_epoch: 2,
+    })
+  })
 })

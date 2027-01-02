@@ -693,6 +693,7 @@ class CombatValidationMixin(
         if intent_type == "move" and attachment_of(combat, str(actor["actor_id"])) is not None:
             raise CombatIntentError("an attached creature must detach before moving")
         economy = combat.get("economy") or {}
+        turn_bridge.check_sequence_intent(self, instance, combat, intent, actor)
         if intent_type in {"dash", "dodge", "disengage", "hide"}:
             # 先验"这条能力到底授不授予这个动词"，再进入三选一与执行条件：
             # 非法 action_id 优先报错，不混入 Abjure Foes 或遮蔽门槛提示。

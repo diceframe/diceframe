@@ -33,6 +33,7 @@ PLAN_HANDOFF = "handoff_human"
 
 _PLAN_STATUSES = frozenset({PLAN_VALID, PLAN_REPLAN, PLAN_COMPLETE, PLAN_HANDOFF})
 _IDENTITY_KEYS = ("step_id", "receipt_ref", "segment_ref", "intent_id")
+_STEP_IDENTITY_KEYS = ("step_id", "sequence_id", "attack_id")
 
 
 def _collect_targets(row: Mapping[str, Any], keys: Sequence[str]) -> frozenset[str]:
@@ -72,10 +73,33 @@ def _step_is_completed(
             ):
                 return True
         seg_type = str(seg.get("intent_type") or seg.get("type") or "")
-        if step_type and seg_type and step_type == seg_type:
-            c_targets = _collect_targets(seg, ("target_ids", "targets", "target_id"))
-            if not c_targets or not step_targets or (step_targets & c_targets):
-                return True
+        if not (step_type and seg_type and step_type == seg_type):
+            continue
+        # L2-2: an explicit step identity never falls back to the coarse
+        # (type, target-set) mechanism signature.  Same target but a different
+        # attack_id / step_id is a different attack step and must survive.
+        if _step_identity_conflict(step, seg):
+            continue
+        c_targets = _collect_targets(seg, ("target_ids", "targets", "target_id"))
+        if not c_targets or not step_targets or (step_targets & c_targets):
+            return True
+    return False
+
+
+def _step_identity_conflict(
+    step: Mapping[str, Any], seg: Mapping[str, Any],
+) -> bool:
+    for key in _STEP_IDENTITY_KEYS:
+        s_val = step.get(key)
+        c_val = seg.get(key)
+        s_set = s_val is not None and bool(str(s_val))
+        c_set = c_val is not None and bool(str(c_val))
+        if s_set and c_set and str(s_val) != str(c_val):
+            return True
+        # A step that declares its own step_id/attack_id can only be matched by
+        # a segment carrying that same identity, never by signature overlap.
+        if key in {"step_id", "attack_id"} and s_set and not c_set:
+            return True
     return False
 
 
