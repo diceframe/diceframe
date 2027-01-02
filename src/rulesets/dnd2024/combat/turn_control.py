@@ -176,7 +176,15 @@ def _candidate_payloads(engine: Any, instance: Any, actor_id: str) -> list[dict[
 def _catalog(
     instance: Any, engine: Any, actor_id: str, version: int,
 ) -> dict[str, Any]:
-    """Rebuild the server-authoritative normal-turn candidate set (derived)."""
+    """Rebuild the server-authoritative normal-turn candidate set (derived).
+
+    Scope contract (B02/B03): enemy attack choices (``attack_id`` + ``target_id``)
+    plus validated basic turn actions (``end_turn``/``dodge``/``disengage``/
+    ``dash``/``hide``), capped at 24. Spatial ``move`` is intentionally not in
+    this catalog yet: a ``move`` submitted on a managed human normal point is
+    refused ``choice_not_in_set``. Receipt derivation itself is batch-driven and
+    still derives receipts for ``move`` batches (e.g. reaction windows).
+    """
 
     scope = encounter_scope_id(instance)
     gm_uid = str(getattr(instance, "gm_uid", "") or "")
@@ -571,7 +579,11 @@ def make_turn_decision_preparer(
             return None
         if not is_managed_enemy_actor(instance, current_actor):
             return None
-        if dc.effective_mode(control, current_actor) != "human":
+        turn_mode = dc.effective_mode(control, current_actor)
+        if turn_mode not in {"human", "rules_auto"}:
+            # Persisted tampering with an unenabled mode (F-R2) fails closed.
+            return _refusal("mode_not_supported")
+        if turn_mode != "human":
             return None
         actor_id = intent.get(_K_ACTOR)
         if actor_id is not None and str(actor_id) != current_actor:
@@ -727,9 +739,11 @@ def guard_automatic_intent(
             actor_id
             and actor_id == current_actor
             and is_managed_enemy_actor(instance, actor_id)
-            and dc.effective_mode(entry["control"], actor_id) == "human"
         ):
-            return None
+            # Only explicit rules_auto may run the deterministic ladder;
+            # human and any unenabled persisted mode pause it (F-R2).
+            if dc.effective_mode(entry["control"], actor_id) != "rules_auto":
+                return None
         return result
     except CombatIntentError:
         return result

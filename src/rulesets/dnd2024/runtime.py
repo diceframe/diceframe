@@ -1460,6 +1460,9 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
             )
         ]
 
+    def decision_outcome(self, instance: Any, decision_ref: str, batch: dict[str, Any]) -> dict[str, Any]:
+        from src.rulesets.dnd2024.combat.outcome_receipt import runtime_decision_outcome
+        return runtime_decision_outcome(self, instance, decision_ref, batch)
     def validate_intent(
         self, instance: Any, intent: dict[str, Any], *, travel: Any = None,
     ) -> dict[str, Any]:

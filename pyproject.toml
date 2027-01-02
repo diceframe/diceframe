@@ -26,6 +26,7 @@ follow_imports = "skip"
 check_untyped_defs = true
 files = [
     "scripts/architecture_fitness.py",
+    "src/engine/turn_continuation.py",
     "scripts/bench_mechanics_scene.py",
     "scripts/content_contract.py",
     "scripts/df_content.py",
@@ -302,6 +303,7 @@ files = [
     "src/rulesets/dnd2024/content/composed_bundle.py",
     "src/rulesets/dnd2024/combat/range_scope.py",
     "src/rulesets/dnd2024/combat/targeting.py",
+    "src/rulesets/dnd2024/combat/outcome_receipt.py",
     "src/rulesets/dnd2024/combat/apex.py",
     "src/rulesets/dnd2024/combat/attack_budget.py",
     "src/rulesets/dnd2024/combat/conditions.py",
