@@ -42,35 +42,45 @@ _ALLY = "player:ally"
 _WYRM = "enemy:wyrmling-1"
 
 
-def _spellcasting_enemy() -> dict[str, Any]:
-    action = _action([
+def _spellcasting_enemy(spells: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    action = _action(spells if spells is not None else [
         {"spell": "fireball"},
         {"spell": "hold_monster", "usage_limits": {"per_day": 1}},
     ])
     return _enemy(action, position=10)
 
 
-def _c01_fixture(tmp_path: Path):
+def _c01_fixture(
+    tmp_path: Path,
+    *,
+    spells: list[dict[str, Any]] | None = None,
+    extra_actions: list[dict[str, Any]] | None = None,
+    grid: bool = True,
+):
     engine, instance = _instance(ally=True)
     instance.game_key = ("web", f"c01-{uuid4().hex[:10]}", "web_bot")
-    enemy = _spellcasting_enemy()
-    start = {
+    enemy = _spellcasting_enemy(spells)
+    if extra_actions:
+        enemy["actions"].extend(deepcopy(extra_actions))
+    ordered = [_WYRM, _GM, _ALLY]
+    start: dict[str, Any] = {
         "intent_id": "start-c01",
         "type": "combat.start",
         "expected_version": 0,
         "submitted_by": "gm",
         "enemies": [enemy],
-        "board": deepcopy(_BOARD),
-        "spatial_positions": {
+    }
+    if grid:
+        start["board"] = deepcopy(_BOARD)
+        start["spatial_positions"] = {
             _WYRM: {"x": 2, "y": 2, "footprint": {"w": 1, "h": 1}},
             _GM: {"x": 7, "y": 2, "footprint": {"w": 1, "h": 1}},
             _ALLY: {"x": 7, "y": 3, "footprint": {"w": 1, "h": 1}},
-        },
-    }
+        }
     resolved = engine.resolve_intent(instance, start, FixedRng(3))
     assert resolved["ok"] is True, resolved
     assert engine.apply_batch(instance, resolved["event_batch"])["applied"] is True
-    _order_turns(engine, instance, [_WYRM, _GM, _ALLY])
+    _order_turns(engine, instance, ordered)
     registry = GameRegistry(tmp_path / f"saves-{uuid4().hex[:6]}")
     registry.register(instance)
     runtime = Dnd2024Runtime()
@@ -237,6 +247,62 @@ def test_c01_catalog_pages_and_groups_are_rebuildable(tmp_path: Path) -> None:
     assert spells["groups"]["spellcasting"]["count"] == spells["total"]
 
 
+def test_c01_catalog_includes_every_spellcasting_action_row(tmp_path: Path) -> None:
+    runtime, engine, instance, _, _ = _c01_fixture(
+        tmp_path,
+        spells=[{"spell": "fireball"}],
+        extra_actions=[_action(
+            [{"spell": "hold_monster", "usage_limits": {"per_day": 1}}],
+            action_id="innate", name="Innate Spellcasting", cost="bonus_action",
+        )],
+    )
+    bridge.set_encounter_default_mode(instance, engine, mode="rules_auto")
+    bridge.configure_enemy_mode(instance, engine, actor_ref=_WYRM, mode="human")
+
+    choices = bridge.legal_turn_choices(instance, engine)
+    spells = [c for c in choices if c.get("type") == "spellcasting"]
+    rows = {(c.get("action_id"), c.get("spell_ref")) for c in spells}
+    assert ("spellcasting", "spell:fireball") in rows
+    assert ("innate", "spell:hold_monster") in rows
+    hold = [c for c in spells if c.get("spell_ref") == "spell:hold_monster"]
+    assert {(c.get("action_id"), tuple(c.get("target_ids") or ())) for c in hold} == {
+        ("innate", (_GM,)), ("innate", (_ALLY,)),
+    }
+    version = _state_version(instance)
+    view = runtime.turn_control_context(instance, "gm", True)
+    for choice in spells:
+        verdict = engine.validate_intent(instance, _probe(choice, version, **_fences(view)))
+        assert verdict.get("ok") is True, (choice, verdict)
+
+
+def test_c01_catalog_fair_budget_keeps_every_spell(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.rulesets.dnd2024.combat import decision_context
+
+    _, engine, instance, _, _ = _c01_fixture(tmp_path)
+    bridge.set_encounter_default_mode(instance, engine, mode="rules_auto")
+    bridge.configure_enemy_mode(instance, engine, actor_ref=_WYRM, mode="human")
+
+    facts = decision_context.structured_spatial_facts(engine, instance, _WYRM)
+    fireball_fact = next(
+        row for row in facts["spells"] if row["spell_ref"] == "spell:fireball"
+    )
+    assert fireball_fact["total_valid_origin_count"] >= 3
+    # Shrink the spell budget so fireball origins alone would fill it: without
+    # per-spell fairness hold_monster would get zero slots.
+    monkeypatch.setattr(bridge, "_MAX_SPELLCASTING_CANDIDATES", 2)
+
+    choices = bridge.legal_turn_choices(instance, engine)
+    spells = [c for c in choices if c.get("type") == "spellcasting"]
+    fireball = [c for c in spells if c.get("spell_ref") == "spell:fireball"]
+    hold = [c for c in spells if c.get("spell_ref") == "spell:hold_monster"]
+    assert len(spells) == 2
+    assert len(fireball) == 1 and len(hold) == 1
+    types = {c.get("type") for c in choices}
+    assert {"end_turn", "dodge", "move", "spellcasting"} <= types
+
+
 # ---------------------------------------------------------------------------
 # should_route_intent: explicit session_id only for controlled turn types
 # ---------------------------------------------------------------------------
@@ -307,7 +373,9 @@ async def test_c01_http_manual_fireball_receipts_and_rejections(tmp_path: Path) 
             headers={"X-Test-User": "gm"},
         )
         bad = await r_bad.json()
+        assert r_bad.status == 422, bad
         assert bad.get("ok") is False, bad
+        assert bad.get("code") == "choice_not_in_set", bad
         assert _state_version(instance) == version
 
         # Stale revision is refused before mechanics.
@@ -322,7 +390,10 @@ async def test_c01_http_manual_fireball_receipts_and_rejections(tmp_path: Path) 
             headers={"X-Test-User": "gm"},
         )
         stale = await r_stale.json()
+        assert r_stale.status == 422, stale
         assert stale.get("ok") is False, stale
+        assert stale.get("code") == "INVALID_INTENT", stale
+        assert "state version conflict" in str(stale.get("error") or ""), stale
         assert _state_version(instance) == version
 
         # Legal manual cast through /intents with session fences + commit receipt.
@@ -418,8 +489,9 @@ async def test_c01_http_manual_hold_monster_consumes_resources(tmp_path: Path) -
             headers={"X-Test-User": "gm"},
         )
         again = await r_again.json()
+        assert r_again.status == 422, again
         assert again.get("ok") is False, again
-        assert again.get("code") in {"choice_not_in_set", "action_spent", "rejected"}
+        assert again.get("code") == "choice_not_in_set", again
         # The per-day resource fact is still reported, never silently dropped.
         from src.rulesets.dnd2024.combat import decision_context
 
@@ -430,3 +502,89 @@ async def test_c01_http_manual_hold_monster_consumes_resources(tmp_path: Path) -
         assert hold_fact["usage"] == {"per_day": 1}
         assert hold_fact["available"] is False
         assert hold_fact["blocked_reason"]
+
+
+@pytest.mark.asyncio
+async def test_c01_http_second_spellcasting_action_row_is_selectable(tmp_path: Path) -> None:
+    _, engine, instance, registry, api = _c01_fixture(
+        tmp_path,
+        spells=[{"spell": "fireball"}],
+        extra_actions=[_action(
+            [{"spell": "hold_monster", "usage_limits": {"per_day": 1}}],
+            action_id="innate", name="Innate Spellcasting", cost="bonus_action",
+        )],
+    )
+    async with TestClient(TestServer(_app_for(registry, api))) as client:
+        body = await _takeover(client, instance)
+        tc = _turn_ctx(body)
+        choices = bridge.legal_turn_choices(instance, engine)
+        hold = next(
+            c for c in choices
+            if c.get("type") == "spellcasting"
+            and c.get("action_id") == "innate"
+            and list(c.get("target_ids") or []) == [_GM]
+        )
+        version = _state_version(instance)
+        r_cast = await client.post(
+            _url(instance, "/intents"),
+            json={
+                **{
+                    k: v for k, v in hold.items()
+                    if k not in {"choice_id", "intent_digest", "group"}
+                },
+                "intent_id": "c01-innate-hold-1",
+                "expected_version": version,
+                **_fences(tc),
+            },
+            headers={"X-Test-User": "gm"},
+        )
+        cast = await r_cast.json()
+        assert r_cast.status == 200 and cast.get("ok") is True, cast
+        tc_after = _turn_ctx(cast)
+        receipt = tc_after["latest_receipt"]
+        assert receipt is not None and receipt["intent_type"] == "spellcasting"
+        assert receipt["receipt_ref"] and receipt["ledger_confirmed"] is True
+        assert _state_version(instance) > version
+
+
+@pytest.mark.asyncio
+async def test_c01_http_theater_spellcasting_vertical_slice(tmp_path: Path) -> None:
+    _, engine, instance, registry, api = _c01_fixture(tmp_path, grid=False)
+    async with TestClient(TestServer(_app_for(registry, api))) as client:
+        body = await _takeover(client, instance)
+        tc = _turn_ctx(body)
+        assert tc["can_control"] is True
+        assert "spellcasting" in tc["legal_choice_types"]
+
+        choices = bridge.legal_turn_choices(instance, engine)
+        fireball = [
+            c for c in choices
+            if c.get("type") == "spellcasting" and c.get("spell_ref") == "spell:fireball"
+        ]
+        assert fireball, "theater area spell has no legal candidate"
+        choice = next(
+            (c for c in fireball if list(c.get("target_ids") or []) == [_GM]),
+            fireball[0],
+        )
+        version = _state_version(instance)
+        r_cast = await client.post(
+            _url(instance, "/intents"),
+            json={
+                **{
+                    k: v for k, v in choice.items()
+                    if k not in {"choice_id", "intent_digest", "group"}
+                },
+                "intent_id": "c01-theater-fireball",
+                "expected_version": version,
+                **_fences(tc),
+            },
+            headers={"X-Test-User": "gm"},
+        )
+        cast = await r_cast.json()
+        assert r_cast.status == 200 and cast.get("ok") is True, cast
+        tc_after = _turn_ctx(cast)
+        receipt = tc_after["latest_receipt"]
+        assert receipt is not None and receipt["intent_type"] == "spellcasting"
+        assert receipt["receipt_ref"] and receipt["ledger_confirmed"] is True
+        assert _state_version(instance) > version
+        assert "spellcasting" not in (tc_after.get("legal_choice_types") or [])

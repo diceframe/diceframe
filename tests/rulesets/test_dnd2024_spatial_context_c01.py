@@ -25,7 +25,7 @@ from src.rulesets.dnd2024.combat.decision_context import (
 )
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 
-from test_dnd2024_monster_spellcasting import _action, _enemy, _instance
+from test_dnd2024_monster_spellcasting import _action, _character, _enemy, _instance
 from test_dnd2024_turn_control_http import _BOARD
 from tests.test_decision_turn_control import FixedRng, _order_turns
 
@@ -33,6 +33,7 @@ _GM = "player:gm"
 _ALLY = "player:ally"
 _WYRM = "enemy:wyrmling-1"
 _HIDDEN = "enemy:hidden-9"
+_HIDDEN_PLAYER = "player:hidden"
 _MINION = "enemy:minion-2"
 
 
@@ -64,6 +65,7 @@ def _fixture(
     *,
     hidden_pos: tuple[int, int] | None = (9, 7),
     visible_ally_pos: tuple[int, int] | None = None,
+    hidden_player_pos: tuple[int, int] | None = None,
     wall_split: bool = True,
 ):
     runtime = Dnd2024Runtime()
@@ -92,6 +94,17 @@ def _fixture(
             "x": visible_ally_pos[0], "y": visible_ally_pos[1], "footprint": {"w": 1, "h": 1},
         }
         ordered.append(_MINION)
+    if hidden_player_pos is not None:
+        instance.players["hidden"] = {
+            "character_name": "Hidden",
+            "character_sheet": _character(runtime, "stalwart_guardian", "Hidden"),
+        }
+        positions[_HIDDEN_PLAYER] = {
+            "x": hidden_player_pos[0],
+            "y": hidden_player_pos[1],
+            "footprint": {"w": 1, "h": 1},
+        }
+        ordered.append(_HIDDEN_PLAYER)
     board = deepcopy(_BOARD)
     if wall_split:
         board["walls"] = [{"x0": 0.0, "y0": 5.0, "x1": 12.0, "y1": 5.0}]
@@ -109,6 +122,29 @@ def _fixture(
     assert engine.apply_batch(instance, resolved["event_batch"])["applied"] is True
     _order_turns(engine, instance, ordered)
     return runtime, engine, instance
+
+
+def _theater_fixture():
+    """Theater (no board) caster fixture with the same spell list."""
+
+    engine, instance = _instance(ally=True)
+    action = _action([
+        {"spell": "fireball"},
+        {"spell": "hold_monster", "usage_limits": {"per_day": 1}},
+    ])
+    caster = _enemy(action, position=10)
+    start = {
+        "intent_id": "start-c01-theater",
+        "type": "combat.start",
+        "expected_version": 0,
+        "submitted_by": "gm",
+        "enemies": [caster],
+    }
+    resolved = engine.resolve_intent(instance, start, FixedRng(3))
+    assert resolved["ok"] is True, resolved
+    assert engine.apply_batch(instance, resolved["event_batch"])["applied"] is True
+    _order_turns(engine, instance, [_WYRM, _GM, _ALLY])
+    return engine, instance
 
 
 def _sha(value: Any) -> str:
@@ -296,6 +332,55 @@ def test_c01_origins_and_grid_pages_expand_on_demand() -> None:
     assert len(seen) == len(set(seen))
 
 
+def test_c01_hidden_hostile_position_does_not_change_turn_candidates() -> None:
+    rt_a, engine_a, instance_a = _fixture(hidden_pos=None, hidden_player_pos=(9, 7))
+    rt_b, engine_b, instance_b = _fixture(hidden_pos=None, hidden_player_pos=(9, 8))
+    for engine, instance in ((engine_a, instance_a), (engine_b, instance_b)):
+        observation = observation_view(engine, instance, _WYRM)
+        assert observation["source"] == "visibility"
+        assert _HIDDEN_PLAYER not in observation["observed_actor_ids"]
+        bridge.set_encounter_default_mode(instance, engine, mode="rules_auto")
+        bridge.configure_enemy_mode(instance, engine, actor_ref=_WYRM, mode="human")
+
+    choices_a = bridge.legal_turn_choices(instance_a, engine_a)
+    choices_b = bridge.legal_turn_choices(instance_b, engine_b)
+    assert _sha(choices_a) == _sha(choices_b)
+    assert _HIDDEN_PLAYER not in json.dumps(choices_a)
+    assert _sha(structured_spatial_facts(engine_a, instance_a, _WYRM)) == _sha(
+        structured_spatial_facts(engine_b, instance_b, _WYRM)
+    )
+
+    for choices in (choices_a, choices_b):
+        fireball = [
+            (choice["area_origin"]["x"], choice["area_origin"]["y"])
+            for choice in choices
+            if choice.get("type") == "spellcasting"
+            and choice.get("spell_ref") == "spell:fireball"
+        ]
+        # Only the visible placements exist; neither the hidden cell centre
+        # (9.5, 7.5)/(9.5, 8.5) nor its midpoints with visible targets appear.
+        assert fireball == [(7.5, 2.5), (7.5, 3.0), (7.5, 3.5)]
+        hold = {
+            tuple(choice.get("target_ids") or ())
+            for choice in choices
+            if choice.get("spell_ref") == "spell:hold_monster"
+        }
+        assert hold == {(_GM,), (_ALLY,)}
+
+    paged_a = bridge.paged_turn_choices(instance_a, engine_a, page=0, page_size=1000)
+    paged_b = bridge.paged_turn_choices(instance_b, engine_b, page=0, page_size=1000)
+    assert paged_a["digest"] == paged_b["digest"]
+    assert (paged_a["total"], paged_a["groups"]) == (paged_b["total"], paged_b["groups"])
+
+    dec_a = rt_a.decision_choices(instance_a, "dnd2024.actor_turn")
+    dec_b = rt_b.decision_choices(instance_b, "dnd2024.actor_turn")
+    # The per-encounter scope id differs between fixtures; candidates themselves
+    # (and their digest) must be identical.
+    assert dec_a["items"] == dec_b["items"]
+    assert dec_a["digest"] == dec_b["digest"]
+    assert dec_a["count"] == dec_b["count"] == len(dec_a["items"])
+
+
 def test_c01_missing_required_context_is_reported_not_silently_trimmed() -> None:
     _, engine, instance = _fixture(hidden_pos=(9, 7))
     combat = ruleset_runtime.state(instance)["combat"]
@@ -303,6 +388,7 @@ def test_c01_missing_required_context_is_reported_not_silently_trimmed() -> None
     facts = structured_spatial_facts(engine, instance, _WYRM)
     assert facts["status"] == "incomplete"
     assert any("position" in item and _WYRM in item for item in facts["missing"])
+    assert "observation:actor_position" in facts["missing"]
     assert facts["remediation"]
     assert "human" in facts["remediation"] or "escalate" in facts["remediation"]
     spells = {row["spell_ref"]: row for row in facts["spells"]}
@@ -311,6 +397,110 @@ def test_c01_missing_required_context_is_reported_not_silently_trimmed() -> None
     assert fireball["top_origins"] == []
     assert fireball["origins_unavailable_reason"]
     assert "spell:hold_monster" in spells  # the rest of the required facts stay present
+
+    # Fail-closed: a missing caster position must not expose hidden targets or
+    # any other participant in the model-visible projection.
+    assert facts["observation"]["source"] == "fail_closed"
+    assert facts["observation"]["observed_actor_ids"] == [_WYRM]
+    for blob in (
+        facts,
+        decision_context_bundle(engine, instance, "dnd2024.actor_turn", "gm"),
+        candidate_preview(engine, instance, _WYRM),
+        paged_grid(engine, instance, _WYRM, page=0, page_size=50),
+    ):
+        text = json.dumps(blob)
+        assert _HIDDEN not in text
+        assert "[9, 7]" not in text
+        assert _GM not in text and _ALLY not in text
+
+
+def test_c01_observation_fails_closed_for_theater_and_unavailable_vision(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    theater_engine, theater_instance = _theater_fixture()
+    facts = structured_spatial_facts(theater_engine, theater_instance, _WYRM)
+    assert facts["status"] == "incomplete"
+    assert "observation:theater" in facts["missing"]
+    assert facts["observation"]["source"] == "fail_closed"
+    assert facts["observation"]["observed_actor_ids"] == [_WYRM]
+    bundle = decision_context_bundle(theater_engine, theater_instance, "dnd2024.actor_turn", "gm")
+    assert bundle["status"] == "incomplete"
+    for blob in (facts, bundle, candidate_preview(theater_engine, theater_instance, _WYRM)):
+        text = json.dumps(blob)
+        assert _GM not in text and _ALLY not in text
+    assert paged_origins(theater_engine, theater_instance, _WYRM)["total"] == 0
+
+    # An explicitly declared public/observed view is still honored in theater.
+    explicit = observation_view(
+        theater_engine, theater_instance, _WYRM, observed_actor_ids=[_GM, _ALLY],
+    )
+    assert explicit["source"] == "explicit"
+    assert {row["actor_id"] for row in explicit["targets"]} == {_GM, _ALLY}
+
+    _, engine, instance = _fixture(hidden_pos=(9, 7))
+    monkeypatch.setattr(decision_context, "visible_cells", lambda *_a, **_k: set())
+    empty_facts = structured_spatial_facts(engine, instance, _WYRM)
+    assert empty_facts["status"] == "incomplete"
+    assert "observation:visibility_empty" in empty_facts["missing"]
+    assert empty_facts["observation"]["observed_actor_ids"] == [_WYRM]
+    assert _HIDDEN not in json.dumps(empty_facts)
+
+    def _boom(*_args: Any, **_kwargs: Any) -> set[tuple[int, int]]:
+        raise RuntimeError("vision unavailable")
+
+    monkeypatch.setattr(decision_context, "visible_cells", _boom)
+    error_facts = structured_spatial_facts(engine, instance, _WYRM)
+    assert error_facts["status"] == "incomplete"
+    assert "observation:visibility_unavailable" in error_facts["missing"]
+    assert _HIDDEN not in json.dumps(error_facts)
+    assert _HIDDEN not in json.dumps(
+        decision_context_bundle(engine, instance, "dnd2024.actor_turn", "gm")
+    )
+    assert _HIDDEN not in json.dumps(
+        paged_grid(engine, instance, _WYRM, page=0, page_size=50)
+    )
+
+
+def test_c01_missing_target_position_is_reported_and_catalog_survives() -> None:
+    _, engine, instance = _fixture(hidden_pos=(9, 7))
+    combat = ruleset_runtime.state(instance)["combat"]
+    combat["spatial_position"].pop(_ALLY, None)
+    facts = structured_spatial_facts(engine, instance, _WYRM)
+    assert facts["status"] == "incomplete"
+    assert f"position:{_ALLY}" in facts["missing"]
+    assert facts["remediation"]
+    spells = {row["spell_ref"]: row for row in facts["spells"]}
+    assert spells["spell:fireball"]["origins_status"] == "unavailable"
+    assert spells["spell:hold_monster"]["targets"] == [_GM]
+    assert _HIDDEN not in json.dumps(facts)
+
+    # Human takeover rebuilds the catalog without crashing on the data gap.
+    bridge.set_encounter_default_mode(instance, engine, mode="rules_auto")
+    bridge.configure_enemy_mode(instance, engine, actor_ref=_WYRM, mode="human")
+    choices = bridge.legal_turn_choices(instance, engine)
+    holds = [
+        tuple(choice.get("target_ids") or ())
+        for choice in choices
+        if choice.get("type") == "spellcasting"
+        and choice.get("spell_ref") == "spell:hold_monster"
+    ]
+    assert holds == [(_GM,)]
+    assert "end_turn" in {choice.get("type") for choice in choices}
+
+
+def test_c01_missing_spell_effect_is_reported_at_top_level(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, engine, instance = _fixture(hidden_pos=None)
+    monkeypatch.delitem(engine.catalog.spell_effects, "fireball")
+    facts = structured_spatial_facts(engine, instance, _WYRM)
+    assert facts["status"] == "incomplete"
+    assert "spell_effect:fireball" in facts["missing"]
+    assert facts["remediation"]
+    fireball = next(row for row in facts["spells"] if row["spell_ref"] == "spell:fireball")
+    assert fireball["available"] is False
+    assert fireball["origins_status"] == "unavailable"
+    assert fireball["origins_unavailable_reason"] == "missing_spell_effect:fireball"
 
 
 def test_c01_spatial_facts_include_path_risk_from_observed_only() -> None:

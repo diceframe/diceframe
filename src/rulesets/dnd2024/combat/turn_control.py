@@ -17,6 +17,7 @@ from typing import Any
 from src.engine import decision_control as dc
 from src.engine import turn_control as generic_tc
 from src.engine.modules import ruleset_runtime
+from src.rulesets.dnd2024.combat.decision_context import observation_view
 from src.rulesets.dnd2024.combat.primitives import (
     CombatIntentError,
     actor_kind,
@@ -155,12 +156,16 @@ def _payload_digest(intent: Mapping[str, Any]) -> str:
 
 def _spellcasting_candidates(
     engine: Any, instance: Any, actor_id: str, row: Mapping[str, Any],
+    *, observation: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Real ``spellcasting`` payloads for one available spellcasting row (C01).
 
     Mirrors ``EnemySpellcastingPane`` (without transport fences): area spells
     expand into concrete grid-cell ``area_origin`` placements from the shared
     targeting geometry; target spells expand into one payload per legal target.
+    Targets come from the D3 observation view, so a hidden creature never adds
+    candidates or shifts their order (V26); authoritative validation still runs
+    against the real battlefield in ``_catalog``.
     """
 
     combat = _combat_read(instance)
@@ -168,16 +173,19 @@ def _spellcasting_candidates(
         str(combat.get("position_mode") or "") == "grid"
         and isinstance(combat.get("board"), Mapping)
     )
-    try:
-        raw_targets = engine._all_targets(instance, dict(combat))
-    except Exception:
-        raw_targets = []
+    if observation is None:
+        observation = _candidate_observation(engine, instance, actor_id)
+    observation_combat = observation.get("combat")
+    combat_view = (
+        observation_combat
+        if isinstance(observation_combat, Mapping) else combat
+    )
     targets = [
-        dict(target) for target in raw_targets
+        dict(target) for target in (observation.get("targets") or [])
         if isinstance(target, Mapping) and target.get("actor_id")
     ]
     kind, _ = actor_kind(actor_id)
-    side = actor_side(kind)
+    side = actor_side(kind) or str(observation.get("actor_side") or "")
     actor_position_ok = True
     if grid:
         try:
@@ -223,14 +231,21 @@ def _spellcasting_candidates(
         scope = str(spell.get("target_scope") or "")
         origin_mode = str(spell.get("origin_mode") or "")
         if mode == "area" and effect is not None and not takes_chosen_targets(effect):
-            origins = (
-                area_origin_facts(combat, actor_id, effect, targets, side)
-                if grid and actor_position_ok else []
-            )
-            for origin in origins:
-                _append({**base, **deepcopy(origin["fields"])})
-            if not origins and (scope == "self" or origin_mode == "self"):
+            if grid:
+                origins = (
+                    area_origin_facts(combat_view, actor_id, effect, targets, side)
+                    if actor_position_ok else []
+                )
+                for origin in origins:
+                    _append({**base, **deepcopy(origin["fields"])})
+                if not origins and (scope == "self" or origin_mode == "self"):
+                    _append(dict(base))
+            else:
+                # Theater areas carry no grid point/direction; the pane submits
+                # either the bare spell or the named anchor target.
                 _append(dict(base))
+                for target_id in eligible_spell_targets(spell, actor_id, side, targets):
+                    _append({**base, _K_TARGETS: [target_id]})
             continue
         if scope == "self" or str(spell.get("target_side") or "") == "self":
             _append(dict(base))
@@ -244,6 +259,35 @@ def _spellcasting_candidates(
     return payloads
 
 
+def _candidate_observation(
+    engine: Any, instance: Any, actor_id: str,
+) -> dict[str, Any]:
+    """D3 observation view that restricts model-visible turn candidates.
+
+    Grid combat uses the actor's real visibility query.  Theater combat has no
+    sight geometry, so candidate enumeration uses the declared public
+    participant list (the same view the manual spellcasting pane presents).
+    """
+
+    combat = _combat_read(instance)
+    grid = (
+        str(combat.get("position_mode") or "") == "grid"
+        and isinstance(combat.get("board"), Mapping)
+    )
+    if grid:
+        return observation_view(engine, instance, actor_id)
+    try:
+        raw = engine._all_targets(instance, dict(combat))
+    except Exception:
+        raw = []
+    declared = [
+        str(row.get("actor_id") or "")
+        for row in raw
+        if isinstance(row, Mapping) and row.get("actor_id")
+    ]
+    return observation_view(engine, instance, actor_id, observed_actor_ids=declared)
+
+
 def _candidate_payloads(engine: Any, instance: Any, actor_id: str) -> list[dict[str, Any]]:
     # available_intents keys its GM branch off gm_uid; querying with the enemy
     # actor id returns the non-GM communication-only view.  Query as the host GM
@@ -251,11 +295,20 @@ def _candidate_payloads(engine: Any, instance: Any, actor_id: str) -> list[dict[
     gm_uid = str(getattr(instance, "gm_uid", "") or "")
     options = engine.available_intents(instance, gm_uid) if gm_uid else []
     payloads: list[dict[str, Any]] = []
+    observation: dict[str, Any] | None = None
+
+    def _observed_view() -> dict[str, Any]:
+        nonlocal observation
+        if observation is None:
+            observation = _candidate_observation(engine, instance, actor_id)
+        return observation
+
     for row in options:
         if not isinstance(row, Mapping) or row.get(_K_ACTOR) != actor_id:
             continue
         row_type = row.get(_K_TYPE)
         if row_type == "attack":
+            observed_ids = set(_observed_view().get("observed_actor_ids") or ())
             weapons = [
                 weapon for weapon in (row.get("weapons") or [])
                 if isinstance(weapon, Mapping)
@@ -266,6 +319,7 @@ def _candidate_payloads(engine: Any, instance: Any, actor_id: str) -> list[dict[
                     for target in (row.get("targets") or [])
                     if isinstance(target, Mapping) and target.get("actor_id")
                     and not target.get("is_dead")
+                    and str(target.get("actor_id")) in observed_ids
                 ),
             )
             attack_ids = sorted(
@@ -289,12 +343,17 @@ def _candidate_payloads(engine: Any, instance: Any, actor_id: str) -> list[dict[
         elif row_type in _BASIC_TURN_ACTIONS:
             payloads.append({_K_TYPE: str(row_type), _K_ACTOR: actor_id})
         elif row_type == "spellcasting":
-            # C01: enemy spellcasting joins the manual catalog with real
-            # parameters (area_origin / direction_deg / target_ids / choices).
-            if not any(p.get(_K_TYPE) == "spellcasting" for p in payloads):
-                payloads.extend(_spellcasting_candidates(engine, instance, actor_id, row))
+            # C01: every spellcasting action row joins the manual catalog; the
+            # catalog dedupes and budgets the merged spell payloads.
+            payloads.extend(_spellcasting_candidates(
+                engine, instance, actor_id, row, observation=_observed_view(),
+            ))
         elif row_type == "move" and not any(p.get(_K_TYPE) == "move" for p in payloads):
-            payloads.extend(_move_candidate_payloads(engine, instance, actor_id))
+            view_combat = _observed_view().get("combat")
+            payloads.extend(_move_candidate_payloads(
+                engine, instance, actor_id,
+                combat=view_combat if isinstance(view_combat, Mapping) else None,
+            ))
     return payloads
 
 
@@ -311,10 +370,15 @@ def _payload_group(payload: Mapping[str, Any]) -> str:
 
 def _move_candidate_payloads(
     engine: Any, instance: Any, actor_id: str,
+    *, combat: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    combat = _combat_read(instance)
-    if str(combat.get("position_mode") or "") == "grid":
-        projection = engine._reachable_projection(instance, combat, actor_id) or {}
+    raw_combat = _combat_read(instance)
+    view_combat = dict(combat) if isinstance(combat, Mapping) else raw_combat
+    if str(view_combat.get("position_mode") or "") == "grid":
+        try:
+            projection = engine._reachable_projection(instance, view_combat, actor_id) or {}
+        except (SpatialError, ValueError, CombatIntentError):
+            projection = {}
         cells = projection.get("cells") or {}
         moves: list[dict[str, Any]] = []
         for key in sorted(cells, key=str):
@@ -325,7 +389,7 @@ def _move_candidate_payloads(
                 continue
             moves.append({_K_TYPE: "move", _K_ACTOR: actor_id, _K_CELL: cell})
         return moves
-    economy = combat.get("economy") or {}
+    economy = view_combat.get("economy") or {}
     budget = int(economy.get("movement", 0) or 0)
     if budget <= 0:
         return []
@@ -335,6 +399,40 @@ def _move_candidate_payloads(
         out.append({_K_TYPE: "move", _K_ACTOR: actor_id, _K_DIST: value})
         out.append({_K_TYPE: "move", _K_ACTOR: actor_id, _K_DIST: -value})
     return out
+
+
+def _spellcasting_budget_order(
+    payloads: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Fair ordering for the spellcasting group budget.
+
+    One candidate per ``(action_id, spell_ref)`` first, then everything else in
+    canonical order, so a spell with many area placements (fireball origins)
+    can never starve another legal spell out of the catalog.
+    """
+
+    by_spell: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for payload in payloads:
+        key = (
+            str(payload.get("action_id") or ""),
+            str(payload.get(_K_SPELL) or ""),
+        )
+        by_spell.setdefault(key, []).append(payload)
+    firsts: list[dict[str, Any]] = []
+    rest: list[dict[str, Any]] = []
+    for key in sorted(by_spell):
+        rows = sorted(by_spell[key], key=_canonical_json)
+        firsts.append(rows[0])
+        rest.extend(rows[1:])
+    ordered: list[dict[str, Any]] = []
+    emitted: set[str] = set()
+    for payload in [*firsts, *sorted(rest, key=_canonical_json)]:
+        key = _canonical_json(payload)
+        if key in emitted:
+            continue
+        emitted.add(key)
+        ordered.append(payload)
+    return ordered
 
 
 def _catalog(
@@ -348,8 +446,9 @@ def _catalog(
     (concrete ``area_origin``/``direction_deg``/``target_ids`` placements) and
     reachable ``move`` destinations, capped at 256.  Candidates are validated
     per group in priority order (basic, attack, spellcasting, move); the
-    spellcasting group has its own cap and always leaves move room, so spell
-    placements never evict basic actions or movement.
+    spellcasting group has its own cap, shares its budget fairly across spells
+    and always leaves move room, so spell placements never evict basic actions,
+    spells or movement.
     """
 
     scope = encounter_scope_id(instance)
@@ -373,40 +472,59 @@ def _catalog(
         _canonical_json(payload) for payload in grouped["move"]
     })
     move_reserve = min(_RESERVED_MOVE_CANDIDATES, move_payload_count)
+    non_move_cap = max(0, _MAX_TURN_CANDIDATES - move_reserve)
 
     deduped: dict[str, dict[str, Any]] = {}
     seen_payloads: set[str] = set()
-    for group in _CANDIDATE_GROUP_ORDER:
-        for payload in sorted(grouped[group], key=_canonical_json):
-            if len(deduped) >= _MAX_TURN_CANDIDATES:
-                break
-            if group == "spellcasting":
-                if len(deduped) >= _MAX_TURN_CANDIDATES - move_reserve:
-                    break
-                if sum(1 for row in deduped.values() if row["group"] == "spellcasting") >= _MAX_SPELLCASTING_CANDIDATES:
-                    break
-            key = _canonical_json(payload)
-            if key in seen_payloads:
-                continue
-            seen_payloads.add(key)
-            probe = {
-                "intent_id": f"tc-probe-{version}-{len(deduped)}",
-                "expected_version": version,
-                "submitted_by": gm_uid or "gm",
-                **payload,
-                **fence_fields,
-            }
+    skipped: dict[str, int] = {}
+
+    def _admit(payload: dict[str, Any], group: str) -> bool:
+        key = _canonical_json(payload)
+        if key in seen_payloads:
+            return False
+        seen_payloads.add(key)
+        probe = {
+            "intent_id": f"tc-probe-{version}-{len(deduped)}",
+            "expected_version": version,
+            "submitted_by": gm_uid or "gm",
+            **payload,
+            **fence_fields,
+        }
+        try:
             verdict = engine.validate_intent(instance, probe)
-            if not isinstance(verdict, Mapping) or verdict.get("ok") is not True:
+        except (SpatialError, ValueError, CombatIntentError) as exc:
+            code = str(getattr(exc, "code", "") or type(exc).__name__)
+            skipped[code] = skipped.get(code, 0) + 1
+            return False
+        if not isinstance(verdict, Mapping) or verdict.get("ok") is not True:
+            return False
+        digest = _payload_digest(payload)
+        choice_id = f"ic_{digest[:16]}"
+        deduped[key] = {
+            _K_CHOICE: choice_id,
+            _K_IDIGEST: digest,
+            "group": group,
+            "intent": payload,
+        }
+        return True
+
+    for group in _CANDIDATE_GROUP_ORDER:
+        if group == "spellcasting":
+            budget = min(_MAX_SPELLCASTING_CANDIDATES, non_move_cap - len(deduped))
+            if budget <= 0:
                 continue
-            digest = _payload_digest(payload)
-            choice_id = f"ic_{digest[:16]}"
-            deduped[key] = {
-                _K_CHOICE: choice_id,
-                _K_IDIGEST: digest,
-                "group": group,
-                "intent": payload,
-            }
+            admitted = 0
+            for payload in _spellcasting_budget_order(grouped[group]):
+                if admitted >= budget or len(deduped) >= non_move_cap:
+                    break
+                if _admit(payload, group):
+                    admitted += 1
+            continue
+        cap = _MAX_TURN_CANDIDATES if group == "move" else non_move_cap
+        for payload in sorted(grouped[group], key=_canonical_json):
+            if len(deduped) >= cap:
+                break
+            _admit(payload, group)
 
     items = sorted(deduped.values(), key=lambda item: str(item[_K_CHOICE]))
     groups: dict[str, dict[str, Any]] = {}
@@ -419,7 +537,7 @@ def _catalog(
     )
     set_digest = hashlib.sha256(digest_lines.encode("utf-8")).hexdigest()
     members = {str(item[_K_CHOICE]): str(item[_K_IDIGEST]) for item in items}
-    return {
+    result: dict[str, Any] = {
         "id": f"{scope}:{actor_id}:{version}:{set_digest[:12]}",
         "digest": set_digest,
         "count": len(items),
@@ -427,6 +545,9 @@ def _catalog(
         "items": items,
         "groups": groups,
     }
+    if skipped:
+        result["skipped"] = dict(sorted(skipped.items()))
+    return result
 
 
 def paged_turn_choices(

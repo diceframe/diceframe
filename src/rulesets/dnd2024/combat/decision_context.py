@@ -15,6 +15,11 @@ Everything here is a pure, rebuildable derivation (never stored in canonical):
   origins; paging helpers expose the full grid and every valid origin on demand.
 * Required facts that cannot be derived (missing position, missing catalog
   effect) are reported in ``missing``/``remediation`` instead of being dropped.
+  The observation view fails closed: when sight geometry is unavailable (grid
+  actor without a position, theater combat, empty visibility or a visibility
+  error) the model projection only contains the actor itself plus an explicit
+  ``observation:<reason>`` gap; the full participant list is only the
+  ``authoritative=True`` GM view.
 
 No engine or turn-control import lives here.  Area-origin geometry comes from
 ``targeting.area_origin_facts`` (a leaf after C01), so the bridge derives its
@@ -93,6 +98,14 @@ def _is_grid(combat: Mapping[str, Any]) -> bool:
     )
 
 
+def _position_ok(combat: Mapping[str, Any], actor_id: str) -> bool:
+    try:
+        position_of(combat, actor_id)
+    except SpatialError:
+        return False
+    return True
+
+
 def _observation(
     engine: Any,
     instance: Any,
@@ -107,38 +120,65 @@ def _observation(
     actor_view = _safe_actor_view(engine, instance, combat, actor_id)
     missing: list[str] = []
     grid = _is_grid(combat)
-    try:
-        position_of(combat, actor_id)
-        actor_position_ok = True
-    except SpatialError:
-        actor_position_ok = False
-    if grid and not actor_position_ok:
-        missing.append(f"position:{actor_id}")
+    actor_position_ok = True
+    if grid:
+        if _position_ok(combat, actor_id):
+            locatable: set[str] = {actor_id}
+        else:
+            actor_position_ok = False
+            missing.append(f"position:{actor_id}")
+            locatable = set()
+        for target_id in target_ids:
+            if target_id == actor_id:
+                continue
+            if _position_ok(combat, target_id):
+                locatable.add(target_id)
+            else:
+                gap = f"position:{target_id}"
+                if gap not in missing:
+                    missing.append(gap)
+    else:
+        locatable = set(target_ids)
 
     if authoritative:
         observed = sorted({actor_id, *target_ids})
         source = "authoritative"
     elif observed_actor_ids is not None:
-        observed = sorted({actor_id, *(str(item) for item in observed_actor_ids if str(item))})
+        observed = sorted(
+            {actor_id, *(str(item) for item in observed_actor_ids if str(item))}
+        )
         source = "explicit"
-    elif grid and actor_position_ok:
+    elif not grid:
+        # Theater has no sight geometry: fail closed rather than exposing every
+        # participant; callers that want a declared public view pass an
+        # explicit ``observed_actor_ids`` set.
+        missing.append("observation:theater")
+        observed = [actor_id]
+        source = "fail_closed"
+    elif not actor_position_ok:
+        missing.append("observation:actor_position")
+        observed = [actor_id]
+        source = "fail_closed"
+    else:
+        reason = ""
         try:
-            cells = visible_cells(combat, actor_view)
+            cells = set(visible_cells(combat, actor_view))
         except Exception:
             cells = set()
-        if cells:
+            reason = "visibility_unavailable"
+        if not reason and not cells:
+            reason = "visibility_empty"
+        if reason:
+            missing.append(f"observation:{reason}")
+            observed = [actor_id]
+            source = "fail_closed"
+        else:
             observed_set = {actor_id}
             for target_id in target_ids:
-                if _occupied_cells(combat, target_id) & cells:
+                if target_id in locatable and _occupied_cells(combat, target_id) & cells:
                     observed_set.add(target_id)
             observed = sorted(observed_set)
             source = "visibility"
-        else:
-            observed = sorted({actor_id, *target_ids})
-            source = "public_all"
-    else:
-        observed = sorted({actor_id, *target_ids})
-        source = "public_all"
 
     observed_set = set(observed)
     raw_positions = combat.get("spatial_position")
@@ -155,6 +195,7 @@ def _observation(
         row for row in all_targets
         if str(row.get("actor_id") or "") in observed_set
         and str(row.get("actor_id") or "") != actor_id
+        and (not grid or str(row.get("actor_id") or "") in locatable)
     ]
     return {
         "actor_id": actor_id,
@@ -268,7 +309,9 @@ def _spell_entries(
                 continue
             effect = _effect_of(engine, spell_id)
             available = bool(spell.get("available"))
-            if available and effect is None:
+            if effect is None:
+                # A catalog gap is required context even when the projector has
+                # already marked the spell unavailable ("not_automated").
                 gap = f"spell_effect:{spell_id}"
                 if gap not in missing:
                     missing.append(gap)
@@ -299,26 +342,27 @@ def _spell_entries(
                 ),
             }
             if mode == "area" and effect is not None and not takes_chosen_targets(effect):
-                facts = _origin_facts(observation, actor_id, effect)
-                entry["origins_status"] = facts["status"]
-                if facts["status"] == "ok":
-                    origins = facts["origins"]
-                    entry["top_origins"] = deepcopy(origins[:top_k])
-                    entry["total_valid_origin_count"] = len(origins)
-                    entry["best_zero_friendly_fire_origin"] = next(
-                        (deepcopy(row) for row in origins if int(row["friendly_hits"]) == 0),
-                        None,
-                    )
-                    entry["origins_page"] = {
-                        "top_k": top_k,
-                        "returned": min(top_k, len(origins)),
-                        "total": len(origins),
-                        "has_more": len(origins) > top_k,
-                        "page_size": DEFAULT_PAGE_SIZE,
-                    }
-                else:
-                    entry["top_origins"] = []
-                    entry["origins_unavailable_reason"] = facts["reason"]
+                if include_origins:
+                    facts = _origin_facts(observation, actor_id, effect)
+                    entry["origins_status"] = facts["status"]
+                    if facts["status"] == "ok":
+                        origins = facts["origins"]
+                        entry["top_origins"] = deepcopy(origins[:top_k])
+                        entry["total_valid_origin_count"] = len(origins)
+                        entry["best_zero_friendly_fire_origin"] = next(
+                            (deepcopy(row) for row in origins if int(row["friendly_hits"]) == 0),
+                            None,
+                        )
+                        entry["origins_page"] = {
+                            "top_k": top_k,
+                            "returned": min(top_k, len(origins)),
+                            "total": len(origins),
+                            "has_more": len(origins) > top_k,
+                            "page_size": DEFAULT_PAGE_SIZE,
+                        }
+                    else:
+                        entry["top_origins"] = []
+                        entry["origins_unavailable_reason"] = facts["reason"]
             elif effect is None:
                 entry["origins_status"] = "unavailable"
                 entry["origins_unavailable_reason"] = f"missing_spell_effect:{spell_id}"
