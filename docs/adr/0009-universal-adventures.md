@@ -68,6 +68,20 @@ provenance require complete evidence and are read as extracted without rewriting
 evidence-less legacy blocks fail closed instead of being relabelled as authored.
 Rewriting block text keeps the stable block ID so existing `source_refs` remain valid.
 
+## Pack-scoped shared libraries
+
+A content pack may explicitly declare read-only `shared_libraries` in `plugin.json`
+(`library_id`, `version`, relative safe `path`, canonical entities `digest`); directory
+presence never loads a library. An adventure manifest lists only the libraries it uses
+in `shared_dependencies` (`library_id`, `version`, `digest`). Composed views are read-only
+deep copies and never merge into the adventure's own entities or another run's state.
+Bare `kind:id` refs resolve only inside the owning adventure and never fall back to shared
+libraries; explicit ContentRef dicts with `source: "shared_library:<library_id>"` require a
+declared dependency and matching digest. Bindings that use shared libraries record an
+opaque `content_closure` lock (adventure digest plus library `id/version/digest` list);
+changed, missing or undeclared closures fail closed with specific recovery reasons
+instead of silently rebinding to new content. Runs mutate only their own world/progress
+state, never the shared author template.
 ## Scope
 
 This enables reusable narrative Adventures across rules. It does not implement

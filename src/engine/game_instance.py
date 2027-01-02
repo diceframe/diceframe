@@ -99,6 +99,9 @@ def _same_adventure_binding(current: Any, candidate: Any) -> bool:
     for key in _ADVENTURE_BINDING_BASE_FIELDS:
         if str(current.get(key) or "") != str(candidate.get(key) or ""):
             return False
+    if "content_closure" in current or "content_closure" in candidate:
+        if current.get("content_closure") != candidate.get("content_closure"):
+            return False
     current_source = str(current.get("source_kind") or "")
     candidate_source = str(candidate.get("source_kind") or "")
     if not current_source or not candidate_source:
@@ -545,9 +548,13 @@ class GameInstance:
         value = dict(binding or {})
         if value:
             required = {"adventure_id", "version", "format", "content_digest", "world_id"}
-            allowed = required | {"source_kind", "source_id"}
+            allowed = required | {"source_kind", "source_id", "content_closure"}
             if not required.issubset(value) or set(value) - allowed:
                 return False
+            if "content_closure" in value:
+                closure = value.get("content_closure")
+                if not isinstance(closure, dict) or not str(closure.get("digest") or "") or not isinstance(closure.get("libraries"), list):
+                    return False
             if not all(str(value.get(key) or "") for key in required):
                 return False
             has_kind = "source_kind" in value

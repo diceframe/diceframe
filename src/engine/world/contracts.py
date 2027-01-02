@@ -44,6 +44,7 @@ SOURCE_REF_KINDS: Final = (
     "plugin",     # installed plugin adventure source
     "user",       # user-imported standalone adventure source
     "adventure",  # adventure package 本地内容
+    "shared_library",  # 包内显式声明的只读共享库（R1-6）
     "world",      # world template 自带
     "gm",         # GM 手工建立
     "player",     # 玩家行动合法衍生

@@ -22,7 +22,7 @@ plugin    content-pack module 贡献的冒险（MOD-03 接入）
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 import re
@@ -61,6 +61,7 @@ class AdventureSource:
     kind: str
     source_id: str
     loader: AdventureBundleLoader
+    shared_libraries: Mapping[str, Mapping[str, str]] | None = None
 
     def label(self) -> str:
         return f"{self.kind}:{self.source_id}" if self.source_id else self.kind

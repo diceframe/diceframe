@@ -38,6 +38,7 @@ from src.adventures.reveals import (
     validate_handout_image_path,
 )
 from src.adventures.scene_context import project_scene_objectives
+from src.adventures.shared_libraries import CLOSURE_KEY
 from src.adventures.graph_v2 import (
     ADVENTURE_GRAPH_FORMAT_V2,
     AdventureGraphV2Error,
@@ -207,7 +208,7 @@ def _list_resolutions(
     registry = dependencies.adventure_registry
     if registry is not None:
         return [
-            AdventureResolution(bundle, source.kind, source.source_id)
+            AdventureResolution(bundle, source.kind, source.source_id, source.shared_libraries)
             for bundle, source in registry.list(language)
         ]
     return [
@@ -389,7 +390,7 @@ def _resolve_with_source(
                 str(adventure_id or ""), language,
                 source_kind=source_kind, source_id=source_id,
             )
-            return AdventureResolution(bundle, source.kind, source.source_id)
+            return AdventureResolution(bundle, source.kind, source.source_id, source.shared_libraries)
         bundle = loader.resolve(str(adventure_id or ""), language)
         return AdventureResolution(bundle, "", "")
     except AdventureBundleError as exc:
@@ -951,6 +952,9 @@ def resolve_binding_for_runtime(
     status, reasons = _compatibility(resolution.bundle, runtime, world_id, rule_id)
     if status != "compatible":
         raise ValueError(f"adventure package is incompatible: {', '.join(reasons)}")
+    closure_issues = resolution.closure_issues()
+    if closure_issues:
+        raise ValueError(f"adventure shared content closure unavailable: {', '.join(closure_issues)}")
     return resolution.binding(world_id)
 
 
@@ -1011,6 +1015,18 @@ def game_adventure_projection(
     # A changed package must never silently become the content of an existing
     # save. The normal gameplay guard makes the same fail-closed decision.
     expected = resolution.binding(str(getattr(instance, "world_id", "") or ""))
+    if CLOSURE_KEY in binding or CLOSURE_KEY in expected:
+        closure_reasons = resolution.closure_diff(binding)
+        if closure_reasons or binding.get(CLOSURE_KEY) != expected.get(CLOSURE_KEY):
+            return {
+                "ok": True,
+                "adventure": {
+                    "binding": public_binding,
+                    "available": False,
+                    "reason": "content_closure_changed",
+                    "closure_reasons": closure_reasons or ["content_closure_changed"],
+                },
+            }
     if not binding_matches(binding, expected):
         reason = (
             "source_changed"

@@ -20,6 +20,7 @@ from src.adventures.graph_v2 import ADVENTURE_GRAPH_FORMAT_V2, validate_graph_v2
 from src.adventures.runtime_validation import adventure_validator_for
 from src.adventures.compatibility import NARRATIVE_RUNTIME_ID
 from src.adventures.narrative_validation import validate_narrative_profile
+from src.adventures.shared_libraries import SharedLibraryError, parse_declared_dependencies
 from src.adventures.source_blocks import (
     validate_bundle_source_refs,
     validate_resource_source_refs,
@@ -60,6 +61,7 @@ class AdventureBundleManifest:
     reference_policy: str = ""
     required_rule_id: str = ""
     context_recipe: str = "legacy"
+    shared_dependencies: tuple[dict[str, str], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -343,6 +345,11 @@ class AdventureBundleLoader:
         required_rule_id = str(raw.get("required_rule_id") or "").strip()
         if required_rule_id and _PACKAGE_ID_RE.fullmatch(required_rule_id) is None:
             raise AdventureBundleError("required_rule_id has an invalid format")
+        try:
+            parsed_deps = parse_declared_dependencies(raw)
+            shared_deps = tuple(parsed_deps[key] for key in sorted(parsed_deps))
+        except SharedLibraryError as exc:
+            raise AdventureBundleError(f"invalid shared_dependencies: {exc.code}") from exc
         context_recipe = str(raw.get("context_recipe") or "legacy").strip()
         if context_recipe not in {"legacy", "structured"}:
             raise AdventureBundleError(f"unsupported adventure context_recipe: {context_recipe}")
@@ -366,6 +373,7 @@ class AdventureBundleLoader:
             reference_policy=reference_policy,
             required_rule_id=required_rule_id,
             context_recipe=context_recipe,
+            shared_dependencies=shared_deps,
         )
 
     @staticmethod

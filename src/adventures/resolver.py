@@ -36,7 +36,7 @@ AdventureResolver
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -44,6 +44,16 @@ from src.adventures.bundle import (
     AdventureBundleError,
     AdventureBundleLoader,
     LoadedAdventureBundle,
+)
+from src.adventures.shared_libraries import (
+    SharedLibraryError,
+    SharedLibrarySpec,
+    collect_shared_library_sources,
+    compare_closure,
+    compose_content_view,
+    content_closure,
+    load_shared_library,
+    resolve_explicit_ref,
 )
 from src.adventures.registry import (
     SOURCE_KINDS,
@@ -67,6 +77,7 @@ class AdventureResolution:
     bundle: LoadedAdventureBundle
     source_kind: str
     source_id: str = ""
+    shared_libraries: Mapping[str, Mapping[str, str]] | None = None
 
     @property
     def adventure_id(self) -> str:
@@ -75,18 +86,105 @@ class AdventureResolution:
     def source_label(self) -> str:
         return f"{self.source_kind}:{self.source_id}" if self.source_id else self.source_kind
 
-    def binding(self, world_id: str) -> dict[str, str]:
+    def declared_dependencies(self) -> dict[str, dict[str, str]]:
+        """Explicit ``shared_dependencies`` declared by this adventure."""
+
+        return {
+            str(row["library_id"]): dict(row)
+            for row in self.bundle.manifest.shared_dependencies
+        }
+
+    def load_declared_libraries(self) -> tuple[dict[str, SharedLibrarySpec], list[str]]:
+        """Load only libraries this adventure depends on, with specific issues."""
+
+        specs: dict[str, SharedLibrarySpec] = {}
+        issues: list[str] = []
+        declared = self.declared_dependencies()
+        available = self.shared_libraries or {}
+        for library_id, dep in sorted(declared.items()):
+            declaration = available.get(library_id)
+            if declaration is None:
+                issues.append(f"missing_library:{library_id}")
+                continue
+            try:
+                spec = load_shared_library(declaration)
+            except SharedLibraryError as exc:
+                code = "missing_library" if exc.code == "shared_library_missing" else "digest_changed"
+                issues.append(f"{code}:{library_id}")
+                continue
+            specs[library_id] = spec
+            if spec.version != str(dep.get("version") or ""):
+                issues.append(f"version_changed:{library_id}")
+            if spec.digest != str(dep.get("digest") or ""):
+                issues.append(f"digest_changed:{library_id}")
+        for library_id in sorted(collect_shared_library_sources(self.bundle.entities) - set(declared)):
+            issues.append(f"dependency_missing:{library_id}")
+        return specs, sorted(set(issues))
+
+    def available_shared_specs(self) -> dict[str, SharedLibrarySpec]:
+        """All pack libraries that currently load cleanly (for diff reporting)."""
+
+        out: dict[str, SharedLibrarySpec] = {}
+        for library_id, declaration in (self.shared_libraries or {}).items():
+            try:
+                out[library_id] = load_shared_library(declaration)
+            except SharedLibraryError:
+                continue
+        return out
+
+    def closure_issues(self) -> list[str]:
+        _specs, issues = self.load_declared_libraries()
+        return issues
+
+    def binding(self, world_id: str) -> dict[str, Any]:
         """Source-aware binding shape persisted on the game instance (FIX-02 §4.2).
 
-        来源身份为空（单目录/standalone resolver）时退回旧 5 字段形状：空来源不是
-        身份，写进存档只会制造"看起来有来源"的假象。
+        来源身份为空（单目录/standalone resolver）时退回旧 5 字段形状；无共享依赖
+        的冒险同样不写 ``content_closure``，旧包绑定形状逐字节不变。
         """
 
-        value = dict(self.bundle.binding(world_id))
+        value: dict[str, Any] = dict(self.bundle.binding(world_id))
         if str(self.source_kind or "").strip():
             value["source_kind"] = str(self.source_kind)
             value["source_id"] = str(self.source_id or "")
+        specs, issues = self.load_declared_libraries()
+        referenced = collect_shared_library_sources(self.bundle.entities)
+        if specs or referenced or self.declared_dependencies():
+            closure = content_closure(self.bundle.content_digest, specs)
+            value["content_closure"] = closure
         return value
+
+    def shared_content_view(self) -> dict[tuple[str, str], dict[str, dict[str, Any]]]:
+        """Read-only composed view of local entities + declared shared libraries."""
+
+        specs, issues = self.load_declared_libraries()
+        if issues:
+            raise SharedLibraryError("content_closure_unavailable", ", ".join(issues))
+        return compose_content_view(self.bundle.entities, specs)
+
+    def resolve_ref(self, raw: Any) -> dict[str, Any]:
+        """Resolve a local short ref locally, or an explicit shared ContentRef."""
+
+        view = self.shared_content_view()
+        declared = self.declared_dependencies()
+        try:
+            return resolve_explicit_ref(
+                raw, view, declared_libraries=declared,
+            )
+        except SharedLibraryError:
+            raise
+        except ValueError as exc:
+            raise SharedLibraryError("shared_ref_invalid", str(exc)) from exc
+
+    def closure_diff(self, binding: Mapping[str, Any] | None) -> list[str]:
+        """Specific recoverable closure differences for a saved binding."""
+
+        expected = self.binding("")
+        reasons = compare_closure(
+            binding, expected.get("content_closure"),
+            available_libraries=self.available_shared_specs(),
+        )
+        return sorted(set(reasons + self.closure_issues()))
 
 
 def binding_source(binding: Mapping[str, Any] | None) -> tuple[str, str]:
@@ -138,12 +236,15 @@ def binding_matches(
         if str(binding.get(key) or "") != str(expected.get(key) or ""):
             return False
     kind, source_id = binding_source(binding)
-    if not kind:
-        return True
-    return (kind, source_id) == (
+    if kind and (kind, source_id) != (
         str(expected.get("source_kind") or ""),
         str(expected.get("source_id") or ""),
-    )
+    ):
+        return False
+    if "content_closure" in binding or "content_closure" in expected:
+        if binding.get("content_closure") != expected.get("content_closure"):
+            return False
+    return True
 
 
 class AdventureResolver:
@@ -262,7 +363,7 @@ class AdventureResolver:
 
     def list_resolutions(self, locale: str = "") -> list[AdventureResolution]:
         return [
-            AdventureResolution(bundle, source.kind, source.source_id)
+            AdventureResolution(bundle, source.kind, source.source_id, source.shared_libraries)
             for bundle, source in self._registry.list(locale)
         ]
 
@@ -302,7 +403,7 @@ class AdventureResolver:
             str(adventure_id or ""), locale,
             source_kind=str(source_kind or ""), source_id=str(source_id or ""),
         )
-        return AdventureResolution(bundle, source.kind, source.source_id)
+        return AdventureResolution(bundle, source.kind, source.source_id, source.shared_libraries)
 
     # ---- source-aware binding ------------------------------------------
 
