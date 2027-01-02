@@ -52,7 +52,16 @@ _BASIC_TURN_ACTIONS: tuple[str, ...] = (
     "end_turn", "dodge", "disengage", "dash", "hide",
 )
 
-_MAX_TURN_CANDIDATES = 24
+_TURN_CONTROLLED_INTENT_TYPES = frozenset({
+    "attack", "move", *_BASIC_TURN_ACTIONS,
+})
+
+TURN_CONTROL_ACTIONS: tuple[str, ...] = (
+    "takeover", "restore_for_turn", "restore_persistent",
+)
+TURN_CHOICES_SCOPE = "b04_turn_catalog"
+
+_MAX_TURN_CANDIDATES = 256
 
 
 class TurnControlRefusal(CombatIntentError):
@@ -170,7 +179,37 @@ def _candidate_payloads(engine: Any, instance: Any, actor_id: str) -> list[dict[
                     })
         elif row_type in _BASIC_TURN_ACTIONS:
             payloads.append({_K_TYPE: str(row_type), _K_ACTOR: actor_id})
+        elif row_type == "move" and not any(p.get(_K_TYPE) == "move" for p in payloads):
+            payloads.extend(_move_candidate_payloads(engine, instance, actor_id))
     return payloads
+
+
+def _move_candidate_payloads(
+    engine: Any, instance: Any, actor_id: str,
+) -> list[dict[str, Any]]:
+    combat = _combat_read(instance)
+    if str(combat.get("position_mode") or "") == "grid":
+        projection = engine._reachable_projection(instance, combat, actor_id) or {}
+        cells = projection.get("cells") or {}
+        moves: list[dict[str, Any]] = []
+        for key in sorted(cells, key=str):
+            try:
+                sx, sy = str(key).split(",", 1)
+                cell = {"x": int(sx), "y": int(sy)}
+            except (ValueError, TypeError):
+                continue
+            moves.append({_K_TYPE: "move", _K_ACTOR: actor_id, _K_CELL: cell})
+        return moves
+    economy = combat.get("economy") or {}
+    budget = int(economy.get("movement", 0) or 0)
+    if budget <= 0:
+        return []
+    distances = {step * 5 for step in range(1, budget // 5 + 1)} | {budget}
+    out: list[dict[str, Any]] = []
+    for value in sorted(distances):
+        out.append({_K_TYPE: "move", _K_ACTOR: actor_id, _K_DIST: value})
+        out.append({_K_TYPE: "move", _K_ACTOR: actor_id, _K_DIST: -value})
+    return out
 
 
 def _catalog(
@@ -178,12 +217,11 @@ def _catalog(
 ) -> dict[str, Any]:
     """Rebuild the server-authoritative normal-turn candidate set (derived).
 
-    Scope contract (B02/B03): enemy attack choices (``attack_id`` + ``target_id``)
-    plus validated basic turn actions (``end_turn``/``dodge``/``disengage``/
-    ``dash``/``hide``), capped at 24. Spatial ``move`` is intentionally not in
-    this catalog yet: a ``move`` submitted on a managed human normal point is
-    refused ``choice_not_in_set``. Receipt derivation itself is batch-driven and
-    still derives receipts for ``move`` batches (e.g. reaction windows).
+    Scope contract (B04): enemy attack choices (``attack_id`` + ``target_id``),
+    validated basic turn actions (``end_turn``/``dodge``/``disengage``/``dash``/
+    ``hide``) and reachable ``move`` destinations, capped at 256. Non-move
+    choices sort first so movement cells never evict attacks or basic actions;
+    spells remain a C01 handoff and are refused ``choice_not_in_set`` here.
     """
 
     scope = encounter_scope_id(instance)
@@ -203,7 +241,7 @@ def _catalog(
     deduped: dict[str, dict[str, Any]] = {}
     raw_payloads = sorted(
         _candidate_payloads(engine, instance, actor_id),
-        key=_canonical_json,
+        key=lambda p: (0 if p.get(_K_TYPE) != "move" else 1, _canonical_json(p)),
     )
     for payload in raw_payloads:
         key = _canonical_json(payload)
@@ -544,7 +582,7 @@ def make_turn_decision_preparer(
         if entry is None:
             return None
         itype = str(intent.get(_K_TYPE) or "")
-        if itype in _WINDOW_INTENT_TYPES:
+        if itype not in _TURN_CONTROLLED_INTENT_TYPES:
             return None
         control = entry["control"]
         version = _version_of(instance)
@@ -703,6 +741,88 @@ def make_turn_recovery_repair(
         }
 
     return _repair
+
+
+def should_route_intent(
+    instance: Any, engine: Any, intent: Mapping[str, Any], requester_is_gm: bool,
+) -> bool:
+    """True when a GM normal-turn intent belongs to the turn-control pipeline."""
+
+    if requester_is_gm is not True or not isinstance(intent, Mapping):
+        return False
+    itype = str(intent.get(_K_TYPE) or "")
+    if itype not in _TURN_CONTROLLED_INTENT_TYPES and intent.get(_K_SESSION) is None:
+        return False
+    scope = encounter_scope_id(instance)
+    if not scope:
+        return False
+    try:
+        entry = generic_tc.read_entry(instance, scope)
+    except dc.DecisionContractError:
+        return False
+    if entry is None:
+        return False
+    combat = _combat_read(instance)
+    if not _stable_normal_point(engine, combat):
+        return False
+    try:
+        current_actor = str(engine._current_actor(combat))
+    except CombatIntentError:
+        return False
+    if not is_managed_enemy_actor(instance, current_actor):
+        return False
+    if dc.effective_mode(entry["control"], current_actor) != "human":
+        return intent.get(_K_SESSION) is not None
+    return True
+
+
+def apply_control_action(
+    instance: Any, engine: Any, action: str, payload: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Apply a B04 control command on a staged aggregate (no publish/save)."""
+
+    if action not in TURN_CONTROL_ACTIONS:
+        return {
+            "ok": False, "code": "unsupported_action",
+            "error_code": "unsupported_action",
+            "error": f"unsupported turn control action: {action}",
+        }
+    data = payload if isinstance(payload, Mapping) else {}
+    actor_ref = str(data.get("actor_ref") or "")
+    scope = encounter_scope_id(instance)
+    try:
+        if action == "takeover":
+            if not actor_ref:
+                actor_ref = str(engine._current_actor(_combat_read(instance)))
+            if not scope or generic_tc.read_entry(instance, scope) is None:
+                set_encounter_default_mode(instance, engine, mode="rules_auto")
+            ctx = takeover_enemy(instance, engine, actor_ref=actor_ref, mode="human")
+            return {
+                "ok": True, "action": action, "actor_ref": actor_ref,
+                "resume_auto": False, "context": ctx,
+            }
+        if not actor_ref:
+            return {
+                "ok": False, "code": "actor_required",
+                "error_code": "actor_required", "error": "actor_ref is required",
+            }
+        if action == "restore_for_turn":
+            ctx = restore_enemy_for_turn(instance, engine, actor_ref=actor_ref)
+            return {
+                "ok": True, "action": action, "actor_ref": actor_ref,
+                "resume_auto": True, "context": ctx,
+            }
+        ctx = restore_enemy_persistent_auto(instance, engine, actor_ref=actor_ref)
+        return {
+            "ok": True, "action": action, "actor_ref": actor_ref,
+            "resume_auto": True, "context": ctx,
+        }
+    except CombatIntentError as exc:
+        code = str(getattr(exc, "code", "") or "turn_control_refused")
+        return {"ok": False, "code": code, "error_code": code, "error": str(exc)}
+    except dc.DecisionContractError as exc:
+        code = exc.code or "invalid_control_state"
+        return {"ok": False, "code": code, "error_code": code, "error": str(exc)}
 
 
 def after_batch(

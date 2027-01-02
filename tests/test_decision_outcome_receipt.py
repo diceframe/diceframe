@@ -173,7 +173,7 @@ async def test_attack_receipt_real_facts_and_runtime_protocol_and_context_wiring
     assert receipt["state"]["target_states"][_AI1]["down"] is False
     assert receipt["state"]["target_states"][_AI1]["incapacitated"] is False
     legal_types = {c["type"] for c in receipt["state"]["legal_choices"]}
-    assert legal_types == {"end_turn"}
+    assert legal_types == {"end_turn", "move"}  # B04 turn catalog adds validated reachable move
     assert receipt["state"]["next_decision"]["actor_ref"] == _ENEMY
 
     # Atomic link to B02 closed session + idempotency ledger; canonical holds ref only.

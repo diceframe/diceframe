@@ -7822,5 +7822,17 @@
   "importWorkbenchReportTitle": "Review report summary",
   "importWorkbenchReportWarnings": "The review report has {count} non-blocking warnings.",
   "importWorkbenchSectionsTitle": "Edit by profile section",
-  "importWorkbenchSectionGeneral": "All fields"
+  "importWorkbenchSectionGeneral": "All fields",
+  "turnControlTakeover": "Take Over Turn",
+  "turnControlManualHint": "You are manually controlling this enemy's turn",
+  "turnControlAutoHint": "Controlled by rules automation; take over to act manually",
+  "turnControlRestoreTurn": "Auto Remainder of Turn",
+  "turnControlRestorePersistent": "Resume Auto Hereafter",
+  "turnControlReceiptTitle": "Latest Outcome",
+  "turnControlFailed": "Turn control action failed",
+  "turnControlAttack": "Attack",
+  "turnControlIntentGeneric": "Action",
+  "turnControlChecks": "{count} checks",
+  "turnControlDamage": "Damage {count}",
+  "turnControlPositions": "{count} moves"
 }

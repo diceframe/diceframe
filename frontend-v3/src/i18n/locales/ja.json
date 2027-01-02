@@ -7769,5 +7769,17 @@
   "importWorkbenchReportTitle": "レビューレポート概要",
   "importWorkbenchReportWarnings": "レビューレポートに {count} 件の非ブロッキング警告があります。",
   "importWorkbenchSectionsTitle": "プロファイルセクション別に編集",
-  "importWorkbenchSectionGeneral": "すべてのフィールド"
+  "importWorkbenchSectionGeneral": "すべてのフィールド",
+  "turnControlTakeover": "このターンを引き継ぐ",
+  "turnControlManualHint": "この敵のターンを手動で操作しています",
+  "turnControlAutoHint": "現在はルール自動制御中。引き継ぐと手動で操作できます",
+  "turnControlRestoreTurn": "このターンの残りを自動化",
+  "turnControlRestorePersistent": "以後は自動に戻す",
+  "turnControlReceiptTitle": "直近の結果",
+  "turnControlFailed": "ターン制御操作に失敗しました",
+  "turnControlAttack": "攻撃",
+  "turnControlIntentGeneric": "アクション",
+  "turnControlChecks": "判定 {count} 回",
+  "turnControlDamage": "ダメージ {count}",
+  "turnControlPositions": "移動 {count} 回"
 }

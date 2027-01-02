@@ -7769,5 +7769,17 @@
   "importWorkbenchReportTitle": "Prüfbericht-Zusammenfassung",
   "importWorkbenchReportWarnings": "Der Prüfbericht enthält {count} nicht blockierende Warnungen.",
   "importWorkbenchSectionsTitle": "Nach Profilabschnitten bearbeiten",
-  "importWorkbenchSectionGeneral": "Alle Felder"
+  "importWorkbenchSectionGeneral": "Alle Felder",
+  "turnControlTakeover": "Diesen Zug übernehmen",
+  "turnControlManualHint": "Du steuerst diesen Gegner in diesem Zug manuell",
+  "turnControlAutoHint": "Wird automatisch von den Regeln gesteuert; zum manuellen Handeln übernehmen",
+  "turnControlRestoreTurn": "Rest dieses Zugs automatisch",
+  "turnControlRestorePersistent": "Ab jetzt wieder automatisch",
+  "turnControlReceiptTitle": "Letztes Ergebnis",
+  "turnControlFailed": "Zugsteuerung fehlgeschlagen",
+  "turnControlAttack": "Angriff",
+  "turnControlIntentGeneric": "Aktion",
+  "turnControlChecks": "{count} Proben",
+  "turnControlDamage": "Schaden {count}",
+  "turnControlPositions": "{count} Bewegungen"
 }

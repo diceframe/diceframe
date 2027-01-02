@@ -214,6 +214,8 @@ def register_games(app: web.Application) -> None:
     register_check_decisions(app)
     from src.webui.routes.game_preferences import register as register_game_preferences
     register_game_preferences(app)
+    from src.webui.routes.turn_control_routes import register as register_turn_control
+    register_turn_control(app)
     app.router.add_get("/api/games", api_games)
     app.router.add_post("/api/games/import", api_import_game)
     app.router.add_get("/api/games/{game_key}", api_detail)

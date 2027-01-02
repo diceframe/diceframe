@@ -28,9 +28,7 @@ from src.engine.legacy_game_projection import project_legacy_game_context
 from src.engine.modules import adventure_runtime_state, legacy_combat, ruleset_runtime
 from .forms import cr_cap, eligible_forms, known_form_count, validate_selection
 from src.engine.staged_transaction import fork_domain_state
-from src.rulesets.dnd2024.adventure_migrations import (
-    apply_unreleased_adventure_binding_migration,
-)
+from src.rulesets.dnd2024.adventure_migrations import apply_unreleased_adventure_binding_migration
 from src.rulesets.bundle import LoadedRulesetBundle, RulesetBundleLoader
 from src.rulesets.contracts import RulesetCapabilities
 import src.rulesets.dnd2024.advancement_access as advancement_access
@@ -39,6 +37,7 @@ from src.rulesets.dnd2024.binding import rule_binding
 from src.rulesets.dnd2024.character.attunement import attunement_state_for_projection
 from src.rulesets.dnd2024.character.builder import Dnd2024CharacterBuilder
 from src.rulesets.dnd2024.character.authoring.runtime_mixin import CharacterRuntimeMixin
+from src.rulesets.dnd2024.combat.turn_runtime_mixin import DecisionTurnRuntimeMixin
 from src.rulesets.dnd2024.character.llm_projection import project_llm_character_sheets
 from src.rulesets.dnd2024.character.health_display import sync_health_display
 from src.rulesets.dnd2024.character.primitives import ABILITY_IDS
@@ -172,7 +171,7 @@ class _Dnd2024Capabilities(RulesetCapabilities):
     combat_spatial_modes: tuple[str, ...] = ("theater", "zone", "grid")
 
 
-class Dnd2024Runtime(CharacterRuntimeMixin):
+class Dnd2024Runtime(DecisionTurnRuntimeMixin, CharacterRuntimeMixin):
     def scene_objective_context(self, instance: Any, *, viewer_is_gm: bool) -> dict[str, Any]:
         from src.engine.staged_transaction import fork_domain_state
         snapshot = fork_domain_state(instance)

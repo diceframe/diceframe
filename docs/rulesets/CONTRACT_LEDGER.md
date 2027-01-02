@@ -238,7 +238,7 @@ python scripts/ruleset_contract_ledger.py --write
 <!-- BEGIN GENERATED INVENTORY -->
 ### 数量快照（自动生成）
 
-- `contracts.py` 类：47 个，其中 Protocol 44 个（方法合计 78 个），dataclass 3 个（RulesetCapabilities、RulesetBinding、RulesetRuntimeMetadata）
+- `contracts.py` 类：48 个，其中 Protocol 45 个（方法合计 82 个），dataclass 3 个（RulesetCapabilities、RulesetBinding、RulesetRuntimeMetadata）
 - `RulesetCapabilities` 字段：21 个
 - `RemoteRulesetRuntimeAdapter` JSON RPC operation：24 个
 - 核心源码直接 import dnd2024 的文件：9 个
@@ -290,6 +290,7 @@ python scripts/ruleset_contract_ledger.py --write
 | `DecisionChoiceRuntime` | extension/decision | `decision_choices`, `decision_choice_intent` | — | — | — | — |
 | `DecisionContextRuntime` | extension/decision | `decision_context` | — | — | — | — |
 | `DecisionOutcomeRuntime` | extension/decision | `decision_outcome` | — | 1/1 | — | — |
+| `DecisionTurnControlRuntime` | extension/decision | `turn_control_context`, `apply_turn_control_action`, `should_route_turn_intent`, `turn_decision_preparer` | — | 4/4 | — | — |
 | `DecisionRoutingRuntime` | extension/decision | `decision_demand` | — | — | — | — |
 | `EncounterObjectiveRuntime` | extension/decision | `encounter_objective` | — | — | — | — |
 | `DecisionFallbackPolicy` | extension/decision | `fallback_choice` | — | — | — | — |

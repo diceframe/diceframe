@@ -670,6 +670,25 @@ class DecisionOutcomeRuntime(Protocol):
 
 
 @runtime_checkable
+class DecisionTurnControlRuntime(Protocol):
+    """Optional: server-authoritative manual/automatic turn-control bridge."""
+
+    def turn_control_context(
+        self, instance: Any, viewer_id: str, viewer_is_gm: bool,
+    ) -> dict[str, Any]: ...
+
+    def apply_turn_control_action(
+        self, instance: Any, action: str, payload: dict[str, Any],
+    ) -> dict[str, Any]: ...
+
+    def should_route_turn_intent(
+        self, instance: Any, intent: dict[str, Any], requester_is_gm: bool,
+    ) -> bool: ...
+
+    def turn_decision_preparer(self, instance: Any) -> Any: ...
+
+
+@runtime_checkable
 class DecisionRoutingRuntime(Protocol):
     """Optional: zero-model demand facts and tier eligibility for routing."""
 

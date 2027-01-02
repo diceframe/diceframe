@@ -30,6 +30,13 @@ export interface GameplayResponse {
   [key: string]: unknown
 }
 
+export type TurnControlCommandAction = 'takeover' | 'restore_for_turn' | 'restore_persistent'
+
+export interface TurnControlCommandBody {
+  action: TurnControlCommandAction
+  actor_ref?: string
+}
+
 export interface SpellPreviewResponse {
   ok: boolean
   preview?: boolean
@@ -154,6 +161,12 @@ export const rulesetGameplayApi = {
       body: JSON.stringify(body),
     })
   },
+
+  submitTurnControl: (gameKey: string, body: TurnControlCommandBody) =>
+    api<GameplayResponse>(`/games/${encodeURIComponent(gameKey)}/turn-control`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
 
   previewIntent: (gameKey: string, intent: JsonRecord) =>
     api<SpellPreviewResponse>(`/games/${encodeURIComponent(gameKey)}/intents`, {

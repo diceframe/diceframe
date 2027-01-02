@@ -58,6 +58,7 @@ from src.llm.seat_policy import SeatRuntime
 from src.webui.services import adventure_commands, hosted_combat, ruleset_transactions
 from src.localization.messages import t
 from src.webui.errors import error_payload
+import src.webui.turn_control_api as turn_control_api
 
 
 logger = logging.getLogger("trpg")
@@ -295,6 +296,8 @@ async def _response(
     view = await _await_runtime_call(runtime, "gameplay_view", instance, requester_id, requester_is_gm)
     if isinstance(view, dict):
         view["combat_transcript"] = combat_transcript.visible(instance)
+        tc_view = turn_control_api.turn_control_view(runtime, instance, requester_id, requester_is_gm)
+        if tc_view is not None: view["turn_control"] = tc_view
     actions = await _await_runtime_call(runtime, "available_intents", instance, requester_id)
     payload: dict[str, Any] = {
         "ok": True,
@@ -1218,7 +1221,9 @@ async def submit_intent(
         module_hooks.run(module_hooks.SEAT_PREFLIGHT, current)
         return await _ensure_compatible_adventure_binding(dependencies, runtime, current)
 
-    if dependencies.seat_runtime is not None and isinstance(runtime, HostedIntentChoiceRuntime) and not is_sequential_action:
+    use_tc = turn_control_api.should_route_turn_intent(runtime, instance, raw_intent, requester_is_gm)
+    bypass_hosted = turn_control_api.should_bypass_hosted(runtime, instance, raw_intent, requester_is_gm)
+    if not bypass_hosted and dependencies.seat_runtime is not None and isinstance(runtime, HostedIntentChoiceRuntime) and not is_sequential_action:
         def _prepare_hosted_initial(staged: Any, draft: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
             prepared = runtime.prepare_intent_submission(
                 deepcopy(draft), effective_requester, requester_is_gm, staged,
@@ -1283,6 +1288,7 @@ async def submit_intent(
         rng_factory=dependencies.rng_factory,
         is_combat_active=lambda target: _active_combat(target) is not None,
         advance_adventure_world=dependencies.advance_adventure_world,
+        prepare_decision=turn_control_api.turn_decision_preparer(runtime, instance, use_tc),
     )
     if not outcome.ok:
         return outcome.error or _error("INTENT_REJECTED", "intent was rejected")
@@ -1460,4 +1466,28 @@ async def resume_authoritative_combat(
             seat_uid, False,
         ),
     }
+
+
+async def submit_turn_control_action(
+    dependencies: RulesetGameplayDependencies, game_key: str, requester_id: str, body: Any,
+) -> dict[str, Any]:
+    """GM turn-control command entry (atomic staged control write + auto resume)."""
+    instance, rule, runtime, effective_requester, error = _context(
+        dependencies, game_key, requester_id, True,
+    )
+    if error:
+        return error
+    err_body, action_result, auto_batches = await turn_control_api.execute_turn_control_command(
+        dependencies, instance, runtime, body,
+    )
+    if err_body is not None or action_result is None:
+        return err_body or _error("TURN_CONTROL_REFUSED", "turn control command failed")
+    if auto_batches:
+        await _project_batch_memory(dependencies, runtime, instance, auto_batches)
+        await _narrate_combat_beats(dependencies, runtime, instance, auto_batches)
+        await _dispatch_mechanics_events(dependencies, runtime, instance, auto_batches)
+    return await _response_for_live_instance(
+        dependencies, rule, runtime, instance, effective_requester,
+        requester_is_gm=True, result=action_result,
+    )
 

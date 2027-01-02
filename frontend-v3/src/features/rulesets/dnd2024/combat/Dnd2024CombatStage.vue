@@ -12,6 +12,7 @@ import CombatInitiativeStrip from './CombatInitiativeStrip.vue'
 import CombatRecentEvents from './CombatRecentEvents.vue'
 import CombatTargetContextCard from './CombatTargetContextCard.vue'
 import CombatTheaterArena from './CombatTheaterArena.vue'
+import CombatTurnControlPanel from './CombatTurnControlPanel.vue'
 import type { AdjudicableCondition } from './ConditionAdjudicator.vue'
 import GridCombatBoard from './GridCombatBoard.vue'
 import LegendaryActionWindow from './LegendaryActionWindow.vue'
@@ -21,6 +22,8 @@ import { extractTreasureRollResult } from './treasureResultFormat'
 import { useCombatHud } from './useCombatHud'
 import { useCombatDockSafeArea } from './useCombatDockSafeArea'
 import { useGridCombat, type PlaceableArea } from './useGridCombat'
+import { useTurnControl } from './useTurnControl'
+import { canControlCurrentTurn, extractTurnControl, filterDockActions, isEnemyTurnActor, resolveIsOwnTurn, withTurnFences } from './turnControlBridge'
 import { useTeleportCast } from './useTeleportCast'
 import type {
   RulesetAdjudication,
@@ -78,27 +81,28 @@ const mobileIntelOpen = ref(false)
 // gap); the theater roster padding and fullscreen grid viewport both read it.
 useCombatDockSafeArea({ active: () => props.fullscreen, dock: dockWrap, target: stageRoot })
 
-const gameplay = computed<JsonRecord>(() => {
-  const res = props.gameplayRes
-  if (!res) return {}
-  return ((res.gameplay && typeof res.gameplay === 'object' ? res.gameplay : res) as JsonRecord)
+const { controlBusy, effectiveGameplayRes, runControlCommand } = useTurnControl({
+  gameKey: () => props.gameKey, gameplayRes: () => props.gameplayRes,
 })
-
+const gameplay = computed<JsonRecord>(() => {
+  const res = effectiveGameplayRes.value
+  return res ? ((res.gameplay && typeof res.gameplay === 'object' ? res.gameplay : res) as JsonRecord) : {}
+})
 const stateVersion = computed(() => Number(gameplay.value.state_version ?? 0))
 const combat = computed<RulesetCombatState | null>(() => {
-  const c = gameplay.value.combat || props.gameplayRes?.combat
+  const c = gameplay.value.combat || effectiveGameplayRes.value?.combat
   return c && typeof c === 'object' ? (c as RulesetCombatState) : null
 })
 
 const actions = computed<RulesetCombatAction[]>(() => {
-  const raw = props.gameplayRes?.available_actions || gameplay.value.available_actions
+  const raw = effectiveGameplayRes.value?.available_actions || gameplay.value.available_actions
   return Array.isArray(raw) ? (raw as RulesetCombatAction[]) : []
 })
 const legendaryActive = computed(() => actions.value.some(a => (
   a.type === 'legendary_action' || a.type === 'legendary_action.skip'
 )))
 
-const findAction = (type: string) => actions.value.find(r => r.type === type) || null
+const findAction = (type: string) => dockActions.value.find(r => r.type === type) || null
 const moveAction = computed(() => findAction('move'))
 const spellAction = computed(() => findAction('cast_spell'))
 const endCombatAction = computed(() => findAction('combat.end'))
@@ -125,7 +129,7 @@ const initiativeActors = computed<RulesetCombatActor[]>(() => {
 
 const { tokens, floaters, portraitForActor } = useCombatHud({
   gameKey: () => props.gameKey, actors: () => actors.value, currentActorId: () => currentActorId.value,
-  ownActorId: props.actorId, gameplayRes: () => props.gameplayRes, t,
+  ownActorId: props.actorId, gameplayRes: () => effectiveGameplayRes.value, t,
 })
 const currentToken = computed(() => tokens.value.find(tok => tok.isCurrent) || null)
 const legendaryOriginId = computed(() => (
@@ -135,12 +139,19 @@ const originToken = computed(() => {
   const id = legendaryActive.value ? legendaryOriginId.value : castOriginId.value
   return id ? tokens.value.find(tok => tok.id === id) || null : null
 })
-const isOwnTurn = computed(() => (
-  props.isGm
-  || currentActorId.value === `player:${props.actorId}`
-  || currentActorId.value === props.actorId
-  || actions.value.some(a => a.type === 'attack' || a.type === 'familiar_attack' || a.type === 'move' || a.type === 'cast_spell')
-))
+const turnControl = computed(() => extractTurnControl(gameplay.value))
+const isEnemyTurn = computed(() => isEnemyTurnActor(currentActorId.value, currentActor.value))
+const canControlTurn = computed(() => Boolean(props.isGm && canControlCurrentTurn(turnControl.value, currentActorId.value)))
+const isOwnTurn = computed(() => resolveIsOwnTurn({
+  isGm: props.isGm, actorId: props.actorId, currentActorId: currentActorId.value,
+  currentActor: currentActor.value, turnControl: turnControl.value, actions: actions.value,
+}))
+const dockActions = computed<RulesetCombatAction[]>(() => filterDockActions(actions.value, {
+  currentActorId: currentActorId.value, isEnemyTurn: isEnemyTurn.value, canControl: canControlTurn.value,
+  turnControlDeclared: turnControl.value !== undefined,
+}))
+const showTurnControlPanel = computed(() => Boolean(props.isGm && isEnemyTurn.value && turnControl.value))
+const stageIntent = (payload: JsonRecord) => emit('submit', withTurnFences(payload, turnControl.value, currentActorId.value))
 
 const selectedSpell = computed(() => (
   spellAction.value?.spells?.find(s => s.spell_ref === selectedSpellRef.value) || null
@@ -172,7 +183,7 @@ const grid = useGridCombat({
   selectDockTab: tab => {
     if (tab === 'move') dockTab.value = 'move'
   },
-  stage: payload => emit('submit', payload),
+  stage: stageIntent,
   t,
 })
 watch(selectedSpellRef, () => { grid.clearPlacement(); castOriginId.value = ''; teleport.reset() })
@@ -351,15 +362,21 @@ function rollTreasure(): void {
     </div>
     <!-- Bottom Centered Floating Game Action Dock -->
     <div ref="dockWrap" class="pointer-events-none absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] inset-x-3 sm:inset-x-4 z-20 flex justify-center">
-      <div class="pointer-events-auto w-full max-w-4xl">
+      <div class="pointer-events-auto w-full max-w-4xl space-y-2">
+        <CombatTurnControlPanel
+          v-if="showTurnControlPanel"
+          :turn-control="turnControl || null" :current-actor-id="currentActorId"
+          :current-actor-name="currentActor?.name" :busy="busy || controlBusy"
+          @command="runControlCommand"
+        />
         <CombatActionDock
           v-model:tab="dockTab" v-model:spell-ref="selectedSpellRef" v-model:cast-origin-id="castOriginId"
           :game-key="gameKey" :rule-id="ruleId" :state-version="stateVersion"
-          :actions="actions" :current-actor="currentActor" :economy="economy"
+          :actions="dockActions" :current-actor="currentActor" :economy="economy"
           :tokens="tokens" :grid="grid" :teleport="teleport" :scene-objects="sceneObjects"
           :target-id="selectedTargetId" :distance-to-target="distanceToTarget"
           :is-gm="isGm" :busy="busy" fullscreen
-          @stage="emit('submit', $event)"
+          @stage="stageIntent"
           @end-combat="confirmAndEndCombat"
           @update:target-id="selectedTargetId = $event"
           @preview-affected="previewAffected = $event"
@@ -455,14 +472,20 @@ function rollTreasure(): void {
     />
 
     <!-- Unified Bottom Action Dock -->
+    <CombatTurnControlPanel
+      v-if="showTurnControlPanel"
+      :turn-control="turnControl || null" :current-actor-id="currentActorId"
+      :current-actor-name="currentActor?.name" :busy="busy || controlBusy"
+      @command="runControlCommand"
+    />
     <CombatActionDock
       v-model:tab="dockTab" v-model:spell-ref="selectedSpellRef" v-model:cast-origin-id="castOriginId"
       :game-key="gameKey" :rule-id="ruleId" :state-version="stateVersion"
-      :actions="actions" :current-actor="currentActor" :economy="economy"
+      :actions="dockActions" :current-actor="currentActor" :economy="economy"
       :tokens="tokens" :grid="grid" :teleport="teleport" :scene-objects="sceneObjects"
       :target-id="selectedTargetId" :distance-to-target="distanceToTarget"
       :is-gm="isGm" :busy="busy"
-      @stage="emit('submit', $event)"
+      @stage="stageIntent"
       @update:target-id="selectedTargetId = $event"
       @preview-affected="previewAffected = $event"
       @enemy-placeable="enemyPlaceable = $event"
