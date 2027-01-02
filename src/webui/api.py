@@ -1912,6 +1912,33 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
             self._adventure_dependencies, instance, viewer_is_gm=viewer_is_gm, viewer_uid=viewer_uid, game_key=game_key,
         )
 
+    def gm_scene_workbench(self):
+        """Public composition seam for the GM-only read-only scene/source workbench."""
+
+        cached = getattr(self, "_gm_scene_workbench_service", None)
+        if cached is not None:
+            return cached
+        from src.adventures.scene_context import AdventureSceneContext
+        from src.engine.modules import adventure_runtime_state, table_chronicle
+        from src.webui.services import adventures
+        from src.webui.services._common import is_game_gm
+        from src.webui.services.adventure_gm_workbench import build_gm_scene_service
+
+        deps = self._adventure_dependencies
+        resolve_bound = lambda inst: adventures.resolve_bound_adventure(deps)
+        scene_context = AdventureSceneContext(resolve_bound)
+        service = build_gm_scene_service(
+            get_game=self.get_game_instance,
+            is_gm=lambda game, owner: is_game_gm(game, str(owner or ""), owner_authenticated=False),
+            resolve_adventure=resolve_bound,
+            turn_context_view=scene_context.turn_context_view,
+            game_adventure_projection=self.game_adventure_projection,
+            progress_snapshot=adventure_runtime_state.progress_snapshot,
+            last_context_trace=table_chronicle.last_context_trace,
+        )
+        self._gm_scene_workbench_service = service
+        return service
+
     def game_adventure_reveal_image(self, game_key: str, viewer: Any, ref: str) -> Path | None:
         instance = self.get_game_instance(game_key)
         return adventures.game_reveal_image(self._adventure_dependencies, instance, viewer_is_gm=viewer.is_gm, viewer_uid=viewer.uid, viewer_is_member=viewer.is_member, ref=ref) if instance is not None else None

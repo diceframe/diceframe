@@ -68,6 +68,8 @@ files = [
     "src/adventures/source_reading.py",
     "src/webui/services/adventure_importer.py",
     "src/webui/services/adventure_workbench.py",
+    "src/webui/services/adventure_gm_workbench.py",
+    "src/webui/routes/adventure_gm_workbench.py",
     "src/webui/routes/workbench.py",
     "src/commands/round_checks.py",
     "src/commands/round_media.py",

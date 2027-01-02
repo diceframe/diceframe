@@ -878,6 +878,17 @@ def import_adventure(
     }
 
 
+def resolve_bound_adventure(
+    dependencies: AdventureDependencies,
+    instance: Any,
+) -> AdventureResolution:
+    """Resolve the exact package a persisted game instance is bound to."""
+
+    binding = dict(getattr(instance, "adventure_binding", {}) or {})
+    locale = str(getattr(instance, "language", "") or "")
+    return _resolve_binding_resolution(dependencies, binding, locale)
+
+
 def _resolve_binding_resolution(
     dependencies: AdventureDependencies,
     binding: Any,

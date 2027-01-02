@@ -202,6 +202,8 @@ async def api_game_content_pack_lock_restamp(request: web.Request) -> web.Respon
 
 
 def register_games(app: web.Application) -> None:
+    from src.webui.routes.adventure_gm_workbench import register as register_adventure_gm_workbench
+    register_adventure_gm_workbench(app)
     from src.webui.routes.resource_recovery import register as register_resource_recovery
     register_resource_recovery(app)
     from src.webui.routes.run_story import register as register_run_story
