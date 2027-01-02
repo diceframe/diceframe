@@ -165,7 +165,14 @@ export function useCreateSeats(state: CreateWizardState, hooks: CreateSeatsHooks
       }
       const shouldFinalize = disc.supported && hasPresetPath && !canonicalHasCompatibleRule(p.ruleset_character, state.selectedRuleId.value)
       if (shouldFinalize && p.preset_id) {
-        const finalized = await finalizeAuthoritativeCharacter(state.selectedRuleId.value, disc, { presetId: p.preset_id, name: charName, background: p.background.trim(), language: state.gameLanguage.value })
+        const ctxId = state.creationPreview?.builderContextId?.value || undefined
+        const finalized = await finalizeAuthoritativeCharacter(state.selectedRuleId.value, disc, {
+          presetId: p.preset_id,
+          name: charName,
+          background: p.background.trim(),
+          language: state.gameLanguage.value,
+          ...(ctxId ? { contextId: ctxId } : {}),
+        })
         if (finalized) { out.push({ ...attachAiSeatSettings(finalized, p.ai_seat, control), character_name: charName, ...(p.portrait ? { portrait: p.portrait } : {}), control }); continue }
       }
       out.push(buildSeatPlayerPayload(p, matchedCard, state.selectedRuleId.value, control, charName))

@@ -121,11 +121,12 @@ export function useCreatePersistence() {
   const worldLorebookCache = new Map<string, LorebookCard[]>()
   let draftSaveTimer: number | null = null
 
-  async function discoverRuleBuilderCached(ruleId: string, language: string): Promise<RuleBuilderDiscovery> {
-    const key = `${ruleId}:${language}`
+  async function discoverRuleBuilderCached(ruleId: string, language: string, contextId = ''): Promise<RuleBuilderDiscovery> {
+    const cleanContextId = String(contextId || '').trim()
+    const key = `${ruleId}:${language}:${cleanContextId}`
     const cached = ruleBuilderCache.get(key)
     if (cached) return cached
-    const fresh = await discoverRuleBuilder(ruleId, language)
+    const fresh = await discoverRuleBuilder(ruleId, language, cleanContextId)
     ruleBuilderCache.set(key, fresh)
     return fresh
   }

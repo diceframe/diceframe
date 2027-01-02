@@ -142,4 +142,13 @@ describe('ImporterGuidePage', () => {
     expect(enable).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('Content pack installed')
   })
+
+  it('distinguishes one-shot import, persistent drafts, Creator Studio projects, and isolated playtest snapshots', () => {
+    const wrapper = mountPage()
+    expect(wrapper.find('[data-testid="importer-open-creator"]').exists()).toBe(true)
+    const legend = wrapper.find('[data-testid="importer-lifecycle-legend"]')
+    expect(legend.exists()).toBe(true)
+    expect(legend.text()).toContain('Creator Studio')
+    expect(legend.text()).toContain('read-only snapshots')
+  })
 })

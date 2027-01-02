@@ -23,10 +23,20 @@ export interface RuleBuilderDiscovery {
   genericChoices: GenericBuilderChoices | null
 }
 
+export function withBuilderContextId(
+  draft: Record<string, unknown>,
+  contextId?: string,
+): Record<string, unknown> {
+  const trimmed = String(contextId || '').trim()
+  if (!trimmed) return { ...draft }
+  return { ...draft, context_id: trimmed }
+}
+
 const discoveryCache = new Map<string, RuleBuilderDiscovery>()
 
-export async function discoverRuleBuilder(ruleId: string, language = ''): Promise<RuleBuilderDiscovery> {
-  const key = `${ruleId}::${language}`
+export async function discoverRuleBuilder(ruleId: string, language = '', contextId = ''): Promise<RuleBuilderDiscovery> {
+  const cleanContextId = String(contextId || '').trim()
+  const key = `${ruleId}::${language}::${cleanContextId}`
   const cached = discoveryCache.get(key)
   if (cached) return cached
   if (!ruleId) return { supported: false, quickPresets: [], genericChoices: null }
@@ -34,7 +44,7 @@ export async function discoverRuleBuilder(ruleId: string, language = ''): Promis
     const qs = language ? `?language=${encodeURIComponent(language)}` : ''
     const res = await api<{ ok?: boolean; choices?: Record<string, unknown> }>(
       `/rules/${encodeURIComponent(ruleId)}/builder/choices${qs}`,
-      { method: 'POST', body: '{}' },
+      { method: 'POST', body: JSON.stringify(withBuilderContextId({}, cleanContextId)) },
     )
     const ch = (res?.choices && typeof res.choices === 'object' ? res.choices : null) as Record<string, unknown> | null
     if (!res?.ok || !ch) {
@@ -201,6 +211,7 @@ export async function finalizeAuthoritativeCharacter(
     background?: string
     portrait?: unknown
     language?: string
+    contextId?: string
     /** Test seam for the workbench creation path; production uses the default HTTP client. */
     api?: WorkbenchApi
   },
@@ -220,7 +231,7 @@ export async function finalizeAuthoritativeCharacter(
       api: options.api,
     })
   } else if (discovery.genericChoices) {
-    draft = buildGenericDraft(discovery.genericChoices, cleanName)
+    draft = withBuilderContextId(buildGenericDraft(discovery.genericChoices, cleanName), options.contextId)
     const qs = options.language ? `?language=${encodeURIComponent(options.language)}` : ''
     const res = await api<{ ok?: boolean; character?: Record<string, unknown>; error?: string }>(
       `/rules/${encodeURIComponent(ruleId)}/builder/finalize${qs}`,

@@ -1,5 +1,6 @@
 import { onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
+import { ApiError } from '@/api/apiError'
 import { errorMessage } from '@/api/client'
 import { gamesApi } from '@/api/endpoints'
 import { mapBackgroundSelection, uploadMapBackground, validateMapBackgroundFile } from '@/api/mapBackgrounds'
@@ -7,6 +8,7 @@ import { fileToBase64 } from '@/api/sceneImages'
 import { buildCanonicalBookBindings, buildCreateGamePayload, clearCreateWizardDraft } from '@/features/create/createDraftStorage'
 import { galCreateIsConsistent } from '@/features/create/galMode'
 import { roomPasswordProblem, roomPasswordProblemMessage } from '@/features/create/roomPassword'
+import { stablePayloadFingerprint } from '@/features/create/useCreationPreview'
 import type { RuleBuilderDiscovery } from '@/features/rulesets/builderHelper'
 import { useAppLocale } from '@/lib/i18n'
 import { useGamesStore } from '@/stores/useGamesStore'
@@ -15,7 +17,7 @@ import type { CreateWizardState } from './useCreateWizardState'
 
 export interface CreateLaunchHooks {
   buildPlayersPayload: (disc: RuleBuilderDiscovery) => Promise<Array<Record<string, unknown>> | null>
-  discoverRuleBuilderCached: (ruleId: string, language: string) => Promise<RuleBuilderDiscovery>
+  discoverRuleBuilderCached: (ruleId: string, language: string, contextId?: string) => Promise<RuleBuilderDiscovery>
   allowLeave: () => void
 }
 
@@ -24,6 +26,17 @@ export function useCreateLaunch(state: CreateWizardState, hooks: CreateLaunchHoo
   const { t } = useAppLocale()
   const gamesStore = useGamesStore()
   const toast = useToastStore()
+  let lastBlankWorld: { sourceId: string; blankId: string } = { sourceId: '', blankId: '' }
+
+  function blankWorldIdForAttempt(sourceWorldId: string): string {
+    if (!sourceWorldId) return ''
+    if (lastBlankWorld.sourceId === sourceWorldId && lastBlankWorld.blankId) {
+      return lastBlankWorld.blankId
+    }
+    const blankId = `${sourceWorldId}_blank_${Date.now()}`
+    lastBlankWorld = { sourceId: sourceWorldId, blankId }
+    return blankId
+  }
 
   function navigateBack() {
     const returnTo = String(state.route.query.return_to || '')
@@ -105,7 +118,11 @@ export function useCreateLaunch(state: CreateWizardState, hooks: CreateLaunchHoo
         const pwProblem = roomPasswordProblem(state.roomPassword.value)
         if (pwProblem) { const [key, params] = roomPasswordProblemMessage(pwProblem); throw new Error(t(key, params)) }
       }
-      const disc = await hooks.discoverRuleBuilderCached(state.selectedRuleId.value, state.gameLanguage.value)
+      const disc = await hooks.discoverRuleBuilderCached(
+        state.selectedRuleId.value,
+        state.gameLanguage.value,
+        state.creationPreview.builderContextId.value,
+      )
       const playersPayload = await hooks.buildPlayersPayload(disc)
       if (!playersPayload) return
       const selectedMapBackground = state.mapBackgroundFile.value ? await uploadMapBackground(state.mapBackgroundFile.value) : mapBackgroundSelection(state.mapBackgroundChoice.value)
@@ -127,23 +144,52 @@ export function useCreateLaunch(state: CreateWizardState, hooks: CreateLaunchHoo
         supportsAdvancement: state.supportsAdvancement.value, advancementMode: state.advancementMode.value, advancementAuthority: state.advancementAuthority.value,
         gmStyleFollowWorld: state.gmStyleFollowWorld.value, gmTone: state.gmTone.value, gmVerbosity: state.gmVerbosity.value, gmPace: state.gmPace.value, gmCustomInstructions: state.gmCustomInstructions.value,
         openRoom: state.openRoom.value, roomPassword: state.roomPassword.value, mapBackground: selectedMapBackground, players: playersPayload,
+        blankWorldId: state.launchMode.value === 'template' && state.lorebookPolicy.value === 'blank'
+          ? blankWorldIdForAttempt(state.activeWorldId.value)
+          : undefined,
       })
-      const res = await gamesApi.create({
+      const requestBase: Record<string, unknown> = {
         ...payload,
         ...(effectiveSolo && !state.isDicelessRule.value ? { player_roll_mode: state.playerRollMode.value } : {}),
+      }
+      const explicitPayload = state.creationPreview.selectionPayloadForCreate(stablePayloadFingerprint(requestBase))
+      const res = await gamesApi.create({
+        ...requestBase,
+        ...explicitPayload,
       })
-      if (res.ok === false || res.error) throw new Error(res.error || t('requestFailed'))
+      if (res.ok === false || res.error) {
+        state.creationPreview.handleCreateFailure(res as Record<string, unknown>)
+        throw new Error(res.error || t('requestFailed'))
+      }
+      state.creationPreview.resetAfterSuccess()
+      lastBlankWorld = { sourceId: '', blankId: '' }
       if (res.game_key && state.coverBase64.value) {
         await gamesApi.setSceneImage(res.game_key, { file_data: state.coverBase64.value, file_name: state.coverFileName.value || 'cover.jpg' }).catch(() => null)
       }
       await finishGameLaunch(String(res.game_key || ''), res.generated_password)
-    } catch (err) { toast.error(errorMessage(err)) } finally { state.creating.value = false }
+    } catch (err) {
+      if (err instanceof ApiError) {
+        const merged: Record<string, unknown> = {
+          ...(err.data || {}),
+          ...(err.code ? { error_code: err.code } : {}),
+          error: err.message,
+        }
+        const handled = state.creationPreview.handleCreateFailure(merged)
+        if (!handled && (err.status === 409 || err.status === 422)) {
+          state.creationPreview.rotateCreationRequestId()
+        }
+      }
+      toast.error(errorMessage(err))
+    } finally { state.creating.value = false }
   }
 
   function goNextStep() {
     if (state.step.value === 1 && !state.canAdvanceStep1.value) {
       toast.error(state.launchMode.value === 'adventure' && state.adventureIssue.value ? t(state.adventureIssue.value) : t('createStep1Required'))
       return
+    }
+    if (state.step.value === 1 && state.creationPreview.serverExplicitCreateEnabled.value && state.creationPreview.isConfirmed.value) {
+      void state.creationPreview.openBuilderContext()
     }
     if (state.step.value < 3) state.step.value = (state.step.value + 1) as 1 | 2 | 3
   }

@@ -4,6 +4,8 @@ import { ArrowLeft, ArrowRight, RefreshCw, Sparkles, Undo2, Redo2 } from 'lucide
 import DfButton from '@/components/ui/DfButton.vue'
 import { charactersApi } from '@/api/endpoints'
 import type { CharacterPortrait } from '@/api/types'
+import { builderContextErrorPayload, isBuilderContextStaleError } from '@/features/create/useCreationPreview'
+import { withBuilderContextId } from '@/features/rulesets/builderHelper'
 import {
   formatWorkbenchError,
   getDraftPath,
@@ -39,17 +41,20 @@ const props = withDefaults(defineProps<{
   initialBackground?: string
   initialPortrait?: CharacterPortrait | null
   showTargetLevel?: boolean
+  builderContextId?: string
 }>(), {
   language: 'zh-CN',
   initialName: '',
   initialBackground: '',
   initialPortrait: null,
   showTargetLevel: false,
+  builderContextId: '',
 })
 
 const emit = defineEmits<{
   submit: [character: Record<string, unknown>, options?: { targetLevel?: number }]
   cancel: []
+  'context-stale': [payload: Record<string, unknown>]
 }>()
 
 const { t } = useAppLocale()
@@ -128,7 +133,7 @@ async function refreshCatalog(): Promise<void> {
   lastCatalogKey = catalogWatchKey.value
   catalogLoading.value = true
   try {
-    const res = await charactersApi.builderChoices(props.ruleId, draftObj.value, contentLocale)
+    const res = await charactersApi.builderChoices(props.ruleId, withBuilderContextId(draftObj.value, props.builderContextId), contentLocale)
     if (seq === choicesSeq && String(draftObj.value.class_ref || '') === requestedClassRef) {
       const parsed = parseBuilderChoicesResponse(res)
       catalog.value = parsed
@@ -138,6 +143,7 @@ async function refreshCatalog(): Promise<void> {
     }
   } catch (err) {
     if (seq === choicesSeq) {
+      if (isBuilderContextStaleError(err)) emit('context-stale', builderContextErrorPayload(err))
       lastCatalogKey = ''
       localError.value = err instanceof Error ? err.message : String(err)
     }

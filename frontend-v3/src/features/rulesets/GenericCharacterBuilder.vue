@@ -11,6 +11,8 @@ import PortraitPickerModal from '@/pages/characters/PortraitPickerModal.vue'
 import { api, errorMessage } from '@/api/client'
 import { charactersApi } from '@/api/endpoints'
 import type { CharacterPortrait } from '@/api/types'
+import { builderContextErrorPayload, isBuilderContextStaleError } from '@/features/create/useCreationPreview'
+import { withBuilderContextId } from '@/features/rulesets/builderHelper'
 import { useAppLocale } from '@/lib/i18n'
 import { stableRowKey } from '@/lib/stableKey'
 
@@ -36,11 +38,13 @@ interface BuilderChoicesPayload {
 const props = withDefaults(defineProps<{
   ruleId: string
   language?: string
-}>(), { language: '' })
+  builderContextId?: string
+}>(), { language: '', builderContextId: '' })
 
 const emit = defineEmits<{
   submit: [character: Record<string, unknown>]
   cancel: []
+  'context-stale': [payload: Record<string, unknown>]
 }>()
 
 const { locale, t } = useAppLocale()
@@ -125,7 +129,11 @@ async function loadChoices() {
   loading.value = true
   errorText.value = ''
   try {
-    const res = await charactersApi.builderChoices(props.ruleId, {}, effectiveLang.value)
+    const res = await charactersApi.builderChoices(
+      props.ruleId,
+      withBuilderContextId({}, props.builderContextId),
+      effectiveLang.value,
+    )
     const raw = (res.choices && typeof res.choices === 'object' ? res.choices : {}) as Record<string, unknown>
     const parsed: BuilderChoicesPayload = {
       attributes: Array.isArray(raw.attributes) ? (raw.attributes as AttributeSpec[]) : [],
@@ -141,6 +149,7 @@ async function loadChoices() {
     skills.value = []
     if (parsed.attributes.length) void loadRuleSkillHints()
   } catch (err) {
+    if (isBuilderContextStaleError(err)) emit('context-stale', builderContextErrorPayload(err))
     errorText.value = errorMessage(err)
   } finally {
     loading.value = false
@@ -185,14 +194,14 @@ async function submit() {
   busy.value = true
   errorText.value = ''
   try {
-    const payload: Record<string, unknown> = {
+    const payload: Record<string, unknown> = withBuilderContextId({
       character_name: name.value.trim(),
       attributes: { ...attrs.value },
       class_levels: { ...classLevels.value },
       skills: skills.value
         .filter(row => row.name.trim())
         .map(row => ({ name: row.name.trim(), value: Number(row.value) || 1 })),
-    }
+    }, props.builderContextId)
     const validation = await charactersApi.builderValidate(props.ruleId, payload, effectiveLang.value)
     if (validation.valid === false) {
       errorText.value = (validation.errors || []).join(' · ') || t('genericBuilderValidationFailed')
@@ -213,6 +222,7 @@ async function submit() {
     }
     emit('submit', character)
   } catch (err) {
+    if (isBuilderContextStaleError(err)) emit('context-stale', builderContextErrorPayload(err))
     errorText.value = errorMessage(err)
   } finally {
     busy.value = false

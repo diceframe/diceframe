@@ -8,6 +8,7 @@ import { catalogApi, gamesApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import type { RuleSummary, WorldSummary } from '@/api/types'
 import { resolveQuickStarters, type ResolvedQuickStarter } from './onboardingCatalog'
+import { starterToLaunchPresetIntent, validateLaunchPresetIntent, type LaunchPresetIntent } from './launchPresets'
 import { useAppLocale } from '@/lib/i18n'
 import { useThemeState } from '@/lib/theme'
 import { useGamesStore } from '@/stores/useGamesStore'
@@ -19,16 +20,19 @@ const props = withDefaults(defineProps<{
   autoLoad?: boolean
   showCustomLink?: boolean
   compact?: boolean
+  intentOnly?: boolean
 }>(), {
   worlds: () => [],
   rules: () => [],
   autoLoad: false,
   showCustomLink: false,
   compact: false,
+  intentOnly: false,
 })
 
 const emit = defineEmits<{
   'open-custom': []
+  'apply-intent': [intent: LaunchPresetIntent]
 }>()
 
 const router = useRouter()
@@ -85,9 +89,16 @@ function selectStarter(item: ResolvedQuickStarter) {
 async function launchStarter() {
   const item = activeStarter.value
   if (!item || launching.value) return
+  const chosenName = heroName.value.trim() || t(item.defaultHeroKey)
+  if (props.intentOnly) {
+    const validated = validateLaunchPresetIntent(starterToLaunchPresetIntent(item, chosenName))
+    if (!validated.ok) return
+    emit('apply-intent', validated.intent)
+    activeId.value = ''
+    return
+  }
   launching.value = true
   try {
-    const chosenName = heroName.value.trim() || t(item.defaultHeroKey)
     const res = await gamesApi.create({
       game_name: item.worldName,
       world_id: item.worldId,
@@ -180,9 +191,15 @@ async function launchStarter() {
           @keydown.enter.prevent="launchStarter"
         />
       </div>
-      <DfButton size="md" variant="primary" :loading="launching" @click="launchStarter">
+      <DfButton
+        size="md"
+        variant="primary"
+        :loading="launching"
+        :data-testid="intentOnly ? 'quick-starter-apply-btn' : 'quick-starter-launch-btn'"
+        @click="launchStarter"
+      >
         <Play class="h-4 w-4" />
-        <span>{{ t('quickStarterLaunchBtn') }}</span>
+        <span>{{ intentOnly ? t('quickStarterApplyIntentBtn') : t('quickStarterLaunchBtn') }}</span>
       </DfButton>
     </div>
   </section>

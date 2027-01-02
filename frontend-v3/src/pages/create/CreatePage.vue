@@ -14,10 +14,17 @@ import CreateWizardRail from './CreateWizardRail.vue'
 import RuleAiStudioModal from '@/pages/workspace/RuleAiStudioModal.vue'
 import { catalogApi } from '@/api/endpoints'
 import QuickStarterCards from '@/features/create/QuickStarterCards.vue'
+import {
+  applyLaunchPresetIntent,
+  resolveLaunchPresetAgainstCatalog,
+  validateLaunchPresetIntent,
+  type LaunchPresetIntent,
+} from '@/features/create/launchPresets'
 import { useCreatePersistence } from '@/features/create/useCreatePersistence'
 import { useBotAdapterStatus } from '@/composables/useBotAdapterStatus'
 import { useAppLocale } from '@/lib/i18n'
 import { useSettingsStore } from '@/stores/useSettingsStore'
+import { useToastStore } from '@/stores/useToastStore'
 import { useCreatePageGuide } from './useCreatePageGuide'
 import { useCreateWizardState } from './useCreateWizardState'
 import { useCreateWizardDraft } from './useCreateWizardDraft'
@@ -28,6 +35,7 @@ import { useCreateLaunch } from './useCreateLaunch'
 const router = useRouter()
 const { t } = useAppLocale()
 const settingsStore = useSettingsStore()
+const toast = useToastStore()
 const { installed: botAdapterInstalled, ready: botAdapterReady, name: botAdapterName } = useBotAdapterStatus()
 useCreatePageGuide()
 
@@ -62,7 +70,7 @@ const {
   supportsAdvancement, adventureCatalogue, adventureSelectedKey, selectedAdventure, adventureIssue,
   adventureLoading, activeWorldName, activeWorldDesc, activeWorldId, hasWorldDefaultLore, aiConfigured,
   displayedLorebooks, canAdvanceStep1, loreSummaryLabel, reviewSeat, activeRuleDisplayName,
-  generatedWorldPreview, adventureWorldId, gameLanguage, cards,
+  generatedWorldPreview, adventureWorldId, gameLanguage, cards, requestedModuleIds, creationPreview,
 } = state
 const activeRulesetRuntimeId = computed(() => String(selectedRule.value?.ruleset_runtime?.id || ''))
 const {
@@ -80,6 +88,43 @@ const {
 } = launch
 
 const aiRuleStudioOpen = ref(false)
+function handleApplyStarterIntent(rawIntent: LaunchPresetIntent) {
+  const validated = validateLaunchPresetIntent(rawIntent)
+  if (!validated.ok) {
+    toast.error(t('quickStarterSourceMissing'))
+    return
+  }
+  const resolved = resolveLaunchPresetAgainstCatalog(validated.intent, {
+    worlds: worlds.value,
+    rules: rules.value,
+    adventures: adventureCatalogue.value,
+  })
+  if (!resolved.ok) {
+    toast.error(t('quickStarterSourceMissing'))
+    return
+  }
+  applyLaunchPresetIntent(validated.intent, {
+    worldName: resolved.world ? String(resolved.world.name || resolved.world.world_name || resolved.world.world_id || resolved.world.id || '') : undefined,
+    worldDesc: resolved.world ? String(resolved.world.description || '') : undefined,
+    launchMode,
+    selectedRuleId,
+    selectedWorldId: state.selectedWorldId,
+    templateWorldName: state.templateWorldName,
+    templateWorldDesc: state.templateWorldDesc,
+    lorebookPolicy,
+    difficulty,
+    narrativePerspective,
+    storyMode,
+    party,
+    onIntentApplied: () => {
+      starterOpen.value = false
+      hasSavedDraft.value = true
+      step.value = 1
+      creationPreview.clearBuilderContext()
+      void creationPreview.runPreview()
+    },
+  })
+}
 async function onCreateAiRuleSaved(ruleId: string) {
   try {
     const res = await catalogApi.rules(gameLanguage.value)
@@ -103,7 +148,15 @@ onMounted(() => { restoreDraft(); void loadOptions() })
     </div>
 
     <DfLoadingState :loading="loading" :loaded="catalogueReady" :error="loadError" variant="split" @retry="loadOptions">
-      <QuickStarterCards v-if="showStarterSection && settingsStore.loaded && aiConfigured && worlds.length && rules.length" :worlds="worlds" :rules="rules" show-custom-link @open-custom="starterOpen = false; hasSavedDraft = true" />
+      <QuickStarterCards
+        v-if="showStarterSection && settingsStore.loaded && aiConfigured && worlds.length && rules.length"
+        :worlds="worlds"
+        :rules="rules"
+        show-custom-link
+        intent-only
+        @open-custom="starterOpen = false; hasSavedDraft = true"
+        @apply-intent="handleApplyStarterIntent"
+      />
       <div v-else-if="settingsStore.loaded && aiConfigured && worlds.length && rules.length" class="flex justify-end">
         <DfButton size="xs" variant="ghost" @click="starterOpen = true"><Sparkles class="h-3.5 w-3.5 text-[var(--accent-strong)]" /><span>{{ t('quickStarterShowBtn') }}</span></DfButton>
       </div>
@@ -117,6 +170,28 @@ onMounted(() => { restoreDraft(); void loadOptions() })
         />
 
         <section class="df-glass-panel rounded-2xl p-5 md:p-6 space-y-6">
+          <div
+            v-if="step !== 1 && creationPreview.staleDiffs.value.length"
+            class="rounded-xl border border-[color-mix(in_srgb,var(--danger)_35%,transparent)] bg-[var(--danger-soft)] p-3.5 text-xs text-[var(--danger)] flex flex-wrap items-start justify-between gap-3"
+            role="alert"
+            data-testid="create-stale-diffs-banner"
+          >
+            <div class="space-y-1 min-w-0">
+              <div class="font-semibold flex items-center gap-1.5">
+                <AlertTriangle class="h-4 w-4 shrink-0" />
+                <span>{{ t('createPreviewStaleCreateFailed') }}</span>
+              </div>
+              <ul class="list-disc pl-5 space-y-0.5">
+                <li v-for="(diff, idx) in creationPreview.staleDiffs.value" :key="`${diff.change}-${idx}`">
+                  {{ diff.id ? `${diff.id}: ` : '' }}{{ diff.change }}
+                </li>
+              </ul>
+            </div>
+            <DfButton size="xs" variant="outline" @click="step = 1; void creationPreview.runPreview()">
+              {{ t('createPreviewGoStep1Btn') }}
+            </DfButton>
+          </div>
+
           <CreateStep1World
             v-if="step === 1"
             :launch-mode="launchMode" :seed-code="seedCode" :creating-from-seed="creatingFromSeed"
@@ -127,6 +202,8 @@ onMounted(() => { restoreDraft(); void loadOptions() })
             :ai-seed="aiSeed" :crafting-world="craftingWorld" :crafting-rule="craftingRule" :generated-world-preview="generatedWorldPreview"
             :adventure-catalogue="adventureCatalogue" :adventure-selected-key="adventureSelectedKey"
             :selected-adventure="selectedAdventure" :adventure-issue="adventureIssue" :adventure-loading="adventureLoading"
+            :requested-module-ids="requestedModuleIds"
+            :creation-preview="creationPreview"
             @switch-mode="switchLaunchMode"
             @update:seed-code="seedCode = $event"
             @create-from-seed="createFromSeed"
@@ -151,6 +228,8 @@ onMounted(() => { restoreDraft(); void loadOptions() })
             :party="party" :cards="cards" :rule-builder="ruleBuilder" :solo-mode="soloMode" :open-room="openRoom"
             :room-password="roomPassword" :is-gal-rule="isGalRule" :active-rule-id="selectedRuleId"
             :active-ruleset-runtime-id="activeRulesetRuntimeId"
+            :builder-context-id="creationPreview.builderContextId.value"
+            :ensure-builder-context="creationPreview.openBuilderContext"
             :game-language="gameLanguage" :import-embedded-lore="importEmbeddedLore"
             :ai-providers="settingsStore.config.ai_providers || []"
             @update:solo-mode="soloMode = $event" @update:open-room="openRoom = $event"
@@ -158,6 +237,7 @@ onMounted(() => { restoreDraft(); void loadOptions() })
             @add-seat="addSeat" @remove-seat="removeSeat" @cycle-control="cycleSeatControl"
             @apply-card="applyCardToSeat" @update-seat="updateSeat" @refresh-cards="refreshCardsList"
             @review-seat="openReviewForSeat($event, false)" @import-st="handleImportStCard"
+            @context-stale="creationPreview.handleBuilderContextFailure"
           />
 
           <CreatePrefsStep

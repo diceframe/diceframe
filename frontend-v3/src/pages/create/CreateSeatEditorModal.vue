@@ -26,6 +26,7 @@ const props = defineProps<{
   ruleBuilder: RuleBuilderDiscovery
   /** Server-declared ruleset runtime id (`ruleset_runtime.id`) of the active rule. */
   rulesetId?: string
+  builderContextId?: string
   initialTab?: 'sheet' | 'builder'
 }>()
 
@@ -33,6 +34,7 @@ const emit = defineEmits<{
   close: []
   save: [patch: Partial<PartyDraft>]
   'card-saved': [cardId: string]
+  'context-stale': [payload: Record<string, unknown>]
 }>()
 
 const { locale, t } = useAppLocale()
@@ -283,8 +285,10 @@ async function onGenericBuilderSubmit(character: Record<string, unknown>, _optio
         :key="`${activeRuleId}:${gameLanguage || locale}`"
         :rule-id="activeRuleId"
         :language="gameLanguage || locale"
+        :builder-context-id="builderContextId"
         @submit="onGenericBuilderSubmit"
         @cancel="editorTab = 'sheet'"
+        @context-stale="emit('context-stale', $event)"
       />
       <component
         :is="authoritativeBuilder"
@@ -292,11 +296,13 @@ async function onGenericBuilderSubmit(character: Record<string, unknown>, _optio
         :key="`${activeRuleId}:${gameLanguage || locale}`"
         :rule-id="activeRuleId"
         :language="gameLanguage || locale"
+        :builder-context-id="builderContextId"
         :initial-name="formDraft.character_name"
         :initial-background="formDraft.background"
         :initial-portrait="formDraft.portrait"
         @submit="onGenericBuilderSubmit"
         @cancel="editorTab = 'sheet'"
+        @context-stale="emit('context-stale', $event)"
       />
 
       <!-- Tab B: Full Character Sheet Editor -->
