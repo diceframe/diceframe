@@ -311,6 +311,19 @@ def _scene_entity(row: Mapping[str, Any], plugin_id: str, spec: Mapping[str, str
     entity["spec"] = PORTABLE_SCENE_SCHEMA
     entity["tactical_scene"] = clean_payload
     entity["background_asset"] = spec["bundle_path"]
+    # R2-3：场景持驻 NPC 由场景 token 的 npc_ref 推导（去重保序），供自由场景
+    # 投影（scene_projection 的 anchor.npc_refs）与场景资源引用复用同一份声明。
+    npc_refs: list[str] = []
+    for token in row.get("tokens") or []:
+        if not isinstance(token, Mapping):
+            continue
+        ref = str(token.get("npc_ref") or "")
+        if ref.startswith("npc:") and len(ref) > 4 and ref not in npc_refs:
+            npc_refs.append(ref)
+    if npc_refs:
+        entity["npc_refs"] = npc_refs
+    if isinstance(row.get("source_refs"), list) and row["source_refs"]:
+        entity["source_refs"] = copy.deepcopy(row["source_refs"])
     return entity
 
 
@@ -325,6 +338,8 @@ def _npc_entity(row: Mapping[str, Any], plugin_id: str) -> dict[str, Any]:
     entity["automation_level"] = "guided"
     entity["name"] = str(row.get("name") or "")
     entity["description"] = str(row.get("description") or "")
+    if isinstance(row.get("source_refs"), list) and row["source_refs"]:
+        entity["source_refs"] = copy.deepcopy(row["source_refs"])
     return entity
 
 

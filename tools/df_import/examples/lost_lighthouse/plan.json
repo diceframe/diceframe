@@ -1,0 +1,1026 @@
+{
+  "plan_version": 2,
+  "runtime": "core:dnd2024",
+  "profile": "tactical",
+  "module": {
+    "plugin_id": "lost-lighthouse",
+    "adventure_id": "plugin:lost-lighthouse",
+    "name": "The Lost Lighthouse",
+    "version": "0.1.0",
+    "language": "en",
+    "runtime": "core:dnd2024",
+    "world_policy": "fixed",
+    "description": "An original harbor mystery about a dark lighthouse before a storm.",
+    "chapter_dir": "lost_lighthouse",
+    "source_policy": {
+      "forced_opening": false,
+      "invent_endings": false,
+      "value_conflict": "source_wins",
+      "unmodeled": "text_only"
+    }
+  },
+  "source": {
+    "files": [
+      {
+        "path": "lighthouse_record.pdf",
+        "sha256": "8c8fcfc0863cb56cd8e1386009cade8054be9615f20561d473be9ac89571e8b0",
+        "pages_total": 3
+      }
+    ],
+    "sections": [
+      {
+        "section_id": "lighthouse_record",
+        "pages": [
+          1,
+          2
+        ],
+        "deferred": false
+      },
+      {
+        "section_id": "harbor_notices",
+        "pages": [
+          3,
+          3
+        ],
+        "deferred": false
+      }
+    ]
+  },
+  "world": {
+    "world_id": "lost_lighthouse",
+    "template": {
+      "world_name": "Gullhaven",
+      "language": "en",
+      "description": "A storm-bound harbor town beneath a dark lighthouse.",
+      "world_setting": "Gullhaven lives by its fishing fleet and the northern light; when the lamp goes dark before storm season, the harbor council hires outsiders to set things right.",
+      "starter_scene": "Rain hammers the windows of the Salt Lantern Tavern on the Gullhaven waterfront as a clerk unrolls a commission writ.",
+      "default_rule": "dnd2024_srd"
+    }
+  },
+  "source_library": {
+    "sections": [
+      {
+        "section_id": "harbor_brief",
+        "title": "Harbor Brief",
+        "order": 1
+      },
+      {
+        "section_id": "lighthouse_record",
+        "title": "Lighthouse Maintenance Record",
+        "order": 2
+      },
+      {
+        "section_id": "harbor_notices",
+        "title": "Harbor Notices",
+        "order": 3
+      }
+    ],
+    "blocks": [
+      {
+        "block_id": "commission_terms",
+        "name": "Commission Terms",
+        "section_ref": "source_section:harbor_brief",
+        "order": 1,
+        "text": "Commission of the Harbor Council of Gullhaven: restore the northern lighthouse before the storm season. The council pays ten gold in advance and the balance upon settlement. The keeper at Gullhaven Light is to be given every assistance.",
+        "provenance": {
+          "kind": "authored",
+          "revision": 1
+        }
+      },
+      {
+        "block_id": "clerk_greeting",
+        "name": "Clerk Avery's Greeting",
+        "section_ref": "source_section:harbor_brief",
+        "order": 2,
+        "text": "Avery taps the sealed writ: 'The council's terms are plain enough. Ten gold now, the rest when the light is burning again.'",
+        "provenance": {
+          "kind": "authored",
+          "revision": 1
+        }
+      },
+      {
+        "block_id": "dock_arrival",
+        "name": "Arrival at the Quay",
+        "section_ref": "source_section:harbor_brief",
+        "order": 3,
+        "text": "The quay is wrapped in fog. Fresh cart ruts climb from the landing toward the lighthouse road.",
+        "provenance": {
+          "kind": "authored",
+          "revision": 1
+        }
+      },
+      {
+        "block_id": "dock_secret",
+        "name": "Dockhand's Secret",
+        "section_ref": "source_section:harbor_brief",
+        "order": 4,
+        "text": "Brin saw the barge Gull unload two casks of lamp oil after dusk; the carters took them up the lighthouse road.",
+        "provenance": {
+          "kind": "authored",
+          "revision": 1
+        }
+      },
+      {
+        "block_id": "dockhand_hint",
+        "name": "Dockhand's Hint",
+        "section_ref": "source_section:harbor_brief",
+        "order": 5,
+        "text": "Brin scratches his jaw: 'The barge Gull came in late. Something heavy went up the hill in a cart.'",
+        "provenance": {
+          "kind": "authored",
+          "revision": 1
+        }
+      },
+      {
+        "block_id": "smuggler_proposition",
+        "name": "The Smuggler's Offer",
+        "section_ref": "source_section:harbor_brief",
+        "order": 6,
+        "text": "A purse lands on the bollard. 'Keep the lamp dark till the Gull clears the shoals,' the smuggler says, 'and this is yours.'",
+        "provenance": {
+          "kind": "authored",
+          "revision": 1
+        }
+      },
+      {
+        "block_id": "smuggler_secret",
+        "name": "Smuggler's Secret",
+        "section_ref": "source_section:harbor_brief",
+        "order": 7,
+        "text": "The smuggler's barge Gull carried away the lamp oil Keeper Marrow sold to the smugglers; the forged landing chit hides the night sale.",
+        "provenance": {
+          "kind": "authored",
+          "revision": 1
+        }
+      },
+      {
+        "block_id": "smuggler_note",
+        "name": "Forged Landing Chit",
+        "section_ref": "source_section:harbor_brief",
+        "order": 8,
+        "text": "A forged landing chit for the barge Gull, dated the night the oil went missing.",
+        "provenance": {
+          "kind": "authored",
+          "revision": 1
+        }
+      },
+      {
+        "block_id": "island_arrival",
+        "name": "Arrival at the Lighthouse",
+        "section_ref": "source_section:harbor_brief",
+        "order": 9,
+        "text": "Surf breaks against the rocks below the tower. The lamp room door is barred, and no light shows in the lantern above.",
+        "provenance": {
+          "kind": "authored",
+          "revision": 1
+        }
+      },
+      {
+        "block_id": "keeper_truth",
+        "name": "Keeper Marrow's Truth",
+        "section_ref": "source_section:harbor_brief",
+        "order": 10,
+        "text": "Truth: Keeper Marrow sold the delivered lamp oil to the smugglers. He claims the barge never came and hopes the storm will bury the missing oil.",
+        "provenance": {
+          "kind": "authored",
+          "revision": 1
+        }
+      },
+      {
+        "block_id": "keeper_knowledge",
+        "name": "What the Keeper Knows",
+        "section_ref": "source_section:harbor_brief",
+        "order": 11,
+        "text": "Knowledge: Marrow knows the oil was delivered to the store, that he signed the receipt, and that the casks were carried down to the smugglers' boat.",
+        "provenance": {
+          "kind": "authored",
+          "revision": 1
+        }
+      },
+      {
+        "block_id": "keeper_lie",
+        "name": "Keeper's Denial",
+        "section_ref": "source_section:harbor_brief",
+        "order": 12,
+        "text": "'No oil barge ever came,' Marrow says. 'I have been waiting on the council for a week.'",
+        "provenance": {
+          "kind": "authored",
+          "revision": 1
+        }
+      },
+      {
+        "block_id": "keeper_confession",
+        "name": "Keeper's Confession",
+        "section_ref": "source_section:harbor_brief",
+        "order": 13,
+        "text": "After the record is laid before him, Marrow's shoulders drop: 'The oil was delivered. I sold it to the Gull's crew; the receipt is genuine.'",
+        "provenance": {
+          "kind": "authored",
+          "revision": 1
+        }
+      },
+      {
+        "block_id": "keeper_exposure_rule",
+        "name": "Keeper Exposure Rule",
+        "section_ref": "source_section:harbor_brief",
+        "order": 14,
+        "text": "Exposure rule: Marrow is exposed only after the party presses him with the delivery record and the confrontation resolves to the expose branch. Reading the record never exposes or publishes anything by itself.",
+        "provenance": {
+          "kind": "authored",
+          "revision": 1
+        }
+      },
+      {
+        "block_id": "lighthouse_log_delivery",
+        "name": "Lighthouse Maintenance Record",
+        "section_ref": "source_section:lighthouse_record",
+        "order": 1,
+        "text": "Lighthouse Maintenance Record, Page 1\nEntry 12: Two sealed casks of lamp oil received at the lighthouse store on the 14th of Frostmoon, signed by Keeper Marrow.\n\nLighthouse Maintenance Record, Page 2\nEntry 13: The two casks were carried to the lamp room the next morning and the wick was trimmed ready for the storm season.",
+        "provenance": {
+          "kind": "extracted"
+        },
+        "evidence": [
+          {
+            "source_sha256": "8c8fcfc0863cb56cd8e1386009cade8054be9615f20561d473be9ac89571e8b0",
+            "page": 1,
+            "block_id": "p001_b001",
+            "char_start": 0,
+            "char_end": 160,
+            "quote_sha256": "6d6bdb6f96ffb93a95eb8931b45278aa4707485e3498b546d50af1fbef43ed4f"
+          },
+          {
+            "source_sha256": "8c8fcfc0863cb56cd8e1386009cade8054be9615f20561d473be9ac89571e8b0",
+            "page": 2,
+            "block_id": "p002_b001",
+            "char_start": 0,
+            "char_end": 161,
+            "quote_sha256": "d296be73a622b36464ae639a76d705fb9e41e9459f57799846f442c4aba6b7c5"
+          }
+        ],
+        "see_also_refs": [
+          "source_block:lamp_oil_source"
+        ]
+      },
+      {
+        "block_id": "lamp_oil_source",
+        "name": "Lamp Oil Source",
+        "section_ref": "source_section:lighthouse_record",
+        "order": 2,
+        "text": "Lamp Oil Source\nLanded from the barge Gull at the harbor quay; the carter's tally matches the store receipt of the 14th of Frostmoon.",
+        "provenance": {
+          "kind": "extracted"
+        },
+        "evidence": [
+          {
+            "source_sha256": "8c8fcfc0863cb56cd8e1386009cade8054be9615f20561d473be9ac89571e8b0",
+            "page": 2,
+            "block_id": "p002_b002",
+            "char_start": 163,
+            "char_end": 296,
+            "quote_sha256": "c1e983c4143acc7ffc5d8a484c74b807d7b06fc16615e10fbf142724184a5aee"
+          }
+        ]
+      },
+      {
+        "block_id": "harbor_notice_adapted",
+        "name": "Harbor Storm-Season Notice",
+        "section_ref": "source_section:harbor_notices",
+        "order": 1,
+        "text": "By order of the Harbor Council: keepers must keep the north light burning through the storm season, and any lamp oil landed after dark must be reported to the harbor clerk.",
+        "provenance": {
+          "kind": "adapted",
+          "revision": 1,
+          "relation": "adaptation"
+        },
+        "evidence": [
+          {
+            "source_sha256": "8c8fcfc0863cb56cd8e1386009cade8054be9615f20561d473be9ac89571e8b0",
+            "page": 3,
+            "block_id": "p003_b001",
+            "char_start": 0,
+            "char_end": 176,
+            "quote_sha256": "1788e4555130e884dbfe2080843cab0ac946518071f2a6898adb8ca3ce6ba8e7"
+          }
+        ]
+      }
+    ]
+  },
+  "adventure": {
+    "name": "The Lost Lighthouse",
+    "summary": "Restore Gullhaven's northern light before the storm while a smuggler's offer and the keeper's lie pull the party in different directions.",
+    "automation_level": "guided",
+    "estimated_minutes": 25,
+    "recommended_level": 1,
+    "chapters": [
+      {
+        "id": "ch1",
+        "name": "Storm Over Gullhaven"
+      }
+    ],
+    "start_node_ids": [
+      "tavern_commission"
+    ],
+    "nodes": [
+      {
+        "id": "tavern_commission",
+        "type": "scene",
+        "chapter_id": "ch1",
+        "visibility": "public",
+        "optional": false,
+        "name": "The Salt Lantern Tavern",
+        "description": "Rain hammers the harbor tavern. Clerk Avery spreads a commission writ on the table: light the northern tower before the storm, with ten gold paid now and the balance on settlement. Across the room dockhands mutter about a barge that slipped in after dusk.",
+        "scene_ref": "scene:tavern",
+        "npc_refs": [
+          "npc:clerk_avery"
+        ],
+        "transitions": [
+          {
+            "to": "dock_quay",
+            "conditions": [
+              {
+                "type": "world.fact_equals",
+                "key": "commission.accepted",
+                "value": true
+              }
+            ]
+          }
+        ],
+        "on_complete": [
+          {
+            "type": "world_op",
+            "op": {
+              "op": "set_fact",
+              "key": "commission.accepted",
+              "value": true
+            }
+          },
+          {
+            "type": "currency_reward",
+            "amount": 10
+          },
+          {
+            "type": "reveal",
+            "kind": "handout",
+            "ref": "handout:commission_note",
+            "audience": "party"
+          }
+        ],
+        "source_refs": [
+          {
+            "ref": "source_block:commission_terms",
+            "role": "narration"
+          },
+          {
+            "ref": "source_section:lighthouse_record",
+            "role": "reference",
+            "usage_hint": "Check the lighthouse record when the keeper denies the delivery."
+          }
+        ]
+      },
+      {
+        "id": "dock_quay",
+        "type": "scene",
+        "chapter_id": "ch1",
+        "visibility": "public",
+        "optional": false,
+        "name": "The Night Quay",
+        "description": "Fog drifts over the quay. Dockhand Brin points to fresh cart ruts leading uphill toward the lighthouse and says the barge Gull unloaded after dark. A hooded figure waits near the bollards with a sealed letter.",
+        "scene_ref": "scene:dock",
+        "npc_refs": [
+          "npc:dockhand_brin"
+        ],
+        "transitions": [
+          {
+            "to": "keeper_confrontation",
+            "conditions": [
+              {
+                "type": "world.fact_equals",
+                "key": "dock.investigated",
+                "value": true
+              }
+            ]
+          },
+          {
+            "to": "smuggler_offer",
+            "conditions": [
+              {
+                "type": "world.fact_equals",
+                "key": "dock.investigated",
+                "value": true
+              }
+            ]
+          }
+        ],
+        "on_complete": [
+          {
+            "type": "world_op",
+            "op": {
+              "op": "set_fact",
+              "key": "dock.investigated",
+              "value": true
+            }
+          }
+        ],
+        "source_refs": [
+          {
+            "ref": "source_block:dock_arrival",
+            "role": "narration"
+          },
+          {
+            "ref": "source_block:dock_secret",
+            "role": "gm_guidance"
+          },
+          {
+            "ref": "source_block:lighthouse_log_delivery",
+            "role": "reference",
+            "usage_hint": "Compare the delivery entries with the barge Gull."
+          }
+        ]
+      },
+      {
+        "id": "smuggler_offer",
+        "type": "decision",
+        "chapter_id": "ch1",
+        "visibility": "public",
+        "optional": false,
+        "choice_mode": "exclusive",
+        "name": "The Smuggler's Offer",
+        "description": "The hooded smuggler Vey slides a purse across the bollard. Leave the lamp dark until the Gull clears the shoals, and the purse is yours; refuse, and she melts back into the fog.",
+        "scene_ref": "scene:dock",
+        "npc_refs": [
+          "npc:smuggler_vey"
+        ],
+        "transitions": [
+          {
+            "to": "ending_smuggler_deal",
+            "choice_id": "accept_offer",
+            "choice_label": "Take the smuggler's purse",
+            "conditions": [
+              {
+                "type": "world.fact_equals",
+                "key": "smuggler.contacted",
+                "value": true
+              }
+            ]
+          },
+          {
+            "to": "keeper_confrontation",
+            "choice_id": "refuse_offer",
+            "choice_label": "Refuse and walk away"
+          }
+        ],
+        "on_complete": [
+          {
+            "type": "world_op",
+            "op": {
+              "op": "set_fact",
+              "key": "smuggler.contacted",
+              "value": true
+            }
+          }
+        ],
+        "source_refs": [
+          {
+            "ref": "source_block:smuggler_proposition",
+            "role": "narration"
+          },
+          {
+            "ref": "source_block:smuggler_secret",
+            "role": "gm_guidance"
+          }
+        ]
+      },
+      {
+        "id": "keeper_confrontation",
+        "type": "decision",
+        "chapter_id": "ch1",
+        "visibility": "public",
+        "optional": false,
+        "choice_mode": "exclusive",
+        "name": "The Dark Lantern Room",
+        "description": "Waves crash against the lighthouse base. Keeper Marrow bars the lamp room door and insists the oil barge never came; the lamp stands cold while the storm closes in. His eyes flick toward a locked strongbox of receipts.",
+        "scene_ref": "scene:lighthouse",
+        "npc_refs": [
+          "npc:keeper_marrow"
+        ],
+        "transitions": [
+          {
+            "to": "ending_restored_confession",
+            "choice_id": "expose_keeper",
+            "choice_label": "Press the keeper until he confesses"
+          },
+          {
+            "to": "ending_restored_by_record",
+            "choice_id": "present_record",
+            "choice_label": "Restore the light using the maintenance record"
+          },
+          {
+            "to": "ending_restored_quiet",
+            "choice_id": "keep_secret",
+            "choice_label": "Light the lamp and keep the keeper's secret"
+          }
+        ],
+        "on_complete": [
+          {
+            "type": "world_op",
+            "op": {
+              "op": "set_fact",
+              "key": "island.landed",
+              "value": true
+            }
+          }
+        ],
+        "source_refs": [
+          {
+            "ref": "source_block:island_arrival",
+            "role": "narration"
+          },
+          {
+            "ref": "source_block:harbor_notice_adapted",
+            "role": "reference",
+            "usage_hint": "Storm-season notice explaining why the light must burn."
+          }
+        ]
+      },
+      {
+        "id": "ending_restored_confession",
+        "type": "ending",
+        "chapter_id": "ch1",
+        "visibility": "public",
+        "optional": false,
+        "name": "The Light Burns, the Truth Told",
+        "description": "Marrow confesses and the stored oil is poured into the lamp. The northern light sweeps the storm while the harbor council hears the full story and pays the settlement in open court.",
+        "transitions": [],
+        "on_complete": [
+          {
+            "type": "world_op",
+            "op": {
+              "op": "set_fact",
+              "key": "keeper.exposed",
+              "value": true
+            }
+          },
+          {
+            "type": "world_op",
+            "op": {
+              "op": "set_fact",
+              "key": "lighthouse.restored",
+              "value": true
+            }
+          },
+          {
+            "type": "reveal",
+            "kind": "fact",
+            "ref": "truth.lamp_oil_sold",
+            "audience": "party"
+          },
+          {
+            "type": "progress_event",
+            "kind": "objective_completed",
+            "id": "o_restore_lighthouse"
+          },
+          {
+            "type": "progress_event",
+            "kind": "milestone_reached",
+            "id": "m_lighthouse_lit"
+          },
+          {
+            "type": "currency_reward",
+            "amount": 40
+          }
+        ]
+      },
+      {
+        "id": "ending_restored_by_record",
+        "type": "ending",
+        "chapter_id": "ch1",
+        "visibility": "public",
+        "optional": false,
+        "name": "The Record Speaks",
+        "description": "The maintenance record proves the oil reached the tower. The party relights the lamp with the stored casks and rides out the storm without ever needing a confession.",
+        "transitions": [],
+        "on_complete": [
+          {
+            "type": "world_op",
+            "op": {
+              "op": "set_fact",
+              "key": "lighthouse.restored",
+              "value": true
+            }
+          },
+          {
+            "type": "reveal",
+            "kind": "fact",
+            "ref": "truth.lamp_oil_sold",
+            "audience": "party"
+          },
+          {
+            "type": "progress_event",
+            "kind": "objective_completed",
+            "id": "o_restore_lighthouse"
+          },
+          {
+            "type": "progress_event",
+            "kind": "milestone_reached",
+            "id": "m_lighthouse_lit"
+          },
+          {
+            "type": "currency_reward",
+            "amount": 30
+          }
+        ]
+      },
+      {
+        "id": "ending_restored_quiet",
+        "type": "ending",
+        "chapter_id": "ch1",
+        "visibility": "public",
+        "optional": false,
+        "name": "A Quiet Settlement",
+        "description": "The lamp burns before the storm breaks. The keeper's secret stays behind the barred door and the harbor settles its account without a public hearing.",
+        "transitions": [],
+        "on_complete": [
+          {
+            "type": "world_op",
+            "op": {
+              "op": "set_fact",
+              "key": "lighthouse.restored",
+              "value": true
+            }
+          },
+          {
+            "type": "progress_event",
+            "kind": "objective_completed",
+            "id": "o_restore_lighthouse"
+          },
+          {
+            "type": "progress_event",
+            "kind": "milestone_reached",
+            "id": "m_lighthouse_lit"
+          },
+          {
+            "type": "currency_reward",
+            "amount": 20
+          }
+        ]
+      },
+      {
+        "id": "ending_smuggler_deal",
+        "type": "ending",
+        "chapter_id": "ch1",
+        "visibility": "public",
+        "optional": false,
+        "name": "The Gull's Bargain",
+        "description": "The party takes the smuggler's purse and lets the Gull slip past the shoals in the dark. The northern light stays cold as the storm rolls in.",
+        "transitions": [],
+        "on_complete": [
+          {
+            "type": "world_op",
+            "op": {
+              "op": "set_fact",
+              "key": "smuggler.deal_taken",
+              "value": true
+            }
+          },
+          {
+            "type": "progress_event",
+            "kind": "objective_completed",
+            "id": "o_smugglers_errand"
+          },
+          {
+            "type": "currency_reward",
+            "amount": 30
+          }
+        ]
+      }
+    ],
+    "objectives": [
+      {
+        "id": "o_restore_lighthouse",
+        "name": "Restore the northern light",
+        "visibility": "public",
+        "node_ids": [
+          "keeper_confrontation",
+          "ending_restored_confession",
+          "ending_restored_by_record",
+          "ending_restored_quiet"
+        ]
+      },
+      {
+        "id": "o_smugglers_errand",
+        "name": "Settle the smuggler's offer",
+        "visibility": "public",
+        "node_ids": [
+          "smuggler_offer",
+          "ending_smuggler_deal"
+        ]
+      }
+    ],
+    "milestones": [
+      {
+        "id": "m_lighthouse_lit",
+        "name": "The northern light burns",
+        "visibility": "public",
+        "node_ids": [
+          "ending_restored_confession",
+          "ending_restored_by_record",
+          "ending_restored_quiet"
+        ]
+      }
+    ],
+    "milestone_advancement": [
+      {
+        "milestone_id": "m_lighthouse_lit",
+        "target_level": 2
+      }
+    ],
+    "world_seed": {
+      "entities": [],
+      "relations": [],
+      "facts": [
+        {
+          "key": "commission.accepted",
+          "value": false,
+          "visibility": "public"
+        },
+        {
+          "key": "dock.investigated",
+          "value": false,
+          "visibility": "public"
+        },
+        {
+          "key": "island.landed",
+          "value": false,
+          "visibility": "public"
+        },
+        {
+          "key": "lighthouse.restored",
+          "value": false,
+          "visibility": "public"
+        },
+        {
+          "key": "keeper.exposed",
+          "value": false,
+          "visibility": "gm"
+        },
+        {
+          "key": "smuggler.contacted",
+          "value": false,
+          "visibility": "gm"
+        },
+        {
+          "key": "smuggler.deal_taken",
+          "value": false,
+          "visibility": "gm"
+        },
+        {
+          "key": "truth.lamp_oil_sold",
+          "value": true,
+          "visibility": "gm"
+        }
+      ],
+      "processes": []
+    },
+    "scenes": [
+      {
+        "scene_id": "tavern",
+        "name": "The Salt Lantern Tavern",
+        "asset_id": "tavern_scene",
+        "tokens": [
+          {
+            "token_id": "tok_clerk",
+            "x": 120,
+            "y": 140,
+            "npc_ref": "npc:clerk_avery"
+          }
+        ],
+        "walls": [
+          {
+            "wall_id": "w_tavern_bar",
+            "x0": 0,
+            "y0": 40,
+            "x1": 180,
+            "y1": 40,
+            "door": 0,
+            "door_state": 0
+          }
+        ],
+        "source_refs": [
+          {
+            "ref": "source_block:commission_terms",
+            "role": "reference",
+            "usage_hint": "Avery can restate the commission terms and the prepayment."
+          }
+        ]
+      },
+      {
+        "scene_id": "dock",
+        "name": "The Night Quay",
+        "asset_id": "dock_scene",
+        "tokens": [
+          {
+            "token_id": "tok_dockhand",
+            "x": 90,
+            "y": 110,
+            "npc_ref": "npc:dockhand_brin"
+          }
+        ],
+        "walls": [
+          {
+            "wall_id": "w_dock_edge",
+            "x0": 0,
+            "y0": 200,
+            "x1": 200,
+            "y1": 200,
+            "door": 0,
+            "door_state": 0
+          }
+        ],
+        "source_refs": [
+          {
+            "ref": "source_block:lighthouse_log_delivery",
+            "role": "reference",
+            "usage_hint": "The harbor ledger cross-checks the lighthouse delivery entries."
+          }
+        ]
+      },
+      {
+        "scene_id": "lighthouse",
+        "name": "Gullhaven Light",
+        "asset_id": "lighthouse_scene",
+        "tokens": [
+          {
+            "token_id": "tok_keeper",
+            "x": 100,
+            "y": 100,
+            "npc_ref": "npc:keeper_marrow"
+          }
+        ],
+        "walls": [
+          {
+            "wall_id": "w_lamp_door",
+            "x0": 80,
+            "y0": 60,
+            "x1": 120,
+            "y1": 60,
+            "door": 1,
+            "door_state": 0
+          }
+        ],
+        "source_refs": [
+          {
+            "ref": "source_block:lighthouse_log_delivery",
+            "role": "gm_guidance"
+          },
+          {
+            "ref": "source_block:lamp_oil_source",
+            "role": "reference",
+            "usage_hint": "Read where the lamp oil came from after checking the record."
+          }
+        ]
+      }
+    ],
+    "npc_entities": [
+      {
+        "npc_id": "clerk_avery",
+        "name": "Clerk Avery",
+        "description": "Harbor clerk with a wax-sealed commission writ and a tidy ledger.",
+        "source_refs": [
+          {
+            "ref": "source_block:clerk_greeting",
+            "role": "narration"
+          },
+          {
+            "ref": "source_block:commission_terms",
+            "role": "reference",
+            "usage_hint": "Avery can restate the commission terms and the prepayment."
+          }
+        ]
+      },
+      {
+        "npc_id": "dockhand_brin",
+        "name": "Dockhand Brin",
+        "description": "Weathered dockhand who watched the evening barges.",
+        "source_refs": [
+          {
+            "ref": "source_block:dockhand_hint",
+            "role": "narration"
+          }
+        ]
+      },
+      {
+        "npc_id": "smuggler_vey",
+        "name": "Smuggler Vey",
+        "description": "Hooded go-between with a sealed purse and a forged landing chit.",
+        "source_refs": [
+          {
+            "ref": "source_block:smuggler_note",
+            "role": "reference",
+            "usage_hint": "Vey's forged chit names the barge and the landing hour."
+          }
+        ]
+      },
+      {
+        "npc_id": "keeper_marrow",
+        "name": "Keeper Marrow",
+        "description": "Lighthouse keeper who bars the lamp room door and avoids the party's eyes.",
+        "source_refs": [
+          {
+            "ref": "source_block:keeper_truth",
+            "role": "reference",
+            "usage_hint": "GM truth and motive for the keeper; read before adjudicating the confrontation."
+          },
+          {
+            "ref": "source_block:keeper_knowledge",
+            "role": "reference",
+            "usage_hint": "What the keeper knows when questioned about the oil and the barge."
+          },
+          {
+            "ref": "source_block:keeper_lie",
+            "role": "narration",
+            "conditions": [
+              {
+                "type": "world.fact_equals",
+                "key": "keeper.exposed",
+                "value": false
+              }
+            ]
+          },
+          {
+            "ref": "source_block:keeper_confession",
+            "role": "narration",
+            "conditions": [
+              {
+                "type": "world.fact_equals",
+                "key": "keeper.exposed",
+                "value": true
+              }
+            ]
+          },
+          {
+            "ref": "source_block:keeper_exposure_rule",
+            "role": "resolution"
+          }
+        ]
+      }
+    ],
+    "handouts": [
+      {
+        "handout_id": "commission_note",
+        "name": "Writ of Commission",
+        "description": "A wax-sealed writ from the harbor council: restore the northern light before the storm; ten gold in advance and the balance on settlement."
+      }
+    ]
+  },
+  "catalogs": {
+    "monsters": [],
+    "encounters": [],
+    "npcs": [],
+    "items": []
+  },
+  "media": {
+    "assets": [
+      {
+        "asset_id": "tavern_scene",
+        "kind": "illustration",
+        "handling": "packaged",
+        "path": "media/tavern.png",
+        "role": "scene_image"
+      },
+      {
+        "asset_id": "dock_scene",
+        "kind": "illustration",
+        "handling": "packaged",
+        "path": "media/dock.png",
+        "role": "scene_image"
+      },
+      {
+        "asset_id": "lighthouse_scene",
+        "kind": "illustration",
+        "handling": "packaged",
+        "path": "media/lighthouse.png",
+        "role": "scene_image"
+      }
+    ]
+  },
+  "degradations": [],
+  "decisions": [
+    {
+      "id": "policy_no_forced_combat",
+      "kind": "policy",
+      "what": "Set source_policy.forced_opening=false so the narrative sample opens without a forced combat encounter.",
+      "why": "The sample is a 20-30 minute narrative short with no required battle."
+    }
+  ],
+  "open_questions": [],
+  "verification": {
+    "smoke_encounters": [],
+    "expected_ending": true,
+    "expected_terminal_nodes": [
+      "ending_smuggler_deal",
+      "ending_restored_confession",
+      "ending_restored_by_record",
+      "ending_restored_quiet"
+    ]
+  }
+}

@@ -28,8 +28,8 @@
 - **可选支线**：原文说「可去/可探索」的支线 → `optional: true` 的节点，或只挂在枢纽的并行分支，不作为必经路径。
 - **目标/里程碑**：章节主要目标（`objectives`）与阶段性节点（`milestones`）；只为**原文确实定义了进度**的项建，不要自己发明 gamification。
 - **数据卡**：怪物、NPC 属性块 → 逐项抄录进 `catalogs`；特性先按 `references/monster-abilities.md` 的启用矩阵声明为 `ability_rules`（模组只改少量字段时可用 `base`+`overrides` 变体），矩阵外 / 抄不到的字段或特殊能力 → 降级进 `description` 并登记 `degradations`。
-- **GM 秘密**：真相、隐藏动机、幕后剧情、房间秘密 → `gm` 节点或 `world.book` 的 `gm` 条目；绝不放 `public` 节点描述。
-- **资料文本**：房间描述、背景、历史、遭遇战术 → `world.book` 条目（`gm` 默认）；长资料一律进 Book。
+- **GM 秘密**：真相、隐藏动机、幕后剧情、房间秘密 → `gm` 节点、`source_library` 中只以 `reference` / `gm_guidance` 角色引用的源块（Plan v2，推荐），或 legacy `world.book` 的 `gm` 条目；绝不放 `public` 节点描述。
+- **资料文本**：房间描述、背景、历史、遭遇战术 → Plan v2 用 `source_library` 源块（经节点/场景/NPC 的 `source_refs` 显式引用），Plan v1 用 `world.book` 条目（`gm` 默认）；长资料一律进源块/Book，不要堆进节点描述。
 - **地图/图片**：`media.assets` 记清单；能转写的信息写进节点描述/Book，登记 `decisions` 或 `degradations`。
 - **数值冲突/原文矛盾**：以原文为准并写 `decisions`（`kind: value_conflict`）。
 - **不可建模规则**：复杂环境危害、特殊条件、需要自定义脚本的能力等 → `text_only`：写进对应怪物/节点 description 并在 `degradations` 指明 `where: description`（矩阵内可声明却只写文字不算达标）。
@@ -91,7 +91,7 @@ gm_notes(reference, gm, optional)   # start_node_ids 之一，常驻 GM 参考
 - 攻击加值 `attack_bonus`（-20..30）、射程/触及 `range`（5..600，单位尺，近战通常 5/10，远程按原文尺数）。
 - 多攻击动作：每条攻击一条记录；原文的「多重攻击」次数在 description 里说明即可（运行时按 attacks 结算），或按需要重复条目——以不编造为原则。
 - 原文有、契约未建模或支持矩阵未启用的能力（充能/动作型吐息、多重攻击、传奇动作、传奇抗性、施法、环境光照、区域几何、战前缩放等）→ 写进 `description`（文字），并在 `degradations` 登记：`target: "catalog:monster:<id>"`、`where: "description"`、`what` 说明降级了什么、`why` 写清缺哪个 trigger/效果/GAP。
-- NPC 属性块放 `catalogs.npcs`，主键 `statblock_id`；非战斗 NPC 若无完整数据卡，不要凭空补数值——可只放 Book 条目或节点描述，或按原文最低限度建立（需登记 decision）。Plan v1 不产通用 NPC 记录，不要写 `npc_refs`；也不产场景记录，不要用 `scene_ref` 指向文字地点。
+- NPC 属性块放 `catalogs.npcs`，主键 `statblock_id`；非战斗 NPC 若无完整数据卡，不要凭空补数值——可只放 Book 条目或节点描述，或按原文最低限度建立（需登记 decision）。Plan v1 不产通用 NPC 记录，不要写 `npc_refs`；也不产场景记录，不要用 `scene_ref` 指向文字地点。Plan v2 则用 `scenes[]` + `scene_ref` 表达可游玩地点与场景底图，用 `npc_entities[]` + `npc_refs` 表达通用 NPC 与资源级 `source_refs`（见 §11）。
 - 遭遇难度 `difficulty` 只能按原文/挑战等级合理选 `story` / `standard` / `challenging` / `lethal`；原文未给时按威胁程度判断并在 `decisions` 记一条。
 - 引用 SRD 怪物只能作为抄写参考（`catalog-lookup --kind monster --name ...`），**不能**在遭遇里直接引用；必须在本包 `catalogs.monsters` 建对应记录。原文数值与 SRD 不一致时以原文为准并记 `value_conflict` decision。
 
@@ -119,13 +119,13 @@ gm_notes(reference, gm, optional)   # start_node_ids 之一，常驻 GM 参考
 ## 9. 自检清单（`plan-check` 前过一遍）
 
 1. **数值复核（最重要）**：对每条怪物/NPC/遭遇，回读 `source_pages` 对应的 `pages/page_NNN.txt`，逐项核对 `hp`、`armor_class`、`speed`、六项属性、每条攻击的 `damage`/`attack_bonus`/`range`、遭遇的 `count`。`doctor` 查不出抄错（A5 风险）——这一步只能靠你自己。
-2. `plan_version: 1`；`plugin_id` 小写 kebab；`world_id` ASCII slug；所有 id 唯一；无未知字段。
+2. `plan_version: 1`（或 Plan v2：`plan_version: 2` + `runtime: core:dnd2024` + `profile: tactical`）；`plugin_id` 小写 kebab；`world_id` ASCII slug；所有 id 唯一；无未知字段。
 3. `node.type: encounter` 都有 `encounter_ref` 且对应遭遇；每个敌人 `monster:<id>` 都有怪物。
 4. 从 `start_node_ids` 出发所有节点可达；每个非终点、非 optional、非 gm reference 节点都有出边；至少一个合法终点并在 `expected_terminal_nodes`；无 `ending`（除非原文确有结局）。
 5. `forced_opening: true` 时不存在绕过强制遭遇的路径。
 6. 所有 gate 都是 `world.fact_equals` 优先，且其 fact 在 seed 或更早节点 `on_complete` 中被设置；没有同节点自指。
 7. 节点 `description` 都 ≤700 字符（绝不超过 4096）；没有把秘密写进 public 节点/字段。
-8. `verification.smoke_encounters`：至少包含强制开场遭遇；若遭遇 ≥2，至少列 2 场。
+8. `verification.smoke_encounters`：至少包含强制开场遭遇；若遭遇 ≥2，至少列 2 场；无遭遇、无 `encounter` 节点且 `forced_opening: false` 的纯叙事模组可为 `[]`。
 9. `degradations` / `decisions` / `open_questions` 的 `id` 唯一，target 存在且 `where` 匹配。
 10. `Book` 至少 1 条 `gm` 条目；`module.name` / 世界标题/简介不含剧情秘密。
 
@@ -145,3 +145,20 @@ python scripts/df_import.py report "$RUN"
 - `doctor` 输出写在 `$RUN/doctor_report.json` 与 `$RUN/issues.json`；`package` 产物在 `$RUN/dist/<plugin_id>-<version>.dfplugin`（附 `.sha256`）；`report` 写 `$RUN/report.json` 与 `$RUN/private/import_record.json`。
 - 交付给玩家：只读 `report.json` 报标题/版本/计数/doctor 汇总/sha256/安装与开局步骤/已知限制。不要展示 Plan、Book、页面文本、怪物或剧情。
 - 已交付包需要修订：`revise` → 写回新 Plan → 全套重跑 → 产出**新** `.dfplugin`（新 plugin id/world id/version），旧包与旧存档不动。
+
+## 11. Plan v2 与叙事模组写作（原创 / 混合来源）
+
+可游玩地点（场景底图）、通用 NPC、手牌、物品奖励、里程碑升级或显式源文库都要写 Plan v2：`plan_version: 2`、`runtime: "core:dnd2024"`、`profile: "tactical"`，字段闭集见 `plan-fields.md` §13。
+
+**纯原创（无 PDF）**：跳过 `extract`，不写 `source`（仅当 `source_library.blocks` 全为 `authored` 时允许），不写页号/evidence；`plan-check` → `build` → `doctor` → `package` → `report` 照常。`source_library.sections/blocks` 各至少 1 条 `compile`，块写 `provenance: {kind: "authored", revision}`。最小样例：`tools/df_import/examples/tavern_short/plan.json`。
+
+**混合来源（有 PDF/提取文本）**：
+
+- 每个源块显式写 `provenance`：原文事实摘录用 `extracted`（必带 `evidence[]`，可为跨页多条，按 `(page, char_start)` 有序），翻译/改写用 `adapted`（必带 `revision`、`relation: translation|adaptation` 与 `evidence[]`），你补写的委托/场景/对白用 `authored`（不得带 evidence）。`quote_sha256` 是引文正文的 sha256，`source_sha256` 取自 `source_index.json` 的 `files[].sha256`。
+- 源块不会自动进入玩家或 GM 上下文；只有节点、场景、NPC 的 `source_refs` 显式引用才被投影消费：`narration`（入场朗读，确认呈现后同一次激活不重复）、`gm_guidance`（GM 侧内联）、`resolution`（裁定规则/揭晓结果，每 active 节点 ≤1 块）、`reference`（只给带 `usage_hint` 的索引）。
+- 隐藏真相与 NPC 知识边界放 NPC 资源的 `reference` 块；NPC 说谎/吐露用带 `conditions`（`world.fact_equals` 等）的 `narration` 块，按本局事实互斥切换。
+- 物证可用跨页 `extracted` 块（例如两页维护记录）；需要补查线索时在块上写 `see_also_refs`（一跳，不递归），节点/资源引用该块即可。
+- 地点场景用 `adventure.scenes[]`（需 `media.assets` 中 `scene_image` 底图）+ 节点 `scene_ref`；驻场 NPC 由 scene `tokens[].npc_ref` 推导到场景实体的 `npc_refs`；场景实体也可带 `source_refs`（基础层资料，随场景锚点与在场资源进入投影）。
+- 无强制战斗的叙事模组设 `source_policy.forced_opening: false`（在 `decisions` 记录原因），`catalogs` 可为空、`verification.smoke_encounters: []`，doctor 只跑装配与场景 smoke；`expected_terminal_nodes` 列出所有 ending 节点。`ending` 节点先被 transition 激活，再由玩家/GM 确认完成才写入 `ending_node_id` 并关闭全部 active 节点。
+- 预付款/结算奖励写 `on_complete` 的 `currency_reward`（GM 确认完成时按节点生成待批 proposal；重访或重复完成不重复发放）；`reveal` 可公开 `handout` 或把隐藏 `fact` 置为 public。
+- 规范叙事样例见 `tools/df_import/examples/lost_lighthouse/`（含合成 `source/` 与 `turn_script.json` 确定性回合剧本；R3–R5 复用同一份数据）。

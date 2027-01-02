@@ -122,23 +122,27 @@ def _validate_plan_references(
                 raise PlanError("a source_block see_also_refs entry does not resolve")
     adventure = plan.get("adventure")
     nodes = _records(adventure.get("nodes") if isinstance(adventure, Mapping) else None)
-    for node in nodes:
-        refs = node.get("source_refs")
+    resources: list[dict[str, Any]] = []
+    if isinstance(adventure, Mapping):
+        resources.extend(_records(adventure.get("scenes")))
+        resources.extend(_records(adventure.get("npc_entities")))
+    for owner in [*nodes, *resources]:
+        refs = owner.get("source_refs")
         if refs is None:
             continue
         if not isinstance(refs, list):
-            raise PlanError("a node source_refs must be an array")
+            raise PlanError("a source_refs must be an array")
         for entry in refs:
             if not isinstance(entry, Mapping):
-                raise PlanError("a node source_refs entry must be an object")
+                raise PlanError("a source_refs entry must be an object")
             ref = str(entry.get("ref") or "")
             if ref in dropped:
-                raise PlanError("a node source_refs entry points at a dropped target")
+                raise PlanError("a source_refs entry points at a dropped target")
             if ref not in index:
-                raise PlanError("a node source_refs entry does not resolve")
+                raise PlanError("a source_refs entry does not resolve")
             role = entry.get("role")
             if role not in SOURCE_REF_ROLES:
-                raise PlanError("a node source_refs entry has an invalid role")
+                raise PlanError("a source_refs entry has an invalid role")
             if ref in index_only and role != "reference":
                 raise PlanError("index_only source targets allow only role 'reference'")
 
@@ -272,7 +276,7 @@ def _check_static_roles_and_budget(
     ok = True
     index = _plan_source_index(plan)
     adventure = _mapping(plan.get("adventure"))
-    for node_index, node in enumerate(_records(adventure.get("nodes"))):
+    for owner_index, node in enumerate(_records(adventure.get("nodes"))):
         resolution_targets: list[str] = []
         for ref_index, entry in enumerate(_records(node.get("source_refs"))):
             ref = str(entry.get("ref") or "")
@@ -280,11 +284,12 @@ def _check_static_roles_and_budget(
             if ref not in index:
                 continue
             resolution, block = index[ref]
+            path = f"adventure.nodes[{owner_index}].source_refs[{ref_index}]"
             if resolution == "dropped":
                 ok = False
                 _add(
                     issues, "source_target_dropped", "blocker",
-                    f"adventure.nodes[{node_index}].source_refs[{ref_index}].ref",
+                    f"{path}.ref",
                     "node source_refs points at a source target the plan dropped",
                     expected="a compiled or index_only source target",
                     actual="dropped",
@@ -295,7 +300,7 @@ def _check_static_roles_and_budget(
                 ok = False
                 _add(
                     issues, "source_role_not_allowed", "blocker",
-                    f"adventure.nodes[{node_index}].source_refs[{ref_index}].role",
+                    f"{path}.role",
                     "index_only source targets allow only role 'reference'",
                     expected="reference",
                     actual=role or "(missing)",
@@ -310,7 +315,7 @@ def _check_static_roles_and_budget(
                     ok = False
                     _add(
                         issues, "source_block_budget_exceeded", "blocker",
-                        f"adventure.nodes[{node_index}].source_refs[{ref_index}].ref",
+                        f"{path}.ref",
                         "inline source block exceeds the projection block budget and would fail closed",
                         expected=f"<= {MAX_INLINE_BLOCK_CHARS} characters",
                         actual=f"{len(text)} characters",
@@ -320,12 +325,60 @@ def _check_static_roles_and_budget(
             ok = False
             _add(
                 issues, "source_resolution_budget_exceeded", "blocker",
-                f"adventure.nodes[{node_index}].source_refs",
+                f"adventure.nodes[{owner_index}].source_refs",
                 "node references more than one resolution source block",
                 expected=f"<= {MAX_RESOLUTION_BLOCKS_PER_NODE}",
                 actual=str(len(set(resolution_targets))),
                 fix="keep only one resolution block per node",
             )
+    # R2-3：资源级 source_refs 同受角色/目标降级与内联块长度预算约束。
+    resource_owners = [
+        ("adventure.scenes", _records(adventure.get("scenes"))),
+        ("adventure.npc_entities", _records(adventure.get("npc_entities"))),
+    ]
+    for label, rows in resource_owners:
+        for owner_index, resource in enumerate(rows):
+            for ref_index, entry in enumerate(_records(resource.get("source_refs"))):
+                ref = str(entry.get("ref") or "")
+                role = str(entry.get("role") or "")
+                if ref not in index:
+                    continue
+                resolution, block = index[ref]
+                path = f"{label}[{owner_index}].source_refs[{ref_index}]"
+                if resolution == "dropped":
+                    ok = False
+                    _add(
+                        issues, "source_target_dropped", "blocker",
+                        f"{path}.ref",
+                        "resource source_refs points at a source target the plan dropped",
+                        expected="a compiled or index_only source target",
+                        actual="dropped",
+                        fix="remove the reference or compile the source target",
+                    )
+                    continue
+                if resolution == "index_only" and role != "reference":
+                    ok = False
+                    _add(
+                        issues, "source_role_not_allowed", "blocker",
+                        f"{path}.role",
+                        "index_only source targets allow only role 'reference'",
+                        expected="reference",
+                        actual=role or "(missing)",
+                        fix="use role 'reference' with a usage_hint or compile the source target",
+                    )
+                    continue
+                if role in ("narration", "gm_guidance") and block is not None:
+                    text = str(block.get("text") or "")
+                    if len(text) > MAX_INLINE_BLOCK_CHARS:
+                        ok = False
+                        _add(
+                            issues, "source_block_budget_exceeded", "blocker",
+                            f"{path}.ref",
+                            "inline source block exceeds the projection block budget and would fail closed",
+                            expected=f"<= {MAX_INLINE_BLOCK_CHARS} characters",
+                            actual=f"{len(text)} characters",
+                            fix="split the block or reference a shorter block",
+                        )
     return ok
 
 

@@ -213,10 +213,10 @@ ADVENTURE_KEYS_V2 = tuple(sorted(set(_ADVENTURE_KEYS) | set(ADVENTURE_COMPILE_ON
 NODE_KEYS_V2 = tuple(sorted(set(_NODE_KEYS) | {"gm_notes", "source_refs"}))
 
 _MILESTONE_ADVANCEMENT_KEYS = ("milestone_id", "target_level")
-_SCENE_PLAN_KEYS = ("scene_id", "name", "asset_id", "tokens", "walls")
+_SCENE_PLAN_KEYS = ("scene_id", "name", "asset_id", "tokens", "walls", "source_refs")
 _SCENE_TOKEN_KEYS = ("token_id", "x", "y", "npc_ref", "disposition", "hidden")
 _SCENE_WALL_KEYS = ("wall_id", "x0", "y0", "x1", "y1", "door", "door_state")
-_NPC_ENTITY_PLAN_KEYS = ("npc_id", "name", "description")
+_NPC_ENTITY_PLAN_KEYS = ("npc_id", "name", "description", "source_refs")
 _HANDOUT_PLAN_KEYS = ("handout_id", "name", "description", "asset_id")
 
 # ---- Source library input contract (R2-1, 主计划 §3/§8.2；裁决 2027-01-02) ----

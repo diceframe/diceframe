@@ -18,7 +18,7 @@
 | `plan_id_rule_invalid` | blocker | ID 含非法字符（必须 ASCII slug，见字段表正则）。把 `plugin_id`/节点/条目/记录 id 改成小写 ASCII。 |
 | `plan_duplicate_id` | blocker | 同一命名空间 ID 重复（节点、章节、Book 条目、目标/里程碑、seed fact key、怪物/NPC/遭遇、媒体 asset、degradation/decision/open_question）。重命名其一。 |
 | `plan_reference_unresolved` | blocker | 引用了不存在的对象：`transitions[].to`、`start_node_ids`、`node.chapter_id`、`objectives/milestones.node_ids`、`progress_event` 的目标、`encounter_ref`、遭遇 `enemies[].ref`、`smoke_encounters`、`expected_terminal_nodes`；也包括 Plan v1 不支持的 `scene_ref`、`npc_refs` 与 `item_reward`/`ref`（分别缺场景记录、通用 NPC 记录和物品目录）。补齐声明、删掉不支持的字段或修正拼写。 |
-| `plan_source_pages_missing` | warning | 节点没写 `source_pages`。补上来源页码（便于溯源与人工抽检）。 |
+| `plan_source_pages_missing` | warning | 节点没写 `source_pages`。补上来源页码（便于溯源与人工抽检）；无页的纯原创（authored-only）内容可保留此 warning。 |
 | `plan_guidance_channel_missing` | warning | 新 tactical Plan 既无 `source_library` 正文也无 legacy `world.book`。按需补源文库，或确认这是仅含结构化资源的极简输入。 |
 | `open_question_blocking` | blocker | `open_questions[]` 中有 `blocking: true`。解决该问题后改为 `false` 并写 `handling`，或删除该条。 |
 
@@ -88,7 +88,7 @@
 | code | 级别 | 查什么 / 典型修法 |
 |---|---|---|
 | `assembly_failed` | blocker | 真实产品路径装配失败：安装 → 启用 → `create_game`（固定世界模板 id）→ 绑定冒险 → `load_adventure` → 列目录 → 解析 presets → 物化 Book；详见 `doctor_report.json` 的 `smoke.assembly.steps` 的 `step`/`message`。常见：插件配置 schema 缺 `enabled`、目录记录缺失、`world_id` 不一致、Book 未物化。按失败步骤修 Plan 后重新 `build`。 |
-| `combat_smoke_failed` | blocker | `verification.smoke_encounters` 为空、未包含强制开场遭遇、模块声明 ≥2 个遭遇但只列 1 场，或某场无头战斗未正常 `started`/结算（`outcome` 不是 `ended`/`victory`/`defeat`，或 `errors` 非空）。补齐 `smoke_encounters`（至少强制开场 + 另一场）并修遭遇/怪物契约；详情看 `smoke.combat[]`。 |
+| `combat_smoke_failed` | blocker | `verification.smoke_encounters` 为空、未包含强制开场遭遇、模块声明 ≥2 个遭遇但只列 1 场，或某场无头战斗未正常 `started`/结算（`outcome` 不是 `ended`/`victory`/`defeat`，或 `errors` 非空）。补齐 `smoke_encounters`（至少强制开场 + 另一场）并修遭遇/怪物契约；详情看 `smoke.combat[]`。无任何遭遇（`catalogs.encounters` 为空、无 `encounter` 节点且无强制开场）的纯叙事模组允许 `smoke_encounters: []`，不报此码。 |
 | `report_contains_spoiler` | blocker | 已存在的 `report.json` 扫出 Plan 标记的剧透 token（节点名/描述、目标/里程碑、怪物/NPC/遭遇、Book 条目、模板长文本、媒体 id）。ASCII token 按词/标识符边界匹配（短 id 不会命中长词内部），CJK 文本仍按子串匹配。删掉旧 `report.json`，检查 `module.name`/`world.template` 是否误含秘密，再 `python scripts/df_import.py report <run_dir>` 重新生成。 |
 
 ### 6.1 Plan v2 产物一致性与场景 smoke

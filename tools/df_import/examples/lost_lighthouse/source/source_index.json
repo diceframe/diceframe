@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "files": [
+    {
+      "path": "lighthouse_record.pdf",
+      "sha256": "8c8fcfc0863cb56cd8e1386009cade8054be9615f20561d473be9ac89571e8b0",
+      "pages_total": 3
+    }
+  ],
+  "text_pages": 3,
+  "pages": [
+    {
+      "pdf_page": 1,
+      "text_path": "pages/page_001.txt",
+      "candidate_headings": []
+    },
+    {
+      "pdf_page": 2,
+      "text_path": "pages/page_002.txt",
+      "candidate_headings": []
+    },
+    {
+      "pdf_page": 3,
+      "text_path": "pages/page_003.txt",
+      "candidate_headings": []
+    }
+  ]
+}

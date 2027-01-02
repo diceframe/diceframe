@@ -32,14 +32,14 @@ description: 用 `df-import` CLI 把一份外部冒险模组 PDF 导入为 dicef
 
 ## 1. 引擎硬规则（写 Plan 前必须记住）
 
-1. **runtime 固定**：`module.runtime` 永远是 `core:dnd2024`（build 自动写死；不要写别的）。带遭遇或 `rules.*` gate 的包必须有它。Plan v1 不支持 `scene_ref`、`npc_refs` 或 `item_reward`，非空会被 `plan-check` 以 blocker 拒绝。
+1. **runtime 固定**：`module.runtime` 永远是 `core:dnd2024`（build 自动写死；不要写别的）。带遭遇或 `rules.*` gate 的包必须有它。Plan v1 不支持 `scene_ref`、`npc_refs`、`item_reward`、`source_library`；需要场景、通用 NPC、手牌、物品奖励或显式源文库时写 Plan v2（`plan_version: 2`、`runtime: "core:dnd2024"`、`profile: "tactical"`，见 `references/plan-fields.md` §13）。
 2. **绝不写 `reference_policy`**：Plan 没有这个字段，build 也不会产出；`doctor` 见到就拒。
-3. **可见性只有两级**：`public` / `gm`。`public` 节点的 `description` 不得写 DM 实情、隐藏分支、未发生线索或未揭示的真相；这些放进 `gm` 节点或 `world.book` 的 `gm` 条目。
+3. **可见性只有两级**：`public` / `gm`。`public` 节点的 `description` 不得写 DM 实情、隐藏分支、未发生线索或未揭示的真相；这些放进 `gm` 节点、`source_library` 中只以 `reference` / `gm_guidance` 角色引用的源块（Plan v2，推荐），或 legacy `world.book` 的 `gm` 条目。
 4. **gate 求值顺序**：`complete_node` 先求值 gate 激活后继，再执行 `progress_events`。同一节点的 gate 只能依赖**进入该节点之前**已经存在的 world fact。需要「完成即放行」时，在节点 `on_complete` 写 `world_op: set_fact`，后继 transition 用 `world.fact_equals`；不要用 `adventure.objective_status` / `adventure.milestone` 指向本节点的完成。
-5. **预算**：单个节点 `description` 硬上限 4096 字符（超了直接 `plan-check` blocker），建议 ≤700 字符；`scene_context` 整块上限 4096 字符（所有 active 节点的名字+描述合计）。长资料进 `world.book`，不要堆进节点描述；常驻 GM 参考节点也算预算，保持简短。
+5. **预算**：单个节点 `description` 硬上限 4096 字符（超了直接 `plan-check` blocker），建议 ≤700 字符；`scene_context` 整块上限 4096 字符（所有 active 节点的名字+描述合计）。长资料进 `source_library` 源块（推荐；单块正文 ≤1200 字符）或 legacy `world.book`，不要堆进节点描述；常驻 GM 参考节点也算预算，保持简短。
 6. **固定世界**：`world_policy: fixed` 时，`world.world_id` 必须是稳定 ASCII slug；build 让它同时成为冒险的 `recommended_world_id` 和世界模板 id。开局必须选这个模板世界，否则绑定失败。
-7. **Book**：`world.book.entries` 每条的 `visibility` 默认 `gm`；只有原文明确允许玩家读的内容才给 `public`。条目 `content` 建议 150–500 字符，配 `keywords` 供检索；不要放整章长文。
-8. **包内默认只有 `.json`**：源图/媒体默认只留 `run_dir/media/`，`media` 段只做清单，不进包。只有 `media.assets[]` 中 `handling: "packaged"` 且带 `role`（`scene_image` / `portrait`）的图片会被 `build` 复制进包（`assets/scenes/` 或 `assets/portraits/<asset_id>.<后缀>`）并声明到 `contributes`；其余媒体不进包。包内不得出现可执行键或越界路径。
+7. **Book 与源文库**：`world.book.entries` 每条的 `visibility` 默认 `gm`；只有原文明确允许玩家读的内容才给 `public`。条目 `content` 建议 150–500 字符，配 `keywords` 供检索；不要放整章长文。Plan v2 的新模组优先用 `source_library`（与 `world.book.entries` 互斥）：源块按 `provenance` 区分 authored/extracted/adapted，经节点/场景/NPC 的 `source_refs` 显式消费，不生成模组 Lorebook。
+8. **包内默认只有 `.json`**：源图/媒体默认只留 `run_dir/media/`，`media` 段只做清单，不进包。只有 `media.assets[]` 中 `handling: "packaged"` 且带 `role`（`scene_image` / `portrait`；Plan v2 另有 `handout_image`）的图片会被 `build` 复制进包（`assets/scenes/` 或 `assets/portraits/<asset_id>.<后缀>`）并声明到 `contributes`；其余媒体不进包。包内不得出现可执行键或越界路径。
 9. **目录只引用本包**：`encounter_profile.enemies[].ref` 写 `monster:<id>`，`<id>` 必须在 `catalogs.monsters` 里；不引用 SRD/core 怪物。怪物/NPC 特性优先用 `ability_rules` 声明（支持矩阵、行字段与示例见 `references/monster-abilities.md`，未启用的 trigger/效果/字段会被 `plan-check` 拒绝）；矩阵外确实表达不了的才写进 `description` 并登记 `degradations`（写清缺哪个 trigger/效果/GAP）。模组只改 base 的少量数值/攻击/特性时用 `base` + `overrides` 目录变体，单场微调用遭遇 `enemies[].overrides`，不要整卡复制。
 10. **`plan-check` / `validate_content_module` / `AdventureBundleLoader` 都不够**：它们只查形状/结构，不查可玩性、引用可解析、装配与战斗结算；只有 `doctor` 全过（`ok: true`）才算可交付。
 
@@ -72,6 +72,8 @@ python scripts/df_import.py package "$RUN/build/<plugin_id>" --out "$RUN/dist"
 python scripts/df_import.py report "$RUN"
 ```
 
+**纯原创（无 PDF）最小流程**：不跑 `extract`，直接写 Plan。Plan v1 可省略 `source`（资料用 `world.book`）；Plan v2 在 `source_library` 全部是 `authored` 块时可省略 `source`（无页、无 evidence、无媒体），`plan-check` → `build` → `doctor` → `package` → `report` 不变。仓库内两个可直接对照的不涉版权样例：`tools/df_import/examples/tavern_short/`（纯原创最小叙事）与 `tools/df_import/examples/lost_lighthouse/`（混合来源叙事，含 `source/` 合成材料与 `turn_script.json`）。
+
 **停止点 / 例外：**
 
 - `extract` 返回 `source_unreadable`，或 `source_index.json` 显示没有任何页面有文本（扫描件/纯图 PDF）：**停止**，告诉用户 v1 不支持扫描件 OCR，需先提供带文本层的 PDF。不要凭零散图片臆造章节。
@@ -84,7 +86,7 @@ python scripts/df_import.py report "$RUN"
   绝不复用旧 `plugin_id` 覆盖已交付包。`package` 默认拒绝覆盖已存在的 `.dfplugin`（返回 `package_exists`）；只有用户确认不存在存档引用且明确要求覆盖时，才加 `--overwrite` 重打同一路径。
 - 数值核对：遇到 SRD 常见怪物可只读查询参考值 `python scripts/df_import.py catalog-lookup --kind monster --name <name>`；它只给原始 SRD 条目，不替你改数值，也不代表模组原文与 SRD 一致。
 - 只想单独重跑装配 + 战斗 smoke：`python scripts/df_import.py smoke "$RUN"`（只输出 smoke 结果、不生成 doctor 报告；交付前仍必须跑完整 `doctor`）。
-- `doctor` 返回 `ok: false`：按 `issues[].fix` 回到 `plan.json` 修；改完从 `plan-check`（或直接 `build`）重来。`doctor` 的每条 issue 都带 `path`/`expected`/`actual`/`fix`，码表见 `references/issue-codes.md`。不要把 smoke 失败当成构建环境问题绕过——`doctor --no-smoke` 只用于开发期排查，交付前必须跑完整 `doctor`。
+- `doctor` 返回 `ok: false`：按 `issues[].fix` 回到 `plan.json` 修；改完从 `plan-check`（或直接 `build`）重来。`doctor` 的每条 issue 都带 `path`/`expected`/`actual`/`fix`，码表见 `references/issue-codes.md`。不要把 smoke 失败当成构建环境问题绕过——`doctor --no-smoke` 只用于开发期排查，交付前必须跑完整 `doctor`。无遭遇的纯叙事模组（无 `catalogs.encounters`、无 `encounter` 节点且 `forced_opening: false`）允许 `verification.smoke_encounters: []`；doctor 仍跑真实装配与场景 smoke。
 - `report` 要求 doctor 报告是完整通过的（`smoke.ok=true`，且 `plan_digest`/`package_digest` 与当前 `plan.json`/build 目录一致）；否则返回 `doctor_not_ok` / `doctor_smoke_required` / `doctor_report_stale`。若返回 `report_contains_spoiler` 或 `doctor_not_ok`：不交付，先清理/修 blocker。
 
 ## 3. Plan 骨架
@@ -171,3 +173,5 @@ python scripts/df_import.py report "$RUN"
 - `references/monster-abilities.md`：怪物能力 `ability_rules` 的启用矩阵（trigger / when / targets / effects / 载荷字段）、默认声明、变体与遭遇覆写规则、作者示例与降级政策。
 - `references/example-plan.json`：不涉版权的完整可跑合成 Plan v1（双遭遇、单 terminal）；拿不准字段时对照它。
 - `references/example-plan-tactical.json`：不涉版权的 tactical Plan v2 合成样例（`profile: "tactical"`、`plan_version: 2`，含 5 类 `on_complete`、升级表、战术场景、NPC、手牌与物品目录）；写 `profile: "tactical"` 时对照它。
+- `tools/df_import/examples/tavern_short/plan.json`：纯原创无 PDF 最小叙事 Plan v2（全 `authored`、无 `source`/evidence/场景/战斗），可 build/安装/开局。
+- `tools/df_import/examples/lost_lighthouse/`：规范叙事贯通样例（`plan.json`、合成 `source/`、`turn_script.json`）：混合来源、资源级 `source_refs`、条件对白、物证替代口供、四种收束；R3–R5 复用同一份样例与回合脚本。
