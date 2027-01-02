@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.adventures import AdventureBundleLoader
 from src.adventures.registry import AdventureSource, AdventureSourceRegistry
+from src.adventures.shared_libraries import SharedLibraryError, parse_declared_libraries
 
 if TYPE_CHECKING:
     from src.plugin_host.models import PluginRuntime
@@ -36,13 +37,22 @@ def sync_plugin_adventure_sources(
         root = getattr(runtime, "adventure_packages_root", None)
         if root is None or not _runtime_is_active(runtime):
             continue
+        plugin_id = str(runtime.manifest.get("id") or "")
+        declarations: dict[str, dict[str, str]] = {}
+        plugin_dir = getattr(runtime, "directory", None)
+        if plugin_dir is not None:
+            try:
+                declarations = parse_declared_libraries(runtime.manifest or {}, plugin_dir=Path(plugin_dir))
+            except SharedLibraryError as exc:
+                logger.warning("shared library declaration rejected for module %s: %s", plugin_id, exc.code)
         sources.append(AdventureSource(
             "plugin",
-            str(runtime.manifest.get("id") or ""),
+            plugin_id,
             AdventureBundleLoader(
                 root,
                 allowed_directory_ids=getattr(runtime, "adventure_package_directories", ()),
             ),
+            shared_libraries=declarations,
         ))
     registry.sync_plugin_sources(sources)
 
