@@ -46,10 +46,31 @@ def source_library_has_content(plan: Mapping[str, Any]) -> bool:
     )
 
 
+def _all_authored_source_blocks(plan: Mapping[str, Any]) -> bool:
+    library = plan.get("source_library")
+    if not isinstance(library, dict):
+        return False
+    blocks = library.get("blocks")
+    if not isinstance(blocks, list) or not blocks:
+        return False
+    return all(
+        isinstance(block, dict)
+        and isinstance(block.get("provenance"), dict)
+        and block["provenance"].get("kind") == "authored"
+        for block in blocks
+    )
+
+
 def normalize_plan_v2(raw: Mapping[str, Any]) -> dict[str, Any]:
     """Return a deep-copied, defaulted Plan v2 with normalized ``on_complete``."""
 
     normalized = legacy_normalize(dict(raw))
+    # R4-1: authored-only Plan v2 may omit ``source``; legacy normalization
+    # injects an empty source object that would fail check_plan_v2 on build.
+    if "source" not in raw and _all_authored_source_blocks(normalized):
+        source = normalized.get("source")
+        if isinstance(source, dict) and not source.get("files") and not source.get("sections"):
+            normalized.pop("source", None)
     module = normalized.get("module")
     if not isinstance(module, dict):
         raise PlanError("module must be an object")

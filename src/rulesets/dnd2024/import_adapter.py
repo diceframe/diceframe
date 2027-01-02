@@ -340,6 +340,156 @@ class Dnd2024ImportAdapter:
             "unsupported_references": (),
         }
 
+    _BLANK_PAYLOAD_KEYS = frozenset({
+        "plugin_id", "name", "version", "language", "world_id", "world_name",
+        "section_id", "section_title", "block_id", "block_name", "text",
+        "chapter_id", "chapter_name", "start_node_id", "ending_node_id",
+    })
+
+    def blank_authored_template(
+        self, profile: str, version: int, *, payload: Mapping[str, Any] = {},
+    ) -> dict[str, Any]:
+        """Build a minimal valid authored-only Plan v2 without any PDF evidence."""
+
+        resolved = self._require_profile_version(profile, version)
+        if resolved != TACTICAL_PROFILE_ID:
+            raise ImportProfileError(
+                "profile_version_unsupported",
+                "blank authored creation requires the tactical Plan v2 profile",
+                runtime=RUNTIME_ID, profile=resolved, version=version, path="profile",
+            )
+        if not isinstance(payload, Mapping):
+            raise ImportProfileError(
+                "plan_identity_invalid", "blank authoring payload must be an object",
+                runtime=RUNTIME_ID, profile=resolved, version=version, path="$",
+            )
+        extra = sorted(set(payload) - self._BLANK_PAYLOAD_KEYS)
+        if extra:
+            raise ImportProfileError(
+                "plan_identity_invalid", f"unknown blank authoring field {extra[0]!r}",
+                runtime=RUNTIME_ID, profile=resolved, version=version, path=extra[0],
+            )
+        from tools.df_import.plan_schema import ID_RE, PLUGIN_ID_RE
+        from src.adventures.source_blocks import MAX_SOURCE_BLOCK_TEXT_CHARS
+
+        def _text(key: str, default: str, pattern: Any = None) -> str:
+            raw = payload.get(key, default)
+            if not isinstance(raw, str) or not raw.strip():
+                raise ImportProfileError(
+                    "plan_identity_invalid", f"{key} must be a non-empty string",
+                    runtime=RUNTIME_ID, profile=resolved, version=version, path=key,
+                )
+            value = raw.strip()
+            if pattern is not None and not pattern.fullmatch(value):
+                raise ImportProfileError(
+                    "plan_identity_invalid", f"{key} does not match the plan id pattern",
+                    runtime=RUNTIME_ID, profile=resolved, version=version, path=key,
+                )
+            return value
+
+        plugin_id = _text("plugin_id", "new-authored-adventure", PLUGIN_ID_RE)
+        name = _text("name", "New Authored Adventure")
+        module_version = _text("version", "0.1.0")
+        language = _text("language", "en")
+        world_id = _text("world_id", "world_" + plugin_id.replace("-", "_"), ID_RE)
+        world_name = _text("world_name", name)
+        section_id = _text("section_id", "chapter_1", ID_RE)
+        section_title = _text("section_title", "Chapter One")
+        block_id = _text("block_id", "opening_text", ID_RE)
+        block_name = _text("block_name", "Opening Text")
+        chapter_id = _text("chapter_id", "ch1", ID_RE)
+        chapter_name = _text("chapter_name", section_title)
+        start_node_id = _text("start_node_id", "opening", ID_RE)
+        ending_node_id = _text("ending_node_id", "ending", ID_RE)
+        text = payload.get("text", "The story begins.")
+        if not isinstance(text, str) or not text.strip() or len(text) > MAX_SOURCE_BLOCK_TEXT_CHARS:
+            raise ImportProfileError(
+                "plan_identity_invalid", "text must be a non-empty string within the block limit",
+                runtime=RUNTIME_ID, profile=resolved, version=version, path="text",
+            )
+        return {
+            "plan_version": TACTICAL_PLAN_VERSIONS[0],
+            "runtime": RUNTIME_ID,
+            "profile": TACTICAL_PROFILE_ID,
+            "module": {
+                "plugin_id": plugin_id,
+                "adventure_id": f"plugin:{plugin_id}",
+                "name": name,
+                "version": module_version,
+                "language": language,
+                "runtime": RUNTIME_ID,
+                "world_policy": "fixed",
+                "description": name,
+                "source_policy": {
+                    "forced_opening": False,
+                    "invent_endings": False,
+                    "value_conflict": "source_wins",
+                    "unmodeled": "text_only",
+                },
+            },
+            "world": {
+                "world_id": world_id,
+                "template": {
+                    "world_name": world_name,
+                    "language": language,
+                    "description": name,
+                    "world_setting": text,
+                    "starter_scene": text,
+                    "default_rule": "dnd2024_srd",
+                },
+            },
+            "source_library": {
+                "sections": [{"section_id": section_id, "title": section_title, "order": 1}],
+                "blocks": [{
+                    "block_id": block_id,
+                    "name": block_name,
+                    "section_ref": f"source_section:{section_id}",
+                    "order": 1,
+                    "text": text,
+                    "provenance": {"kind": "authored", "revision": 1},
+                }],
+            },
+            "adventure": {
+                "name": name,
+                "summary": name,
+                "automation_level": "guided",
+                "estimated_minutes": 30,
+                "recommended_level": 1,
+                "chapters": [{"id": chapter_id, "name": chapter_name}],
+                "start_node_ids": [start_node_id],
+                "nodes": [
+                    {
+                        "id": start_node_id,
+                        "type": "scene",
+                        "chapter_id": chapter_id,
+                        "visibility": "public",
+                        "optional": False,
+                        "name": section_title,
+                        "description": text,
+                        "transitions": [{"to": ending_node_id}],
+                        "source_refs": [{"ref": f"source_block:{block_id}", "role": "narration"}],
+                    },
+                    {
+                        "id": ending_node_id,
+                        "type": "ending",
+                        "chapter_id": chapter_id,
+                        "visibility": "public",
+                        "optional": False,
+                        "name": "Ending",
+                        "description": text,
+                        "transitions": [],
+                    },
+                ],
+                "objectives": [],
+                "milestones": [{"id": "m_start", "name": "Begin", "visibility": "public", "node_ids": [ending_node_id]}],
+                "milestone_advancement": [],
+                "scenes": [],
+                "npc_entities": [],
+                "handouts": [],
+            },
+            "catalogs": {"monsters": [], "encounters": [], "npcs": [], "items": []},
+        }
+
     def validate_plan(self, raw: Mapping[str, Any]) -> list[dict[str, Any]]:
         profile = self._route_plan_profile(raw)
         if profile == PROFILE_ID:

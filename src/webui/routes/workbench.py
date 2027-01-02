@@ -151,9 +151,11 @@ async def api_importer_workbench_draft_create(request: web.Request) -> web.Respo
             # A plan.json itself may carry a dict-valued ``source`` section; only
             # treat string ``source`` values as the envelope marker.
             source = body.get("source") if isinstance(body.get("source"), str) else None
-            if source is not None and source not in {"template", "plan"}:
+            if source is not None and source not in {"template", "plan", "blank_authored"}:
                 raise WorkbenchError("invalid_draft_request", "unknown draft source")
-            if source == "template" or (source is None and "plan" not in body and "runtime" in body and "plan_version" not in body):
+            if source == "blank_authored":
+                draft = manager.create_blank_authored(body)
+            elif source == "template" or (source is None and "plan" not in body and "runtime" in body and "plan_version" not in body):
                 draft = manager.create_from_template(body)
             else:
                 plan_obj = body.get("plan") if "plan" in body else body
@@ -196,6 +198,48 @@ async def api_importer_workbench_draft_patch(request: web.Request) -> web.Respon
         draft = _workbench(request).patch_draft(request.match_info["draft_id"], body)
         return web.json_response({"ok": True, "draft": draft})
     except (WorkbenchError, ImportProfileError) as exc:
+        return _workbench_error(exc)
+
+
+async def api_importer_workbench_source_refs_preview(request: web.Request) -> web.Response:
+    denied = require_content_owner(request)
+    if denied is not None:
+        return denied
+    try:
+        body = await _json_object_body(request, max_bytes=MAX_PATCH_BODY_BYTES)
+        result = _workbench(request).preview_source_ref_batch(request.match_info["draft_id"], body)
+        return web.json_response({"ok": True, "preview": result})
+    except WorkbenchError as exc:
+        return _workbench_error(exc)
+
+
+async def api_importer_workbench_source_refs_apply(request: web.Request) -> web.Response:
+    denied = require_content_owner(request)
+    if denied is not None:
+        return denied
+    denied = _require_confirmed_request(request)
+    if denied is not None:
+        return denied
+    try:
+        body = await _json_object_body(request, max_bytes=MAX_PATCH_BODY_BYTES)
+        draft = _workbench(request).apply_source_ref_batch(request.match_info["draft_id"], body)
+        return web.json_response({"ok": True, "draft": draft})
+    except WorkbenchError as exc:
+        return _workbench_error(exc)
+
+
+async def api_importer_workbench_actor_view(request: web.Request) -> web.Response:
+    denied = require_content_owner(request)
+    if denied is not None:
+        return denied
+    denied = _require_confirmed_request(request)
+    if denied is not None:
+        return denied
+    try:
+        body = await _json_object_body(request, max_bytes=MAX_PATCH_BODY_BYTES)
+        draft = _workbench(request).update_actor_view(request.match_info["draft_id"], body)
+        return web.json_response({"ok": True, "draft": draft})
+    except WorkbenchError as exc:
         return _workbench_error(exc)
 
 
@@ -287,6 +331,9 @@ def register_workbench(
     app.router.add_post("/api/importer/workbench/drafts", api_importer_workbench_draft_create)
     app.router.add_get("/api/importer/workbench/drafts/{draft_id}", api_importer_workbench_draft_get)
     app.router.add_post("/api/importer/workbench/drafts/{draft_id}/patch", api_importer_workbench_draft_patch)
+    app.router.add_post("/api/importer/workbench/drafts/{draft_id}/source-refs/preview", api_importer_workbench_source_refs_preview)
+    app.router.add_post("/api/importer/workbench/drafts/{draft_id}/source-refs/apply", api_importer_workbench_source_refs_apply)
+    app.router.add_post("/api/importer/workbench/drafts/{draft_id}/actor-view", api_importer_workbench_actor_view)
     app.router.add_post("/api/importer/workbench/drafts/{draft_id}/review", api_importer_workbench_draft_review)
     app.router.add_post("/api/importer/workbench/drafts/{draft_id}/install", api_importer_workbench_draft_install)
     app.router.add_get("/api/importer/workbench/drafts/{draft_id}/package", api_importer_workbench_draft_package)

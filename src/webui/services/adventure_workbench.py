@@ -51,6 +51,18 @@ from src.content_modules.import_workspace_patch import (
     load_plan_object,
     plan_content_digest,
 )
+from src.content_modules.source_authoring import source_authoring_descriptor
+from src.content_modules.source_ref_batch import (
+    BatchRefError,
+    build_batch_ops,
+    preview_source_ref_batch as compute_source_ref_batch_preview,
+)
+from src.adventures.actor_view import (
+    ACTOR_VIEW_DIALOGUE,
+    ACTOR_VIEW_FIELD,
+    ACTOR_VIEW_KNOWLEDGE,
+    validate_actor_view,
+)
 from src.localization.messages import t
 from tools.df_import.plan import blocker_issues
 from tools.df_import.report import (
@@ -184,6 +196,7 @@ def _descriptor_payload(descriptor: ProfileDescriptor) -> dict[str, Any]:
             }
             for section in descriptor.sections
         ],
+        "source_authoring": source_authoring_descriptor(),
     }
 
 
@@ -409,6 +422,33 @@ class AdventureWorkbenchManager:
         raw = adapter.plan_template(descriptor.profile, version_int)
         return self._create_draft_record(raw, adapter, descriptor.runtime, descriptor.profile, version_int)
 
+    def create_blank_authored(self, payload: Mapping[str, Any]) -> dict[str, Any]:
+        """Create an authored-only draft from a blank workspace (no PDF or evidence)."""
+
+        if not isinstance(payload, Mapping):
+            raise WorkbenchError("invalid_draft_request", "request body must be a JSON object")
+        descriptor, adapter, version_int = self._resolve_profile(
+            payload.get("runtime"), payload.get("profile"), payload.get("version"),
+        )
+        builder = getattr(adapter, "blank_authored_template", None)
+        if not callable(builder):
+            raise WorkbenchError("blank_authoring_unsupported", "profile does not support blank authoring")
+        blank_keys = {"source", "runtime", "profile", "version"}
+        try:
+            raw = builder(
+                descriptor.profile,
+                version_int,
+                payload={k: v for k, v in payload.items() if k not in blank_keys},
+            )
+        except ImportProfileError as exc:
+            code = (
+                "blank_authoring_unsupported"
+                if exc.code == "profile_version_unsupported"
+                else "blank_authoring_invalid"
+            )
+            raise WorkbenchError(code, exc.message, blockers=[exc.to_issue()]) from exc
+        return self._create_draft_record(raw, adapter, descriptor.runtime, descriptor.profile, version_int)
+
     def create_from_plan_bytes(self, payload: bytes) -> dict[str, Any]:
         raw = _decode_plan_bytes(payload)
         return self.create_from_plan(raw)
@@ -496,22 +536,187 @@ class AdventureWorkbenchManager:
                 raise WorkbenchError(exc.code, str(exc), status=status) from exc
 
             updated_plan = load_plan_object(plan_path)
-            issues = [dict(i) for i in adapter.validate_plan(updated_plan)]
-            blockers = blocker_issues(issues)
-            # Any edit invalidates a previous review's install readiness.
-            meta["status"] = "needs_fix" if blockers else "draft"
-            meta["issues"] = issues
-            meta["review"] = _issue_summary(issues, "validate")
-            meta["review_plan_digest"] = ""
-            meta["package"] = None
-            meta["install"] = None
-            meta["interrupted"] = False
-            meta["revision"] = int(meta.get("revision") or 1) + 1
-            meta["updated_at"] = _now()
-            self._persist_draft(meta)
-            summary = self._summary(meta)
-            summary["plan"] = updated_plan
+            summary = self._finalize_patch_locked(meta, updated_plan, adapter)
             summary["patch"] = receipt
+            return summary
+
+    def _finalize_patch_locked(
+        self,
+        meta: dict[str, Any],
+        updated_plan: dict[str, Any],
+        adapter: ImportProfileAdapter,
+    ) -> dict[str, Any]:
+        """Invalidate review/install evidence after a committed Plan mutation."""
+
+        issues = [dict(i) for i in adapter.validate_plan(updated_plan)]
+        blockers = blocker_issues(issues)
+        meta["status"] = "needs_fix" if blockers else "draft"
+        meta["issues"] = issues
+        meta["review"] = _issue_summary(issues, "validate")
+        meta["review_plan_digest"] = ""
+        meta["package"] = None
+        meta["install"] = None
+        meta["interrupted"] = False
+        meta["revision"] = int(meta.get("revision") or 1) + 1
+        meta["updated_at"] = _now()
+        self._persist_draft(meta)
+        summary = self._summary(meta)
+        summary["plan"] = updated_plan
+        return summary
+
+    # ---- source-reference batch expansion & actor-view whitelist -----------
+
+    def _batch_locked(self, draft_id: str, payload: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, Any], ImportProfileAdapter]:
+        if not isinstance(payload, Mapping) or set(payload.keys()) != {
+            "base_digest", "target_node_ids", "operation", "entry",
+        }:
+            raise WorkbenchError(
+                "batch_invalid_request",
+                "batch body must contain exactly base_digest, target_node_ids, operation and entry",
+            )
+        meta = self._load_meta_locked(draft_id)
+        if meta.get("status") == "reviewing" or draft_id in self._active_reviews:
+            raise WorkbenchError("draft_busy", t("webui.routes.workbench.draft_busy"), status=409)
+        plan = self._load_plan(meta)
+        adapter = self._adapter(
+            str(meta["runtime"]), str(meta["profile"]), int(meta["plan_version"]),
+        )
+        return meta, plan, adapter
+
+    def preview_source_ref_batch(self, draft_id: str, payload: Mapping[str, Any]) -> dict[str, Any]:
+        with self._lock:
+            _, plan, adapter = self._batch_locked(draft_id, payload)
+            try:
+                return compute_source_ref_batch_preview(
+                    plan,
+                    target_node_ids=payload["target_node_ids"],
+                    operation=str(payload["operation"]),
+                    entry=payload["entry"],
+                    base_digest=str(payload["base_digest"] or ""),
+                    validate_plan=adapter.validate_plan,
+                )
+            except BatchRefError as exc:
+                raise WorkbenchError(exc.code, str(exc), blockers=list(exc.issues)) from exc
+
+    def apply_source_ref_batch(self, draft_id: str, payload: Mapping[str, Any]) -> dict[str, Any]:
+        with self._lock:
+            meta, plan, adapter = self._batch_locked(draft_id, payload)
+            base_digest = str(payload["base_digest"] or "")
+            if base_digest != plan_content_digest(plan):
+                raise WorkbenchError(
+                    "base_digest_mismatch",
+                    t("webui.routes.workbench.base_digest_mismatch"),
+                    status=409,
+                )
+            try:
+                batch = build_batch_ops(
+                    plan,
+                    target_node_ids=payload["target_node_ids"],
+                    operation=str(payload["operation"]),
+                    entry=payload["entry"],
+                    base_digest=base_digest,
+                    validate_plan=adapter.validate_plan,
+                )
+            except BatchRefError as exc:
+                raise WorkbenchError(exc.code, str(exc), blockers=list(exc.issues)) from exc
+            plan_path = self.root / draft_id / "plan.json"
+            try:
+                receipt = apply_plan_patch(
+                    plan_path,
+                    {"ops": batch["ops"]},
+                    base_digest=base_digest,
+                    validate_plan=None,
+                    protected_prefixes=[list(p) for p in _PROTECTED_PREFIXES],
+                )
+            except PatchValidationError as exc:
+                raise WorkbenchError(exc.code, str(exc), blockers=exc.blockers) from exc
+            except WorkspaceError as exc:
+                raise WorkbenchError(
+                    exc.code, str(exc), status=409 if "digest" in exc.code else 400,
+                ) from exc
+            updated_plan = load_plan_object(plan_path)
+            summary = self._finalize_patch_locked(meta, updated_plan, adapter)
+            summary["batch"] = {
+                "base_digest": base_digest,
+                "candidate_digest": batch["candidate_digest"],
+                "changed_node_count": batch["changed_node_count"],
+                "diff": batch["diff"],
+                "patch": receipt,
+            }
+            return summary
+
+    def update_actor_view(self, draft_id: str, payload: Mapping[str, Any]) -> dict[str, Any]:
+        """Maintain one NPC's knowledge/dialogue whitelist with typed atomic patch."""
+
+        if not isinstance(payload, Mapping) or set(payload.keys()) != {
+            "base_digest", "npc_id", "knowledge_refs", "dialogue_refs",
+        }:
+            raise WorkbenchError(
+                "actor_view_invalid",
+                "actor view body must contain base_digest, npc_id, knowledge_refs and dialogue_refs",
+            )
+        npc_id = payload["npc_id"]
+        if not isinstance(npc_id, str) or not npc_id.strip():
+            raise WorkbenchError("actor_view_invalid", "npc_id must be a non-empty string")
+        view = {
+            ACTOR_VIEW_KNOWLEDGE: payload["knowledge_refs"],
+            ACTOR_VIEW_DIALOGUE: payload["dialogue_refs"],
+        }
+        try:
+            validate_actor_view(view, f"npc:{npc_id}")
+        except ValueError as exc:
+            raise WorkbenchError("actor_view_invalid", str(exc)) from exc
+
+        with self._lock:
+            meta = self._load_meta_locked(draft_id)
+            if meta.get("status") == "reviewing" or draft_id in self._active_reviews:
+                raise WorkbenchError("draft_busy", t("webui.routes.workbench.draft_busy"), status=409)
+            plan = self._load_plan(meta)
+            base_digest = str(payload["base_digest"] or "")
+            if base_digest != plan_content_digest(plan):
+                raise WorkbenchError(
+                    "base_digest_mismatch",
+                    t("webui.routes.workbench.base_digest_mismatch"),
+                    status=409,
+                )
+            adv = plan.get("adventure")
+            npcs = [r for r in (adv.get("npc_entities") or []) if isinstance(r, dict)] if isinstance(adv, dict) else []
+            index = next((i for i, row in enumerate(npcs) if row.get("npc_id") == npc_id), None)
+            if index is None:
+                raise WorkbenchError("actor_view_npc_not_found", "npc_id does not exist in this draft")
+            declared = {
+                str(item.get("ref") or "") for item in (npcs[index].get("source_refs") or [])
+                if isinstance(item, dict)
+            }
+            for key in (ACTOR_VIEW_KNOWLEDGE, ACTOR_VIEW_DIALOGUE):
+                for ref in view[key]:
+                    if ref not in declared:
+                        raise WorkbenchError("actor_view_invalid", f"{key} ref is not in the NPC source_refs: {ref!r}")
+            adapter = self._adapter(
+                str(meta["runtime"]), str(meta["profile"]), int(meta["plan_version"]),
+            )
+            plan_path = self.root / draft_id / "plan.json"
+            try:
+                apply_plan_patch(
+                    plan_path,
+                    {"ops": [{
+                        "op": "set",
+                        "path": ["adventure", "npc_entities", index, ACTOR_VIEW_FIELD],
+                        "value": view,
+                    }]},
+                    base_digest=base_digest,
+                    validate_plan=adapter.validate_plan,
+                    protected_prefixes=[list(p) for p in _PROTECTED_PREFIXES],
+                )
+            except PatchValidationError as exc:
+                raise WorkbenchError(exc.code, str(exc), blockers=exc.blockers) from exc
+            except WorkspaceError as exc:
+                raise WorkbenchError(
+                    exc.code, str(exc), status=409 if "digest" in exc.code else 400,
+                ) from exc
+            updated_plan = load_plan_object(plan_path)
+            summary = self._finalize_patch_locked(meta, updated_plan, adapter)
+            summary["actor_view"] = {"npc_id": npc_id, "view": view}
             return summary
 
     # ---- background review pipeline ----------------------------------------
