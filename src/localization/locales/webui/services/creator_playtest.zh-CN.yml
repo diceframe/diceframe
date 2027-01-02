@@ -2,6 +2,7 @@
 "zh-CN":
   duplicate_adventure: "试玩工程内的每个冒险必须有不同的 ID。"
   unknown_adventure: "所选冒险不在这个工程修订里。"
+  missing_media: "试玩快照缺少或包含非法的媒体资源：%{assets}"
   global_contributions: "隔离试玩支持冒险自带的内容。这个草稿声明了包级贡献，需要在单独的测试安装中试玩。"
   snapshot_unavailable: "无法加载私有试玩快照。"
   no_adventure: "这个内容包没有可试玩的冒险"

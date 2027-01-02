@@ -10,10 +10,12 @@ import tempfile
 import time
 from typing import Any
 
-from src.adventures.bundle import AdventureBundleLoader
+from src.adventures.bundle import AdventureBundleLoader, LoadedAdventureBundle
 from src.adventures.registry import AdventureSource, PLAYTEST_SOURCE_KIND, is_playtest_source
+from src.adventures.reveals import validate_handout_image_path
 from src.engine.language import normalize_language
 from src.localization.messages import t
+from src.plugin_host.contributions import NEAR_MISS_MANIFEST_KEYS
 from src.plugin_host.manifest_validation import validate_adventure_packages
 from src.webui.errors import error_payload
 
@@ -47,10 +49,107 @@ def snapshot_source(data_dir: Path, kind: str, source_id: str) -> AdventureSourc
     return AdventureSource(kind, source_id, loader) if loader else None
 
 
+_UNISOLATED_MANIFEST_KEYS = (
+    "ruleset_catalogs",
+    "entrypoint",
+    "declared_contributions",
+    "wasm",
+    "wasm_entry",
+    "hooks",
+    "ruleset_runtime",
+    "ruleset_runtimes",
+    "prebuilt_ui",
+    "rulebooks",
+    "lorebooks",
+)
+_MEDIA_ENTITY_KINDS = ("adventure", "scene", "npc", "map_location", "handout")
+
+
+def _has_unisolated_contributions(manifest: dict[str, Any]) -> bool:
+    """Reject any manifest declaring package-wide or unisolated runtime capabilities."""
+    plugin_type = str(manifest.get("plugin_type") or "").strip()
+    if plugin_type and plugin_type != "content-pack":
+        return True
+    for key in NEAR_MISS_MANIFEST_KEYS:
+        if key in manifest:
+            return True
+    for key in _UNISOLATED_MANIFEST_KEYS:
+        if manifest.get(key):
+            return True
+    contributes = manifest.get("contributes")
+    if isinstance(contributes, dict) and any(contributes.values()):
+        return True
+    return False
+
+
+def _iter_bundle_image_refs(bundle: LoadedAdventureBundle) -> list[str]:
+    refs: list[str] = []
+    for kind in _MEDIA_ENTITY_KINDS:
+        for entity in bundle.entities.get(kind, {}).values():
+            if not isinstance(entity, dict):
+                continue
+            raw = entity.get("image")
+            if isinstance(raw, str) and raw.strip():
+                refs.append(raw.strip())
+    handouts_file = bundle.root / "handouts.json"
+    if handouts_file.is_file() and not handouts_file.is_symlink():
+        try:
+            payload = json.loads(handouts_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            payload = None
+        if isinstance(payload, dict):
+            rows = payload.get("handout")
+            if isinstance(rows, list):
+                for row in rows:
+                    if isinstance(row, dict):
+                        raw = row.get("image")
+                        if isinstance(raw, str) and raw.strip():
+                            refs.append(raw.strip())
+    return refs
+
+
+def _path_has_symlink(root: Path, rel: str) -> bool:
+    """Check every intermediate directory and leaf component BEFORE resolve()."""
+    current = root
+    for part in Path(rel).parts:
+        current = current / part
+        if current.is_symlink():
+            return True
+    return False
+
+
+def _missing_media_assets(bundles: list[LoadedAdventureBundle]) -> list[str]:
+    missing: list[str] = []
+    for bundle in bundles:
+        root_resolved = bundle.root.resolve()
+        for raw_ref in _iter_bundle_image_refs(bundle):
+            lowered = raw_ref.lower()
+            if lowered.startswith(("http://", "https://", "data:")):
+                continue
+            try:
+                rel = validate_handout_image_path(raw_ref)
+            except ValueError:
+                missing.append(raw_ref)
+                continue
+            if _path_has_symlink(bundle.root, rel):
+                missing.append(rel)
+                continue
+            target = (bundle.root / rel).resolve()
+            if not target.is_relative_to(root_resolved) or not target.is_file():
+                missing.append(rel)
+    return list(dict.fromkeys(missing))
+
+
 def prepare_snapshot(
     data_dir: Path, directory: Path, manifest: dict[str, Any], *, source_id: str,
     adventure_id: str, language: str,
 ) -> dict[str, Any]:
+    if not manifest.get("adventure_packages"):
+        return _fail("no_adventure", "playtest_no_adventure")
+    # Package-level runtime contributions are composed globally. Applying them
+    # in the workshop would also change existing games using the installed pack.
+    if _has_unisolated_contributions(manifest):
+        return _fail("global_contributions", "playtest_global_contributions")
     loader = _loader(directory, manifest)
     if loader is None:
         return _fail("no_adventure", "playtest_no_adventure")
@@ -68,13 +167,14 @@ def prepare_snapshot(
         return {"ok": True, "adventures": choices}
     if adventure_id and not any(row["adventure_id"] == adventure_id for row in choices):
         return _fail("unknown_adventure", "playtest_unknown_adventure")
-    # Package-level runtime contributions are composed globally. Applying them
-    # in the workshop would also change existing games using the installed pack.
-    contributes = manifest.get("contributes")
-    if manifest.get("ruleset_catalogs") or manifest.get("entrypoint") or (
-        isinstance(contributes, dict) and any(contributes.values())
-    ):
-        return _fail("global_contributions", "playtest_global_contributions")
+    selected_bundles = [
+        bundle for bundle in bundles if not adventure_id or bundle.manifest.adventure_id == adventure_id
+    ]
+    missing_media = _missing_media_assets(selected_bundles)
+    if missing_media:
+        result = _fail("missing_media", "playtest_missing_media", assets=", ".join(missing_media[:5]))
+        result["missing_media"] = missing_media[:16]
+        return result
     if not is_playtest_source(SOURCE_KIND, source_id):
         raise ValueError("invalid playtest artifact identity")
     parent = data_dir / "creator_playtests"
@@ -91,7 +191,7 @@ def prepare_snapshot(
                     raise
     if snapshot_source(data_dir, SOURCE_KIND, source_id) is None:
         return _fail("snapshot_unavailable", "playtest_snapshot_unavailable")
-    return {"ok": True, "adventures": choices, "source_id": source_id}
+    return {"ok": True, "adventures": choices, "source_kind": SOURCE_KIND, "source_id": source_id}
 
 
 def _manifest_rule_labels(manifest: dict[str, Any]) -> list[str]:
@@ -228,6 +328,9 @@ async def playtest(
         "game_key": str(result.get("game_key") or ""),
         "module_id": module_id,
         "adventure_id": adventure["adventure_id"],
+        "source_kind": SOURCE_KIND,
+        "source_id": prepared["source_id"],
+        "revision": prepared["revision"],
         "playtest": True,
     }
 

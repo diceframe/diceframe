@@ -223,6 +223,10 @@ function goModules() {
   void router.push('/modules')
 }
 
+function goCreatorStudio() {
+  void router.push('/creator')
+}
+
 function goExternalAiSettings() {
   void router.push({ path: '/settings', query: { section: 'external_ai' } })
 }
@@ -233,11 +237,26 @@ onBeforeUnmount(stopPolling)
 <template>
   <DfPageShell eyebrow="MODULE IMPORT" :title="t('importerGuideTitle')" :subtitle="t('importerGuideSubtitle')">
     <template #actions>
-      <DfButton size="sm" variant="outline" @click="goModules">
-        <PackageCheck class="h-4 w-4" />
-        <span>{{ t('importerGuideBackToModules') }}</span>
-      </DfButton>
+      <div class="flex flex-wrap items-center gap-2">
+        <DfButton size="sm" variant="outline" data-testid="importer-open-creator" @click="goCreatorStudio">
+          <Sparkles class="h-4 w-4" />
+          <span>{{ t('importerGuideCreatorStudio') }}</span>
+        </DfButton>
+        <DfButton size="sm" variant="outline" @click="goModules">
+          <PackageCheck class="h-4 w-4" />
+          <span>{{ t('importerGuideBackToModules') }}</span>
+        </DfButton>
+      </div>
     </template>
+
+    <div
+      class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/60 px-4 py-2.5 text-[11.5px] text-[var(--text-secondary)] flex flex-wrap items-center gap-x-4 gap-y-1"
+      data-testid="importer-lifecycle-legend"
+    >
+      <strong class="text-[var(--text-primary)]">{{ t('importerGuideModeLegend') }}</strong>
+      <span>{{ t('importerGuideLegendDraft') }}</span>
+      <span>{{ t('importerGuideLegendPlaytest') }}</span>
+    </div>
 
     <DfTabs v-model="pageMode" :items="modeTabs" size="sm" />
 

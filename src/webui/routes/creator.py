@@ -306,20 +306,33 @@ async def api_creator_project_playtest(request: web.Request) -> web.Response:
         body = await request.json()
         if not isinstance(body, dict):
             raise ValueError("expected a JSON object")
+    except (TypeError, ValueError) as exc:
+        return _failure("request_rejected", exc, code="creator_request_rejected", status=400)
+    expected_revision = body.get("expected_revision")
+    if type(expected_revision) is not int or expected_revision < 0:
+        return _failure(
+            "request_rejected",
+            ValueError("expected_revision must be a non-negative integer"),
+            code="creator_request_rejected",
+            status=400,
+        )
+    try:
         result = await creator_playtest.playtest(
             _get_api(request), _owner_id(request), request.match_info["project_id"],
-            expected_revision=body.get("expected_revision"),
+            expected_revision=expected_revision,
             rule_id=str(body.get("rule_id") or ""),
             language=str(body.get("language") or ""),
             adventure_id=str(body.get("adventure_id") or ""),
         )
     except (KeyError, ValueError, PermissionError) as exc:
+        if _is_stale_revision_error(exc):
+            return _failure("version_stale", exc, code="creator_version_stale", status=409)
         logger.warning("Creator playtest rejected: %s", exc)
         return web.json_response(
             error_payload('webui.routes.creator.playtest_rejected'),
             status=409,
         )
-    except (TypeError,) as exc:
+    except TypeError as exc:
         logger.warning("Creator playtest invalid: %s", exc)
         return web.json_response(
             error_payload('webui.routes.creator.playtest_invalid'),

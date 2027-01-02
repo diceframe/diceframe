@@ -1166,16 +1166,27 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
         self, owner_id: str, project_id: str, *, expected_revision: int,
         adventure_id: str, language: str,
     ) -> dict[str, Any]:
+        from src.plugin_host.contributions import ContributionDeclarationError
+
         built = self._creator_projects.build(owner_id, project_id, expected_revision=expected_revision)
         if not built.get("ok"):
             return built
         if self._plugins is None:
             return error_payload("webui.api.plugin_host_disabled_package_precheck", code="plugin_host_disabled")
-        prepared = self._plugins.validate_package(built["payload"], lambda directory, manifest:
-            creator_playtest.prepare_snapshot(
-                self.data_dir, directory, manifest, source_id=built["artifact_sha256"],
-                adventure_id=adventure_id, language=language,
-            ))
+        try:
+            prepared = self._plugins.validate_package(built["payload"], lambda directory, manifest:
+                creator_playtest.prepare_snapshot(
+                    self.data_dir, directory, manifest, source_id=built["artifact_sha256"],
+                    adventure_id=adventure_id, language=language,
+                ))
+        except ContributionDeclarationError:
+            return {
+                **error_payload(
+                    "webui.services.creator_playtest.global_contributions",
+                    code="playtest_global_contributions",
+                ),
+                "revision": built["revision"],
+            }
         return {**prepared, "revision": built["revision"], "manifest": built["manifest"]}
 
     def prepare_creator_submission(
