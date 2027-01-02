@@ -23,7 +23,8 @@ Manifest 必须声明：
 - `world_policy = fixed | portable | agnostic`；
 - `fixed` 冒险所需的 `recommended_world_id`；
 - default/supported locales；
-- 可选 `context_recipe = legacy | structured`（缺省 `legacy`；仅显式声明 `structured` 的包使用结构化主叙事上下文配方，旧包、旧存档与 Plan v1 保持 `legacy`，两套配方不叠加；来源编译产出的 source-backed 包由构建器写入 `structured`）。
+- 可选 `context_recipe = legacy | structured`（缺省 `legacy`；仅显式声明 `structured` 的包使用结构化主叙事上下文配方，旧包、旧存档与 Plan v1 保持 `legacy`，两套配方不叠加；来源编译产出的 source-backed 包由构建器写入 `structured`）；
+- 可选 `shared_dependencies`（对象数组，每项 `{library_id, version, digest}`，不得重复）：声明本冒险实际使用的包内共享库。所属 content-pack 必须在 `plugin.json` 用 `shared_libraries`（每项 `{library_id, version, path, digest}`）显式声明对应库目录与 `library.json` 实体规范 sha256；`path` 必须位于插件根内、不越界、不含符号链接或 `.`/`..` 段。未声明共享库的目录存在也不加载。
 
 目录、实体、内部引用、locale target 和禁止执行代码的检查以整个包为原子单位，任一错误都会拒绝加载。包中不得出现 `python`、`javascript`、`script`、`code`、`eval`、`module` 或 `callable` 键。
 
@@ -37,9 +38,11 @@ version
 format
 content_digest
 world_id
+source_kind / source_id（可选，来源感知绑定成对出现）
+content_closure（可选，仅声明了共享依赖的绑定出现）
 ```
 
-`content_digest` 覆盖 manifest、canonical 内容和全部 locale，并包含相对路径以避免同名文件冲突。重开保留这个绑定；运行时每次加载重新校验，内容被替换、版本不符或 fixed-world 不匹配均拒绝继续。世界切换不能绕过 fixed-world 绑定。
+`content_digest` 覆盖 manifest、canonical 内容和全部 locale，并包含相对路径以避免同名文件冲突。`content_closure` 记录 `{digest, adventure_digest, libraries: [{library_id, version, digest}]}`：本地裸 `kind:id` 引用只在本冒险实体中解析、绝不回退共享库，显式共享 ContentRef（`source: "shared_library:<library_id>"`）必须属于已声明依赖且 digest 一致。共享库内容、版本或声明发生变化、库被卸载或实体引用了未声明库时，绑定校验失败并以具体 `closure_reasons` 进入恢复流程；无共享依赖的旧包和旧存档不携带该字段，行为不变。重开保留这个绑定；运行时每次加载重新校验，内容被替换、版本不符或 fixed-world 不匹配均拒绝继续。世界切换不能绕过 fixed-world 绑定。
 
 ## 运行边界
 

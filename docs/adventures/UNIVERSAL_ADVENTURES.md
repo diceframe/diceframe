@@ -75,6 +75,17 @@ packages emit no lorebook artifacts). `index_only` targets are reference-only an
 source entities in both directions, checks the projection budget and re-verifies
 evidence against the extraction workspace when one is supplied.
 
+Content packs may also declare read-only `shared_libraries` in `plugin.json`
+(`library_id`, `version`, relative `path`, entities `digest`) and adventure manifests
+opt into the subset they use via `shared_dependencies`. Only explicitly declared and
+digest-verified libraries compose into a read-only view; local short refs never fall
+back to shared content and shared ContentRefs carry `source: "shared_library:<id>"`.
+Adventure bindings for such packages include `content_closure`, and changed or missing
+shared content produces specific closure recovery reasons rather than silent rebinding.
+NPCs may additionally declare `actor_view` (`knowledge_refs`, `dialogue_refs`) drawn from
+their own `source_refs` to isolate speakable dialogue from GM truth, and nodes may declare
+`on_close` for explicit GM failure/closure rulings distinct from `completed_nodes`.
+
 Narrator-proposed completion stays advisory unless the rule skin declares an
 `adventure_progression` block (`auto_confirm_completion`, optionally
 `activation_narration`). With the block on, the engine settles proposals after
