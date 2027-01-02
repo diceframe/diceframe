@@ -15,10 +15,10 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
+from src.content_modules.import_profiles import resolve_plan_adapter
 from src.content_modules.import_workspace_patch import plan_content_digest
 from src.content_modules.source_authoring import source_authoring_descriptor
 from src.content_modules.source_ref_batch import BatchRefError, build_batch_ops, preview_source_ref_batch
-from src.rulesets.dnd2024.import_adapter import Dnd2024ImportAdapter
 from src.webui.routes.auth import ACCESS_PASSWORD_CONFIGURED_KEY
 from src.webui.routes.importer import register_importer
 from src.webui.routes.workbench import register_workbench
@@ -53,7 +53,8 @@ async def _client(api: _FakeApi, *, owner: bool = True, manager: AdventureWorkbe
 
 
 def _rich_plan() -> dict[str, Any]:
-    plan = Dnd2024ImportAdapter().blank_authored_template(
+    _, adapter = resolve_plan_adapter({"plan_version": 2, "runtime": "core:dnd2024", "profile": "tactical"})
+    plan = adapter.blank_authored_template(
         "tactical", 2, payload={"plugin_id": "batch-fixture", "name": "Batch Fixture"},
     )
     lib = plan["source_library"]
