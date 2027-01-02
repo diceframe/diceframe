@@ -31,6 +31,8 @@ _ROLLED_BACK_FAILURE_KEYS: dict[str, str] = {
     "llm_auth": f"{_TURNS_NS}.failure_llm_auth",
     "llm_upstream": f"{_TURNS_NS}.failure_llm_upstream",
     "llm_network": f"{_TURNS_NS}.failure_llm_network",
+    "context_budget_exceeded": f"{_TURNS_NS}.failure_context_budget_exceeded",
+    "structured_context_unavailable": f"{_TURNS_NS}.failure_structured_context_unavailable",
 }
 
 _CHECK_FAILURE_KEYS: dict[str, str] = {

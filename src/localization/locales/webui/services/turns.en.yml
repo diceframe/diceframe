@@ -8,6 +8,8 @@
   check_choice_pending: "The check is finished; resolve the check choice before continuing the narration"
   economy_proposal_pending: "Resolve the pending economy proposal before continuing this game's narration"
   failure_generic_rolled_back: "Narration generation failed. This round was rolled back to the action phase; revise your actions and try again."
+  failure_context_budget_exceeded: "The required structured adventure context exceeds the current model window. The model was not called and this round was rolled back to the action phase. Raise the context window or switch to a model with a larger window, let the GM handle this turn manually, or narrow the scene focus and retry."
+  failure_structured_context_unavailable: "The bound adventure's structured scene context could not be resolved. The model was not called and this round was rolled back to the action phase. Reload the bound adventure package, let the GM handle this turn manually, or use the legacy inline package."
   failure_llm_auth: "AI provider authentication failed (invalid key or permissions). This round was rolled back to the action phase; check your provider settings."
   failure_llm_network: "Could not reach the AI provider network. This round was rolled back to the action phase; check your network or proxy settings and retry."
   failure_llm_quota: "The AI provider reported insufficient balance or quota (HTTP 402). This round was rolled back to the action phase; check your provider account."

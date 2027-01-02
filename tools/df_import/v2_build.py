@@ -454,21 +454,27 @@ def build_v2(
         spec["asset_id"]: spec for spec in specs if spec["role"] == HANDOUT_MEDIA_ROLE
     }
 
+    bundle_manifest = {
+        "schema_version": 1,
+        "adventure_id": adventure_id,
+        "version": str(module.get("version") or "0.0.0"),
+        "format": ADVENTURE_FORMAT_V2,
+        "world_policy": str(module.get("world_policy") or "fixed"),
+        "recommended_world_id": world_id,
+        "required_runtime": dict(REQUIRED_RUNTIME),
+        "default_locale": language,
+        "supported_locales": [language],
+        "reference_policy": "adventure-local",
+    }
+    if source_backed:
+        # R3a-2：仅声明结构化形式能力的包由 bundle 自己选择 structured recipe；
+        # 旧 Plan/旧 book-backed 包缺省保持 legacy。
+        bundle_manifest["context_recipe"] = "structured"
+
     files: dict[str, Any] = {
         "plugin.json": _manifest_plugin_v2(normalized, specs),
         "config.schema.json": copy.deepcopy(CONFIG_SCHEMA),
-        f"adventures/{chapter_dir}/manifest.json": {
-            "schema_version": 1,
-            "adventure_id": adventure_id,
-            "version": str(module.get("version") or "0.0.0"),
-            "format": ADVENTURE_FORMAT_V2,
-            "world_policy": str(module.get("world_policy") or "fixed"),
-            "recommended_world_id": world_id,
-            "required_runtime": dict(REQUIRED_RUNTIME),
-            "default_locale": language,
-            "supported_locales": [language],
-            "reference_policy": "adventure-local",
-        },
+        f"adventures/{chapter_dir}/manifest.json": bundle_manifest,
         f"adventures/{chapter_dir}/adventure.json": graph_v2_from_plan(normalized),
         f"adventures/{chapter_dir}/locales/{language}/adventure.json": {
             "locale_schema_version": 1,

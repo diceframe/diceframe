@@ -286,6 +286,10 @@ class GameHandler:
         """Share one safe scene source across opening, rounds and player Q&A."""
         self._prompt.set_scene_context_provider(provider)
 
+    def set_turn_context_provider(self, provider) -> None:
+        """Share the bound bundle's turn-context recipe/projection provider (R3a-2)."""
+        self._prompt.set_turn_context_provider(provider)
+
     def set_adventure_world_advance(self, callback) -> None:
         """Connect optional Adventure v2 gate reevaluation to round settlement."""
 

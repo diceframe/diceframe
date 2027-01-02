@@ -775,6 +775,8 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
     scene_context_provider = scene_context
     if handler is not None and hasattr(handler, "set_scene_context_provider"):
         handler.set_scene_context_provider(scene_context)
+    if handler is not None and hasattr(handler, "set_turn_context_provider"):
+        handler.set_turn_context_provider(adventure_scene_context.turn_context_view)
     if handler is not None and hasattr(handler, "set_adventure_world_advance"):
         handler.set_adventure_world_advance(_advance_adventure_world)
     if handler is not None and hasattr(handler, "set_adventure_run_initializer"):

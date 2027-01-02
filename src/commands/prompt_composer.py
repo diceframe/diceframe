@@ -11,7 +11,7 @@ from src.engine.modules import game_config
 import logging
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Literal
+from typing import Any, Callable, Literal
 
 from src.adventures.scene_context import SceneContextProvider, format_scene_context
 from src.commands.affection_effects import affection_prompt_appendix
@@ -32,6 +32,7 @@ from src.llm.context_builder import (
     build_context,
     build_player_safe_context as build_player_safe_llm_context,
 )
+from src.llm.structured_context import build_structured_context
 from src.memory.delta import MemoryStore
 from src.rules.loader import RuleBundleLoader
 from src.rules.rule_system import RuleSystem, apply_currency_context
@@ -79,9 +80,20 @@ class PromptComposer:
         self.context_recent_rounds = context_recent_rounds
         self.auto_storyboard = False
         self._scene_context_provider: SceneContextProvider | None = None
+        self._turn_context_provider: Callable[[GameInstance], dict] | None = None
 
     def set_scene_context_provider(self, provider: SceneContextProvider | None) -> None:
         self._scene_context_provider = provider
+
+    def set_turn_context_provider(self, provider: Callable[[GameInstance], dict] | None) -> None:
+        """Install the bundle-declared recipe/projection provider (R3a-2)."""
+        self._turn_context_provider = provider
+
+    def turn_context_view(self, instance: GameInstance) -> dict:
+        if self._turn_context_provider is None:
+            return {}
+        result = self._turn_context_provider(instance)
+        return result if isinstance(result, dict) else {}
 
     def scene_objective_view(self, instance: GameInstance, *, viewer_is_gm: bool) -> dict:
         if self._scene_context_provider is None:
@@ -391,8 +403,10 @@ class PromptComposer:
         world_events_text: str = "",
         authoritative_events_text: str = "",
         perception_actions: list[dict] | None = None,
+        provider_capabilities: Any = None,
+        execution_tier: str | None = None,
     ) -> str:
-        """调用 context_builder 生成本轮 user context。"""
+        """调用 context_builder / structured recipe 生成本轮 user context。"""
         state_view = None
         runtime = self.runtime(instance)
         if runtime is not None:
@@ -403,6 +417,34 @@ class PromptComposer:
         if discoveries:
             state_view = dict(state_view if state_view is not None else instance.to_llm_view())
             state_view["investigation"] = discoveries
+        scene_view = self.scene_objective_view(instance, viewer_is_gm=True)
+        turns_context = self.turn_context_view(instance)
+        if turns_context.get("recipe") == "structured":
+            structured_scene = turns_context.get("scene_view")
+            return await build_structured_context(
+                instance,
+                gm_prompt,
+                lorebook_matches,
+                actions_text,
+                projection=turns_context.get("projection"),
+                scene_objective_view=(
+                    structured_scene if isinstance(structured_scene, dict) else scene_view
+                ),
+                provider_name=provider_name,
+                provider_capabilities=provider_capabilities,
+                execution_tier=execution_tier,
+                history_override=history_override,
+                directives_text=directives_text,
+                overreach_text=overreach_text,
+                world_state_text=world_state_text,
+                world_legality_text=world_legality_text,
+                world_events_text=world_events_text,
+                state_view=state_view,
+                authoritative_events_text=authoritative_events_text,
+                context_recent_rounds=self.context_recent_rounds,
+                perception_actions=perception_actions,
+                projection_error=str(turns_context.get("error_code") or ""),
+            )
         return await build_context(
             instance,
             gm_prompt,
@@ -421,7 +463,7 @@ class PromptComposer:
             state_view=state_view,
             authoritative_events_text=authoritative_events_text,
             context_recent_rounds=self.context_recent_rounds,
-            scene_objective_view=self.scene_objective_view(instance, viewer_is_gm=True),
+            scene_objective_view=scene_view,
         )
 
     async def build_player_safe_context(

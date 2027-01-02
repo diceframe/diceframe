@@ -125,6 +125,7 @@ from src.llm.world_prompt import (
 )
 from src.llm.context_builder import lore_char_budget
 from src.llm.parser import sanitize_narration
+from src.llm.turn_policy import discover_provider_capabilities
 from src.lorebook.retrieval import LoreRetriever
 from src.imagegen import (
     normalize_scene_panels,
@@ -888,7 +889,8 @@ class RoundProcessor:
             world_state_text=world_state_text,
             world_legality_text=world_legality_text,
             world_events_text=world_events_text,
-            authoritative_events_text=pending_combat_events_text)
+            authoritative_events_text=pending_combat_events_text,
+            provider_capabilities=discover_provider_capabilities(self.llm_client))
 
         context = await append_multistep_analysis(
             self.llm_client, instance, context, actions_text, self.analysis_max_tokens)
