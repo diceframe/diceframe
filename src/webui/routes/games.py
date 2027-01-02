@@ -129,6 +129,7 @@ from src.webui.routes.game_lifecycle_routes import (
     api_restart_game,
     api_switch_world,
     api_create_from_seed,
+    api_preview_game,
 )
 from src.webui.routes.storytelling import (
     api_story_speakers,
@@ -281,6 +282,7 @@ def register_games(app: web.Application) -> None:
     )
     app.router.add_post("/api/games/{game_key}/player-access", api_set_player_access)
     app.router.add_post("/api/games/create", api_create_game)
+    app.router.add_post("/api/games/creation-preview", api_preview_game)
     app.router.add_post("/api/games/create-from-seed", api_create_from_seed)
     app.router.add_post("/api/games/batch-delete", api_batch_delete_games)
     app.router.add_post("/api/games/{game_key}/action", api_action)

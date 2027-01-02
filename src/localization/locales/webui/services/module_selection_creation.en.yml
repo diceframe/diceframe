@@ -1,0 +1,12 @@
+# src/webui/services/module_selection_creation.py (explicit creation confirmation)
+"en":
+  selection_disabled: "Explicit module selection for new games is not enabled on this server."
+  selection_invalid: "The module selection or confirmation token is invalid. Review your selection and try again."
+  selection_stale: "The selected packages, permissions, or source changed since preview. Review the differences and confirm again."
+  selection_blocked: "The selected packages cannot be used to start this game. Review the blockers and differences."
+  selection_unrepresentable: "This package combination cannot be represented by a persistent selection lock and was not started."
+  selection_reference_outside_scope: "A character card reference belongs to a package outside this game's selected set."
+  selection_request_invalid: "The creation request identifier is invalid."
+  selection_request_conflict: "This creation request identifier was already used for a different creation request."
+  selection_create_busy: "Too many game creations are currently in progress; try again shortly."
+  selection_lock_failed: "Could not install the matched selection record and package lock; nothing was created."

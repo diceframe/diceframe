@@ -27,6 +27,7 @@ from src.content_modules.version_requirements import (
     normalize_plugin_requirements, normalize_ruleset_requirements,
 )
 from src.plugin_host.manifest_validation import validate_ruleset_catalogs
+from src.plugin_host.runtime_attribution import attribution_runtime_id, derive_runtime_attribution
 from src.rulesets.module_catalogs import load_declared_module_catalog, validate_module_catalog_sources
 
 
@@ -97,7 +98,13 @@ def load_package_material(
     blockers = list(validation.blockers)
     legacy_sources: list[Any] = []
     requires_rulesets = tuple(normalize_ruleset_requirements(manifest_data))
-    ruleset_runtime_id = str(requires_rulesets[0]["id"]) if requires_rulesets else default_runtime_id
+    # B01: legacy ruleset_catalogs attribution is classified in one place
+    # (plugin_host.runtime_attribution).  The composition loader keeps its
+    # historical first-entry / default behavior on the old path; ambiguous
+    # multi-runtime packs keep loading via attribution_runtime_id, while the
+    # per-game selection path must treat the diagnostics as blocking.
+    attribution = derive_runtime_attribution(manifest_data, default_runtime_id=default_runtime_id)
+    ruleset_runtime_id = attribution_runtime_id(attribution)
     declared_catalogs = manifest_data.get("ruleset_catalogs")
     if load_catalogs and declared_catalogs and directory is not None and manifest_data.get("plugin_type") == "content-pack":
         try:
