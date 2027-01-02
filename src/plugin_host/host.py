@@ -23,6 +23,10 @@ from typing import Any
 
 from src.localization.messages import t
 from src.net.mirrors import MirrorManager
+from src.plugin_host.availability_scope import (
+    AVAILABILITY_GLOBAL,
+    AvailabilityScopeStore,
+)
 from src.version import needs_core_update
 
 from . import manifest_validation, package_io
@@ -170,6 +174,10 @@ class PluginHost(
         )
         self.contributions = ContributionRegistry()
         self.content = PluginContentCatalog(self.contributions, self.logger)
+        # B05: host-owned availability scopes (default global for every package).
+        self._availability_scopes = AvailabilityScopeStore(
+            self.data_dir / "availability_scopes.json",
+        )
         self._api_tokens: dict[str, str] = {}
         self._install_locks: dict[str, asyncio.Lock] = {}
         # Every package publisher shares one group recovery journal. Serialize
@@ -827,7 +835,41 @@ class PluginHost(
         return await self.mirrors.test(mirror_id)
 
     async def uninstall(self, plugin_id: str, *, delete_data: bool = False) -> dict[str, Any]:
-        return await self._installer.uninstall(plugin_id, delete_data=delete_data)
+        detail = await self._installer.uninstall(plugin_id, delete_data=delete_data)
+        # B05: a removed package's scope record is dropped (re-install starts
+        # from the global default unless explicitly scoped again).
+        self._availability_scopes.forget(plugin_id)
+        return detail
+
+    # ---- 可用范围（B05：仅供显式局可用的候选） ----
+
+    def availability_scope(self, plugin_id: str) -> str:
+        """The package's availability scope; every package defaults to global."""
+
+        return self._availability_scopes.scope_of(plugin_id)
+
+    def set_availability_scope(self, plugin_id: str, scope: str) -> str:
+        """Opt a package into/out of explicit-games-only candidacy.
+
+        Non-isolatable package shapes are rejected with a concrete
+        explanation before the scope can affect any environment.  Callers
+        must refresh content sources afterwards (the global catalog chain
+        changes for explicit-only packages).
+        """
+
+        runtime = self._require(plugin_id)
+        self._availability_scopes.set_scope(
+            plugin_id, scope, manifest=dict(runtime.manifest),
+        )
+        return self.availability_scope(plugin_id)
+
+    def global_scope_plugins(self) -> list[Any]:
+        """Runtimes that still participate in the legacy global environment."""
+
+        return [
+            runtime for plugin_id, runtime in self.plugins.items()
+            if self._availability_scopes.scope_of(plugin_id) == AVAILABILITY_GLOBAL
+        ]
 
     async def _uninstall_locked(self, plugin_id: str, *, delete_data: bool = False) -> dict[str, Any]:
         return await self._installer.uninstall_locked(plugin_id, delete_data=delete_data)

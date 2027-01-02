@@ -1,0 +1,8 @@
+# src/plugin_host/availability_scope.py（B05 仅供显式局可用的候选范围）。
+"zh-CN":
+  entrypoint_not_isolatable: "该包携带可执行入口（entrypoint），无法限制为仅供显式新局使用。"
+  mechanics_not_isolatable: "该包携带机制（mechanics）贡献，暂无法与既有全局环境隔离。"
+  plugin_id_required: "修改可用范围需要插件 ID。"
+  requires_catalog_delivery: "只有静态目录类内容包可以限制为仅供显式新局使用；该包的交付模式为“%{delivery_mode}”。"
+  requires_content_pack: "只有内容包可以限制为仅供显式新局使用；该插件类型为“%{plugin_type}”。"
+  scope_unknown: "未知的可用范围“%{scope}”。"

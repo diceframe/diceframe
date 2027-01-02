@@ -3295,15 +3295,19 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
     def _sync_plugin_adventure_sources(self) -> None:
         if self._adventure_source_registry is None or self._plugins is None:
             return
+        # B05: explicit-games-only candidates never enter the legacy global
+        # adventure registry (old games must not see them).
         content_sources.sync_plugin_adventure_sources(
-            self._adventure_source_registry, self._plugins.plugins.values(),
+            self._adventure_source_registry, self._plugins.global_scope_plugins(),
         )
 
     def _sync_module_catalogs(self) -> None:
         if self._plugins is None:
             return
+        # B05: explicit-games-only candidates stay out of the global module
+        # catalog chain (old games and the global compendium never consume them).
         self._dnd_module_catalogs, self._composed_core_catalogs = content_sources.composed_catalog_sources(
-            self._plugins.plugins.values(), ruleset_registry=self._ruleset_registry,
+            self._plugins.global_scope_plugins(), ruleset_registry=self._ruleset_registry,
         )
 
     def module_catalog(self) -> Any:
@@ -3466,6 +3470,16 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
             load_world_template=self._load_world_template,
         )
         return game_preview_service.preview_game_creation(deps, **payload)
+
+    def set_plugin_availability_scope(self, plugin_id: str, scope: str) -> dict[str, Any]:
+        if self._plugins is None:
+            return {"ok": False, "error_code": "plugin_host_disabled"}
+        try:
+            resolved = self._plugins.set_availability_scope(plugin_id, scope)
+        except ValueError as exc:
+            return {"ok": False, "error_code": "availability_scope_rejected", "error": str(exc)}
+        self.refresh_content_sources()
+        return {"ok": True, "plugin_id": plugin_id, "availability_scope": resolved}
 
     async def create_game(self, world_id: str, game_name: str = "",
                            group_name: str = "Web端", rule_id: str = "",
