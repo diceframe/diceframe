@@ -172,6 +172,27 @@ export const catalogApi = {
       method: 'POST',
       body: JSON.stringify({ hint }),
     }),
+  generateProceduralTacticalScene: (
+    gameKey: string,
+    options: {
+      theme?: string
+      genre?: string
+      seed?: string | number
+      title?: string
+      ambush?: boolean
+      night?: boolean
+      one_room?: boolean
+      enemies?: Array<Record<string, unknown>>
+      activate?: boolean
+    } = {},
+  ) =>
+    api<{ ok?: boolean; scene_id?: string; revision?: number; theme?: string; seed?: number; token_count?: number; activated?: boolean; scene?: TacticalSceneProjection }>(
+      `/games/${encodeURIComponent(gameKey)}/tactical-scenes/procedural`,
+      {
+        method: 'POST',
+        body: JSON.stringify(options),
+      },
+    ),
   quickBattleScene: (gameKey: string) =>
     api<{ ok?: boolean; scene_id?: string; token_count?: number }>(`/games/${encodeURIComponent(gameKey)}/tactical-scenes/quick-battle`, {
       method: 'POST',

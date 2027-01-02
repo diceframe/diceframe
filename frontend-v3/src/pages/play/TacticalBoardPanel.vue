@@ -33,6 +33,7 @@ import TokenBindDialog from '@/features/tactical-scene/TokenBindDialog.vue'
 import TacticalBoardCanvas from '@/features/tactical-scene/TacticalBoardCanvas.vue'
 import TacticalTurnTracker from '@/features/tactical-scene/TacticalTurnTracker.vue'
 import TacticalSceneProposalButton from '@/features/tactical-scene/TacticalSceneProposalButton.vue'
+import TacticalProceduralMapButton from '@/features/tactical-scene/TacticalProceduralMapButton.vue'
 import { useTacticalBoardAssets } from '@/features/tactical-scene/useTacticalBoardAssets'
 import { cellSizeOf, gridSummaryOf } from '@/features/tactical-scene/tacticalBoardGeometry'
 import { resolveDefaultBattlemap } from '@/features/rulesets/uiRegistry'
@@ -287,6 +288,7 @@ function submitEncounter() {
 const { resolvedBgUrl, tokenPortraits } = useTacticalBoardAssets(
   () => props.scene,
   () => String(props.gameKey || ''),
+  () => props.ruleId,
 )
 </script>
 
@@ -319,6 +321,7 @@ const { resolvedBgUrl, tokenPortraits } = useTacticalBoardAssets(
         <TacticalBackdropButton v-if="isGm && scene && gameKey" class="shrink-0" :scene="scene" :game-key="gameKey" :preview-url="resolvedBgUrl" :default-url="defaultBattlemapUrl" :disabled="Boolean(creating)" @applied="emit('update-scene', $event)" />
         <TacticalAiBackdropButton v-if="isGm && scene" class="shrink-0" :scene-title="sceneName || scene.display_name" :rule-id="ruleId" @applied="emit('update-scene', $event)" />
         <TacticalSceneProposalButton v-if="isGm && gameKey" class="shrink-0" :game-key="gameKey" :disabled="creating" @applied="onSceneCreated" />
+        <TacticalProceduralMapButton :rule-id="ruleId" v-if="isGm && gameKey" class="shrink-0" :game-key="gameKey" :disabled="creating" @created="onSceneCreated" />
         <button v-if="isGm && scene" type="button" class="shrink-0 h-7 px-2 rounded-md text-[11.5px] inline-flex items-center gap-1 border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] hover:border-[var(--accent-border)] cursor-pointer" :title="t('addToken')" @click="addTokenOpen = true"><UserPlus class="h-3.5 w-3.5" /><span class="hidden xl:inline">{{ t('addToken') }}</span></button>
         <button v-if="isGm" type="button" class="shrink-0 h-7 px-2 rounded-md text-[11.5px] inline-flex items-center gap-1 border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] hover:border-[var(--accent-border)] cursor-pointer" :title="t(showEncounterCr ? 'addEncounter' : 'addEnemyTokens')" @click="encounterOpen = true"><Swords class="h-3.5 w-3.5" /><span class="hidden xl:inline">{{ t(showEncounterCr ? 'addEncounter' : 'addEnemyTokens') }}</span></button>
         <button v-if="isGm" type="button" class="shrink-0 h-7 px-2 rounded-md text-[11.5px] inline-flex items-center gap-1 border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] hover:border-[var(--accent-border)] cursor-pointer" :title="t('importScene')" @click="importModalOpen = true"><Upload class="h-3.5 w-3.5" /><span class="hidden 2xl:inline">{{ t('importScene') }}</span></button>

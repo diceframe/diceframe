@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useId } from 'vue'
 import { Compass, Minus, Plus, RotateCcw, SlidersHorizontal } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import type { TacticalSceneProjection } from '@/api/types'
@@ -41,6 +42,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useAppLocale()
+const uid = useId()
 
 const {
   zoom,
@@ -98,18 +100,51 @@ const {
       @dblclick="onDblClick"
     >
       <defs>
-        <radialGradient id="v3-mat-glow" cx="50%" cy="46%" r="65%">
+        <radialGradient :id="`v3-mat-glow-${uid}`" cx="50%" cy="46%" r="65%">
           <stop offset="0%" stop-color="#192438" />
           <stop offset="100%" stop-color="#0b1019" />
         </radialGradient>
+        <radialGradient :id="`v3-light-falloff-${uid}`" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="#ffffff" stop-opacity="1" />
+          <stop offset="52%" stop-color="#ffffff" stop-opacity="0.48" />
+          <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+        </radialGradient>
+        <mask :id="`v3-light-mask-${uid}`" maskContentUnits="objectBoundingBox">
+          <rect x="0" y="0" width="1" height="1" :fill="`url(#v3-light-falloff-${uid})`" />
+        </mask>
+        <clipPath :id="`v3-scene-clip-${uid}`">
+          <rect :x="sceneRect.x" :y="sceneRect.y" :width="sceneRect.width" :height="sceneRect.height" />
+        </clipPath>
+        <mask v-if="darknessOpacity > 0" :id="`v3-dark-mask-${uid}`">
+          <rect :x="sceneRect.x" :y="sceneRect.y" :width="sceneRect.width" :height="sceneRect.height" fill="#ffffff" />
+          <circle
+            v-for="l in (showLights ? lights : [])"
+            :key="`dk-${l.id}`"
+            :cx="l.x"
+            :cy="l.y"
+            :r="Math.max(l.dimR, l.brightR, 1)"
+            fill="#000000"
+            fill-opacity="0.82"
+          />
+        </mask>
         <clipPath v-for="tok in tokens" :key="`clip-${tok.id}`" :id="`v3-tok-clip-${tok.id}`">
           <circle :cx="tok.cx" :cy="tok.cy" :r="tok.r - 2" />
         </clipPath>
       </defs>
 
-      <rect :x="sceneRect.x" :y="sceneRect.y" :width="sceneRect.width" :height="sceneRect.height" fill="url(#v3-mat-glow)" stroke="rgba(223,160,72,0.45)" stroke-width="2" vector-effect="non-scaling-stroke" />
+      <rect :x="sceneRect.x" :y="sceneRect.y" :width="sceneRect.width" :height="sceneRect.height" :fill="`url(#v3-mat-glow-${uid})`" stroke="rgba(223,160,72,0.45)" stroke-width="2" vector-effect="non-scaling-stroke" />
       <image :href="resolvedBgUrl || defaultBattlemapUrl" :x="sceneRect.x" :y="sceneRect.y" :width="sceneRect.width" :height="sceneRect.height" :preserveAspectRatio="resolvedBgUrl ? 'none' : 'xMidYMid slice'" />
-      <rect v-if="darknessOpacity > 0" :x="sceneRect.x" :y="sceneRect.y" :width="sceneRect.width" :height="sceneRect.height" fill="#03060c" :fill-opacity="darknessOpacity" pointer-events="none" />
+      <rect
+        v-if="darknessOpacity > 0"
+        :x="sceneRect.x"
+        :y="sceneRect.y"
+        :width="sceneRect.width"
+        :height="sceneRect.height"
+        fill="#03060c"
+        :fill-opacity="darknessOpacity"
+        :mask="`url(#v3-dark-mask-${uid})`"
+        pointer-events="none"
+      />
 
       <g v-if="showGrid && scene?.grid?.type !== 'gridless'" pointer-events="none">
         <line v-for="(line, i) in gridLines" :key="i" :x1="line.x1" :y1="line.y1" :x2="line.x2" :y2="line.y2" :stroke="line.major ? 'rgba(223,160,72,0.3)' : (scene?.grid?.color || 'rgba(148,163,184,0.18)')" :stroke-opacity="line.major ? 0.5 : (scene?.grid?.alpha ?? 0.25)" :stroke-width="line.major ? 1.4 : 1" vector-effect="non-scaling-stroke" />
@@ -117,19 +152,23 @@ const {
         <text v-for="row in coordHeaders.rows" :key="`r-${row.label}`" :x="sceneRect.x + 12" :y="row.y" text-anchor="middle" dominant-baseline="central" fill="rgba(226,232,240,0.45)" font-size="11" font-family="monospace">{{ row.label }}</text>
       </g>
 
-      <!-- Click-selectable Lights -->
-      <g v-if="showLights">
+      <!-- Click-selectable Lights (feathered glow clipped strictly inside scene bounds) -->
+      <g v-if="showLights" :clip-path="`url(#v3-scene-clip-${uid})`">
         <g v-for="l in lights" :key="l.id">
-          <circle :cx="l.x" :cy="l.y" :r="l.dimR" :fill="l.color" fill-opacity="0.12" pointer-events="none" />
-          <circle v-if="l.brightR > 0" :cx="l.x" :cy="l.y" :r="l.brightR" :fill="l.color" fill-opacity="0.22" pointer-events="none" />
+          <circle :cx="l.x" :cy="l.y" :r="l.dimR" :fill="l.color" fill-opacity="0.18" :mask="`url(#v3-light-mask-${uid})`" pointer-events="none" />
+          <circle v-if="l.brightR > 0" :cx="l.x" :cy="l.y" :r="l.brightR" :fill="l.color" fill-opacity="0.28" :mask="`url(#v3-light-mask-${uid})`" pointer-events="none" />
+          <template v-if="editMode || (selectedKind === 'light' && selectedId === l.id)">
+            <circle :cx="l.x" :cy="l.y" :r="l.dimR" fill="none" :stroke="l.color" stroke-opacity="0.4" stroke-width="1.2" stroke-dasharray="6 5" vector-effect="non-scaling-stroke" pointer-events="none" />
+            <circle v-if="l.brightR > 0" :cx="l.x" :cy="l.y" :r="l.brightR" fill="none" :stroke="l.color" stroke-opacity="0.65" stroke-width="1.4" stroke-dasharray="3 3" vector-effect="non-scaling-stroke" pointer-events="none" />
+          </template>
           <circle
             :cx="l.x"
             :cy="l.y"
-            :r="selectedKind === 'light' && selectedId === l.id ? 9 : 6"
+            :r="selectedKind === 'light' && selectedId === l.id ? 8 : editMode ? 6 : 4.5"
             :fill="l.color"
-            fill-opacity="0.95"
-            :stroke="selectedKind === 'light' && selectedId === l.id ? '#ffffff' : '#0f172a'"
-            stroke-width="2"
+            fill-opacity="0.92"
+            :stroke="selectedKind === 'light' && selectedId === l.id ? '#ffffff' : 'rgba(15,23,42,0.75)'"
+            stroke-width="1.6"
             class="cursor-pointer"
             vector-effect="non-scaling-stroke"
             @pointerdown.stop="emit('select-placeable', 'light', l.id, true)"

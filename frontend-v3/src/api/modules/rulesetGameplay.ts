@@ -180,12 +180,13 @@ export const rulesetGameplayApi = {
       body: '{}',
     }),
 
-  prepareEncounterMap: (gameKey: string, options: { activate?: boolean } = {}) =>
+  prepareEncounterMap: (gameKey: string, options: { activate?: boolean; allowProcedural?: boolean } = {}) =>
     api<EncounterMapPrepareResponse>(`/games/${encodeURIComponent(gameKey)}/encounter-map/prepare`, {
       method: 'POST',
       body: JSON.stringify({
         confirm: true,
         ...(options.activate ? { activate: true } : {}),
+        ...(options.allowProcedural ? { allow_procedural: true } : {}),
       }),
     }),
 

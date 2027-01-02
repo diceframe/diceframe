@@ -1,6 +1,7 @@
 import { ref, watch } from 'vue'
 import { resolveAuthBlobUrl } from '@/api/sceneImages'
 import type { TacticalSceneProjection } from '@/api/types'
+import { buildProceduralMapCacheKey, extractProceduralMapSpec, prepareSkin, renderProceduralBattlemapUrl } from './proceduralMapRenderer'
 import { resolveTacticalBackgroundUrl, tacticalTokenTextureAssetPath } from './tacticalBackground'
 
 /**
@@ -10,6 +11,7 @@ import { resolveTacticalBackgroundUrl, tacticalTokenTextureAssetPath } from './t
 export function useTacticalBoardAssets(
   scene: () => TacticalSceneProjection | null,
   gameKey: () => string,
+  ruleId: () => string | undefined = () => undefined,
 ) {
   const resolvedBgUrl = ref('')
   const tokenPortraits = ref<Record<string, string>>({})
@@ -18,17 +20,35 @@ export function useTacticalBoardAssets(
   let tokenPortraitGameKey = ''
 
   watch(
-    () => [scene()?.background?.asset_id, scene()?.background?.source_path, gameKey()],
-    async () => {
+    () => {
+      const current = scene()
+      const spec = extractProceduralMapSpec(current)
+      return [
+        current?.canonical_id || '',
+        current?.background?.asset_id || '',
+        current?.background?.source_path || '',
+        spec ? buildProceduralMapCacheKey(spec) : '',
+        gameKey(), ruleId(),
+      ]
+    },
+    async (_, __, onCleanup) => {
+      onCleanup(() => { bgResolveSeq++ })
       const seq = ++bgResolveSeq
-      const background = scene()?.background || null
+      const current = scene()
+      const background = current?.background || null
       const key = gameKey()
-      resolvedBgUrl.value = ''
       let url: string
       try {
         url = await resolveTacticalBackgroundUrl(key, background)
       } catch { url = '' }
       if (seq !== bgResolveSeq) return
+      if (!url && current) {
+        resolvedBgUrl.value = renderProceduralBattlemapUrl(current, ruleId())
+        if (await prepareSkin(current, ruleId()) && seq === bgResolveSeq) {
+          resolvedBgUrl.value = renderProceduralBattlemapUrl(current, ruleId())
+        }
+        return
+      }
       resolvedBgUrl.value = url
     },
     { immediate: true },

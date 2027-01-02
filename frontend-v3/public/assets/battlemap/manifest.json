@@ -1,0 +1,1289 @@
+{
+  "tiles": {
+    "peat-swamp": "shared/tiles/peat-swamp.webp",
+    "mud-flat": "shared/tiles/mud-flat.webp",
+    "water-swamp-murky": "shared/tiles/water-swamp-murky.webp",
+    "rough-reed-bed": "shared/tiles/rough-reed-bed.webp",
+    "wall-mangrove": "shared/tiles/wall-mangrove.webp",
+    "flagstone-granite": "genres/fantasy/tiles/flagstone-granite.webp",
+    "gravel-grey": "shared/tiles/gravel-grey.webp",
+    "wall-dungeon-mossy": "genres/fantasy/tiles/wall-dungeon-mossy.webp",
+    "water-flooded-floor": "genres/fantasy/tiles/water-flooded-floor.webp",
+    "rough-debris-crates": "genres/fantasy/tiles/rough-debris-crates.webp",
+    "metal-grate-deck": "genres/cyberpunk/tiles/metal-grate-deck.webp",
+    "asphalt-wet-neon": "genres/cyberpunk/tiles/asphalt-wet-neon.webp",
+    "wall-bulkhead-steel": "genres/cyberpunk/tiles/wall-bulkhead-steel.webp",
+    "hazard-coolant-glow": "genres/cyberpunk/tiles/hazard-coolant-glow.webp",
+    "rough-scrap-wires": "genres/cyberpunk/tiles/rough-scrap-wires.webp",
+    "wood-plank-worn": "genres/fantasy/tiles/wood-plank-worn.webp",
+    "cave-rock-smooth": "shared/tiles/cave-rock-smooth.webp",
+    "wall-cave-rock": "shared/tiles/wall-cave-rock.webp",
+    "grass-dark": "shared/tiles/grass-dark.webp",
+    "grass-meadow": "shared/tiles/grass-meadow.webp",
+    "grass-dry": "shared/tiles/grass-dry.webp",
+    "leaf-litter": "shared/tiles/leaf-litter.webp",
+    "sand-beach": "shared/tiles/sand-beach.webp",
+    "water-shallow-clear": "shared/tiles/water-shallow-clear.webp",
+    "water-river-flowing": "shared/tiles/water-river-flowing.webp",
+    "rough-bramble": "shared/tiles/rough-bramble.webp",
+    "rough-rubble-scree": "shared/tiles/rough-rubble-scree.webp",
+    "rough-driftwood": "shared/tiles/rough-driftwood.webp",
+    "wall-tree-canopy": "shared/tiles/wall-tree-canopy.webp",
+    "wall-earth-cut": "shared/tiles/wall-earth-cut.webp",
+    "wall-hedge-dense": "shared/tiles/wall-hedge-dense.webp",
+    "mossy-granite": "shared/tiles/mossy-granite.webp",
+    "parquet-dark": "genres/noir/tiles/parquet-dark.webp",
+    "cobble-wet-street": "genres/noir/tiles/cobble-wet-street.webp",
+    "concrete-damp": "genres/noir/tiles/concrete-damp.webp",
+    "wall-brick-aged": "genres/noir/tiles/wall-brick-aged.webp",
+    "courtyard-flagstone": "genres/wuxia/tiles/courtyard-flagstone.webp",
+    "inn-wood-floor": "genres/wuxia/tiles/inn-wood-floor.webp",
+    "wall-grey-tile": "genres/wuxia/tiles/wall-grey-tile.webp",
+    "wall-bamboo-canopy": "genres/wuxia/tiles/wall-bamboo-canopy.webp",
+    "blossom-litter": "genres/wuxia/tiles/blossom-litter.webp"
+  },
+  "decals": {
+    "oil-spill": "genres/cyberpunk/decals/oil-spill.webp",
+    "shore-foam": "shared/decals/shore-foam.webp",
+    "shore-reeds": "shared/decals/shore-reeds.webp",
+    "edge-moss-lip": "shared/decals/edge-moss-lip.webp",
+    "edge-root-lip": "shared/decals/edge-root-lip.webp",
+    "leaves": "shared/decals/leaves.webp",
+    "rough-gravel-spill": "shared/decals/rough-gravel-spill.webp",
+    "rough-grass-fringe": "shared/decals/rough-grass-fringe.webp",
+    "shore-wet-sand": "shared/decals/shore-wet-sand.webp",
+    "shore-lily-fringe": "shared/decals/shore-lily-fringe.webp",
+    "shore-scum": "shared/decals/shore-scum.webp",
+    "edge-mortar-lip": "shared/decals/edge-mortar-lip.webp",
+    "edge-rubble-crumbs": "shared/decals/edge-rubble-crumbs.webp",
+    "edge-damp-stain": "shared/decals/edge-damp-stain.webp",
+    "edge-ivy-lip": "shared/decals/edge-ivy-lip.webp",
+    "edge-leaf-fringe": "shared/decals/edge-leaf-fringe.webp",
+    "rough-mud-edge": "shared/decals/rough-mud-edge.webp",
+    "rough-bramble-fringe": "shared/decals/rough-bramble-fringe.webp",
+    "pebbles": "shared/decals/pebbles.webp",
+    "puddle": "shared/decals/puddle.webp",
+    "stepping-stones": "shared/decals/stepping-stones.webp",
+    "broken-glass": "shared/decals/broken-glass.webp"
+  },
+  "props": {
+    "door-wood-iron": "genres/fantasy/props/door-wood-iron.webp",
+    "lowwall-stone-parapet": "genres/fantasy/props/lowwall-stone-parapet.webp",
+    "brazier": "genres/fantasy/props/brazier.webp",
+    "barrel": "genres/fantasy/props/barrel.webp",
+    "crate": "genres/fantasy/props/crate.webp",
+    "sacks": "genres/fantasy/props/sacks.webp",
+    "tavern-table": "genres/fantasy/props/tavern-table.webp",
+    "pillar-stone": "genres/fantasy/props/pillar-stone.webp",
+    "door-blast-sliding": "genres/cyberpunk/props/door-blast-sliding.webp",
+    "lowwall-riot-barrier": "genres/cyberpunk/props/lowwall-riot-barrier.webp",
+    "neon-pylon": "genres/cyberpunk/props/neon-pylon.webp",
+    "server-rack": "genres/cyberpunk/props/server-rack.webp",
+    "cargo-container": "genres/cyberpunk/props/cargo-container.webp",
+    "holo-terminal": "genres/cyberpunk/props/holo-terminal.webp",
+    "pipe-cluster": "genres/cyberpunk/props/pipe-cluster.webp",
+    "boulder": "shared/props/boulder.webp",
+    "rocks": "shared/props/rocks.webp",
+    "bush": "shared/props/bush.webp",
+    "fern": "shared/props/fern.webp",
+    "log": "shared/props/log.webp",
+    "stump": "shared/props/stump.webp",
+    "reeds": "shared/props/reeds.webp",
+    "lily-pads": "shared/props/lily-pads.webp",
+    "driftwood": "shared/props/driftwood.webp",
+    "door-wood-panel": "genres/noir/props/door-wood-panel.webp",
+    "lowwall-iron-fence": "genres/noir/props/lowwall-iron-fence.webp",
+    "oil-lantern": "genres/noir/props/oil-lantern.webp",
+    "street-lamp": "genres/noir/props/street-lamp.webp",
+    "study-desk": "genres/noir/props/study-desk.webp",
+    "dock-crate": "genres/noir/props/dock-crate.webp",
+    "bookshelf-top": "genres/noir/props/bookshelf-top.webp",
+    "door-carved-wood": "genres/wuxia/props/door-carved-wood.webp",
+    "lowwall-wood-railing": "genres/wuxia/props/lowwall-wood-railing.webp",
+    "stone-lantern": "genres/wuxia/props/stone-lantern.webp",
+    "incense-burner": "genres/wuxia/props/incense-burner.webp",
+    "stone-table": "genres/wuxia/props/stone-table.webp",
+    "bamboo-clump": "genres/wuxia/props/bamboo-clump.webp",
+    "wine-jar": "genres/wuxia/props/wine-jar.webp",
+    "lowwall-wood-fence": "genres/fantasy/props/lowwall-wood-fence.webp",
+    "campfire": "genres/fantasy/props/campfire.webp",
+    "stalagmites": "shared/props/stalagmites.webp",
+    "mushrooms": "shared/props/mushrooms.webp"
+  },
+  "skins": {
+    "bog": {
+      "genre": "fantasy",
+      "theme": "swamp",
+      "bind": {
+        "floor": "peat-swamp",
+        "wall": "wall-mangrove",
+        "rough": "rough-reed-bed",
+        "water": "water-swamp-murky",
+        "door": "door-wood-iron",
+        "low": "lowwall-stone-parapet",
+        "light": "brazier"
+      },
+      "patch": "mud-flat",
+      "floorSpan": 2.6,
+      "blur": 11,
+      "wallTint": "#0a1e1c55",
+      "wallEdge": "#ffe2a2",
+      "waterAlpha": 0.88,
+      "glow": false,
+      "shore": [
+        "shore-reeds",
+        "lily-pads",
+        "reeds",
+        "shore-foam",
+        "shore-lily-fringe"
+      ],
+      "lip": [
+        "edge-root-lip",
+        "edge-moss-lip",
+        "driftwood"
+      ],
+      "fringe": [
+        "rough-grass-fringe",
+        "rough-mud-edge"
+      ],
+      "sets": [
+        "bush",
+        "fern",
+        "log",
+        "stump",
+        "boulder"
+      ],
+      "favour": [
+        "leaves",
+        "rocks",
+        "rough-grass-fringe",
+        "fern"
+      ],
+      "wallDensity": 0.4,
+      "scatterDensity": 0.18,
+      "grade": "#64874a16",
+      "lightColor": "#ff932b",
+      "decalAlpha": 0.86
+    },
+    "keep": {
+      "genre": "fantasy",
+      "theme": "interior",
+      "bind": {
+        "floor": "flagstone-granite",
+        "wall": "wall-dungeon-mossy",
+        "rough": "rough-debris-crates",
+        "water": "water-flooded-floor",
+        "door": "door-wood-iron",
+        "low": "lowwall-stone-parapet",
+        "light": "brazier"
+      },
+      "patch": "gravel-grey",
+      "floorSpan": 2.1,
+      "blur": 5,
+      "wallTint": "#1a151478",
+      "wallEdge": "#ffe2a2",
+      "waterAlpha": 0.88,
+      "glow": false,
+      "shore": [
+        "shore-foam"
+      ],
+      "lip": [
+        "edge-moss-lip",
+        "rough-gravel-spill",
+        "edge-mortar-lip"
+      ],
+      "fringe": [
+        "rough-gravel-spill"
+      ],
+      "sets": [
+        "barrel",
+        "crate",
+        "sacks",
+        "tavern-table",
+        "pillar-stone"
+      ],
+      "favour": [
+        "rough-gravel-spill",
+        "leaves",
+        "rocks",
+        "pebbles"
+      ],
+      "wallDensity": 0.28,
+      "scatterDensity": 0.18,
+      "grade": "#dc892519",
+      "lightColor": "#ff932b",
+      "decalAlpha": 0.86
+    },
+    "deck": {
+      "genre": "cyberpunk",
+      "theme": "interior",
+      "bind": {
+        "floor": "metal-grate-deck",
+        "wall": "wall-bulkhead-steel",
+        "rough": "rough-scrap-wires",
+        "water": "hazard-coolant-glow",
+        "door": "door-blast-sliding",
+        "low": "lowwall-riot-barrier",
+        "light": "neon-pylon"
+      },
+      "patch": "asphalt-wet-neon",
+      "floorSpan": 2.8,
+      "blur": 5,
+      "wallTint": "#111c3090",
+      "wallEdge": "#9ec9da",
+      "waterAlpha": 1,
+      "glow": true,
+      "shore": [
+        "oil-spill"
+      ],
+      "lip": [
+        "oil-spill",
+        "rough-gravel-spill"
+      ],
+      "fringe": [
+        "rough-gravel-spill"
+      ],
+      "sets": [
+        "server-rack",
+        "pipe-cluster",
+        "holo-terminal",
+        "cargo-container"
+      ],
+      "favour": [
+        "oil-spill",
+        "rough-gravel-spill"
+      ],
+      "wallDensity": 0.28,
+      "scatterDensity": 0.18,
+      "grade": "#2459ab23",
+      "lightColor": "#ff409e",
+      "decalAlpha": 0.38
+    },
+    "street": {
+      "genre": "cyberpunk",
+      "theme": "field",
+      "bind": {
+        "floor": "asphalt-wet-neon",
+        "wall": "wall-bulkhead-steel",
+        "rough": "rough-scrap-wires",
+        "water": "hazard-coolant-glow",
+        "door": "door-blast-sliding",
+        "low": "lowwall-riot-barrier",
+        "light": "neon-pylon"
+      },
+      "patch": "metal-grate-deck",
+      "floorSpan": 2.95,
+      "blur": 5,
+      "wallTint": "#111c3090",
+      "wallEdge": "#9ec9da",
+      "waterAlpha": 1,
+      "glow": true,
+      "shore": [
+        "oil-spill"
+      ],
+      "lip": [
+        "oil-spill",
+        "rough-gravel-spill"
+      ],
+      "fringe": [
+        "rough-gravel-spill"
+      ],
+      "sets": [
+        "cargo-container",
+        "pipe-cluster",
+        "server-rack"
+      ],
+      "favour": [
+        "oil-spill",
+        "rough-gravel-spill",
+        "rocks",
+        "broken-glass"
+      ],
+      "wallDensity": 0.42,
+      "scatterDensity": 0.18,
+      "grade": "#17679a1b",
+      "lightColor": "#ff409e",
+      "decalAlpha": 0.38
+    },
+    "fantasy-cave": {
+      "genre": "fantasy",
+      "theme": "cave",
+      "bind": {
+        "floor": "cave-rock-smooth",
+        "wall": "wall-cave-rock",
+        "rough": "rough-rubble-scree",
+        "water": "water-shallow-clear",
+        "door": "door-wood-iron",
+        "low": "lowwall-wood-fence",
+        "light": "campfire"
+      },
+      "patch": "gravel-grey",
+      "floorSpan": 2.75,
+      "blur": 11,
+      "wallTint": "#0c0a1595",
+      "wallEdge": "#ffdca2",
+      "waterAlpha": 0.89,
+      "glow": false,
+      "shore": [
+        "shore-foam",
+        "shore-wet-sand"
+      ],
+      "lip": [
+        "edge-rubble-crumbs",
+        "edge-damp-stain",
+        "edge-moss-lip"
+      ],
+      "fringe": [
+        "rough-gravel-spill"
+      ],
+      "sets": [
+        "stalagmites",
+        "mushrooms",
+        "boulder",
+        "rocks",
+        "barrel"
+      ],
+      "favour": [
+        "pebbles",
+        "mushrooms",
+        "rough-gravel-spill"
+      ],
+      "wallDensity": 0.31,
+      "scatterDensity": 0.21,
+      "grade": "#ac69141a",
+      "lightColor": "#ff9c38",
+      "decalAlpha": 0.82
+    },
+    "noir-cave": {
+      "genre": "noir",
+      "theme": "cave",
+      "bind": {
+        "floor": "concrete-damp",
+        "wall": "wall-cave-rock",
+        "rough": "rough-rubble-scree",
+        "water": "water-shallow-clear",
+        "door": "door-wood-panel",
+        "low": "lowwall-iron-fence",
+        "light": "oil-lantern"
+      },
+      "patch": "cave-rock-smooth",
+      "floorSpan": 2.75,
+      "blur": 11,
+      "wallTint": "#0c0a1595",
+      "wallEdge": "#e8dbbf",
+      "waterAlpha": 0.89,
+      "glow": false,
+      "shore": [
+        "shore-foam",
+        "shore-wet-sand"
+      ],
+      "lip": [
+        "edge-rubble-crumbs",
+        "edge-damp-stain",
+        "edge-moss-lip"
+      ],
+      "fringe": [
+        "rough-gravel-spill"
+      ],
+      "sets": [
+        "dock-crate",
+        "rocks",
+        "stalagmites",
+        "oil-lantern"
+      ],
+      "favour": [
+        "puddle",
+        "pebbles",
+        "broken-glass"
+      ],
+      "wallDensity": 0.31,
+      "scatterDensity": 0.21,
+      "grade": "#35576e30",
+      "lightColor": "#ffb767",
+      "decalAlpha": 0.82
+    },
+    "wuxia-cave": {
+      "genre": "wuxia",
+      "theme": "cave",
+      "bind": {
+        "floor": "mossy-granite",
+        "wall": "wall-cave-rock",
+        "rough": "rough-rubble-scree",
+        "water": "water-shallow-clear",
+        "door": "door-carved-wood",
+        "low": "lowwall-wood-railing",
+        "light": "stone-lantern"
+      },
+      "patch": "cave-rock-smooth",
+      "floorSpan": 2.75,
+      "blur": 11,
+      "wallTint": "#0c0a1595",
+      "wallEdge": "#fff5bc",
+      "waterAlpha": 0.89,
+      "glow": false,
+      "shore": [
+        "shore-foam",
+        "shore-wet-sand"
+      ],
+      "lip": [
+        "edge-rubble-crumbs",
+        "edge-damp-stain",
+        "edge-moss-lip"
+      ],
+      "fringe": [
+        "rough-gravel-spill"
+      ],
+      "sets": [
+        "incense-burner",
+        "stalagmites",
+        "mushrooms",
+        "boulder",
+        "wine-jar"
+      ],
+      "favour": [
+        "mushrooms",
+        "pebbles",
+        "leaves"
+      ],
+      "wallDensity": 0.31,
+      "scatterDensity": 0.21,
+      "grade": "#d0a76419",
+      "lightColor": "#ff8543",
+      "decalAlpha": 0.82
+    },
+    "cyberpunk-cave": {
+      "genre": "cyberpunk",
+      "theme": "cave",
+      "bind": {
+        "floor": "metal-grate-deck",
+        "wall": "wall-cave-rock",
+        "rough": "rough-scrap-wires",
+        "water": "hazard-coolant-glow",
+        "door": "door-blast-sliding",
+        "low": "lowwall-riot-barrier",
+        "light": "neon-pylon"
+      },
+      "patch": "cave-rock-smooth",
+      "floorSpan": 2.75,
+      "blur": 11,
+      "wallTint": "#06122878",
+      "wallEdge": "#9ec9da",
+      "waterAlpha": 1,
+      "glow": true,
+      "shore": [
+        "oil-spill",
+        "broken-glass"
+      ],
+      "lip": [
+        "edge-rubble-crumbs",
+        "edge-damp-stain",
+        "edge-moss-lip"
+      ],
+      "fringe": [
+        "rough-gravel-spill"
+      ],
+      "sets": [
+        "server-rack",
+        "pipe-cluster",
+        "rocks",
+        "cargo-container"
+      ],
+      "favour": [
+        "broken-glass",
+        "pebbles",
+        "oil-spill"
+      ],
+      "wallDensity": 0.31,
+      "scatterDensity": 0.21,
+      "grade": "#265acc26",
+      "lightColor": "#ff408f",
+      "decalAlpha": 0.52
+    },
+    "noir-interior": {
+      "genre": "noir",
+      "theme": "interior",
+      "bind": {
+        "floor": "parquet-dark",
+        "wall": "wall-brick-aged",
+        "rough": "rough-rubble-scree",
+        "water": "water-shallow-clear",
+        "door": "door-wood-panel",
+        "low": "lowwall-iron-fence",
+        "light": "oil-lantern"
+      },
+      "patch": "concrete-damp",
+      "floorSpan": 2.95,
+      "blur": 6,
+      "wallTint": "#16161a68",
+      "wallEdge": "#e8dbbf",
+      "waterAlpha": 0.89,
+      "glow": false,
+      "shore": [
+        "shore-foam",
+        "shore-wet-sand"
+      ],
+      "lip": [
+        "edge-damp-stain"
+      ],
+      "fringe": [
+        "rough-gravel-spill"
+      ],
+      "sets": [
+        "bookshelf-top",
+        "study-desk",
+        "dock-crate",
+        "bookshelf-top",
+        "oil-lantern"
+      ],
+      "favour": [
+        "broken-glass",
+        "puddle",
+        "pebbles"
+      ],
+      "wallDensity": 0.27,
+      "scatterDensity": 0.11,
+      "grade": "#35576e30",
+      "lightColor": "#ffb767",
+      "decalAlpha": 0.52,
+      "patchAlpha": 0.28
+    },
+    "wuxia-interior": {
+      "genre": "wuxia",
+      "theme": "interior",
+      "bind": {
+        "floor": "inn-wood-floor",
+        "wall": "wall-grey-tile",
+        "rough": "rough-driftwood",
+        "water": "water-shallow-clear",
+        "door": "door-carved-wood",
+        "low": "lowwall-wood-railing",
+        "light": "stone-lantern"
+      },
+      "patch": "courtyard-flagstone",
+      "floorSpan": 2.95,
+      "blur": 6,
+      "wallTint": "#16161a68",
+      "wallEdge": "#fff5bc",
+      "waterAlpha": 0.89,
+      "glow": false,
+      "shore": [
+        "shore-foam",
+        "shore-wet-sand"
+      ],
+      "lip": [
+        "edge-damp-stain"
+      ],
+      "fringe": [
+        "rough-gravel-spill"
+      ],
+      "sets": [
+        "wine-jar",
+        "incense-burner",
+        "stone-table",
+        "stone-lantern",
+        "bamboo-clump"
+      ],
+      "favour": [
+        "leaves",
+        "pebbles"
+      ],
+      "wallDensity": 0.27,
+      "scatterDensity": 0.11,
+      "grade": "#d0a76419",
+      "lightColor": "#ff8543",
+      "decalAlpha": 0.52,
+      "patchAlpha": 0.28
+    },
+    "fantasy-forest": {
+      "genre": "fantasy",
+      "theme": "forest",
+      "bind": {
+        "floor": "grass-meadow",
+        "wall": "wall-tree-canopy",
+        "rough": "rough-bramble",
+        "water": "water-shallow-clear",
+        "door": "door-wood-iron",
+        "low": "lowwall-wood-fence",
+        "light": "campfire"
+      },
+      "patch": "leaf-litter",
+      "floorSpan": 2,
+      "blur": 11,
+      "wallTint": "#07120fad",
+      "wallEdge": "#cde293",
+      "waterAlpha": 0.89,
+      "glow": false,
+      "shore": [
+        "shore-foam",
+        "shore-wet-sand"
+      ],
+      "lip": [
+        "edge-leaf-fringe",
+        "edge-ivy-lip",
+        "edge-root-lip"
+      ],
+      "fringe": [
+        "rough-bramble-fringe",
+        "rough-grass-fringe"
+      ],
+      "sets": [
+        "fern",
+        "mushrooms",
+        "stump",
+        "bush",
+        "log"
+      ],
+      "favour": [
+        "leaves",
+        "mushrooms",
+        "rough-grass-fringe"
+      ],
+      "wallDensity": 0.31,
+      "scatterDensity": 0.21,
+      "grade": "#ac69141a",
+      "lightColor": "#ff9c38",
+      "decalAlpha": 0.82,
+      "patchAlpha": 0.48
+    },
+    "noir-forest": {
+      "genre": "noir",
+      "theme": "forest",
+      "bind": {
+        "floor": "leaf-litter",
+        "wall": "wall-hedge-dense",
+        "rough": "rough-bramble",
+        "water": "water-shallow-clear",
+        "door": "door-wood-panel",
+        "low": "lowwall-iron-fence",
+        "light": "street-lamp"
+      },
+      "patch": "grass-dark",
+      "floorSpan": 2,
+      "blur": 11,
+      "wallTint": "#07120fad",
+      "wallEdge": "#cde293",
+      "waterAlpha": 0.89,
+      "glow": false,
+      "shore": [
+        "shore-foam",
+        "shore-wet-sand"
+      ],
+      "lip": [
+        "edge-leaf-fringe",
+        "edge-ivy-lip",
+        "edge-root-lip"
+      ],
+      "fringe": [
+        "rough-bramble-fringe",
+        "rough-grass-fringe"
+      ],
+      "sets": [
+        "log",
+        "stump",
+        "dock-crate",
+        "fern",
+        "bush"
+      ],
+      "favour": [
+        "pebbles",
+        "puddle",
+        "leaves"
+      ],
+      "wallDensity": 0.31,
+      "scatterDensity": 0.21,
+      "grade": "#35576e30",
+      "lightColor": "#ffb767",
+      "decalAlpha": 0.82,
+      "patchAlpha": 0.48
+    },
+    "wuxia-forest": {
+      "genre": "wuxia",
+      "theme": "forest",
+      "bind": {
+        "floor": "grass-meadow",
+        "wall": "wall-bamboo-canopy",
+        "rough": "rough-bramble",
+        "water": "water-shallow-clear",
+        "door": "door-carved-wood",
+        "low": "lowwall-wood-railing",
+        "light": "stone-lantern"
+      },
+      "patch": "blossom-litter",
+      "floorSpan": 2,
+      "blur": 11,
+      "wallTint": "#07120fad",
+      "wallEdge": "#cde293",
+      "waterAlpha": 0.89,
+      "glow": false,
+      "shore": [
+        "shore-foam",
+        "shore-wet-sand"
+      ],
+      "lip": [
+        "edge-leaf-fringe",
+        "edge-ivy-lip",
+        "edge-root-lip"
+      ],
+      "fringe": [
+        "rough-bramble-fringe",
+        "rough-grass-fringe"
+      ],
+      "sets": [
+        "bamboo-clump",
+        "stone-lantern",
+        "fern",
+        "boulder"
+      ],
+      "favour": [
+        "leaves",
+        "rough-grass-fringe"
+      ],
+      "wallDensity": 0.31,
+      "scatterDensity": 0.21,
+      "grade": "#d0a76419",
+      "lightColor": "#ff8543",
+      "decalAlpha": 0.82,
+      "patchAlpha": 0.48
+    },
+    "cyberpunk-forest": {
+      "genre": "cyberpunk",
+      "theme": "forest",
+      "bind": {
+        "floor": "grass-meadow",
+        "wall": "wall-tree-canopy",
+        "rough": "rough-scrap-wires",
+        "water": "hazard-coolant-glow",
+        "door": "door-blast-sliding",
+        "low": "lowwall-riot-barrier",
+        "light": "neon-pylon"
+      },
+      "patch": "asphalt-wet-neon",
+      "floorSpan": 2,
+      "blur": 11,
+      "wallTint": "#07120fad",
+      "wallEdge": "#cde293",
+      "waterAlpha": 1,
+      "glow": true,
+      "shore": [
+        "oil-spill",
+        "broken-glass"
+      ],
+      "lip": [
+        "oil-spill",
+        "broken-glass"
+      ],
+      "fringe": [
+        "rough-gravel-spill"
+      ],
+      "sets": [
+        "pipe-cluster",
+        "cargo-container",
+        "fern",
+        "log",
+        "server-rack"
+      ],
+      "favour": [
+        "oil-spill",
+        "leaves",
+        "broken-glass"
+      ],
+      "wallDensity": 0.31,
+      "scatterDensity": 0.21,
+      "grade": "#265acc26",
+      "lightColor": "#ff408f",
+      "decalAlpha": 0.52,
+      "patchAlpha": 0.48
+    },
+    "noir-swamp": {
+      "genre": "noir",
+      "theme": "swamp",
+      "bind": {
+        "floor": "mud-flat",
+        "wall": "wall-mangrove",
+        "rough": "rough-reed-bed",
+        "water": "water-swamp-murky",
+        "door": "door-wood-panel",
+        "low": "lowwall-iron-fence",
+        "light": "street-lamp"
+      },
+      "patch": "peat-swamp",
+      "floorSpan": 2.18,
+      "blur": 11,
+      "wallTint": "#09191062",
+      "wallEdge": "#e8dbbf",
+      "waterAlpha": 0.89,
+      "glow": false,
+      "shore": [
+        "shore-scum",
+        "shore-lily-fringe",
+        "shore-reeds",
+        "lily-pads"
+      ],
+      "lip": [
+        "edge-leaf-fringe",
+        "edge-ivy-lip",
+        "edge-root-lip"
+      ],
+      "fringe": [
+        "rough-mud-edge",
+        "rough-grass-fringe"
+      ],
+      "sets": [
+        "dock-crate",
+        "driftwood",
+        "stump",
+        "reeds",
+        "boulder"
+      ],
+      "favour": [
+        "puddle",
+        "leaves",
+        "pebbles"
+      ],
+      "wallDensity": 0.31,
+      "scatterDensity": 0.21,
+      "grade": "#35576e30",
+      "lightColor": "#ffb767",
+      "decalAlpha": 0.82
+    },
+    "wuxia-swamp": {
+      "genre": "wuxia",
+      "theme": "swamp",
+      "bind": {
+        "floor": "peat-swamp",
+        "wall": "wall-bamboo-canopy",
+        "rough": "rough-reed-bed",
+        "water": "water-swamp-murky",
+        "door": "door-carved-wood",
+        "low": "lowwall-wood-railing",
+        "light": "stone-lantern"
+      },
+      "patch": "blossom-litter",
+      "floorSpan": 2.18,
+      "blur": 11,
+      "wallTint": "#09191062",
+      "wallEdge": "#fff5bc",
+      "waterAlpha": 0.89,
+      "glow": false,
+      "shore": [
+        "shore-scum",
+        "shore-lily-fringe",
+        "shore-reeds",
+        "lily-pads"
+      ],
+      "lip": [
+        "edge-leaf-fringe",
+        "edge-ivy-lip",
+        "edge-root-lip"
+      ],
+      "fringe": [
+        "rough-mud-edge",
+        "rough-grass-fringe"
+      ],
+      "sets": [
+        "bamboo-clump",
+        "reeds",
+        "bush",
+        "stone-lantern"
+      ],
+      "favour": [
+        "rough-grass-fringe",
+        "fern",
+        "leaves"
+      ],
+      "wallDensity": 0.31,
+      "scatterDensity": 0.21,
+      "grade": "#d0a76419",
+      "lightColor": "#ff8543",
+      "decalAlpha": 0.82,
+      "patchAlpha": 0.45
+    },
+    "cyberpunk-swamp": {
+      "genre": "cyberpunk",
+      "theme": "swamp",
+      "bind": {
+        "floor": "concrete-damp",
+        "wall": "wall-bulkhead-steel",
+        "rough": "rough-scrap-wires",
+        "water": "hazard-coolant-glow",
+        "door": "door-blast-sliding",
+        "low": "lowwall-riot-barrier",
+        "light": "neon-pylon"
+      },
+      "patch": "peat-swamp",
+      "floorSpan": 2.18,
+      "blur": 6,
+      "wallTint": "#06122878",
+      "wallEdge": "#9ec9da",
+      "waterAlpha": 1,
+      "glow": true,
+      "shore": [
+        "oil-spill",
+        "broken-glass"
+      ],
+      "lip": [
+        "oil-spill",
+        "broken-glass"
+      ],
+      "fringe": [
+        "rough-mud-edge",
+        "rough-grass-fringe"
+      ],
+      "sets": [
+        "pipe-cluster",
+        "cargo-container",
+        "server-rack",
+        "reeds"
+      ],
+      "favour": [
+        "broken-glass",
+        "oil-spill",
+        "pebbles"
+      ],
+      "wallDensity": 0.31,
+      "scatterDensity": 0.21,
+      "grade": "#265acc26",
+      "lightColor": "#ff408f",
+      "decalAlpha": 0.52
+    },
+    "fantasy-riverside": {
+      "genre": "fantasy",
+      "theme": "riverside",
+      "bind": {
+        "floor": "sand-beach",
+        "wall": "wall-earth-cut",
+        "rough": "rough-driftwood",
+        "water": "water-river-flowing",
+        "door": "door-wood-iron",
+        "low": "lowwall-wood-fence",
+        "light": "campfire"
+      },
+      "patch": "grass-dry",
+      "floorSpan": 2.48,
+      "blur": 11,
+      "wallTint": "#09191062",
+      "wallEdge": "#ffdca2",
+      "waterAlpha": 0.89,
+      "glow": false,
+      "shore": [
+        "shore-wet-sand",
+        "shore-foam",
+        "shore-reeds",
+        "stepping-stones"
+      ],
+      "lip": [
+        "edge-leaf-fringe",
+        "edge-ivy-lip",
+        "edge-root-lip"
+      ],
+      "fringe": [
+        "rough-gravel-spill"
+      ],
+      "sets": [
+        "driftwood",
+        "reeds",
+        "rocks",
+        "log",
+        "barrel"
+      ],
+      "favour": [
+        "pebbles",
+        "rough-grass-fringe"
+      ],
+      "wallDensity": 0.31,
+      "scatterDensity": 0.21,
+      "grade": "#ac69141a",
+      "lightColor": "#ff9c38",
+      "decalAlpha": 0.82
+    },
+    "noir-riverside": {
+      "genre": "noir",
+      "theme": "riverside",
+      "bind": {
+        "floor": "cobble-wet-street",
+        "wall": "wall-brick-aged",
+        "rough": "rough-driftwood",
+        "water": "water-river-flowing",
+        "door": "door-wood-panel",
+        "low": "lowwall-iron-fence",
+        "light": "street-lamp"
+      },
+      "patch": "mud-flat",
+      "floorSpan": 2.48,
+      "blur": 6,
+      "wallTint": "#16161a68",
+      "wallEdge": "#e8dbbf",
+      "waterAlpha": 0.89,
+      "glow": false,
+      "shore": [
+        "shore-wet-sand",
+        "shore-foam",
+        "shore-reeds",
+        "stepping-stones"
+      ],
+      "lip": [
+        "edge-mortar-lip",
+        "edge-damp-stain",
+        "edge-ivy-lip"
+      ],
+      "fringe": [
+        "rough-gravel-spill"
+      ],
+      "sets": [
+        "dock-crate",
+        "oil-lantern",
+        "driftwood"
+      ],
+      "favour": [
+        "puddle",
+        "broken-glass",
+        "pebbles"
+      ],
+      "wallDensity": 0.31,
+      "scatterDensity": 0.21,
+      "grade": "#35576e30",
+      "lightColor": "#ffb767",
+      "decalAlpha": 0.82
+    },
+    "wuxia-riverside": {
+      "genre": "wuxia",
+      "theme": "riverside",
+      "bind": {
+        "floor": "courtyard-flagstone",
+        "wall": "wall-bamboo-canopy",
+        "rough": "rough-reed-bed",
+        "water": "water-shallow-clear",
+        "door": "door-carved-wood",
+        "low": "lowwall-wood-railing",
+        "light": "stone-lantern"
+      },
+      "patch": "grass-meadow",
+      "floorSpan": 2.48,
+      "blur": 11,
+      "wallTint": "#09191062",
+      "wallEdge": "#fff5bc",
+      "waterAlpha": 0.89,
+      "glow": false,
+      "shore": [
+        "shore-wet-sand",
+        "shore-foam",
+        "shore-reeds",
+        "stepping-stones"
+      ],
+      "lip": [
+        "edge-leaf-fringe",
+        "edge-ivy-lip",
+        "edge-root-lip"
+      ],
+      "fringe": [
+        "rough-gravel-spill"
+      ],
+      "sets": [
+        "bamboo-clump",
+        "stone-table",
+        "reeds",
+        "wine-jar"
+      ],
+      "favour": [
+        "leaves",
+        "pebbles",
+        "rough-grass-fringe"
+      ],
+      "wallDensity": 0.31,
+      "scatterDensity": 0.21,
+      "grade": "#d0a76419",
+      "lightColor": "#ff8543",
+      "decalAlpha": 0.82
+    },
+    "cyberpunk-riverside": {
+      "genre": "cyberpunk",
+      "theme": "riverside",
+      "bind": {
+        "floor": "asphalt-wet-neon",
+        "wall": "wall-bulkhead-steel",
+        "rough": "rough-scrap-wires",
+        "water": "hazard-coolant-glow",
+        "door": "door-blast-sliding",
+        "low": "lowwall-riot-barrier",
+        "light": "neon-pylon"
+      },
+      "patch": "metal-grate-deck",
+      "floorSpan": 2.48,
+      "blur": 6,
+      "wallTint": "#06122878",
+      "wallEdge": "#9ec9da",
+      "waterAlpha": 1,
+      "glow": true,
+      "shore": [
+        "oil-spill",
+        "broken-glass"
+      ],
+      "lip": [
+        "oil-spill",
+        "broken-glass"
+      ],
+      "fringe": [
+        "rough-gravel-spill"
+      ],
+      "sets": [
+        "cargo-container",
+        "pipe-cluster",
+        "holo-terminal"
+      ],
+      "favour": [
+        "oil-spill",
+        "broken-glass"
+      ],
+      "wallDensity": 0.31,
+      "scatterDensity": 0.21,
+      "grade": "#265acc26",
+      "lightColor": "#ff408f",
+      "decalAlpha": 0.52
+    },
+    "fantasy-field": {
+      "genre": "fantasy",
+      "theme": "field",
+      "bind": {
+        "floor": "grass-meadow",
+        "wall": "wall-hedge-dense",
+        "rough": "rough-bramble",
+        "water": "water-shallow-clear",
+        "door": "door-wood-iron",
+        "low": "lowwall-wood-fence",
+        "light": "campfire"
+      },
+      "patch": "grass-dry",
+      "floorSpan": 2.18,
+      "blur": 11,
+      "wallTint": "#09191062",
+      "wallEdge": "#ffdca2",
+      "waterAlpha": 0.89,
+      "glow": false,
+      "shore": [
+        "shore-foam",
+        "shore-wet-sand"
+      ],
+      "lip": [
+        "edge-leaf-fringe",
+        "edge-ivy-lip",
+        "edge-root-lip"
+      ],
+      "fringe": [
+        "rough-bramble-fringe",
+        "rough-grass-fringe"
+      ],
+      "sets": [
+        "stump",
+        "bush",
+        "boulder",
+        "log",
+        "barrel"
+      ],
+      "favour": [
+        "rough-grass-fringe",
+        "pebbles",
+        "leaves"
+      ],
+      "wallDensity": 0.31,
+      "scatterDensity": 0.21,
+      "grade": "#ac69141a",
+      "lightColor": "#ff9c38",
+      "decalAlpha": 0.82
+    },
+    "noir-field": {
+      "genre": "noir",
+      "theme": "field",
+      "bind": {
+        "floor": "cobble-wet-street",
+        "wall": "wall-brick-aged",
+        "rough": "rough-rubble-scree",
+        "water": "water-shallow-clear",
+        "door": "door-wood-panel",
+        "low": "lowwall-iron-fence",
+        "light": "street-lamp"
+      },
+      "patch": "concrete-damp",
+      "floorSpan": 2.18,
+      "blur": 6,
+      "wallTint": "#16161a68",
+      "wallEdge": "#e8dbbf",
+      "waterAlpha": 0.89,
+      "glow": false,
+      "shore": [
+        "shore-foam",
+        "shore-wet-sand"
+      ],
+      "lip": [
+        "edge-mortar-lip",
+        "edge-damp-stain",
+        "edge-ivy-lip"
+      ],
+      "fringe": [
+        "rough-gravel-spill"
+      ],
+      "sets": [
+        "dock-crate",
+        "street-lamp",
+        "oil-lantern"
+      ],
+      "favour": [
+        "broken-glass",
+        "puddle",
+        "pebbles"
+      ],
+      "wallDensity": 0.31,
+      "scatterDensity": 0.21,
+      "grade": "#35576e30",
+      "lightColor": "#ffb767",
+      "decalAlpha": 0.82
+    },
+    "wuxia-field": {
+      "genre": "wuxia",
+      "theme": "field",
+      "bind": {
+        "floor": "courtyard-flagstone",
+        "wall": "wall-grey-tile",
+        "rough": "rough-bramble",
+        "water": "water-shallow-clear",
+        "door": "door-carved-wood",
+        "low": "lowwall-wood-railing",
+        "light": "stone-lantern"
+      },
+      "patch": "blossom-litter",
+      "floorSpan": 2.18,
+      "blur": 6,
+      "wallTint": "#16161a68",
+      "wallEdge": "#fff5bc",
+      "waterAlpha": 0.89,
+      "glow": false,
+      "shore": [
+        "shore-foam",
+        "shore-wet-sand"
+      ],
+      "lip": [
+        "edge-mortar-lip",
+        "edge-damp-stain",
+        "edge-ivy-lip"
+      ],
+      "fringe": [
+        "rough-bramble-fringe",
+        "rough-grass-fringe"
+      ],
+      "sets": [
+        "stone-table",
+        "bamboo-clump",
+        "wine-jar",
+        "incense-burner"
+      ],
+      "favour": [
+        "leaves",
+        "pebbles"
+      ],
+      "wallDensity": 0.31,
+      "scatterDensity": 0.21,
+      "grade": "#d0a76419",
+      "lightColor": "#ff8543",
+      "decalAlpha": 0.82
+    }
+  }
+}

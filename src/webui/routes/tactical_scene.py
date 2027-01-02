@@ -256,6 +256,35 @@ async def api_tactical_scene_quick_battle(request: web.Request) -> web.Response:
     return web.json_response(result, status=_status(result))
 
 
+async def api_tactical_scene_procedural(request: web.Request) -> web.Response:
+    """GM one-click deterministic procedural battlemap generation."""
+
+    api = _get_api(request)
+    game_key = request.match_info["game_key"]
+    viewer = viewer_for(request, api.get_game_instance(game_key))
+    body = await _json_body(request)
+    pool = request.app.get("connection_pool")
+    broadcast = getattr(pool, "broadcast", None) if pool is not None else None
+    raw_night = body.get("night")
+    result = await encounter_map.generate_procedural_scene(
+        get_instance=api.get_game_instance,
+        save_instance=api.save_game_instance,
+        game_key=game_key,
+        viewer=viewer,
+        theme=str(body.get("theme") or "") or None,
+        genre=str(body.get("genre") or "") or None,
+        seed=body.get("seed"),
+        title=str(body.get("title") or ""),
+        ambush=body.get("ambush") is True,
+        night=raw_night if isinstance(raw_night, bool) else None,
+        one_room=body.get("one_room") is True,
+        enemies=body.get("enemies"),
+        activate=body.get("activate", True) is not False,
+        notify_scene_changed=scene_notifier(broadcast),
+    )
+    return web.json_response(result, status=_status(result))
+
+
 async def api_encounter_map_prepare(request: web.Request) -> web.Response:
     """Build the tactical scene a pending wilderness encounter will start on.
 
@@ -285,6 +314,7 @@ async def api_encounter_map_prepare(request: web.Request) -> web.Response:
         _encounter_map_dependencies(api, request.app.get("connection_pool")),
         game_key, viewer,
         activate=body.get("activate") is True,
+        allow_procedural=body.get("allow_procedural") is True,
     )
     return web.json_response(result, status=_status(result))
 
@@ -313,6 +343,10 @@ def register_tactical_scene(app: web.Application) -> None:
     app.router.add_post(
         "/api/games/{game_key}/tactical-scenes/quick-battle",
         api_tactical_scene_quick_battle,
+    )
+    app.router.add_post(
+        "/api/games/{game_key}/tactical-scenes/procedural",
+        api_tactical_scene_procedural,
     )
     app.router.add_post(
         "/api/games/{game_key}/tactical-scenes/import", api_tactical_scene_import,

@@ -151,6 +151,43 @@ def _project_turn_tracker(document: Mapping[str, Any], visible_token_ids: set[st
     }
 
 
+def _project_procedural_visual(document: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Project safe, visual-only procedural battlemap metadata to player seats.
+
+    GM-private fields such as ``ambush`` or ``previous_active`` never leave the
+    server; raw ``flags`` stays excluded from player payloads.
+    """
+
+    flags = document.get("flags")
+    df = flags.get("diceframe") if isinstance(flags, Mapping) else None
+    if not isinstance(df, Mapping):
+        return None
+    meta = df.get("procedural_battlemap")
+    if not isinstance(meta, Mapping):
+        return None
+    theme = str(meta.get("theme") or "").strip().lower()
+    if not theme:
+        return None
+    seed_raw = meta.get("seed", 0)
+    seed = int(seed_raw) & 0xFFFFFFFF if isinstance(seed_raw, int) and not isinstance(seed_raw, bool) else 0
+    out: dict[str, Any] = {
+        "version": 1,
+        "theme": theme,
+        "seed": seed,
+        "night": meta.get("night") is True,
+    }
+    genre = str(meta.get("genre") or "").strip().lower()
+    if genre:
+        out["genre"] = genre
+    terrain = df.get("board_terrain")
+    if isinstance(terrain, Mapping):
+        if isinstance(terrain.get("difficult"), list):
+            out["difficult"] = deepcopy(terrain["difficult"])
+        if isinstance(terrain.get("deep_water"), list):
+            out["deep_water"] = deepcopy(terrain["deep_water"])
+    return out
+
+
 def project_tactical_scene_player(
     document: Mapping[str, Any],
     *,
@@ -188,6 +225,9 @@ def project_tactical_scene_player(
     turn_tracker = _project_turn_tracker(document, set(tokens))
     if turn_tracker is not None:
         projection["turn_tracker"] = turn_tracker
+    procedural_visual = _project_procedural_visual(document)
+    if procedural_visual is not None:
+        projection["procedural_visual"] = procedural_visual
     return projection
 
 
