@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
+  ArrowLeft,
   ArrowLeftRight,
   Check,
   Cloud,
@@ -151,6 +152,14 @@ async function saveActivePane() {
   await activePaneRef.value?.save()
 }
 
+function exitSettings() {
+  if (typeof window !== 'undefined' && window.history.state?.back) {
+    router.back()
+    return
+  }
+  void router.push('/overview')
+}
+
 watch(() => route.query.section, (val) => {
   const s = String(val || '') as SectionId
   if (allItems.value.some(i => i.id === s)) activeSection.value = s
@@ -168,10 +177,52 @@ usePageRefresh(refreshSettings)
 </script>
 
 <template>
-  <DfPageShell hide-header>
-    <div class="grid grid-cols-1 md:grid-cols-[252px_minmax(0,1fr)] gap-6 md:gap-8 items-start pb-20 md:pb-8">
-      <!-- Mobile Compact Horizontal Settings Switcher -->
-      <div class="md:hidden df-glass-panel rounded-2xl p-3 space-y-2.5">
+  <DfPageShell hide-header full-bleed class="h-full min-h-0 flex-1 flex flex-col !py-0 !space-y-0">
+    <div class="h-full min-h-0 flex-1 flex flex-col md:flex-row overflow-hidden" data-testid="settings-workspace">
+    <!-- Mobile Compact Horizontal Settings Switcher -->
+    <div class="md:hidden shrink-0 border-b border-[var(--border-subtle)] bg-[var(--glass-bg)] backdrop-blur-md px-4 py-3 space-y-2.5">
+      <div class="relative">
+        <Search class="h-4 w-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+        <input
+          v-model="search"
+          type="text"
+          :placeholder="t('searchSettingsPlaceholder')"
+          class="h-9 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] pl-9 pr-3 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-[var(--accent-border)]"
+        />
+      </div>
+      <div ref="mobileTabsRef" class="flex items-center gap-1.5 overflow-x-auto df-no-scrollbar pb-0.5">
+        <button
+          v-for="item in filteredCategories.flatMap(c => c.items)"
+          :key="item.id"
+          :data-section-tab="item.id"
+          type="button"
+          class="h-8 px-3 rounded-xl inline-flex items-center gap-1.5 text-xs whitespace-nowrap shrink-0 border transition-colors cursor-pointer"
+          :class="activeSection === item.id
+            ? 'bg-[var(--accent-soft)] border-[var(--accent-border)] text-[var(--accent-strong)] font-semibold'
+            : 'bg-[var(--bg-surface-2)] border-[var(--border-subtle)] text-[var(--text-secondary)]'"
+          @click="selectSection(item.id)"
+        >
+          <component :is="item.icon" class="h-3.5 w-3.5 shrink-0" />
+          <span>{{ item.label }}</span>
+          <span v-if="activeSection === item.id && hasUnsavedChanges" class="h-1.5 w-1.5 rounded-full bg-[var(--accent)] shrink-0" />
+          <span v-else-if="item.id === 'about' && updateStore.hasAnyUpdate" class="h-2 w-2 rounded-full bg-[var(--danger)] shrink-0" />
+        </button>
+      </div>
+    </div>
+
+    <!-- Desktop Dedicated Full-Height Settings Sidebar (Replaces Global App Sidebar) -->
+    <aside class="hidden md:flex flex-col w-[258px] shrink-0 border-r border-[var(--border-subtle)] bg-[var(--glass-bg-strong)] backdrop-blur-xl select-none" data-testid="settings-sidebar">
+      <div class="px-3.5 pt-3.5 pb-3 border-b border-[var(--border-subtle)] space-y-2.5">
+        <DfButton
+          variant="ghost"
+          size="sm"
+          class="w-full justify-start"
+          data-testid="settings-back-btn"
+          @click="exitSettings"
+        >
+          <ArrowLeft class="h-4 w-4 shrink-0" />
+          <span class="truncate">{{ t('settingsBackToApp') }}</span>
+        </DfButton>
         <div class="relative">
           <Search class="h-4 w-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
           <input
@@ -181,66 +232,37 @@ usePageRefresh(refreshSettings)
             class="h-9 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] pl-9 pr-3 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-[var(--accent-border)]"
           />
         </div>
-        <div ref="mobileTabsRef" class="flex items-center gap-1.5 overflow-x-auto df-no-scrollbar pb-0.5">
-          <button
-            v-for="item in filteredCategories.flatMap(c => c.items)"
-            :key="item.id"
-            :data-section-tab="item.id"
-            type="button"
-            class="h-8 px-3 rounded-xl inline-flex items-center gap-1.5 text-xs whitespace-nowrap shrink-0 border transition-colors cursor-pointer"
-            :class="activeSection === item.id
-              ? 'bg-[var(--accent-soft)] border-[var(--accent-border)] text-[var(--accent-strong)] font-semibold'
-              : 'bg-[var(--bg-surface-2)] border-[var(--border-subtle)] text-[var(--text-secondary)]'"
-            @click="selectSection(item.id)"
-          >
-            <component :is="item.icon" class="h-3.5 w-3.5 shrink-0" />
-            <span>{{ item.label }}</span>
-            <span v-if="activeSection === item.id && hasUnsavedChanges" class="h-1.5 w-1.5 rounded-full bg-[var(--accent)] shrink-0" />
-            <span v-else-if="item.id === 'about' && updateStore.hasAnyUpdate" class="h-2 w-2 rounded-full bg-[var(--danger)] shrink-0" />
-          </button>
-        </div>
       </div>
 
-      <!-- Desktop Flat 10-Item Left Settings Navigation -->
-      <aside class="hidden md:block df-glass-panel md:sticky md:top-5 rounded-2xl p-4 space-y-4">
-        <div class="relative">
-          <Search class="h-4 w-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            v-model="search"
-            type="text"
-            :placeholder="t('searchSettingsPlaceholder')"
-            class="h-9 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] pl-9 pr-3 text-[13.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-[var(--accent-border)]"
-          />
+      <nav class="flex-1 overflow-y-auto px-3 py-4 space-y-5">
+        <div v-for="cat in filteredCategories" :key="cat.id" class="space-y-1">
+          <p class="px-3 pb-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">{{ cat.label }}</p>
+          <button
+            v-for="item in cat.items"
+            :key="item.id"
+            type="button"
+            class="w-full h-9 px-3 rounded-xl flex items-center gap-2.5 text-left text-[14px] transition-colors cursor-pointer border"
+            :class="activeSection === item.id
+              ? 'bg-[var(--bg-active)] text-[var(--accent-strong)] font-semibold border-[var(--accent-border)]/70 shadow-[inset_0_1px_0_var(--inset-highlight)]'
+              : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'"
+            @click="selectSection(item.id)"
+          >
+            <component :is="item.icon" class="h-4 w-4 shrink-0" />
+            <span class="truncate">{{ item.label }}</span>
+            <span
+              v-if="activeSection === item.id && hasUnsavedChanges"
+              class="ml-auto h-2 w-2 rounded-full bg-[var(--accent)] shrink-0"
+              :title="t('modelRoutingUnsaved')"
+            />
+            <span v-else-if="item.id === 'about' && updateStore.hasAnyUpdate" class="ml-auto h-2 w-2 rounded-full bg-[var(--danger)] shrink-0" />
+          </button>
         </div>
+      </nav>
+    </aside>
 
-        <nav class="space-y-4">
-          <div v-for="cat in filteredCategories" :key="cat.id" class="space-y-1">
-            <p class="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">{{ cat.label }}</p>
-            <button
-              v-for="item in cat.items"
-              :key="item.id"
-              type="button"
-              class="w-full h-9 px-3 rounded-xl flex items-center gap-2.5 text-left text-[14px] transition-colors cursor-pointer"
-              :class="activeSection === item.id
-                ? 'bg-[var(--bg-active)] text-[var(--accent-strong)] font-semibold'
-                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'"
-              @click="selectSection(item.id)"
-            >
-              <component :is="item.icon" class="h-4 w-4 shrink-0" />
-              <span class="truncate">{{ item.label }}</span>
-              <span
-                v-if="activeSection === item.id && hasUnsavedChanges"
-                class="ml-auto h-2 w-2 rounded-full bg-[var(--accent)] shrink-0"
-                :title="t('modelRoutingUnsaved')"
-              />
-              <span v-else-if="item.id === 'about' && updateStore.hasAnyUpdate" class="ml-auto h-2 w-2 rounded-full bg-[var(--danger)] shrink-0" />
-            </button>
-          </div>
-        </nav>
-      </aside>
-
-      <!-- Clean Right Content Pane -->
-      <div class="w-full min-w-0 max-w-[1080px] space-y-6">
+    <!-- Spacious Independently-Scrollable Right Content Workspace -->
+    <div class="flex-1 min-w-0 min-h-0 overflow-y-auto md:[scrollbar-gutter:stable]">
+      <div class="mx-auto w-full max-w-[1040px] px-4 sm:px-8 lg:px-10 py-6 md:py-8 pb-24 md:pb-12 space-y-6">
         <header class="space-y-4">
           <div class="flex flex-wrap items-end justify-between gap-4">
             <div class="min-w-0">
@@ -297,6 +319,7 @@ usePageRefresh(refreshSettings)
           </div>
         </Transition>
       </div>
+    </div>
     </div>
   </DfPageShell>
 </template>
