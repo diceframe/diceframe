@@ -1014,3 +1014,28 @@ async def test_plugin_detail_reports_runtime_id_collision(tmp_path):
     finally:
         source.close()
         await host.cleanup()
+
+
+def test_resync_failure_invalidates_previous_runtime_status(tmp_path):
+    from types import SimpleNamespace
+
+    host = PluginHost(tmp_path / "plugins", tmp_path / "data")
+    host.set_ruleset_runtime_listener(lambda: {"statuses": {
+        "p": {"state": "registered", "runtime_id": "old"},
+    }})
+    host.resync_ruleset_runtimes()
+
+    def fail():
+        raise RuntimeError("internal detail")
+
+    host.set_ruleset_runtime_listener(fail)
+    with pytest.raises(RuntimeError):
+        host.resync_ruleset_runtimes()
+    runtime = SimpleNamespace(manifest={"ruleset_runtime": {"runtime_id": "new"}})
+    status = host._runtime_registration_status("p", runtime)
+    assert status["runtime_id"] == "new"
+    assert status["state"] == "failed"
+    assert status["error"] == "runtime_sync_failed"
+    host.set_ruleset_runtime_listener(lambda: {"statuses": {}})
+    host.resync_ruleset_runtimes()
+    assert host._runtime_registration_status("p", runtime)["state"] == "pending"

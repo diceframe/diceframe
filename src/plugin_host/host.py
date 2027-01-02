@@ -721,8 +721,16 @@ class PluginHost(
         listener = getattr(self, "_ruleset_runtime_listener", None)
         if listener is None:
             return None
-        report = listener()
-        if isinstance(report, Mapping):
+        try:
+            report = listener()
+        except Exception:
+            self._ruleset_runtime_report = {"sync_failed": True}
+            self._ruleset_runtime_checked_at = time.time()
+            raise
+        if not isinstance(report, Mapping):
+            self._ruleset_runtime_report = {}
+            self._ruleset_runtime_checked_at = None
+        else:
             self._ruleset_runtime_report = {
                 "registered": list(report.get("registered") or []),
                 "removed": list(report.get("removed") or []),
@@ -739,7 +747,8 @@ class PluginHost(
     def _runtime_registration_status(
         self, plugin_id: str, runtime: PluginRuntime,
     ) -> PluginRuntimeStatus:
-        statuses = self._ruleset_runtime_report.get("statuses")
+        report = self._ruleset_runtime_report
+        statuses = report.get("statuses")
         entry = statuses.get(plugin_id) if isinstance(statuses, Mapping) else None
         if isinstance(entry, Mapping):
             return {
@@ -752,8 +761,8 @@ class PluginHost(
         runtime_id = str(declared.get("runtime_id") or "").strip() if isinstance(declared, dict) else ""
         return {
             "runtime_id": runtime_id,
-            "state": "pending",
-            "error": "",
+            "state": "failed" if report.get("sync_failed") else "pending",
+            "error": "runtime_sync_failed" if report.get("sync_failed") else "",
             "checked_at": self._ruleset_runtime_checked_at,
         }
 
