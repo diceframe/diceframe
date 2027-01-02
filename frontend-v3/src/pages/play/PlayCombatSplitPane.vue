@@ -8,6 +8,9 @@ import { useAppLocale } from '@/lib/i18n'
 
 const props = withDefaults(defineProps<{
   gameKey: string
+  runId?: string
+  graphProjection?: Record<string, unknown> | null
+  focusedNodeId?: string
   ruleId?: string
   rulesetId?: string
   actorId: string
@@ -39,6 +42,9 @@ const onDecide = (dec: RulesetPendingDecision, opt: string, extra?: JsonRecord) 
       :is="combatStage"
       v-if="fullscreen"
       :game-key="gameKey"
+      :run-id="runId || ''"
+      :graph-projection="graphProjection || null"
+      :focused-node-id="focusedNodeId || ''"
       :rule-id="ruleId"
       :actor-id="actorId"
       :is-gm="isGm"
@@ -60,6 +66,9 @@ const onDecide = (dec: RulesetPendingDecision, opt: string, extra?: JsonRecord) 
       <component
         :is="combatStage"
         :game-key="gameKey"
+        :run-id="runId || ''"
+        :graph-projection="graphProjection || null"
+        :focused-node-id="focusedNodeId || ''"
         :rule-id="ruleId"
         :actor-id="actorId"
         :is-gm="isGm"
