@@ -1,8 +1,8 @@
-# Plan 字段契约（plan_version: 1）
+# Plan 字段契约（plan_version: 1；Plan v2 见 §13）
 
 `plan.json` 是导入的唯一输入。**每个对象只接受本文列出的键**，多写或拼错是 blocker `plan_unknown_field`；字段类型/取值错误是 `plan_field_invalid`。缺省值由 `normalize_plan` 自动补全；`plan-check --out normalized.json` 可导出补全后的形态。
 
-完整可运行样例：`references/example-plan.json`（即 `normalize_plan(synthetic sample)` 的输出）。
+完整可运行样例：Plan v1 见 `references/example-plan.json`（即 `normalize_plan(synthetic sample)` 的输出）；Plan v2 见 `references/example-plan-tactical.json` 与 `tools/df_import/examples/` 下的原创叙事样例（`tavern_short/plan.json`、`lost_lighthouse/plan.json`）。
 
 ## 1. 顶层
 
@@ -121,8 +121,8 @@
 | `transitions` | 否 | `[]` | 见 §5.2；`ending` 节点必须为空 |
 | `on_complete` | 否 | `[]` | 见 §5.3 |
 | `encounter_ref` | 否 | — | `type: encounter` 时必填 `encounter_profile:<id>`；其他类型不要写（写了是 warning） |
-| `scene_ref` | 否 | — | **Plan v1 不支持非空值**：导入器不产场景记录；写了会被 `plan_reference_unresolved` 拒绝 |
-| `npc_refs` | 否 | — | **Plan v1 不支持非空值**：导入器不产通用 `npc` 记录；写了会被 `plan_reference_unresolved` 拒绝 |
+| `scene_ref` | 否 | — | **Plan v1 不支持非空值**：导入器不产场景记录；写了会被 `plan_reference_unresolved` 拒绝。Plan v2 支持（见 §13.5） |
+| `npc_refs` | 否 | — | **Plan v1 不支持非空值**：导入器不产通用 `npc` 记录；写了会被 `plan_reference_unresolved` 拒绝。Plan v2 支持（见 §13.5） |
 | `choice_mode` | 否 | `parallel` | `parallel` / `exclusive`；`exclusive` 节点离开时必须用 `choice_id` 选一条分支 |
 
 **图结构约束（doctor）：**
@@ -257,7 +257,7 @@
 | `handling` | `transcribed_to_text` / `skipped` / `reference_only` / `unknown` / `packaged`（进包，必须配 `role`） |
 | `path` | 相对 `run_dir` 且必须在 `media/` 下（如 `media/p03_1.png`）；不得用 `..` 或绝对路径；`packaged` 时必须是 `.png` / `.jpg` / `.jpeg` / `.webp` |
 | `confidence` | 可选，识别置信度（0..1 数字） |
-| `role` | 可选，仅 `handling: "packaged"` 时必填：`scene_image`（世界头图/场景底图，需有 `world` 段）或 `portrait`（NPC/怪物立绘） |
+| `role` | 可选，仅 `handling: "packaged"` 时必填：`scene_image`（世界头图/场景底图，需有 `world` 段）或 `portrait`（NPC/怪物立绘）；Plan v2 另有 `handout_image`（手牌图片，见 §13.4） |
 
 媒体默认只留 `run_dir/media/`，**不进包**。只有 `handling: "packaged"` 的图片会被 `build` 从 `run_dir/media/` 复制进包：`scene_image` → `assets/scenes/<asset_id>.<后缀>`，`portrait` → `assets/portraits/<asset_id>.<后缀>`；同时在 `plugin.json` 声明 `contributes.scene_images` / `contributes.portraits` 与 `capability: content.scene-image`，并把 `scene_image` 引用（多张时另写 `scene_images` 池）写进世界模板。`build` 默认以 `plan.json` 所在目录作为 `run_dir`（可用 `--source-root` 覆盖）。图片限制：`scene_image` ≤8MB、≥320×180、边长 ≤8192、像素 ≤4000 万；`portrait` ≤3MB、边长 ≤4096、像素 ≤1600 万；内容格式须与后缀一致；源文件不得是符号链接且必须位于 `media/` 下。其余媒体仍只留 `run_dir/media/`；地图若要影响玩法，把可玩信息转写进节点描述/Book 条目，并登记 decision/degradation。不要把媒体路径写进节点 JSON 或插件。
 
@@ -285,7 +285,7 @@
 
 | 键 | 类型 | 默认 | 说明 |
 |---|---|---|---|
-| `smoke_encounters` | array | `[]` | 要真实无头开战结算的 `encounter_id` 列表；必须含强制入口遭遇；若模块声明 ≥2 个遭遇，至少列 2 场（`combat_smoke_failed`） |
+| `smoke_encounters` | array | `[]` | 要真实无头开战结算的 `encounter_id` 列表；必须含强制入口遭遇；若模块声明 ≥2 个遭遇，至少列 2 场（`combat_smoke_failed`）。无任何遭遇（`catalogs.encounters` 为空、无 `encounter` 节点、`forced_opening: false`）的纯叙事模组可留 `[]` |
 | `expected_ending` | bool | `false` | 是否预期有 `ending` 节点；与 `invent_endings: false` 一致时保持 `false` |
 | `expected_terminal_nodes` | array | `[]` | 预期收束节点 id 列表；必须存在且不能有 transitions；至少包含每个合法终点的节点；当无 ending 时必须能走到其中之一 |
 
@@ -323,6 +323,7 @@ v2 在 `adventure` 下增加 4 个**编译专用 Plan 键**（`plan-check` 校�
 | `asset_id` | 是 | 必须指向 `media.assets` 中 `handling: "packaged"` 且 `role: "scene_image"` 的地图资产 |
 | `tokens` | 否（默认 `[]`） | token 数组，上限 512；元素闭集见下 |
 | `walls` | 否（默认 `[]`） | 墙数组，上限 2048；元素闭集见下 |
+| `source_refs` | 否（默认 `[]`） | 资源级源引用，四字段闭集与节点相同（§13.6）；供基础层场景投影消费 |
 
 `tokens[]` 元素键闭集（不含 `name`）：
 
@@ -333,6 +334,8 @@ v2 在 `adventure` 下增加 4 个**编译专用 Plan 键**（`plan-check` 校�
 | `npc_ref` | 否 | 形如 `"npc:<npc_id>"`，必须解析到 `adventure.npc_entities` |
 | `disposition` | 否 | 非 bool 整数（FVTT 倾向值） |
 | `hidden` | 否 | bool |
+
+`build` 会从 `tokens[].npc_ref` 去重保序推导场景实体的 `npc_refs`（如 `["npc:clerk_avery"]`），供自由场景投影把驻场 NPC 作为在场资源；不要在 Plan 的 `scenes[]` 手写 `npc_refs`（闭集外键会报 `plan_unknown_field`）。
 
 `walls[]` 元素键闭集：
 
@@ -348,9 +351,10 @@ v2 在 `adventure` 下增加 4 个**编译专用 Plan 键**（`plan-check` 校�
 |---|---|---|
 | `npc_id` | 是 | 小写 slug（≤120 字符），列表内唯一；节点用 `npc_refs: ["npc:<npc_id>"]` 引用 |
 | `name` | 是 | 非空名称 |
-| `description` | 否 | 字符串描述；NPC 扮演与知识边界长文放 `world.book.entries`，由 lorebook 检索注入 |
+| `description` | 否 | 字符串描述；NPC 扮演与知识边界长文放源块并经 `source_refs` 引用（推荐，§13.6），或 legacy `world.book.entries` |
+| `source_refs` | 否（默认 `[]`） | 资源级源引用，四字段闭集与节点相同（§13.6）；`build` 原样写入 `npc` 实体，经 R1 场景投影消费（如条件 `narration`、`resolution` 规则与 `reference` 真相） |
 
-只允许上述 3 键（`role`、`statblock_id` 等无 bundle 实体消费者的键一律拒绝）。`scenes` 与 `npc_entities` 各不超过 256 条。
+只允许上述 4 键（`role`、`statblock_id` 等无 bundle 实体消费者的键一律拒绝）。`scenes` 与 `npc_entities` 各不超过 256 条。
 
 ### 13.4 `adventure.handouts[]`
 
@@ -388,6 +392,15 @@ v2 在 `adventure` 下增加 4 个**编译专用 Plan 键**（`plan-check` 校�
 - `evidence[]` 条件化：`authored` 必须省略或为 `[]`，不得携带物理证据；`extracted` / `adapted` 至少一项且按 `(page, char_start)` 有序，每项严格包含 `source_sha256`、`page`、`block_id`、`char_start`、`char_end`、`quote_sha256` 六键，上限 16 条。哈希为小写 64 位十六进制，且 `0 <= char_start < char_end`。`text_sha256` 只由编译器按精确 `text` 计算，Plan 不得写入。
 - `source` 条件化：仅当所有块为 `authored`（原创计划）时可省略 `source`；存在任一 `extracted` / `adapted` 块时仍需非空 `source.files` 与 `source.sections`。
 - `source_library` 与 `world.book.entries` 互斥：两者同时非空触发 `plan_source_library_conflicts_with_book`，避免重复 GM 正文通道。
-- 节点 `source_refs[]` 每项严格为 `{ref, role, conditions?, usage_hint?}`；`ref` 形如 `source_block:<id>` 或 `source_section:<id>`，`role` 为 `narration` / `gm_guidance` / `resolution` / `reference`。`reference` 必填 GM-only `usage_hint`；`conditions` 复用既有 gate 词表。
+- `source_refs[]` 每项严格为 `{ref, role, conditions?, usage_hint?}`；`ref` 形如 `source_block:<id>` 或 `source_section:<id>`，`role` 为 `narration` / `gm_guidance` / `resolution` / `reference`。`reference` 必填 GM-only `usage_hint`；`conditions` 复用既有 gate 词表。同一闭集同时适用于 `adventure.nodes[]`、`adventure.scenes[]` 与 `adventure.npc_entities[]`（bundle 层资源白名单 kind 即 scene/npc/encounter_catalog）；`index_only` 目标只允许 `reference`，`dropped` 目标不可引用，节点与资源同等报 `source_role_not_allowed` / `source_target_dropped`。
+- 运行期投影（R1）：`narration` / `gm_guidance` 内联正文（单块 ≤1200 字符，超窗 fail closed）；`resolution` 进裁定层（每 active 节点 ≤1 个 resolution 块）；`reference` 与 `source_section` 只进带 `usage_hint` 的索引。`conditions` 按本局 world/progress 求值：不满足记 `excluded_by_run_state`，无法求值则保留为索引并记 `unresolved_conditions`。节点已确认呈现（presented）的 activation 不再重复内联该节点 `narration`；块的 `see_also_refs` 只展开一跳。
 
-**编译产物**：`build` 把源文库编译进 `adventures/<chapter_dir>/content/source_sections/<id>.json` 与 `content/source_blocks/<id>.json`（`automation_level: "reference"`、`source_ref: "module:<plugin_id>"`），块实体原样复制 `provenance` 并现场写入 `text_sha256`；节点 `source_refs` 透传到 `adventure.json`。source-backed 包不写 `content/lorebooks/*`、`primary_lorebook_ref` 或 manifest `lorebooks` 贡献（写 `starter_lorebook: []`），legacy Book-only 包输出不变。`build` 结果含只带计数的 `source_report`。既无源文库又无 Book 时 `plan-check` 给 `plan_guidance_channel_missing` warning。
+**编译产物**：`build` 把源文库编译进 `adventures/<chapter_dir>/content/source_sections/<id>.json` 与 `content/source_blocks/<id>.json`（`automation_level: "reference"`、`source_ref: "module:<plugin_id>"`），块实体原样复制 `provenance` 并现场写入 `text_sha256`；节点 `source_refs` 透传到 `adventure.json`，`scenes[]` / `npc_entities[]` 的 `source_refs` 透传到对应 `scene` / `npc` 实体。source-backed 包不写 `content/lorebooks/*`、`primary_lorebook_ref` 或 manifest `lorebooks` 贡献（写 `starter_lorebook: []`），legacy Book-only 包输出不变。`build` 结果含只带计数的 `source_report`。既无源文库又无 Book 时 `plan-check` 给 `plan_guidance_channel_missing` warning。
+
+### 13.7 原创/叙事样例与确定性回合剧本
+
+仓库自带两份不涉版权的规范样例，均为 Plan v2（`profile: "tactical"`）：
+
+- `tools/df_import/examples/tavern_short/plan.json`：纯原创最小叙事（无 `source`、无页/evidence/媒体/场景/遭遇，`source_library` 全 `authored`），可直接 `build → doctor → package` 并安装开局。
+- `tools/df_import/examples/lost_lighthouse/`：20–30 分钟叙事贯通样例，含 `plan.json`、合成 `source/`（`source_index.json` + `pages/` + `media/`）与 `turn_script.json`。`plan.json` 混合 `authored` 委托/场景/对白、跨页 `extracted`《灯塔维护记录》与 `adapted` 通告；三个 `scenes` 与四个 `npc_entities` 声明资源级 `source_refs`（含守塔人条件对白与揭穿 `resolution`），节点引用委托条款与维护记录，恢复灯塔有揭穿/物证/保密三种收束，另有并行走私收束。`forced_opening: false` 且 `verification.smoke_encounters: []`，不产出任何 Lorebook。
+- `turn_script.json`（`schema_version: 1`）是确定性的连续回合剧本，`scenarios[].steps[]` 每步 `{id, action, expect}`：`action.type` ∈ `set_scene_anchor`（`scene_ref`）、`complete_node`（`node_id`、可选 `choice_id`、可选 `expect_error`）、`mark_presented`（`node_id`）、`expect_only`（仅校验）。`expect` 可断言 `active_nodes`、`completed_nodes`、`ending_node_id`、`facts`、`fact_visibility`、`reveals_handouts`、`reveals_facts`、`completed_objectives`、`completed_milestones`、`pending_reward_total` 与 `projection`（`scene_status`、`current_scene_ref`、`focused_node_ids`、`present_resource_refs`、`inline_refs`、`inline_refs_include`/`exclude`、`resolution_refs`、`excluded_refs_include`、`presented_narration_refs_include`、`reference_refs_include`/`exclude`、`reference_via_include`、`reference_via_forbid`）。R3/R4/R5 复用同一份样例与剧本，不得另造“网页专用/AI 专用/人类 GM 专用”的同故事假数据。

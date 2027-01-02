@@ -1,0 +1,320 @@
+{
+  "plan_version": 2,
+  "runtime": "core:dnd2024",
+  "profile": "tactical",
+  "module": {
+    "plugin_id": "tavern-short",
+    "adventure_id": "plugin:tavern-short",
+    "name": "The Tavern Bet",
+    "version": "0.1.0",
+    "language": "en",
+    "runtime": "core:dnd2024",
+    "world_policy": "fixed",
+    "description": "A minimal original tavern vignette with no source PDF.",
+    "chapter_dir": "tavern_short",
+    "source_policy": {
+      "forced_opening": false,
+      "invent_endings": true,
+      "value_conflict": "source_wins",
+      "unmodeled": "text_only"
+    }
+  },
+  "world": {
+    "world_id": "tavern_short",
+    "template": {
+      "world_name": "Rainy Harbor",
+      "language": "en",
+      "description": "One rainy night in a harbor tavern.",
+      "world_setting": "A firelit common room where travelers trade rumors and wagers.",
+      "starter_scene": "Rain drums on the shutters of the Salt Lantern as a traveler makes a wager.",
+      "default_rule": "dnd2024_srd"
+    }
+  },
+  "source_library": {
+    "sections": [
+      {
+        "section_id": "tavern_tale",
+        "title": "The Tavern Bet",
+        "order": 1
+      }
+    ],
+    "blocks": [
+      {
+        "block_id": "tavern_intro",
+        "name": "Tavern Evening",
+        "section_ref": "source_section:tavern_tale",
+        "order": 1,
+        "text": "Rain drums on the shutters of the Salt Lantern. A traveler offers a wager: one silver says the old bell in the tower rings before midnight.",
+        "provenance": {
+          "kind": "authored",
+          "revision": 1
+        }
+      },
+      {
+        "block_id": "bet_terms",
+        "name": "The Wager",
+        "section_ref": "source_section:tavern_tale",
+        "order": 2,
+        "text": "The traveler sets a silver coin on the table and waits for an answer.",
+        "provenance": {
+          "kind": "authored",
+          "revision": 1
+        }
+      },
+      {
+        "block_id": "ending_bell",
+        "name": "The Bell Rings",
+        "section_ref": "source_section:tavern_tale",
+        "order": 3,
+        "text": "Before the last stroke of midnight the old bell tolls across the harbor; the traveler pays the silver and laughs.",
+        "provenance": {
+          "kind": "authored",
+          "revision": 1
+        }
+      }
+    ]
+  },
+  "adventure": {
+    "name": "The Tavern Bet",
+    "summary": "A traveler wagers one silver that the old tower bell will ring before midnight.",
+    "automation_level": "guided",
+    "estimated_minutes": 10,
+    "recommended_level": 1,
+    "chapters": [
+      {
+        "id": "ch1",
+        "name": "One Night at the Quay"
+      }
+    ],
+    "start_node_ids": [
+      "tavern_evening"
+    ],
+    "nodes": [
+      {
+        "id": "tavern_evening",
+        "type": "scene",
+        "chapter_id": "ch1",
+        "visibility": "public",
+        "optional": false,
+        "name": "An Evening at the Tavern",
+        "description": "Rain drums on the shutters. A traveler slides a silver coin across the table and offers a wager about the old tower bell.",
+        "transitions": [
+          {
+            "to": "betting_table",
+            "conditions": [
+              {
+                "type": "world.fact_equals",
+                "key": "bet.offered",
+                "value": true
+              }
+            ]
+          }
+        ],
+        "on_complete": [
+          {
+            "type": "world_op",
+            "op": {
+              "op": "set_fact",
+              "key": "bet.offered",
+              "value": true
+            }
+          }
+        ],
+        "source_refs": [
+          {
+            "ref": "source_block:tavern_intro",
+            "role": "narration"
+          }
+        ]
+      },
+      {
+        "id": "betting_table",
+        "type": "decision",
+        "chapter_id": "ch1",
+        "visibility": "public",
+        "optional": false,
+        "choice_mode": "exclusive",
+        "name": "Taking the Bet",
+        "description": "The traveler sets the coin on the table and waits, one eyebrow raised.",
+        "transitions": [
+          {
+            "to": "ending_bell_rang",
+            "choice_id": "take_bet",
+            "choice_label": "Take the bet",
+            "conditions": [
+              {
+                "type": "world.fact_equals",
+                "key": "bet.offered",
+                "value": true
+              }
+            ]
+          },
+          {
+            "to": "ending_walked_away",
+            "choice_id": "decline_bet",
+            "choice_label": "Decline the bet"
+          }
+        ],
+        "on_complete": [
+          {
+            "type": "world_op",
+            "op": {
+              "op": "set_fact",
+              "key": "bet.decided",
+              "value": true
+            }
+          }
+        ],
+        "source_refs": [
+          {
+            "ref": "source_block:bet_terms",
+            "role": "narration"
+          }
+        ]
+      },
+      {
+        "id": "ending_bell_rang",
+        "type": "ending",
+        "chapter_id": "ch1",
+        "visibility": "public",
+        "optional": false,
+        "name": "The Bell Rings",
+        "description": "Before the last stroke of midnight the old bell tolls across the harbor; the traveler pays the silver and laughs.",
+        "transitions": [],
+        "on_complete": [
+          {
+            "type": "world_op",
+            "op": {
+              "op": "set_fact",
+              "key": "bet.paid",
+              "value": true
+            }
+          },
+          {
+            "type": "progress_event",
+            "kind": "objective_completed",
+            "id": "o_settle_bet"
+          },
+          {
+            "type": "progress_event",
+            "kind": "milestone_reached",
+            "id": "m_tavern_night"
+          }
+        ],
+        "source_refs": [
+          {
+            "ref": "source_block:ending_bell",
+            "role": "narration"
+          }
+        ]
+      },
+      {
+        "id": "ending_walked_away",
+        "type": "ending",
+        "chapter_id": "ch1",
+        "visibility": "public",
+        "optional": false,
+        "name": "A Quiet Exit",
+        "description": "The traveler pockets the coin and turns back to the fire as the rain eases.",
+        "transitions": [],
+        "on_complete": [
+          {
+            "type": "world_op",
+            "op": {
+              "op": "set_fact",
+              "key": "bet.declined",
+              "value": true
+            }
+          },
+          {
+            "type": "progress_event",
+            "kind": "objective_completed",
+            "id": "o_settle_bet"
+          },
+          {
+            "type": "progress_event",
+            "kind": "milestone_reached",
+            "id": "m_tavern_night"
+          }
+        ]
+      }
+    ],
+    "objectives": [
+      {
+        "id": "o_settle_bet",
+        "name": "Settle the wager",
+        "visibility": "public",
+        "node_ids": [
+          "betting_table",
+          "ending_bell_rang",
+          "ending_walked_away"
+        ]
+      }
+    ],
+    "milestones": [
+      {
+        "id": "m_tavern_night",
+        "name": "The wager is settled",
+        "visibility": "public",
+        "node_ids": [
+          "ending_bell_rang",
+          "ending_walked_away"
+        ]
+      }
+    ],
+    "world_seed": {
+      "entities": [],
+      "relations": [],
+      "facts": [
+        {
+          "key": "bet.offered",
+          "value": false,
+          "visibility": "public"
+        },
+        {
+          "key": "bet.decided",
+          "value": false,
+          "visibility": "public"
+        },
+        {
+          "key": "bet.paid",
+          "value": false,
+          "visibility": "public"
+        },
+        {
+          "key": "bet.declined",
+          "value": false,
+          "visibility": "public"
+        }
+      ],
+      "processes": []
+    }
+  },
+  "catalogs": {
+    "monsters": [],
+    "encounters": [],
+    "npcs": [],
+    "items": []
+  },
+  "media": {
+    "assets": []
+  },
+  "degradations": [],
+  "decisions": [
+    {
+      "id": "policy_no_forced_combat",
+      "kind": "policy",
+      "what": "Set source_policy.forced_opening=false for a pure narrative vignette.",
+      "why": "This original sample has no encounters and no forced battle."
+    }
+  ],
+  "open_questions": [],
+  "verification": {
+    "smoke_encounters": [],
+    "expected_ending": true,
+    "expected_terminal_nodes": [
+      "ending_bell_rang",
+      "ending_walked_away"
+    ]
+  }
+}

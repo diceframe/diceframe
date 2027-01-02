@@ -580,8 +580,14 @@ def _check_smoke_issues(
         for record in (plan.get("catalogs") or {}).get("encounters") or []
         if isinstance(record, dict)
     ]
+    encounter_nodes = [
+        str(node.get("id"))
+        for node in (graph.get("nodes") or [])
+        if isinstance(node, dict) and str(node.get("encounter_ref") or "")
+    ]
     forced = _forced_encounter(graph)
-    if not smoke_presets:
+    narrative_only = not (encounter_ids or encounter_nodes or forced)
+    if not smoke_presets and not narrative_only:
         combat_ok = False
         _add(
             issues,
@@ -593,6 +599,10 @@ def _check_smoke_issues(
             actual="[]",
             fix="list at least the forced opening encounter id in verification.smoke_encounters",
         )
+    elif not smoke_presets and narrative_only:
+        # R2-3：无遭遇的纯叙事模组（无 catalogs.encounters、无 encounter 节点、
+        # 无强制开场）不要求战斗 smoke，只走装配/场景 smoke。
+        pass
     else:
         if forced and forced not in smoke_presets:
             combat_ok = False

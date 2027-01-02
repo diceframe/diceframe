@@ -888,21 +888,29 @@ def _check_source_library_references(raw: dict[str, Any], issues: list[dict[str,
                         "source_target_dropped", f"source_library.blocks[{b_index}].see_also_refs[{s_index}]",
                         "see_also_refs points at a dropped source target", issues,
                     )
-    nodes = raw.get("adventure", {}).get("nodes") if isinstance(raw.get("adventure"), dict) else None
-    for n_index, node in enumerate(_records(nodes)):
-        for r_index, entry in enumerate(_records(node.get("source_refs"))):
+    raw_adventure = raw.get("adventure")
+    adv: dict[str, Any] = raw_adventure if isinstance(raw_adventure, dict) else {}
+    resource_refs: list[tuple[str, Any]] = []
+    for n_index, node in enumerate(_records(adv.get("nodes"))):
+        resource_refs.append((f"adventure.nodes[{n_index}]", node.get("source_refs")))
+    for s_index, scene in enumerate(_records(adv.get("scenes"))):
+        resource_refs.append((f"adventure.scenes[{s_index}]", scene.get("source_refs")))
+    for p_index, npc in enumerate(_records(adv.get("npc_entities"))):
+        resource_refs.append((f"adventure.npc_entities[{p_index}]", npc.get("source_refs")))
+    for base_path, refs in resource_refs:
+        for r_index, entry in enumerate(_records(refs)):
             ref = str(entry.get("ref") or "")
             target = index.get(ref)
             if target is None:
                 continue  # 未解析目标已由闭集校验报告
             if ref in dropped:
                 _err(
-                    "source_target_dropped", f"adventure.nodes[{n_index}].source_refs[{r_index}].ref",
+                    "source_target_dropped", f"{base_path}.source_refs[{r_index}].ref",
                     "source_refs points at a dropped source target", issues,
                 )
             elif ref in index_only and entry.get("role") != "reference":
                 _err(
-                    "source_role_not_allowed", f"adventure.nodes[{n_index}].source_refs[{r_index}].role",
+                    "source_role_not_allowed", f"{base_path}.source_refs[{r_index}].role",
                     "index_only source targets allow only role 'reference'", issues,
                     actual=repr(entry.get("role")),
                 )
@@ -976,10 +984,54 @@ def _check_source_library(raw: dict[str, Any], issues: list[dict[str, str]]) -> 
     _check_source_library_references(raw, issues)
 
 
+def _check_source_refs_list(
+    refs: Any, path: str, block_ids: set[str], section_ids: set[str],
+    issues: list[dict[str, str]],
+) -> None:
+    if refs is None:
+        return
+    if not isinstance(refs, list) or len(refs) > MAX_SOURCE_REFS_PER_NODE:
+        _err("plan_field_invalid", f"{path}.source_refs", f"source_refs must be an array of at most {MAX_SOURCE_REFS_PER_NODE} entries", issues)
+        return
+    for r_index, entry in enumerate(_records(refs)):
+        entry_path = f"{path}.source_refs[{r_index}]"
+        extra = sorted(set(entry) - set(_SOURCE_REF_ENTRY_KEYS))
+        if extra:
+            _err("plan_field_invalid", entry_path, f"unknown field: {extra[0]!r}", issues)
+        ref = str(entry.get("ref") or "")
+        target_id = ref.partition(":")[2]
+        kind = ref.partition(":")[0]
+        if kind == "source_block":
+            ok = target_id in block_ids
+        elif kind == "source_section":
+            ok = target_id in section_ids
+        else:
+            ok = False
+        if not ref or not ok:
+            _err("plan_field_invalid", f"{entry_path}.ref", f"ref does not resolve to a declared source target: {ref!r}", issues)
+        role = entry.get("role")
+        if role not in SOURCE_REF_ROLES:
+            _err("plan_field_invalid", f"{entry_path}.role", f"role must be one of {SOURCE_REF_ROLES}", issues)
+        if role == "reference" and not isinstance(entry.get("usage_hint"), str):
+            _err("plan_field_invalid", f"{entry_path}.usage_hint", "reference role requires a usage_hint", issues)
+        conditions = entry.get("conditions")
+        if conditions not in (None, []):
+            try:
+                validate_gates(conditions, label=entry_path)
+            except ValueError as exc:
+                _err("plan_field_invalid", f"{entry_path}.conditions", str(exc), issues)
+
+
 def _check_node_source_refs(
     raw_nodes: Any, library: Any, issues: list[dict[str, str]],
+    *,
+    adv: dict[str, Any] | None = None,
 ) -> None:
-    """Plan-side ``source_refs`` closed-set check; mirrors the R1 bundle contract."""
+    """Plan-side ``source_refs`` closed-set check; mirrors the R1 bundle contract.
+
+    R2-3 extends the same four-field closed set to ``scenes[].source_refs`` and
+    ``npc_entities[].source_refs`` (the bundle-level resource consumer kinds).
+    """
 
     block_ids: set[str] = set()
     section_ids: set[str] = set()
@@ -987,40 +1039,22 @@ def _check_node_source_refs(
         block_ids = {str(row.get("block_id")) for row in _records(library.get("blocks"))}
         section_ids = {str(row.get("section_id")) for row in _records(library.get("sections"))}
     for index, raw_node in enumerate(_records(raw_nodes)):
-        path = f"adventure.nodes[{index}]"
-        refs = raw_node.get("source_refs")
-        if refs is None:
-            continue
-        if not isinstance(refs, list) or len(refs) > MAX_SOURCE_REFS_PER_NODE:
-            _err("plan_field_invalid", f"{path}.source_refs", f"source_refs must be an array of at most {MAX_SOURCE_REFS_PER_NODE} entries", issues)
-            continue
-        for r_index, entry in enumerate(_records(refs)):
-            entry_path = f"{path}.source_refs[{r_index}]"
-            extra = sorted(set(entry) - set(_SOURCE_REF_ENTRY_KEYS))
-            if extra:
-                _err("plan_field_invalid", entry_path, f"unknown field: {extra[0]!r}", issues)
-            ref = str(entry.get("ref") or "")
-            target_id = ref.partition(":")[2]
-            kind = ref.partition(":")[0]
-            if kind == "source_block":
-                ok = target_id in block_ids
-            elif kind == "source_section":
-                ok = target_id in section_ids
-            else:
-                ok = False
-            if not ref or not ok:
-                _err("plan_field_invalid", f"{entry_path}.ref", f"ref does not resolve to a declared source target: {ref!r}", issues)
-            role = entry.get("role")
-            if role not in SOURCE_REF_ROLES:
-                _err("plan_field_invalid", f"{entry_path}.role", f"role must be one of {SOURCE_REF_ROLES}", issues)
-            if role == "reference" and not isinstance(entry.get("usage_hint"), str):
-                _err("plan_field_invalid", f"{entry_path}.usage_hint", "reference role requires a usage_hint", issues)
-            conditions = entry.get("conditions")
-            if conditions not in (None, []):
-                try:
-                    validate_gates(conditions, label=entry_path)
-                except ValueError as exc:
-                    _err("plan_field_invalid", f"{entry_path}.conditions", str(exc), issues)
+        _check_source_refs_list(
+            raw_node.get("source_refs"), f"adventure.nodes[{index}]",
+            block_ids, section_ids, issues,
+        )
+    if not isinstance(adv, dict):
+        return
+    for index, scene in enumerate(_records(adv.get("scenes"))):
+        _check_source_refs_list(
+            scene.get("source_refs"), f"adventure.scenes[{index}]",
+            block_ids, section_ids, issues,
+        )
+    for index, npc in enumerate(_records(adv.get("npc_entities"))):
+        _check_source_refs_list(
+            npc.get("source_refs"), f"adventure.npc_entities[{index}]",
+            block_ids, section_ids, issues,
+        )
 
 
 def _rehearse_graph_v2(raw: dict[str, Any], issues: list[dict[str, str]]) -> None:
@@ -1106,7 +1140,7 @@ def check_plan_v2(raw: Any) -> list[dict[str, str]]:
         _check_scenes(adv, npc_ids, scene_asset_ids, own)
         _check_npcs_and_handouts(adv, handout_asset_ids, own)
         _check_nodes(adv, npc_ids, scene_ids, handout_ids, item_ids, plugin_id, own)
-        _check_node_source_refs(adv.get("nodes"), raw.get("source_library"), own)
+        _check_node_source_refs(adv.get("nodes"), raw.get("source_library"), own, adv=adv)
     else:
         _err("plan_field_invalid", "adventure", "required adventure object is missing", own)
 

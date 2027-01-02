@@ -1,0 +1,716 @@
+{
+  "schema_version": 1,
+  "adventure": "lost_lighthouse",
+  "plan": "plan.json",
+  "source": "source",
+  "scenarios": [
+    {
+      "id": "restore_by_confession",
+      "summary": "Main line: commission, dock, refuse smugglers, expose the keeper.",
+      "steps": [
+        {
+          "id": "open-tavern",
+          "action": {
+            "type": "set_scene_anchor",
+            "scene_ref": "scene:tavern"
+          },
+          "expect": {
+            "active_nodes": [
+              "tavern_commission"
+            ],
+            "projection": {
+              "scene_status": "node_focused",
+              "current_scene_ref": "scene:tavern",
+              "focused_node_ids": [
+                "tavern_commission"
+              ],
+              "present_resource_refs": [
+                "scene:tavern",
+                "npc:clerk_avery"
+              ],
+              "inline_refs": [
+                "source_block:clerk_greeting",
+                "source_block:commission_terms"
+              ],
+              "reference_refs_include": [
+                "source_section:lighthouse_record"
+              ]
+            }
+          }
+        },
+        {
+          "id": "complete-commission",
+          "action": {
+            "type": "complete_node",
+            "node_id": "tavern_commission"
+          },
+          "expect": {
+            "completed_nodes": [
+              "tavern_commission"
+            ],
+            "active_nodes": [
+              "dock_quay"
+            ],
+            "facts": {
+              "commission.accepted": true
+            },
+            "reveals_handouts": [
+              "handout:commission_note"
+            ],
+            "pending_reward_total": 10,
+            "projection": {
+              "scene_status": "free_scene",
+              "current_scene_ref": "scene:tavern",
+              "focused_node_ids": [],
+              "present_resource_refs": [
+                "scene:tavern",
+                "npc:clerk_avery"
+              ],
+              "inline_refs": [
+                "source_block:clerk_greeting"
+              ]
+            }
+          }
+        },
+        {
+          "id": "walk-the-quay",
+          "action": {
+            "type": "set_scene_anchor",
+            "scene_ref": "scene:dock"
+          },
+          "expect": {
+            "projection": {
+              "scene_status": "node_focused",
+              "current_scene_ref": "scene:dock",
+              "focused_node_ids": [
+                "dock_quay"
+              ],
+              "present_resource_refs": [
+                "scene:dock",
+                "npc:dockhand_brin"
+              ],
+              "inline_refs": [
+                "source_block:dock_arrival",
+                "source_block:dock_secret",
+                "source_block:dockhand_hint"
+              ],
+              "reference_refs_include": [
+                "source_block:lighthouse_log_delivery"
+              ]
+            }
+          }
+        },
+        {
+          "id": "complete-dock",
+          "action": {
+            "type": "complete_node",
+            "node_id": "dock_quay"
+          },
+          "expect": {
+            "active_nodes": [
+              "keeper_confrontation",
+              "smuggler_offer"
+            ],
+            "facts": {
+              "dock.investigated": true
+            },
+            "projection": {
+              "scene_status": "node_focused",
+              "current_scene_ref": "scene:dock",
+              "focused_node_ids": [
+                "smuggler_offer"
+              ],
+              "present_resource_refs": [
+                "scene:dock",
+                "npc:dockhand_brin",
+                "npc:smuggler_vey"
+              ],
+              "inline_refs": [
+                "source_block:dockhand_hint",
+                "source_block:smuggler_proposition",
+                "source_block:smuggler_secret"
+              ],
+              "inline_refs_exclude": [
+                "source_block:keeper_lie",
+                "source_block:keeper_confession",
+                "source_block:lighthouse_log_delivery"
+              ],
+              "reference_refs_include": [
+                "source_block:lighthouse_log_delivery",
+                "source_block:smuggler_note"
+              ],
+              "reference_refs_exclude": [
+                "source_block:keeper_truth",
+                "source_block:keeper_knowledge"
+              ]
+            }
+          }
+        },
+        {
+          "id": "go-to-the-island",
+          "action": {
+            "type": "set_scene_anchor",
+            "scene_ref": "scene:lighthouse"
+          },
+          "expect": {
+            "projection": {
+              "scene_status": "node_focused",
+              "current_scene_ref": "scene:lighthouse",
+              "focused_node_ids": [
+                "keeper_confrontation"
+              ],
+              "present_resource_refs": [
+                "scene:lighthouse",
+                "npc:keeper_marrow"
+              ],
+              "inline_refs": [
+                "source_block:island_arrival",
+                "source_block:keeper_lie",
+                "source_block:lighthouse_log_delivery"
+              ],
+              "resolution_refs": [
+                "source_block:keeper_exposure_rule"
+              ],
+              "excluded_refs_include": [
+                "source_block:keeper_confession"
+              ],
+              "reference_refs_include": [
+                "source_block:keeper_knowledge",
+                "source_block:keeper_truth",
+                "source_block:lamp_oil_source",
+                "source_block:harbor_notice_adapted"
+              ],
+              "reference_refs_exclude": [
+                "source_block:smuggler_secret",
+                "source_block:smuggler_proposition"
+              ],
+              "reference_via_include": [
+                {
+                  "ref": "source_block:lamp_oil_source",
+                  "via": "source_block:lighthouse_log_delivery"
+                }
+              ],
+              "reference_via_forbid": [
+                "source_block:lamp_oil_source"
+              ]
+            }
+          }
+        },
+        {
+          "id": "retry-narration-before-presenting",
+          "action": {
+            "type": "expect_only"
+          },
+          "expect": {
+            "projection": {
+              "inline_refs_include": [
+                "source_block:island_arrival"
+              ]
+            }
+          }
+        },
+        {
+          "id": "mark-island-narration-presented",
+          "action": {
+            "type": "mark_presented",
+            "node_id": "keeper_confrontation"
+          },
+          "expect": {
+            "projection": {
+              "scene_status": "node_focused",
+              "current_scene_ref": "scene:lighthouse",
+              "focused_node_ids": [
+                "keeper_confrontation"
+              ],
+              "inline_refs": [
+                "source_block:keeper_lie",
+                "source_block:lighthouse_log_delivery"
+              ],
+              "presented_narration_refs_include": [
+                "source_block:island_arrival"
+              ],
+              "reference_refs_include": [
+                "source_block:lamp_oil_source"
+              ]
+            }
+          }
+        },
+        {
+          "id": "presented-narration-stays-suppressed",
+          "action": {
+            "type": "mark_presented",
+            "node_id": "keeper_confrontation"
+          },
+          "expect": {
+            "projection": {
+              "scene_status": "node_focused",
+              "current_scene_ref": "scene:lighthouse",
+              "focused_node_ids": [
+                "keeper_confrontation"
+              ],
+              "inline_refs": [
+                "source_block:keeper_lie",
+                "source_block:lighthouse_log_delivery"
+              ],
+              "presented_narration_refs_include": [
+                "source_block:island_arrival"
+              ],
+              "reference_refs_include": [
+                "source_block:lamp_oil_source"
+              ]
+            }
+          }
+        },
+        {
+          "id": "refuse-smugglers",
+          "action": {
+            "type": "complete_node",
+            "node_id": "smuggler_offer",
+            "choice_id": "refuse_offer"
+          },
+          "expect": {
+            "active_nodes": [
+              "keeper_confrontation"
+            ],
+            "facts": {
+              "smuggler.contacted": true
+            }
+          }
+        },
+        {
+          "id": "expose-keeper",
+          "action": {
+            "type": "complete_node",
+            "node_id": "keeper_confrontation",
+            "choice_id": "expose_keeper"
+          },
+          "expect": {
+            "active_nodes": [
+              "ending_restored_confession"
+            ],
+            "facts": {
+              "island.landed": true
+            },
+            "projection": {
+              "scene_status": "free_scene",
+              "current_scene_ref": "scene:lighthouse",
+              "present_resource_refs": [
+                "scene:lighthouse",
+                "npc:keeper_marrow"
+              ],
+              "inline_refs": [
+                "source_block:keeper_lie",
+                "source_block:lighthouse_log_delivery"
+              ],
+              "excluded_refs_include": [
+                "source_block:keeper_confession"
+              ]
+            }
+          }
+        },
+        {
+          "id": "finish-confession-ending",
+          "action": {
+            "type": "complete_node",
+            "node_id": "ending_restored_confession"
+          },
+          "expect": {
+            "active_nodes": [],
+            "ending_node_id": "ending_restored_confession",
+            "facts": {
+              "keeper.exposed": true,
+              "lighthouse.restored": true
+            },
+            "fact_visibility": {
+              "truth.lamp_oil_sold": "public"
+            },
+            "reveals_facts": [
+              "truth.lamp_oil_sold"
+            ],
+            "completed_objectives": [
+              "o_restore_lighthouse"
+            ],
+            "completed_milestones": [
+              "m_lighthouse_lit"
+            ],
+            "pending_reward_total": 50,
+            "projection": {
+              "scene_status": "free_scene",
+              "current_scene_ref": "scene:lighthouse",
+              "present_resource_refs": [
+                "scene:lighthouse",
+                "npc:keeper_marrow"
+              ],
+              "inline_refs": [
+                "source_block:keeper_confession",
+                "source_block:lighthouse_log_delivery"
+              ],
+              "excluded_refs_include": [
+                "source_block:keeper_lie"
+              ],
+              "reference_refs_include": [
+                "source_block:keeper_truth"
+              ]
+            }
+          }
+        },
+        {
+          "id": "revisit-tavern",
+          "action": {
+            "type": "set_scene_anchor",
+            "scene_ref": "scene:tavern"
+          },
+          "expect": {
+            "pending_reward_total": 50,
+            "projection": {
+              "scene_status": "free_scene",
+              "current_scene_ref": "scene:tavern",
+              "present_resource_refs": [
+                "scene:tavern",
+                "npc:clerk_avery"
+              ],
+              "inline_refs": [
+                "source_block:clerk_greeting"
+              ]
+            }
+          }
+        },
+        {
+          "id": "revisit-does-not-reward",
+          "action": {
+            "type": "complete_node",
+            "node_id": "tavern_commission",
+            "expect_error": true
+          },
+          "expect": {
+            "pending_reward_total": 50
+          }
+        }
+      ]
+    },
+    {
+      "id": "restore_by_record",
+      "summary": "Physical-evidence solution: restore the light without a confession.",
+      "steps": [
+        {
+          "id": "complete-commission",
+          "action": {
+            "type": "complete_node",
+            "node_id": "tavern_commission"
+          },
+          "expect": {
+            "active_nodes": [
+              "dock_quay"
+            ]
+          }
+        },
+        {
+          "id": "complete-dock",
+          "action": {
+            "type": "complete_node",
+            "node_id": "dock_quay"
+          },
+          "expect": {
+            "active_nodes": [
+              "keeper_confrontation",
+              "smuggler_offer"
+            ]
+          }
+        },
+        {
+          "id": "present-the-record",
+          "action": {
+            "type": "complete_node",
+            "node_id": "keeper_confrontation",
+            "choice_id": "present_record"
+          },
+          "expect": {
+            "active_nodes": [
+              "smuggler_offer",
+              "ending_restored_by_record"
+            ],
+            "facts": {
+              "island.landed": true
+            }
+          }
+        },
+        {
+          "id": "finish-record-ending",
+          "action": {
+            "type": "complete_node",
+            "node_id": "ending_restored_by_record"
+          },
+          "expect": {
+            "active_nodes": [],
+            "ending_node_id": "ending_restored_by_record",
+            "facts": {
+              "keeper.exposed": false,
+              "lighthouse.restored": true
+            },
+            "fact_visibility": {
+              "truth.lamp_oil_sold": "public"
+            },
+            "reveals_facts": [
+              "truth.lamp_oil_sold"
+            ],
+            "completed_objectives": [
+              "o_restore_lighthouse"
+            ],
+            "completed_milestones": [
+              "m_lighthouse_lit"
+            ],
+            "pending_reward_total": 40
+          }
+        },
+        {
+          "id": "keeper-still-denies",
+          "action": {
+            "type": "set_scene_anchor",
+            "scene_ref": "scene:lighthouse"
+          },
+          "expect": {
+            "projection": {
+              "scene_status": "free_scene",
+              "inline_refs": [
+                "source_block:keeper_lie",
+                "source_block:lighthouse_log_delivery"
+              ],
+              "excluded_refs_include": [
+                "source_block:keeper_confession"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "keep_keeper_secret",
+      "summary": "Quiet restoration: the light burns, the truth stays hidden.",
+      "steps": [
+        {
+          "id": "complete-commission",
+          "action": {
+            "type": "complete_node",
+            "node_id": "tavern_commission"
+          },
+          "expect": {
+            "active_nodes": [
+              "dock_quay"
+            ]
+          }
+        },
+        {
+          "id": "complete-dock",
+          "action": {
+            "type": "complete_node",
+            "node_id": "dock_quay"
+          },
+          "expect": {
+            "active_nodes": [
+              "keeper_confrontation",
+              "smuggler_offer"
+            ]
+          }
+        },
+        {
+          "id": "keep-the-secret",
+          "action": {
+            "type": "complete_node",
+            "node_id": "keeper_confrontation",
+            "choice_id": "keep_secret"
+          },
+          "expect": {
+            "active_nodes": [
+              "smuggler_offer",
+              "ending_restored_quiet"
+            ],
+            "facts": {
+              "island.landed": true
+            }
+          }
+        },
+        {
+          "id": "finish-quiet-ending",
+          "action": {
+            "type": "complete_node",
+            "node_id": "ending_restored_quiet"
+          },
+          "expect": {
+            "active_nodes": [],
+            "ending_node_id": "ending_restored_quiet",
+            "facts": {
+              "keeper.exposed": false,
+              "lighthouse.restored": true
+            },
+            "fact_visibility": {
+              "truth.lamp_oil_sold": "gm"
+            },
+            "reveals_facts": [],
+            "completed_objectives": [
+              "o_restore_lighthouse"
+            ],
+            "completed_milestones": [
+              "m_lighthouse_lit"
+            ],
+            "pending_reward_total": 30
+          }
+        }
+      ]
+    },
+    {
+      "id": "accept_smuggler_deal",
+      "summary": "Parallel smuggling branch: take the purse and let the light stay dark.",
+      "steps": [
+        {
+          "id": "complete-commission",
+          "action": {
+            "type": "complete_node",
+            "node_id": "tavern_commission"
+          },
+          "expect": {
+            "active_nodes": [
+              "dock_quay"
+            ]
+          }
+        },
+        {
+          "id": "complete-dock",
+          "action": {
+            "type": "complete_node",
+            "node_id": "dock_quay"
+          },
+          "expect": {
+            "active_nodes": [
+              "keeper_confrontation",
+              "smuggler_offer"
+            ]
+          }
+        },
+        {
+          "id": "accept-offer",
+          "action": {
+            "type": "complete_node",
+            "node_id": "smuggler_offer",
+            "choice_id": "accept_offer"
+          },
+          "expect": {
+            "active_nodes": [
+              "keeper_confrontation",
+              "ending_smuggler_deal"
+            ],
+            "facts": {
+              "smuggler.contacted": true,
+              "smuggler.deal_taken": false,
+              "lighthouse.restored": false
+            }
+          }
+        },
+        {
+          "id": "finish-deal-ending",
+          "action": {
+            "type": "complete_node",
+            "node_id": "ending_smuggler_deal"
+          },
+          "expect": {
+            "active_nodes": [],
+            "ending_node_id": "ending_smuggler_deal",
+            "facts": {
+              "smuggler.contacted": true,
+              "smuggler.deal_taken": true,
+              "lighthouse.restored": false
+            },
+            "completed_objectives": [
+              "o_smugglers_errand"
+            ],
+            "pending_reward_total": 40
+          }
+        },
+        {
+          "id": "after-the-deal-quay",
+          "action": {
+            "type": "set_scene_anchor",
+            "scene_ref": "scene:dock"
+          },
+          "expect": {
+            "projection": {
+              "scene_status": "free_scene",
+              "present_resource_refs": [
+                "scene:dock",
+                "npc:dockhand_brin"
+              ],
+              "inline_refs": [
+                "source_block:dockhand_hint"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "free_scene_bypass",
+      "summary": "Free scene before the dock: go straight to the island, then back to the tavern.",
+      "steps": [
+        {
+          "id": "bypass-to-island",
+          "action": {
+            "type": "set_scene_anchor",
+            "scene_ref": "scene:lighthouse"
+          },
+          "expect": {
+            "active_nodes": [
+              "tavern_commission"
+            ],
+            "projection": {
+              "scene_status": "free_scene",
+              "current_scene_ref": "scene:lighthouse",
+              "focused_node_ids": [],
+              "present_resource_refs": [
+                "scene:lighthouse",
+                "npc:keeper_marrow"
+              ],
+              "inline_refs": [
+                "source_block:keeper_lie",
+                "source_block:lighthouse_log_delivery"
+              ],
+              "resolution_refs": [
+                "source_block:keeper_exposure_rule"
+              ],
+              "reference_refs_include": [
+                "source_block:lamp_oil_source",
+                "source_block:keeper_knowledge",
+                "source_block:keeper_truth"
+              ]
+            }
+          }
+        },
+        {
+          "id": "return-to-tavern",
+          "action": {
+            "type": "set_scene_anchor",
+            "scene_ref": "scene:tavern"
+          },
+          "expect": {
+            "projection": {
+              "scene_status": "node_focused",
+              "current_scene_ref": "scene:tavern",
+              "focused_node_ids": [
+                "tavern_commission"
+              ],
+              "present_resource_refs": [
+                "scene:tavern",
+                "npc:clerk_avery"
+              ],
+              "inline_refs": [
+                "source_block:clerk_greeting",
+                "source_block:commission_terms"
+              ],
+              "reference_refs_include": [
+                "source_section:lighthouse_record"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
