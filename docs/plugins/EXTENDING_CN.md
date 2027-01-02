@@ -272,19 +272,148 @@ python tools/ruleset_conformance/runner.py --manifest tools/ruleset_conformance/
 
 将 `plugin_type` 设为 `ruleset-runtime`，声明 `ruleset.execute` 权限。`entrypoint` 指定启动命令。进程通过标准输入输出使用 RuntimeProbe 协议，每行一个 JSON 对象，`protocol_version` 为 1。
 
+一个能装进宿主的最小清单如下（完整样例见上面的示例包）。
+
+```json
+{
+  "schema_version": 1,
+  "id": "wilderness-runtime",
+  "name": "Wilderness rules runtime",
+  "version": "0.1.0",
+  "plugin_type": "ruleset-runtime",
+  "entrypoint": ["{python}", "runtime/server.py"],
+  "permissions": ["ruleset.execute"],
+  "ruleset_runtime": {
+    "runtime_id": "wilderness:core",
+    "runtime_version": 1,
+    "contract_version": 1,
+    "capabilities": { "character_builder": "professional", "versioned_state": true },
+    "timeout_seconds": 10
+  },
+  "contributes": { "rules": ["rules/*.json"] },
+  "config_schema": "config.schema.json"
+}
+```
+
 在清单的 `ruleset_runtime` 中填写下列信息。
 
 | 字段 | 要求 |
 |---|---|
-| `runtime_id` | 全局唯一，不能和内置运行时重名 |
+| `runtime_id` | 全局唯一（最长 160 字符），不能和内置运行时重名 |
 | `runtime_version` | 正整数 |
 | `contract_version` | 可省略，默认为 1。目前宿主只支持 1 |
 | `capabilities` | 只填 `RulesetCapabilities` 定义的能力，未知字段会导致注册失败 |
-| `timeout_seconds` | 大于 0，最多 30 秒 |
+| `timeout_seconds` | 大于 0，最多 30 秒；默认 5 秒 |
 
-在 `contributes.rules` 中列出规则模板。每个模板的 `runtime.id` 指向上面的 `runtime_id`。看到 `IncompatibleRulesetRuntimeError` 时，检查运行时版本是否满足模板要求。
+`ruleset_runtime` 里出现未知字段（例如误写成 `command`）会在注册时失败，错误原文带 `unknown field`。
 
-启用时，宿主会启动并检查运行时，检查成功才会注册。停用或卸载会撤销注册并终止进程。
+`config_schema` 指向包内的 JSON Schema 文件。要像示例包那样在 `properties` 里声明布尔字段 `enabled`（`default: false`）：宿主只保存 schema 里声明过的配置字段，缺少它时用户点击「启用」不会写入 `enabled`，插件会一直停在未启用（`disabled`）状态，runtime 也不会注册。
+
+在 `contributes.rules` 中列出规则模板，例如 `"rules": ["rules/*.json"]`。规则模板不会自动发现：没写 `contributes` 或没列 `rules` 时，即使 runtime 注册成功，规则列表里也看不到这些规则。路径相对插件包根目录，可用通配符，不接受绝对路径和 `..`，符号链接会被跳过。每个模板的 `rule_id` 取自 JSON 的 `rule_id` 字段，缺省用文件名。
+
+启用时，宿主会启动并检查运行时，检查成功才会注册。停用或卸载会撤销注册并终止进程。进程由宿主按需拉起：请求超时或进程崩溃后，下一次请求会重新启动它；插件停用后不再拉起。
+
+### 启动方式与占位符
+
+- `entrypoint` 必须是字符串数组，最多 64 项，单项不超过 4096 字节。宿主直接执行它（`shell=False`），不接受 `cmd`、`powershell`、`pwsh`、`sh`、`bash`、`zsh` 作为程序名，也不做 shell 展开。含空格的路径写成数组里的一项即可。
+- 工作目录固定为插件包安装后的根目录，所以参数可以写包内相对路径。
+- `{python}` 只作为第一项时替换为宿主使用的 Python 解释器路径。
+- `{plugin_dir}` 在任意参数里替换为插件包安装目录的绝对路径。
+- 以 `.py`、`.exe`、`.cmd`、`.bat`、`.ps1` 结尾的相对路径按插件包目录解析。没有后缀的程序名（例如 `node`）保持原样，按宿主进程的 `PATH` 查找。
+- 便携运行时随包携带时，把它放进包里并用相对路径或 `{plugin_dir}` 指向它。例如自带 Node 时写 `["{plugin_dir}/runtime/node.exe", "runtime/server.js"]`（第一项结尾是 `.exe`，也可简写为 `"runtime/node.exe"`；第二项 `runtime/server.js` 是普通参数，按上面的工作目录解析）。不要依赖宿主机 `PATH` 上恰好装了对应版本。
+- 子进程只继承宿主环境变量的白名单：`PATH`、`PATHEXT`、`SYSTEMROOT`、`WINDIR`、`TEMP`、`TMP`、`TZ`、`LANG`、`LC_ALL`、`PYTHONIOENCODING`，另外强制 `PYTHONUTF8=1` 与 `PYTHONIOENCODING=utf-8`；不会拿到宿主的凭据或 API Key。配置通过协议参数传递。
+
+### RuntimeProbe 协议
+
+宿主通过标准输入逐行写入请求，从标准输出逐行读取响应，UTF-8 编码，每行一个 JSON 对象，单条请求和响应最大 256 KiB。同一时刻只有一条请求在途，响应按请求顺序读取。
+
+请求字段：
+
+| 字段 | 说明 |
+|---|---|
+| `protocol_version` | 固定为 `1` |
+| `runtime_id` | 清单里的 `ruleset_runtime.runtime_id` |
+| `runtime_version` | 清单里的 `ruleset_runtime.runtime_version` |
+| `request_id` | 本次调用的唯一字符串，响应必须原样带回 |
+| `operation` | 操作名，例如 `describe_experience` |
+| `payload` | JSON 对象，随操作变化 |
+
+响应必须是单行 JSON 对象，并原样带回 `request_id`：
+
+- 成功：`{"request_id": "…", "ok": true, "result": …}`。`result` 键必须存在，值可以是对象、数组、字符串等 JSON 值。
+- 失败：`{"request_id": "…", "ok": false, "error": "可读原因"}`。宿主把 `error` 当作调用失败原因，写入日志和注册状态。
+
+注册时宿主先发送 `describe_experience` 探活（`payload` 为 `{"rule": {}, "locale": "zh-CN"}`）。最小的一来一回如下：
+
+```json
+{"protocol_version": 1, "runtime_id": "reference:minimal", "runtime_version": 1, "request_id": "probe-1", "operation": "describe_experience", "payload": {"rule": {}, "locale": "zh-CN"}}
+```
+
+```json
+{"request_id": "probe-1", "ok": true, "result": {"id": "reference:minimal", "name": "Reference minimal ruleset", "locale": "zh-CN"}}
+```
+
+标准输出只能写协议响应。调试日志、启动横幅和框架输出一律写到标准错误：宿主会把标准错误逐行记入日志（`外部规则 runtime stderr: …`，每个进程最多保留 64 行、每行 400 字符）；而标准输出混入一行非 JSON 文本，宿主会以 `runtime returned invalid JSON` 结束读取，之后本次调用按失败处理。
+
+声明 `sequential_checks` 或 `composite_action` 时，注册探活还会发送一次空的 `validate_sequential_plan` 请求；该操作缺失或出错不会阻止注册，但这两个能力位会被剥离。声明 `versioned_state` 时运行时必须实现 `game_binding`，返回运行时身份和版本号；`contract_version` 与声明不一致会失败。
+
+协议细节和操作清单见[规则契约](../rulesets/CONTRACT_LEDGER.md)，最小实现参考示例包的 `runtime/server.py` 与[运行时测试](../../tests/test_plugin_ruleset_runtimes.py)。
+
+### 规则模板的 `runtime` 绑定
+
+规则模板用顶层 `runtime` 字段绑定处理它的运行时，取值指向清单里的 `runtime_id`。它和插件清单里的 `requires.rulesets` 不同：后者约束内容包需要的运行时版本范围，`runtime` 是规则模板自身选择运行时。
+
+```json
+{
+  "rule_id": "wilderness_core",
+  "rule_name": "荒野调查",
+  "runtime": { "id": "wilderness:core", "minimum_version": 1 }
+}
+```
+
+`runtime` 可以写成字符串 `"wilderness:core"`（等价于 `minimum_version` 为 1），或写成上面的对象。省略时默认 `core:legacy`。运行时未注册时解析报 `UnknownRulesetRuntimeError`（接口通常返回 `RULESET_RUNTIME_UNAVAILABLE`）；运行时版本低于 `minimum_version` 时解析报 `IncompatibleRulesetRuntimeError`。启用或停用插件会立即增删注册，不需要重启服务。
+
+`capabilities.character_builder` 为 `"professional"` 才能使用专业建卡接口，否则返回 `RULESET_BUILDER_UNAVAILABLE`。
+
+### 规则感知角色卡与 `ruleset_character`
+
+声明 `capabilities.character_lifecycle: "rules_aware"` 的运行时拥有规则感知角色卡。这类卡把机械数据放在权威的顶层 `ruleset_character` 对象里，顶层其余字段（如 `character_name`、`attributes`、`hp`）只是给宿主和界面显示用的投影。
+
+- `ruleset_character` 至少包含 `rule_binding`（`rule_id`、`runtime_id`、`runtime_version`、`content_version`、`state_schema_version`）和 `identity`（至少 `name`）。其余字段由你的运行时定义，例如资源、装备或进度。`rule_binding.runtime_id` 必须等于当前解析到的 `runtime_id`，否则卡操作报 `INCOMPATIBLE_RULESET_CHARACTER`。
+- 宿主验证并保存这类卡前会调用 `normalize_character_submission`，由运行时重建权威数据；建卡接口的 `finalize_character` 应返回带 `ruleset_character` 与 `rule_binding` 的完整卡。宿主修改卡上的显示信息后会调用 `project_legacy_character` 重新生成顶层投影。
+- 通用写入接口 `PUT /api/character-cards/{id}` 拒绝对这类卡做机械编辑，返回 HTTP 422 与 `RULESET_CHARACTER_OPERATION_REQUIRED`（宿主只允许单独切换 `owner_scope`）。叙事资料走 `PATCH /api/character-cards/{id}/profile`，只接受 `character_name`、`portrait`、`profile`、`roleplay_profile` 四个键；其他键报 `MECHANICAL_CHARACTER_FIELD_FORBIDDEN`。
+- `profile` 是由宿主校验的纯文本人设资料（存放为 `ruleset_character.profile`，普通卡在顶层 `profile`），不承载机械规则；不认识的键报 `INVALID_CHARACTER_PROFILE`。运行时重建卡时不要依赖或丢弃宿主写回的 `profile`。
+- 只有运行时已注册且声明了 `rules_aware` 时，卡才会走这套流程；运行时未注册时卡操作返回 `RULESET_RUNTIME_UNAVAILABLE`，相关能力缺失时报 `RULESET_CHARACTER_NOT_SUPPORTED`。
+
+### 注册失败怎么查
+
+插件页（**系统 → 插件 → 已安装**）里，`ruleset-runtime` 插件行会显示运行时状态徽章（运行时已注册 / 运行时注册失败 / 运行时未启用 / 待同步）、`runtime_id` 和最近一次失败原因。也可直接请求 `GET /api/plugins` 或 `GET /api/plugins/{plugin_id}`，读取该插件的 `runtime_status`：
+
+| 字段 | 说明 |
+|---|---|
+| `runtime_id` | 清单声明的运行时 ID |
+| `state` | `registered`（已注册）、`failed`（最近一次同步失败）、`disabled`（插件未启用或同步时被停用）、`pending`（尚未同步过） |
+| `error` | 最近一次失败原因；成功时为空字符串 |
+| `checked_at` | 最近一次同步的 Unix 时间戳（秒）；从未同步为 `null` |
+
+详细日志在安装目录的 `logs/diceframe.log`（Docker 在数据目录的 `logs/`；设置了 `TRPG_LOG_DIR` 或 `TRPG_INSTALL_ROOT` 时按对应路径）。日志按天轮转，保留 30 天。
+
+| 看到的现象 | 可能原因 | 处理 |
+|---|---|---|
+| 注册失败：`failed to start runtime process` | `entrypoint` 指向的程序不存在或无法执行 | 检查首项路径；相对脚本需以 `.py`/`.exe`/`.cmd`/`.bat`/`.ps1` 结尾才会按插件目录解析，`{python}` 只能放第一项；确认文件确实打进了安装包 |
+| 注册失败：`runtime process timed out`，日志有 `未在 … 秒内响应` | 子进程启动慢、没有输出，或输出到了标准错误、忘记刷新缓冲区 | 每读到一行请求就立即向标准输出写一行并刷新；缩短初始化；在合理范围内调大 `timeout_seconds`（最大 30）；在日志里搜 `外部规则 runtime stderr:` |
+| 注册失败：`runtime returned invalid JSON`、`runtime response must be an object` 或 `runtime process closed stdout` | 标准输出混入日志、横幅或非 JSON 文本，或进程在处理请求时退出 | 诊断信息全部改写到标准错误；保证进程在收到每行请求后输出一行 JSON 对象并保持运行 |
+| 注册失败：`runtime probe response identity mismatch` | 响应没有原样带回请求的 `request_id` | 把请求中的 `request_id` 写回响应 |
+| 注册失败：`unknown field` | `ruleset_runtime` 写了不认识的键（如 `command`、`cwd`） | 只用 `runtime_id`、`runtime_version`、`contract_version`、`capabilities`、`timeout_seconds` |
+| 注册失败：日志有 `runtime_id 被多个启用的插件声明` | 两个已启用插件声明了同一个 `runtime_id` | 停用其中一个，或改成唯一 ID |
+| 规则列表里看不到你的规则 | 没写 `contributes.rules`、通配符没匹配到文件，或插件未启用 | 检查清单的 `contributes.rules`；确认插件已启用；日志里的 `ruleset_runtime 声明无效` 说明声明有误 |
+| 规则解析报 `UnknownRulesetRuntimeError` 或接口返回 `RULESET_RUNTIME_UNAVAILABLE` | 运行时未注册：声明无效、探活失败、插件未启用，或规则模板的 `runtime.id` 拼错 | 查看插件详情的 `runtime_status` 与日志；核对规则模板 `runtime.id` 与清单 `ruleset_runtime.runtime_id` |
+| 规则解析报 `IncompatibleRulesetRuntimeError` | 模板的 `minimum_version` 高于清单的 `runtime_version` | 提高 `runtime_version` 或调低 `minimum_version` |
+| 建卡接口返回 `RULESET_BUILDER_UNAVAILABLE` | `capabilities.character_builder` 不是 `"professional"` | 声明该能力并按建卡操作约定实现 |
+| 通用编辑被拒 `RULESET_CHARACTER_OPERATION_REQUIRED` | 卡被识别为规则感知卡，机械改动必须走运行时流程 | 使用 `PATCH …/profile` 改人设或显示信息，或由运行时提供对应操作 |
+| 声明了 `sequential_checks` / `composite_action` 但能力位被剥离 | 探活调用 `validate_sequential_plan` 失败 | 实现该操作并返回 JSON 对象；详情见日志里「能力位已剥离」的警告 |
+| 报 `contract_version` 不受支持 | 声明了宿主尚不支持的合同版本 | 省略该字段或填 `1` |
+| 用户点了启用，但 `runtime_status.state` 一直是 `disabled` | `config_schema` 没声明 `enabled` 字段，启用开关没有被保存 | 在 schema 的 `properties` 加入 `"enabled": {"type": "boolean", "default": false}` |
 
 ### 保存与恢复
 
