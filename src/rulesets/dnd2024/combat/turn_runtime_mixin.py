@@ -55,4 +55,8 @@ class DecisionTurnRuntimeMixin:
 
     def turn_decision_preparer(self, instance: Any) -> Any:
         engine = self._decision_combat_engine(instance)
-        return bridge.make_turn_decision_preparer(engine)
+        return bridge.make_turn_decision_preparer(
+            engine,
+            viewer_is_authorized=True,
+            receipt_rebuilder=outcome_receipt.receipt_for_ref,
+        )

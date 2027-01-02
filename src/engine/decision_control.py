@@ -906,11 +906,14 @@ def _remember(
             "idempotency_conflict",
         )
         return
-    ledger[key] = {
+    entry_data: dict[str, Any] = {
         "fingerprint": dict(fingerprint),
         "receipt_ref": receipt_ref,
         "session_id": fingerprint.get("session_id"),
     }
+    if isinstance(existing, Mapping) and existing.get("timeline_id") is not None:
+        entry_data["timeline_id"] = existing.get("timeline_id")
+    ledger[key] = entry_data
     while len(ledger) > MAX_IDEMPOTENCY_RECORDS:
         oldest = next(iter(ledger))
         ledger.pop(oldest)

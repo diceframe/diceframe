@@ -21,6 +21,7 @@ export interface TurnControlProjection {
   outcome_receipt?: TurnControlReceipt | null
   latest_receipt?: TurnControlReceipt | null
   session_state?: string | null
+  timeline_id?: string | null
   configured?: boolean
   legal_choice_types?: string[]
   [key: string]: unknown
@@ -132,8 +133,12 @@ export function withTurnFences(
     ...payload,
     actor_id: payload.actor_id || tc.actor_ref || currentActorId,
     session_id: tc.decision_session_id,
+    idempotency_key: typeof payload.idempotency_key === 'string' && payload.idempotency_key
+      ? payload.idempotency_key
+      : (globalThis.crypto?.randomUUID?.() || `turn-${Date.now()}-${Math.random().toString(16).slice(2)}`),
     ...(typeof tc.combat_revision === 'number' ? { combat_revision: tc.combat_revision } : {}),
     ...(typeof tc.controller_epoch === 'number' ? { controller_epoch: tc.controller_epoch } : {}),
+    ...(typeof tc.timeline_id === 'string' && tc.timeline_id ? { timeline_id: tc.timeline_id } : {}),
   }
 }
 

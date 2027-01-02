@@ -24,3 +24,5 @@
   temporary_encounter_unsupported: "The current rule does not support AI temporary encounters"
   mechanics_unavailable: "The mechanics sandbox is not available for this ruleset runtime"
   mechanics_action_rejected: "The mechanics action was rejected"
+  turn_control_failed: "Turn control action failed; no changes were applied"
+  turn_control_save_failed: "Turn control save failed; changes were rolled back"
