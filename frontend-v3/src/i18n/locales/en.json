@@ -6450,6 +6450,8 @@
   "quickStarterShowBtn": "Show Beginner Quick-Start Picks",
   "quickStarterHeroLabel": "Name your protagonist for \"{title}\" (or keep the default)",
   "quickStarterLaunchBtn": "Start Adventure Now",
+  "quickStarterApplyIntentBtn": "Apply Intent & Preview",
+  "quickStarterSourceMissing": "This starter preset references a rule, world, or adventure that is no longer available.",
   "starterFantasyTitle": "Sword & Sorcery · Fantasy",
   "starterFantasyTagline": "Zero-barrier freeform story: step into a fantasy tavern, explore, recruit allies, and forge your tale.",
   "starterFantasyHero": "Rowan",

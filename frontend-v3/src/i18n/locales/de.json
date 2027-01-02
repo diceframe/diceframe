@@ -6398,6 +6398,8 @@
   "quickStarterShowBtn": "Einsteiger-Schnellstart anzeigen",
   "quickStarterHeroLabel": "Name deiner Hauptfigur für „{title}“ (Standard kann bleiben)",
   "quickStarterLaunchBtn": "Abenteuer sofort starten",
+  "quickStarterApplyIntentBtn": "Auswahl übernehmen & prüfen",
+  "quickStarterSourceMissing": "Diese Schnellstart-Vorlage verweist auf eine nicht mehr verfügbare Regel, Welt oder ein Abenteuer.",
   "starterFantasyTitle": "Schwert & Magie · Fantasy",
   "starterFantasyTagline": "Freie Geschichte ohne Hürden: betritt die Taverne, erkunde die Welt und forme dein Abenteuer.",
   "starterFantasyHero": "Rowan",

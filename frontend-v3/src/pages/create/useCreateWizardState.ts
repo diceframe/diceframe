@@ -44,7 +44,14 @@ export function useCreateWizardState() {
   const hasSavedDraft = ref(false)
   const starterOpen = ref(false)
   const isNewcomer = computed(() => gamesStore.loaded && gamesStore.games.length === 0)
-  const showStarterSection = computed(() => starterOpen.value || (isNewcomer.value && !hasSavedDraft.value && !route.query.adventure))
+  const showStarterSection = computed(() => starterOpen.value || (
+    isNewcomer.value
+    && !hasSavedDraft.value
+    && !route.query.adventure
+    && !route.query.adventure_id
+    && !route.query.module_id
+    && !route.query.seed
+  ))
   const creating = ref(false)
   const craftingWorld = ref(false)
   const craftingRule = ref(false)

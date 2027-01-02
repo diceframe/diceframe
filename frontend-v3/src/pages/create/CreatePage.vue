@@ -14,10 +14,17 @@ import CreateWizardRail from './CreateWizardRail.vue'
 import RuleAiStudioModal from '@/pages/workspace/RuleAiStudioModal.vue'
 import { catalogApi } from '@/api/endpoints'
 import QuickStarterCards from '@/features/create/QuickStarterCards.vue'
+import {
+  applyLaunchPresetIntent,
+  resolveLaunchPresetAgainstCatalog,
+  validateLaunchPresetIntent,
+  type LaunchPresetIntent,
+} from '@/features/create/launchPresets'
 import { useCreatePersistence } from '@/features/create/useCreatePersistence'
 import { useBotAdapterStatus } from '@/composables/useBotAdapterStatus'
 import { useAppLocale } from '@/lib/i18n'
 import { useSettingsStore } from '@/stores/useSettingsStore'
+import { useToastStore } from '@/stores/useToastStore'
 import { useCreatePageGuide } from './useCreatePageGuide'
 import { useCreateWizardState } from './useCreateWizardState'
 import { useCreateWizardDraft } from './useCreateWizardDraft'
@@ -28,6 +35,7 @@ import { useCreateLaunch } from './useCreateLaunch'
 const router = useRouter()
 const { t } = useAppLocale()
 const settingsStore = useSettingsStore()
+const toast = useToastStore()
 const { installed: botAdapterInstalled, ready: botAdapterReady, name: botAdapterName } = useBotAdapterStatus()
 useCreatePageGuide()
 
@@ -80,6 +88,43 @@ const {
 } = launch
 
 const aiRuleStudioOpen = ref(false)
+function handleApplyStarterIntent(rawIntent: LaunchPresetIntent) {
+  const validated = validateLaunchPresetIntent(rawIntent)
+  if (!validated.ok) {
+    toast.error(t('quickStarterSourceMissing'))
+    return
+  }
+  const resolved = resolveLaunchPresetAgainstCatalog(validated.intent, {
+    worlds: worlds.value,
+    rules: rules.value,
+    adventures: adventureCatalogue.value,
+  })
+  if (!resolved.ok) {
+    toast.error(t('quickStarterSourceMissing'))
+    return
+  }
+  applyLaunchPresetIntent(validated.intent, {
+    worldName: resolved.world ? String(resolved.world.name || resolved.world.world_name || resolved.world.world_id || resolved.world.id || '') : undefined,
+    worldDesc: resolved.world ? String(resolved.world.description || '') : undefined,
+    launchMode,
+    selectedRuleId,
+    selectedWorldId: state.selectedWorldId,
+    templateWorldName: state.templateWorldName,
+    templateWorldDesc: state.templateWorldDesc,
+    lorebookPolicy,
+    difficulty,
+    narrativePerspective,
+    storyMode,
+    party,
+    onIntentApplied: () => {
+      starterOpen.value = false
+      hasSavedDraft.value = true
+      step.value = 1
+      creationPreview.clearBuilderContext()
+      void creationPreview.runPreview()
+    },
+  })
+}
 async function onCreateAiRuleSaved(ruleId: string) {
   try {
     const res = await catalogApi.rules(gameLanguage.value)
@@ -103,7 +148,15 @@ onMounted(() => { restoreDraft(); void loadOptions() })
     </div>
 
     <DfLoadingState :loading="loading" :loaded="catalogueReady" :error="loadError" variant="split" @retry="loadOptions">
-      <QuickStarterCards v-if="showStarterSection && settingsStore.loaded && aiConfigured && worlds.length && rules.length" :worlds="worlds" :rules="rules" show-custom-link @open-custom="starterOpen = false; hasSavedDraft = true" />
+      <QuickStarterCards
+        v-if="showStarterSection && settingsStore.loaded && aiConfigured && worlds.length && rules.length"
+        :worlds="worlds"
+        :rules="rules"
+        show-custom-link
+        intent-only
+        @open-custom="starterOpen = false; hasSavedDraft = true"
+        @apply-intent="handleApplyStarterIntent"
+      />
       <div v-else-if="settingsStore.loaded && aiConfigured && worlds.length && rules.length" class="flex justify-end">
         <DfButton size="xs" variant="ghost" @click="starterOpen = true"><Sparkles class="h-3.5 w-3.5 text-[var(--accent-strong)]" /><span>{{ t('quickStarterShowBtn') }}</span></DfButton>
       </div>

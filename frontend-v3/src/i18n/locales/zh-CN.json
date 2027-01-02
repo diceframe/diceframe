@@ -6450,6 +6450,8 @@
   "quickStarterShowBtn": "展开新手精选一键开局",
   "quickStarterHeroLabel": "为「{title}」起个主角名字（可直接使用默认名）",
   "quickStarterLaunchBtn": "立即开始冒险",
+  "quickStarterApplyIntentBtn": "填入开局意图并预览",
+  "quickStarterSourceMissing": "该开局预设引用的规则、世界或冒险已不可用，请重新选择。",
   "starterFantasyTitle": "剑与魔法 · 奇幻冒险",
   "starterFantasyTagline": "零门槛自由故事：踏入奇幻大陆酒馆，随心探索、结伴或开启奇遇。",
   "starterFantasyHero": "林风",

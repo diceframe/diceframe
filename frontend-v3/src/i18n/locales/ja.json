@@ -6398,6 +6398,8 @@
   "quickStarterShowBtn": "初心者おすすめクイック開始を開く",
   "quickStarterHeroLabel": "「{title}」の主人公名（そのままでも開始可能）",
   "quickStarterLaunchBtn": "今すぐ冒険を始める",
+  "quickStarterApplyIntentBtn": "開始設定を入力してプレビュー",
+  "quickStarterSourceMissing": "このプリセットが参照するルール・世界・冒険は利用できなくなっています。",
   "starterFantasyTitle": "剣と魔法・ファンタジー冒険",
   "starterFantasyTagline": "数値負担ゼロの自由物語：酒場から始まる王道ファンタジーを思いのままに探索。",
   "starterFantasyHero": "レン",
