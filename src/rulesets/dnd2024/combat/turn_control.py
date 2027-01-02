@@ -548,18 +548,42 @@ def _refusal(code: str, message: str = "") -> dict[str, Any]:
     }
 
 
-def _replayed_result(receipt_ref: str) -> dict[str, Any]:
+def _replayed_result(
+    instance: Any, engine: Any, receipt_ref: str, timeline_id: str | None,
+    *,
+    receipt_rebuilder: Callable[[Any, Any, str], Any] | None = None,
+    viewer_is_authorized: bool = True,
+) -> dict[str, Any]:
+    """Rebuild a settled receipt via injected callable (avoids outcome_receipt cycle)."""
+
+    rebuilt = (
+        receipt_rebuilder(instance, engine, receipt_ref)
+        if receipt_rebuilder is not None else None
+    )
+    if receipt_rebuilder is not None and rebuilt is None:
+        return _refusal("receipt_not_found")
+    body: dict[str, Any] = {
+        "receipt_ref": receipt_ref,
+        "replayed": True,
+        "applied": False,
+    }
+    if rebuilt is not None:
+        body["ok"] = True
+        body["outcome_receipt"] = rebuilt if viewer_is_authorized else None
+        body["timeline_id"] = timeline_id
     return {
         "handled": True,
         "ok": True,
         "replayed": True,
         "receipt_ref": receipt_ref,
-        "result": {"receipt_ref": receipt_ref, "replayed": True, "applied": False},
+        "result": body,
     }
 
 
 def make_turn_decision_preparer(
-    engine: Any,
+    engine: Any, *,
+    viewer_is_authorized: bool = True,
+    receipt_rebuilder: Callable[[Any, Any, str], Any] | None = None,
 ) -> Callable[[Any, dict[str, Any]], dict[str, Any] | None]:
     """Build the staged pre-resolution hook for human normal-turn submissions.
 
@@ -577,36 +601,69 @@ def make_turn_decision_preparer(
             return None
         try:
             entry = generic_tc.read_entry(instance, scope)
+            current_timeline = generic_tc.read_timeline_id(instance)
         except dc.DecisionContractError as exc:
             return _refusal(exc.code or "invalid_control_state", str(exc))
         if entry is None:
             return None
         itype = str(intent.get(_K_TYPE) or "")
-        if itype not in _TURN_CONTROLLED_INTENT_TYPES:
-            return None
         control = entry["control"]
         version = _version_of(instance)
         idem_key = intent.get(_K_IDEM)
         payload_digest = _payload_digest(intent)
         ledger = control.get("idempotency") or {}
-        if isinstance(idem_key, str) and idem_key:
-            record = ledger.get(idem_key) if isinstance(ledger, Mapping) else None
-            if isinstance(record, Mapping) and record.get("receipt_ref") is not None:
-                # Settled replay never re-resolves mechanics and must also be
-                # honoured after handoff/restart when current actor/mode moved.
+        # D18 idempotent replay lookup runs before current-actor/mode/session
+        # gates so a lost response can be refetched after segment handoff, yet
+        # never across a takeover epoch, a new timeline or by an unauthorized viewer.
+        if isinstance(idem_key, str) and idem_key and isinstance(ledger, Mapping):
+            record = ledger.get(idem_key)
+            if isinstance(record, Mapping):
                 fp = record.get("fingerprint")
                 fp_map = fp if isinstance(fp, Mapping) else {}
+                if (
+                    current_timeline is not None
+                    and intent.get("timeline_id") is not None
+                    and str(intent["timeline_id"]) != current_timeline
+                ):
+                    return _refusal("timeline_mismatch")
+                rec_tl = record.get("timeline_id")
+                if rec_tl is not None and rec_tl != current_timeline:
+                    return _refusal("timeline_mismatch")
+                if (
+                    fp_map.get("controller_epoch") != control.get("controller_epoch")
+                    or (
+                        intent.get(_K_EPOCH) is not None
+                        and intent.get(_K_EPOCH) != control.get("controller_epoch")
+                    )
+                ):
+                    return _refusal("stale_epoch")
                 matches = fp_map.get(_K_IDIGEST) == payload_digest
                 for req_key, fp_key in (
                     (_K_SESSION, "session_id"),
                     (_K_REVISION, "combat_revision"),
-                    (_K_EPOCH, "controller_epoch"),
                 ):
                     if intent.get(req_key) is not None and fp_map.get(fp_key) != intent.get(req_key):
                         matches = False
                 if not matches:
                     return _refusal("idempotency_conflict")
-                return _replayed_result(str(record["receipt_ref"]))
+                if record.get("receipt_ref") is None:
+                    return _refusal("commit_not_settled")
+                if viewer_is_authorized is not True:
+                    return _refusal("turn_control_not_authorized")
+                return _replayed_result(
+                    instance, engine, str(record["receipt_ref"]), current_timeline,
+                    receipt_rebuilder=receipt_rebuilder,
+                    viewer_is_authorized=viewer_is_authorized,
+                )
+
+        if itype not in _TURN_CONTROLLED_INTENT_TYPES:
+            return None
+        if (
+            current_timeline is not None
+            and intent.get("timeline_id") is not None
+            and str(intent["timeline_id"]) != current_timeline
+        ):
+            return _refusal("timeline_mismatch")
 
         combat = _combat_read(instance)
         if not _stable_normal_point(engine, combat):
@@ -681,8 +738,21 @@ def make_turn_decision_preparer(
         if outcome.get("replayed"):
             receipt = outcome.get("receipt_ref")
             if receipt:
-                return _replayed_result(str(receipt))
+                if viewer_is_authorized is not True:
+                    return _refusal("turn_control_not_authorized")
+                return _replayed_result(
+                    instance, engine, str(receipt), current_timeline,
+                    receipt_rebuilder=receipt_rebuilder,
+                    viewer_is_authorized=viewer_is_authorized,
+                )
             return _refusal("session_committing")
+        ledger_out = new_control.get("idempotency")
+        if (
+            current_timeline is not None
+            and isinstance(ledger_out, dict)
+            and isinstance(ledger_out.get(key_text), dict)
+        ):
+            ledger_out[key_text]["timeline_id"] = current_timeline
         generic_tc.write_control(instance, scope_id=scope, control=new_control)
         return None
 
@@ -750,6 +820,13 @@ def should_route_intent(
 
     if requester_is_gm is not True or not isinstance(intent, Mapping):
         return False
+    if intent.get("timeline_id") is not None:
+        try:
+            current_timeline = generic_tc.read_timeline_id(instance)
+        except dc.DecisionContractError:
+            return False
+        if current_timeline is None or str(intent["timeline_id"]) != current_timeline:
+            return False
     itype = str(intent.get(_K_TYPE) or "")
     if itype not in _TURN_CONTROLLED_INTENT_TYPES and intent.get(_K_SESSION) is None:
         return False
@@ -878,6 +955,18 @@ def check_normal_turn_intent(
 ) -> None:
     """Fence ordinary turn intents on connected ``human`` decision points only."""
 
+    # Fail closed on cross-timeline writes regardless of routing branch (D18).
+    if intent.get("timeline_id") is not None:
+        try:
+            current_timeline = generic_tc.read_timeline_id(instance)
+        except dc.DecisionContractError as exc:
+            raise TurnControlRefusal(
+                str(exc), code=exc.code or "unsupported_schema_version",
+            ) from exc
+        if current_timeline is None or str(intent["timeline_id"]) != current_timeline:
+            raise TurnControlRefusal(
+                "timeline_id does not match current timeline", code="timeline_mismatch",
+            )
     scope = encounter_scope_id(instance)
     if not scope:
         return

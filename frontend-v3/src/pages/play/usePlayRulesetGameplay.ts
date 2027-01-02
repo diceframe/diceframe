@@ -2,6 +2,7 @@ import { computed, ref, watch, type Ref } from 'vue'
 import { errorMessage } from '@/api/client'
 import { rulesetGameplayApi, type GameplayResponse, type JsonRecord } from '@/api/modules/rulesetGameplay'
 import { intentId } from '@/lib/intentId'
+import { classifyTurnSubmitFailure, turnIdempotencyKey, withRefetchedTurnReceipt } from '@/features/rulesets/turnRetry'
 import type {
   RulesetCombatAction,
   RulesetCombatActor,
@@ -197,13 +198,39 @@ export function usePlayRulesetGameplay(
     if (!target || rulesetBusy.value) return { ok: false, message: t('requestFailed') }
     const gen = gameGeneration
     const seq = ++mutationSeq
+    const isTurnSession = typeof payload.session_id === 'string' && Boolean(payload.session_id)
+    const body: JsonRecord = {
+      intent_id: intentId(),
+      expected_version: combatStateVersion.value,
+      ...payload,
+    }
+    if (isTurnSession && (typeof body.idempotency_key !== 'string' || !body.idempotency_key)) {
+      body.idempotency_key = turnIdempotencyKey()
+    }
     rulesetBusy.value = true
     try {
-      const res = await rulesetGameplayApi.submitIntent(target, {
-        intent_id: intentId(),
-        expected_version: combatStateVersion.value,
-        ...payload,
-      })
+      let res: GameplayResponse
+      try {
+        res = await rulesetGameplayApi.submitIntent(target, body)
+      } catch (firstErr) {
+        // C06 L-4/V27: only transport/timeout/5xx/409 failures may safely re-fetch
+        // the original receipt by the exact same operation key; 4xx rejections
+        // require human re-decision and must not blind-retry a write.
+        const stale = gen !== gameGeneration || target !== gameKey.value || seq !== mutationSeq
+        if (stale || !isTurnSession || classifyTurnSubmitFailure(firstErr) !== 'refetch_receipt') throw firstErr
+        try {
+          const retryRes = await rulesetGameplayApi.submitIntent(target, body)
+          if (retryRes?.ok === false) throw Object.assign(new Error(String(retryRes.error || t('requestFailed'))), { code: retryRes.code })
+          res = retryRes
+        } catch (refetchErr) {
+          const errToReport = refetchErr
+          if (gen !== gameGeneration || target !== gameKey.value || seq !== mutationSeq) return { ok: false }
+          const message = errorMessage(errToReport)
+          toast.error(message)
+          await loadGameplay(target)
+          return { ok: false, message }
+        }
+      }
       if (gen !== gameGeneration || target !== gameKey.value || seq !== mutationSeq) return { ok: false }
       if (res?.ok === false) {
         const message = String(res.error || t('requestFailed'))
@@ -213,7 +240,7 @@ export function usePlayRulesetGameplay(
       // Invalidate any load that started before this mutation response; it must not
       // overwrite the authoritative mutation result when it resolves later.
       loadSeq += 1
-      gameplayRes.value = res
+      gameplayRes.value = isTurnSession ? withRefetchedTurnReceipt(res) : res
       await onRefresh()
       return { ok: true }
     } catch (err) {

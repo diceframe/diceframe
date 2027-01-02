@@ -1286,6 +1286,8 @@ def rebind_imported_game_state_payload(
             for item in economy.get(collection_name, []) or []:
                 if isinstance(item, dict):
                     item["run_id"] = run_id
+    from src.engine.turn_control import rotate_timeline_id
+    rotate_timeline_id(payload)
     return payload
 
 

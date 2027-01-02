@@ -126,6 +126,8 @@ def rollback_last_round_locked(instance: GameInstance) -> int | None:
     instance.state = GameState.ACTIVE_ACTION
     clear_last_round_failure(instance)
     session_stats.touch(instance)
+    from src.engine.turn_control import rotate_timeline_id
+    rotate_timeline_id(instance)
     return progression_state.round_value(instance)
 
 

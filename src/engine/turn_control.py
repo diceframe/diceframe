@@ -22,6 +22,91 @@ from src.engine import decision_control as dc
 
 MODULE_KEY = "decision_turn_control"
 MODULE_SCHEMA = 1
+TIMELINE_SCHEMA_VERSION = 1
+_TIMELINE_KEY = "timeline"
+
+
+def _modules_of(target: Any) -> Any:
+    return target.get("modules") if isinstance(target, Mapping) else getattr(target, "modules", None)
+
+
+def read_timeline_id(instance: Any) -> str | None:
+    """Pure read of the persisted recovery timeline identity (D18)."""
+
+    modules = _modules_of(instance)
+    if not isinstance(modules, Mapping):
+        return None
+    slot = modules.get(MODULE_KEY)
+    if slot is None or not isinstance(slot, Mapping):
+        return None
+    tl = slot.get(_TIMELINE_KEY)
+    if tl is None:
+        return None
+    _require(
+        isinstance(tl, Mapping)
+        and not isinstance(tl.get("timeline_schema_version"), bool)
+        and tl.get("timeline_schema_version") == TIMELINE_SCHEMA_VERSION,
+        "unsupported_schema_version",
+    )
+    return _validate_non_empty(tl.get("timeline_id"), "invalid_timeline_id")
+
+
+def ensure_timeline_id(instance: Any) -> str:
+    """Materialise the timeline block on first explicit control write."""
+
+    existing = read_timeline_id(instance)
+    if existing is not None:
+        return existing
+    modules = _modules_of(instance)
+    _require(isinstance(modules, dict), "invalid_control_state")
+    slot = _slot(instance) or {"schema_version": MODULE_SCHEMA, "scopes": {}}
+    timeline_id = f"tl_{uuid4().hex}"
+    slot[_TIMELINE_KEY] = {
+        "timeline_schema_version": TIMELINE_SCHEMA_VERSION,
+        "timeline_id": timeline_id,
+    }
+    modules[MODULE_KEY] = slot
+    return timeline_id
+
+
+def rotate_timeline_id(target: Any) -> str:
+    """Start a new D18 recovery lineage on explicit rollback/import/copy only.
+
+    Closes active sessions from the old lineage, clears temporary overrides and
+    advances ``controller_epoch`` so late old-epoch proposals never replay.
+    Persistent modes and non-active configuration are kept.
+    """
+
+    modules = _modules_of(target)
+    _require(isinstance(modules, dict), "invalid_control_state")
+    slot = _slot(target) or {"schema_version": MODULE_SCHEMA, "scopes": {}}
+    new_id = f"tl_{uuid4().hex}"
+    slot[_TIMELINE_KEY] = {
+        "timeline_schema_version": TIMELINE_SCHEMA_VERSION,
+        "timeline_id": new_id,
+    }
+    scopes_raw = slot.get("scopes")
+    scopes = deepcopy(dict(scopes_raw)) if isinstance(scopes_raw, Mapping) else {}
+    for scope_id, raw_entry in list(scopes.items()):
+        if not isinstance(raw_entry, Mapping):
+            continue
+        entry = deepcopy(dict(raw_entry))
+        control = entry.get("control")
+        if isinstance(control, Mapping):
+            updated = deepcopy(dict(control))
+            for _ in range(64):
+                active = updated.get("active_session")
+                if not isinstance(active, Mapping):
+                    break
+                updated = dc.cancel_session(updated, session_id=str(active["session_id"]))
+            updated["controller_epoch"] = int(updated.get("controller_epoch") or 1) + 1
+            updated["decision_overrides"] = {}
+            dc.validate_control_state(updated)
+            entry["control"] = updated
+        scopes[scope_id] = entry
+    slot["scopes"] = scopes
+    modules[MODULE_KEY] = slot
+    return new_id
 
 
 def _require(condition: bool, code: str, message: str = "") -> None:
@@ -35,7 +120,7 @@ def _validate_non_empty(value: Any, code: str) -> str:
 
 
 def _slot(instance: Any) -> dict[str, Any] | None:
-    modules = getattr(instance, "modules", None)
+    modules = _modules_of(instance)
     if not isinstance(modules, Mapping):
         return None
     slot = modules.get(MODULE_KEY)
@@ -303,6 +388,7 @@ def sync_waiting_session(
     entry = read_entry(instance, scope_id)
     if entry is None:
         return
+    timeline_id = ensure_timeline_id(instance)
     _require(
         isinstance(combat_revision, int)
         and not isinstance(combat_revision, bool)
@@ -395,6 +481,7 @@ def sync_waiting_session(
                 session = control["active_session"]
                 session["combat_revision"] = int(combat_revision)
                 session["legal_choice_set"] = provisional
+                session["timeline_id"] = timeline_id
             else:
                 control = _cancel_preserving_overrides(control, overrides)
                 control, _ = dc.open_session(
@@ -409,6 +496,8 @@ def sync_waiting_session(
                     mode="human",
                 )
             control["decision_overrides"] = dict(overrides)
+            if isinstance(control.get("active_session"), dict):
+                control["active_session"]["timeline_id"] = timeline_id
             dc.validate_control_state(control)
             entry["control"] = control
             entry["synced_actor_ref"] = current_actor_ref
@@ -445,6 +534,7 @@ def sync_waiting_session(
             session = control["active_session"]
             session["combat_revision"] = int(combat_revision)
             session["legal_choice_set"] = summary
+            session["timeline_id"] = timeline_id
         else:
             control = _cancel_preserving_overrides(control, overrides)
             control, _ = dc.open_session(
@@ -459,6 +549,8 @@ def sync_waiting_session(
                 mode="human",
             )
         control["decision_overrides"] = dict(overrides)
+        if isinstance(control.get("active_session"), dict):
+            control["active_session"]["timeline_id"] = timeline_id
         dc.validate_control_state(control)
 
     if (
@@ -490,6 +582,7 @@ def controlled_actor_context(
 
     try:
         entry = read_entry(instance, scope_id)
+        timeline_id = read_timeline_id(instance)
     except dc.DecisionContractError:
         # Stored control state failed contract validation: project a safe
         # unavailable state instead of leaking a raw contract exception.
@@ -504,6 +597,7 @@ def controlled_actor_context(
             "outcome_receipt": outcome_receipt if viewer_is_authorized is True else None,
             "session_state": None,
             "legal_choice_set_id": None,
+            "timeline_id": None,
         }
     epoch = int(entry["control"]["controller_epoch"]) if entry is not None else None
     if viewer_is_authorized is not True:
@@ -518,6 +612,7 @@ def controlled_actor_context(
             "outcome_receipt": None,
             "session_state": None,
             "legal_choice_set_id": None,
+            "timeline_id": None,
         }
     if entry is None:
         return {
@@ -531,6 +626,7 @@ def controlled_actor_context(
             "outcome_receipt": outcome_receipt,
             "session_state": None,
             "legal_choice_set_id": None,
+            "timeline_id": timeline_id,
         }
     control = entry["control"]
     active = control.get("active_session")
@@ -566,6 +662,7 @@ def controlled_actor_context(
         "legal_choice_set_id": (
             str(choice_set["id"]) if isinstance(choice_set, Mapping) else None
         ),
+        "timeline_id": timeline_id,
     }
 
 

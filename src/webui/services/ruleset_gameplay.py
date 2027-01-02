@@ -56,6 +56,7 @@ from src.rulesets.registry import RulesetRuntimeRegistry
 from src.rulesets.remote_adapter import RemoteRulesetRuntimeAdapter
 from src.llm.seat_policy import SeatRuntime
 from src.webui.services import adventure_commands, hosted_combat, ruleset_transactions
+from src.webui.gameplay_preflight import check_gameplay_write_preflight
 from src.localization.messages import t
 from src.webui.errors import error_payload
 import src.webui.turn_control_api as turn_control_api
@@ -1194,32 +1195,9 @@ async def submit_intent(
     is_sequential_action = str(raw_intent.get("type") or "") == "sequential_action"
 
     async def preflight() -> dict[str, Any] | None:
-        current = dependencies.get_instance(instance.game_key)
-        if current is None or current is not instance:
-            return _error("GAME_CHANGED", t("webui.services.ruleset_gameplay.game_replaced_refresh"))
-        admission = _intent_write_error(current, requester_id, requester_is_gm)
-        if admission:
-            return admission
-        if (
-            ruleset_runtime.bound_runtime_id(current) != runtime.runtime_id
-            or not ruleset_runtime.binding_contract_compatible(
-                ruleset_runtime.read_binding(current), runtime,
-            )
-        ):
-            return _error(
-                "RULESET_BINDING_MISMATCH",
-                t("webui.services.ruleset_gameplay.save_not_bound_to_runtime"),
-            )
-        progression.require_writable(current)
-        session_stats.require_writable(current)
-        ruleset_runtime.require_writable(current)
-        if not current.run_writable():
-            return _error(
-                "run_not_writable",
-                t("webui.services.ruleset_gameplay.run_not_writable"),
-            )
-        module_hooks.run(module_hooks.SEAT_PREFLIGHT, current)
-        return await _ensure_compatible_adventure_binding(dependencies, runtime, current)
+        return await check_gameplay_write_preflight(
+            dependencies, instance, runtime, requester_id, requester_is_gm,
+        )
 
     use_tc = turn_control_api.should_route_turn_intent(runtime, instance, raw_intent, requester_is_gm)
     bypass_hosted = turn_control_api.should_bypass_hosted(runtime, instance, raw_intent, requester_is_gm)
@@ -1288,7 +1266,9 @@ async def submit_intent(
         rng_factory=dependencies.rng_factory,
         is_combat_active=lambda target: _active_combat(target) is not None,
         advance_adventure_world=dependencies.advance_adventure_world,
-        prepare_decision=turn_control_api.turn_decision_preparer(runtime, instance, use_tc),
+        prepare_decision=turn_control_api.turn_decision_preparer(
+            runtime, instance, turn_control_api.should_prepare_turn_decision(runtime, requester_is_gm),
+        ),
     )
     if not outcome.ok:
         return outcome.error or _error("INTENT_REJECTED", "intent was rejected")
@@ -1477,8 +1457,11 @@ async def submit_turn_control_action(
     )
     if error:
         return error
-    err_body, action_result, auto_batches = await turn_control_api.execute_turn_control_command(
-        dependencies, instance, runtime, body,
+    async def _tc_preflight() -> dict[str, Any] | None:
+        return await check_gameplay_write_preflight(dependencies, instance, runtime, requester_id, True)
+
+    err_body, action_result, auto_batches, combat_was_active = await turn_control_api.execute_turn_control_command(
+        dependencies, instance, runtime, body, preflight=_tc_preflight,
     )
     if err_body is not None or action_result is None:
         return err_body or _error("TURN_CONTROL_REFUSED", "turn control command failed")
@@ -1486,6 +1469,10 @@ async def submit_turn_control_action(
         await _project_batch_memory(dependencies, runtime, instance, auto_batches)
         await _narrate_combat_beats(dependencies, runtime, instance, auto_batches)
         await _dispatch_mechanics_events(dependencies, runtime, instance, auto_batches)
+    await _sync_scene_after_combat_end(
+        dependencies, instance, {"type": "turn_control"}, action_result, True,
+        combat_was_active=combat_was_active,
+    )
     return await _response_for_live_instance(
         dependencies, rule, runtime, instance, effective_requester,
         requester_is_gm=True, result=action_result,
