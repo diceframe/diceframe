@@ -364,8 +364,20 @@ def make_dnd_bundle_provider(
     runtimes_provider: Callable[[], Iterable[Any]],
     compose_sources: Callable[..., tuple[list[Any], list[Any] | None]],
     ruleset_registry: Any,
+    *,
+    instance_runtimes_provider: Callable[[Any], Iterable[Any]] | None = None,
 ) -> Callable[..., LoadedRulesetBundle]:
-    """Return a ``(locale, instance, base_loader, adventure_local_for_instance=None)`` provider."""
+    """Return a ``(locale, instance, base_loader, adventure_local_for_instance=None)`` provider.
+
+    ``instance_runtimes_provider`` (C01 seam) lets a caller scope composition
+    to ONE game's explicitly allowed packages: when the request carries a
+    non-None ``instance`` and the callable is set, its return value replaces
+    the global runtime list, so two contexts that differ by one content pack
+    produce isolated builder views (A can consume a background, B neither
+    sees nor accepts it).  ``None`` keeps the legacy global behavior byte
+    for byte.  The bundle cache keys on the runtime fingerprint, so
+    instance-scoped compositions never collide with global ones.
+    """
 
     cache: OrderedDict[tuple[Any, ...], LoadedRulesetBundle] = OrderedDict()
     cache_lock = threading.Lock()
@@ -394,8 +406,14 @@ def make_dnd_bundle_provider(
         base_bundle = base_loader(locale)
         binding_fp = _binding_fingerprint(instance)
         owning = binding_fp[0]
+        scoped = None
+        if instance is not None and callable(instance_runtimes_provider):
+            scoped = instance_runtimes_provider(instance)
         try:
-            runtimes = tuple(runtimes_provider() or ())
+            if scoped is not None:
+                runtimes = tuple(scoped)
+            else:
+                runtimes = tuple(runtimes_provider() or ())
             adv_source: tuple[str, Mapping[str, Mapping[str, Any]]] | None = None
             if instance is not None and callable(adventure_local_for_instance):
                 raw_adv = adventure_local_for_instance(instance, locale)

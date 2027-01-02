@@ -778,8 +778,8 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
             return None
         return resolve_v2_encounter_access(instance, adventure, progress, bundle=bundle)
 
-    def _builder(self, draft: dict[str, Any]) -> Dnd2024CharacterBuilder:
-        return Dnd2024CharacterBuilder(self._content_bundle(str(draft.get("locale") or "")))
+    def _builder(self, draft: dict[str, Any], instance: Any = None) -> Dnd2024CharacterBuilder:
+        return Dnd2024CharacterBuilder(self._content_bundle(str(draft.get("locale") or ""), instance))
 
     @staticmethod
     def _class_uses_spells(bundle: LoadedRulesetBundle, class_ref: str) -> bool:
@@ -821,16 +821,16 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
             "locale": bundle.locale,
         }
 
-    def builder_choices(self, rule: Any, draft: dict[str, Any]) -> dict[str, Any]:
+    def builder_choices(self, rule: Any, draft: dict[str, Any], *, instance: Any = None) -> dict[str, Any]:
         del rule
-        choices = self._builder(draft).choices(draft)
+        choices = self._builder(draft, instance).choices(draft)
         class_ref = str(draft.get("class_ref") or "")
         if class_ref == "class:druid":
             level = int(draft.get("level") or 1)
             count = known_form_count(level)
             # 1 级还没有 Wild Shape，不要在建卡页面摆出一堆选不了的形态。
             if count:
-                bundle = self._content_bundle(str(draft.get("locale") or ""))
+                bundle = self._content_bundle(str(draft.get("locale") or ""), instance)
                 entries = [
                     entry for catalog in bundle.list("monster_catalog")
                     for entry in catalog.get("entries") or []
@@ -844,7 +844,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         if class_ref:
             try:
                 choices["class_spells"] = Dnd2024SpellSelection(
-                    self._content_bundle(str(draft.get("locale") or ""))
+                    self._content_bundle(str(draft.get("locale") or ""), instance)
                 ).options(class_ref, 1, character=self._draft_spell_proxy(draft, class_ref))
             except (ProgressionCatalogError, SpellCatalogError):
                 choices["class_spells"] = {}
@@ -872,13 +872,13 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
             "features": features_block,
         }
 
-    def validate_character(self, rule: Any, draft: dict[str, Any]) -> list[str]:
+    def validate_character(self, rule: Any, draft: dict[str, Any], *, instance: Any = None) -> list[str]:
         del rule
-        errors = self._builder(draft).validate(draft)
+        errors = self._builder(draft, instance).validate(draft)
         if errors:
             return errors
         class_ref = str(draft.get("class_ref") or "")
-        bundle = self._content_bundle(str(draft.get("locale") or ""))
+        bundle = self._content_bundle(str(draft.get("locale") or ""), instance)
         if not self._class_uses_spells(bundle, class_ref):
             return errors
         _parsed, spell_errors = Dnd2024SpellSelection(
@@ -898,29 +898,29 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
             )
         return [*errors, *spell_errors, *form_errors]
 
-    def derive_character(self, rule: Any, draft: dict[str, Any]) -> dict[str, Any]:
+    def derive_character(self, rule: Any, draft: dict[str, Any], *, instance: Any = None) -> dict[str, Any]:
         del rule
-        errors = self.validate_character(None, draft)
+        errors = self.validate_character(None, draft, instance=instance)
         if errors:
             raise ValueError("; ".join(errors))
-        bundle = self._content_bundle(str(draft.get("locale") or ""))
+        bundle = self._content_bundle(str(draft.get("locale") or ""), instance)
         character = Dnd2024CharacterBuilder(bundle).derive(draft)
         character = self._configure_class_spells(
             bundle, character, draft.get("class_spell_choices")
         )
         return self._sync_class_resources(bundle, character)
 
-    def finalize_character(self, rule: Any, draft: dict[str, Any]) -> dict[str, Any]:
+    def finalize_character(self, rule: Any, draft: dict[str, Any], *, instance: Any = None) -> dict[str, Any]:
         del rule
-        canonical = self.derive_character(None, draft)
+        canonical = self.derive_character(None, draft, instance=instance)
         return {
-            **self._builder(draft).project_legacy(canonical),
+            **self._builder(draft, instance).project_legacy(canonical),
             "rule_binding": deepcopy(canonical["rule_binding"]),
             "ruleset_character": canonical,
         }
 
     def normalize_character_submission(
-        self, rule: Any, character: dict[str, Any], locale: str = "",
+        self, rule: Any, character: dict[str, Any], locale: str = "", *, instance: Any = None,
     ) -> dict[str, Any]:
         del rule
         from src.rulesets.dnd2024.character.authoring.roll import preserve_ability_roll
@@ -928,7 +928,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         canonical_locale = (
             str(canonical.get("locale") or "") if isinstance(canonical, dict) else ""
         )
-        bundle = self._content_bundle(canonical_locale or locale)
+        bundle = self._content_bundle(canonical_locale or locale, instance=instance)
         builder = Dnd2024CharacterBuilder(bundle)
         if not isinstance(canonical, dict):
             return builder.normalize_submission(character)

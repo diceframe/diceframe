@@ -377,4 +377,16 @@ def preview_game_creation_from_api(
         revision_store=SelectionRevisionStore(),
         load_world_template=load_world_template,
     )
-    return game_preview.preview_game_creation(deps, **payload)
+    # Builder contexts and other internal callers may pass extra keys
+    # (e.g. owner_uid); preview only consumes its declared inputs.
+    return game_preview.preview_game_creation(
+        deps,
+        rule_id=str(payload.get("rule_id") or ""),
+        language=str(payload.get("language") or ""),
+        world_id=str(payload.get("world_id") or ""),
+        adventure_id=str(payload.get("adventure_id") or ""),
+        adventure_source_kind=str(payload.get("adventure_source_kind") or ""),
+        adventure_source_id=str(payload.get("adventure_source_id") or ""),
+        module_selection=payload.get("module_selection"),
+        viewer_is_gm=bool(payload.get("viewer_is_gm", False)),
+    )

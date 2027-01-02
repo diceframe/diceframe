@@ -1,0 +1,8 @@
+# src/webui/services/builder_context.py（C02 服务端建卡上下文）。
+"zh-CN":
+  context_expired: "该建卡会话已超时；请核对高亮选项后重新打开（草稿已保留）。"
+  context_not_found: "该建卡会话已不存在；请重新打开以继续（草稿已保留）。"
+  context_owner_mismatch: "该建卡会话属于其他用户。"
+  context_stale: "会话打开后相关内容包发生了变化；请核对差异后重新打开（草稿已保留）。"
+  context_blockers: "该选择当前不可用；请查看下方阻断原因。"
+  context_rule_mismatch: "该建卡会话是为其他规则打开的。"
