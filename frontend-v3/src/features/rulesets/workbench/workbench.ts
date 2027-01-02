@@ -378,7 +378,7 @@ export function createCharacterWorkbench(options: CharacterWorkbenchOptions): Ch
   }
 
   async function loadSheet(character: Record<string, unknown>): Promise<SheetResult> {
-    return api.sheet({ character })
+    return api.sheet(target ? { character, target } : { character })
   }
 
   function markSeen(characterId: string): void {

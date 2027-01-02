@@ -3306,6 +3306,10 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
     def module_content_sources(self, instance: Any = None) -> list[tuple[str, Any]]:
         """FIX-03 §5.1：模组 catalog 来源链，绑定冒险所属模块优先。"""
 
+        from src.webui.content_scope import instance_module_sources
+        scoped = instance_module_sources(self._plugins, instance, ruleset_registry=self._ruleset_registry)
+        if scoped is not None:
+            return content_sources.ordered_module_sources(scoped, instance)
         self._sync_module_catalogs()
         return content_sources.ordered_module_sources(self._dnd_module_catalogs, instance)
 

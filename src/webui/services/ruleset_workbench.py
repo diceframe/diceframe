@@ -10,6 +10,7 @@ It never imports a concrete ruleset package.
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import AbstractContextManager
@@ -143,22 +144,43 @@ def _runtime_call(
     target_character: dict[str, Any] | None = None,
     *,
     with_target: bool = True,
+    instance: Any = None,
 ) -> dict[str, Any]:
     method = getattr(dependencies.runtime, method_name)
+    extra: dict[str, Any] = {}
+    if instance is not None:
+        params: Mapping[str, Any]
+        try:
+            params = inspect.signature(method).parameters
+        except (TypeError, ValueError):
+            params = {}
+        if "instance" in params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()):
+            extra["instance"] = instance
     try:
         if with_target:
             result = method(
                 dependencies.rule_template,
                 request,
                 target_character=target_character,
+                **extra,
             )
         else:
-            result = method(dependencies.rule_template, request)
+            result = method(dependencies.rule_template, request, **extra)
     except Exception:
         return _error("ruleset_workbench_unavailable", dependencies.language)
     if not isinstance(result, dict):
         return _error("ruleset_workbench_unavailable", dependencies.language)
     return result
+
+
+def _seat_instance(dependencies: RulesetWorkbenchDependencies, body: Mapping[str, Any]) -> Any:
+    target = body.get("target")
+    if not isinstance(target, Mapping) or target.get("kind") != "seat":
+        return None
+    game_key = target.get("game_key")
+    if not isinstance(game_key, str) or not game_key.strip():
+        return None
+    return dependencies.get_game_instance(game_key)
 
 
 def plan(
@@ -174,6 +196,7 @@ def plan(
             return error
     return _runtime_call(
         dependencies, "workbench_plan", request, target_character,
+        instance=_seat_instance(dependencies, request),
     )
 
 
@@ -190,6 +213,7 @@ def evaluate(
             return error
     return _runtime_call(
         dependencies, "workbench_evaluate", request, target_character,
+        instance=_seat_instance(dependencies, request),
     )
 
 
@@ -199,8 +223,13 @@ def sheet(
     request = _body(body)
     if request is None:
         return _error("invalid_request", dependencies.language)
+    if request.get("target") is not None:
+        _target_character, error = _resolve_target(dependencies, request)
+        if error is not None:
+            return error
     return _runtime_call(
         dependencies, "workbench_sheet", request, with_target=False,
+        instance=_seat_instance(dependencies, request),
     )
 
 
@@ -406,7 +435,7 @@ async def _commit_seat(
         if previous is not None:
             return _replay(previous, digest, dependencies.language)
         envelope = _runtime_call(
-            dependencies, "workbench_commit", request, sheet,
+            dependencies, "workbench_commit", request, sheet, instance=instance,
         )
         if envelope.get("ok") is not True:
             return envelope

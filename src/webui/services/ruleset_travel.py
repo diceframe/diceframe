@@ -504,12 +504,17 @@ def _settle_camps(
         for member in getattr(instance, "players", {})
     }
     planner_kwargs: dict[str, Any] = {}
+    planner_params = inspect.signature(planner).parameters
     if (
         isinstance(start_minute, int)
         and not isinstance(start_minute, bool)
-        and "start_minute" in inspect.signature(planner).parameters
+        and "start_minute" in planner_params
     ):
         planner_kwargs["start_minute"] = start_minute
+    if "instance" in planner_params or any(
+        p.kind == inspect.Parameter.VAR_KEYWORD for p in planner_params.values()
+    ):
+        planner_kwargs["instance"] = instance
     plan = planner(runtime, sheets, leg, f"travel-camp:{intent_id}", **planner_kwargs)
     for member, sheet in plan["sheets"].items():
         instance.set_character_sheet(member, sheet)

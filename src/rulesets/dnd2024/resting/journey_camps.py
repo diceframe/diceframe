@@ -27,6 +27,10 @@ from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from typing import Any
 
+from src.engine.module_state import ModuleStateError
+from src.engine.modules import module_selection as sel_mod
+from src.rulesets.dnd2024.resting.rituals import RestError
+
 #: 写进 `ruleset_operation_log` 的 kind。同一 (uid, 营地) 只结算一次。
 OPERATION_KIND = "journey_rest"
 
@@ -78,6 +82,7 @@ def plan_camp_rests(
     *,
     operation_prefix: str,
     start_minute: int | None = None,
+    instance: Any = None,
 ) -> dict[str, Any]:
     """算出营地恢复的落账计划，**不写任何状态**。
 
@@ -103,6 +108,13 @@ def plan_camp_rests(
     if not callable(getattr(runtime, "complete_rest", None)) or not done:
         return plan
 
+    scoped_game = instance is not None and (
+        getattr(instance, "allowed_package_ids", None) is not None
+        or sel_mod.inspect_selection(instance).get("mode") in (
+            sel_mod.MODE_EXPLICIT, sel_mod.MODE_PROTECTED_INVALID,
+        )
+    )
+
     for uid in sorted(sheets):
         sheet = sheets[uid]
         for window in done:
@@ -118,17 +130,32 @@ def plan_camp_rests(
             before = deepcopy(sheet)
             try:
                 kwargs: dict[str, Any] = {}
+                rest_params = inspect.signature(runtime.complete_rest).parameters
                 if (
                     isinstance(start_minute, int)
                     and not isinstance(start_minute, bool)
-                    and "now_minute" in inspect.signature(runtime.complete_rest).parameters
+                    and "now_minute" in rest_params
                 ):
                     kwargs["now_minute"] = start_minute + int(window["end"])
+                if "instance" in rest_params or any(
+                    p.kind == inspect.Parameter.VAR_KEYWORD for p in rest_params.values()
+                ):
+                    kwargs["instance"] = instance
                 result = runtime.complete_rest(None, sheet, "long", **kwargs)
+            except ModuleStateError:
+                # 显式局作用域错误必须回滚整段旅程，不能当成角色个人休息拒绝。
+                raise
+            except RestError as exc:
+                plan["skipped"].append({
+                    "uid": uid, "camp": window["index"],
+                    "reason": _refusal_code(exc), "error": str(exc)[:200],
+                })
+                continue
             except ValueError as exc:
-                # `RestError` 继承 ValueError，所以「制度性拒绝」与「真 bug」在
-                # 这里本来就同形；只有非 ValueError 才是真 bug，直接抛出去让
-                # 整段旅程回滚。
+                # 显式局里非 RestError 的 ValueError 属于目录/参数异常而非规则拒绝；
+                # legacy/无实例局保留历史 ValueError 跳过语义。
+                if scoped_game:
+                    raise
                 plan["skipped"].append({
                     "uid": uid, "camp": window["index"],
                     "reason": _refusal_code(exc), "error": str(exc)[:200],
@@ -208,7 +235,7 @@ def _landed(
 
 def plan_leg_camps(
     runtime: Any, sheets: Mapping[str, dict[str, Any]], leg: Mapping[str, Any],
-    operation_prefix: str, *, start_minute: int | None = None,
+    operation_prefix: str, *, start_minute: int | None = None, instance: Any = None,
 ) -> dict[str, Any]:
     """一条旅程事件的营地计划：几何取自事件，恢复委托给运行时。
 
@@ -219,7 +246,7 @@ def plan_leg_camps(
     return plan_camp_rests(
         runtime, sheets, leg.get("camps") or (),
         until_walked_minutes(leg), operation_prefix=operation_prefix,
-        start_minute=start_minute,
+        start_minute=start_minute, instance=instance,
     )
 
 

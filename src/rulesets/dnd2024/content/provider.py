@@ -120,10 +120,13 @@ class DndContentCatalogProvider:
         module_sources: ModuleContentSources | None = None,
         core_sources: ModuleContentSources | None = None,
         composed_core_sources: ModuleContentSources | None = None,
+        *,
+        strict: bool = False,
     ) -> None:
         self._module_sources = module_sources
         self._core_sources = core_sources
         self._composed_core_sources = composed_core_sources
+        self._strict = bool(strict)
 
     def catalog_for(
         self,
@@ -151,12 +154,14 @@ class DndContentCatalogProvider:
             return DndContentCatalog([])
         return catalog_from_runtime_sources(ordered)
 
-    @staticmethod
     def _collect(
-        provider: ModuleContentSources | None, instance: Any,
+        self, provider: ModuleContentSources | None, instance: Any,
     ) -> list[ModuleContentSourceItem]:
         if provider is None:
             return []
+        if self._strict:
+            # Explicit/protected games fail closed instead of dropping sources.
+            return list(provider(instance))
         try:
             return list(provider(instance))
         except Exception:  # noqa: BLE001 - 组合根数据问题不应让战斗无法开始

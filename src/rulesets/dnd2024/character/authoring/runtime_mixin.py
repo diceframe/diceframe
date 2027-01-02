@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Mapping
 from copy import deepcopy
 from typing import Any
@@ -25,6 +26,15 @@ def _bundle(runtime: Any, locale: str, instance: Any = None) -> Any:
     if callable(loader):
         return loader(locale, instance)
     return runtime.load_bundle(locale)
+
+
+def _call_with_instance(method: Any, *args: Any, instance: Any = None) -> Any:
+    if instance is None:
+        return method(*args)
+    params = inspect.signature(method).parameters
+    if "instance" in params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()):
+        return method(*args, instance=instance)
+    return method(*args)
 
 
 def _text(key: str, locale: str, **params: Any) -> str:
@@ -221,7 +231,7 @@ def _plan(
     projection = projection_revision(bundle)
     inputs = extract_plan_inputs(draft)
     try:
-        preview = runtime.preview_advancement(rule, target_character, {})
+        preview = _call_with_instance(runtime.preview_advancement, rule, target_character, {}, instance=instance)
         requirements = advancement_requirements(
             preview.get("requirements") or [], bundle,
             class_ref=preview.get("class_ref"),
@@ -450,7 +460,7 @@ def _evaluate_advancement(
         return _error("invalid_request", locale, message=str(exc))
     issues: list[Issue] = []
     try:
-        preview = runtime.preview_advancement(rule, target_character, choices)
+        preview = _call_with_instance(runtime.preview_advancement, rule, target_character, choices, instance=instance)
     except Exception as exc:
         issues.append(Issue(
             code="draft_invalid",
@@ -474,8 +484,10 @@ def _evaluate_advancement(
         diff = SheetDiff(entries=[])
     else:
         try:
-            advanced = runtime.apply_advancement(
+            advanced = _call_with_instance(
+                runtime.apply_advancement,
                 rule, deepcopy(dict(target_character)), choices,
+                instance=instance,
             )
             new_canonical = (
                 advanced.get("ruleset_character")
@@ -804,7 +816,7 @@ def _commit_advancement(
         return _error("invalid_request", locale, message=str(exc))
     issues: list[Issue] = []
     try:
-        preview = runtime.preview_advancement(rule, target_character, choices)
+        preview = _call_with_instance(runtime.preview_advancement, rule, target_character, choices, instance=instance)
     except Exception as exc:
         issues.append(Issue(
             code="draft_invalid",
@@ -822,8 +834,8 @@ def _commit_advancement(
     if issues:
         return _error("draft_not_ready", locale, issues=issues)
     try:
-        advanced = runtime.apply_advancement(
-            rule, deepcopy(dict(target_character)), choices,
+        advanced = _call_with_instance(
+            runtime.apply_advancement, rule, deepcopy(dict(target_character)), choices, instance=instance,
         )
         new_canonical = (
             advanced.get("ruleset_character")
@@ -972,7 +984,7 @@ class CharacterRuntimeMixin:
     ) -> dict[str, Any]:
         return _commit(self, rule, request, target_character, instance=instance)
 
-    def resolve_item_reference(self, item_ref: str, locale: str = "") -> str | None:
+    def resolve_item_reference(self, item_ref: str, locale: str = "", *, instance: Any = None) -> str | None:
         """Return the catalog display name for a canonical ``item:<id>`` ref."""
 
         raw = str(item_ref or "").strip()
@@ -981,11 +993,7 @@ class CharacterRuntimeMixin:
         item_id = raw[len("item:"):].strip()
         if not item_id or any(ch.isspace() for ch in item_id):
             return None
-        content_loader = getattr(self, "_content_bundle", None)
-        loader = content_loader if callable(content_loader) else getattr(self, "load_bundle", None)
-        if not callable(loader):
-            return None
-        bundle = loader(str(locale or ""))
+        bundle = _bundle(self, str(locale or ""), instance)
         item = bundle.get("item", item_id)
         if not isinstance(item, Mapping):
             return None

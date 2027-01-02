@@ -167,12 +167,22 @@ def _remove_inventory_row(sheet: dict[str, Any], row: dict[str, Any], qty: int) 
 
 
 def _resolve_item_reference_name(
-    runtime: Any, item_ref: str, locale: str,
+    runtime: Any, item_ref: str, locale: str, *, instance: Any = None,
 ) -> str | None:
     if runtime is None or not isinstance(runtime, CharacterItemReferenceRuntime):
         return None
     try:
-        resolved = runtime.resolve_item_reference(item_ref, locale)
+        import inspect
+
+        method = runtime.resolve_item_reference
+        params = inspect.signature(method).parameters
+        if instance is not None and (
+            "instance" in params
+            or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+        ):
+            resolved = method(item_ref, locale, instance=instance)
+        else:
+            resolved = method(item_ref, locale)
     except Exception:
         logger.warning("item reference resolution failed: %s", item_ref, exc_info=True)
         return None
@@ -633,7 +643,7 @@ def apply_planned_state_mutations(
                     continue
                 canonical = sheet.get("ruleset_character")
                 locale = str((canonical.get("locale") if isinstance(canonical, Mapping) else "") or getattr(instance, "language", "") or "")
-                resolved = _resolve_item_reference_name(runtime, raw_ref, locale)
+                resolved = _resolve_item_reference_name(runtime, raw_ref, locale, instance=instance)
                 if resolved is None:
                     indexed_receipts.append((orig_idx, {
                         **base_receipt,

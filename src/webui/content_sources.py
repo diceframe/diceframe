@@ -47,8 +47,14 @@ def sync_plugin_adventure_sources(
     registry.sync_plugin_sources(sources)
 
 
-def load_module_catalogs(runtimes: Iterable[PluginRuntime]) -> list[tuple[str, Any]]:
-    """Load declared catalogs; an invalid catalog is omitted and logged."""
+def load_module_catalogs(
+    runtimes: Iterable[PluginRuntime], *, strict: bool = False,
+) -> list[tuple[str, Any]]:
+    """Load declared catalogs; an invalid catalog is omitted and logged.
+
+    ``strict=True`` (explicit game scopes) propagates the load error instead of
+    silently omitting that package's source from the per-game catalog.
+    """
 
     from src.rulesets.dnd2024.content.catalog import load_catalog_dir
 
@@ -62,6 +68,12 @@ def load_module_catalogs(runtimes: Iterable[PluginRuntime]) -> list[tuple[str, A
             try:
                 source = load_catalog_dir(Path(root) / directory, source_label=label)
             except Exception as exc:
+                if strict:
+                    from src.engine.module_state import ModuleStateError
+
+                    if isinstance(exc, ModuleStateError):
+                        raise
+                    raise ModuleStateError(str(exc)) from exc
                 logger.warning(
                     "module catalog load failed: %s: %s", label, exc,
                 )
@@ -133,7 +145,7 @@ def build_composed_dnd_sources(
     if custom_records_out is not None:
         custom_records_out.clear()
     if not any(has_l5b_composition(getattr(r, "manifest", {}) or {}) for r in enabled):
-        return load_module_catalogs(runtimes_list), None
+        return load_module_catalogs(runtimes_list, strict=raise_on_composition_failure), None
     try:
         default_rt = str(default_module_runtime_requirement().get("id") or "")
         materials = []
@@ -233,7 +245,7 @@ def build_composed_dnd_sources(
                         owner_id = src.label.removeprefix("module:")
                         custom_records_out.setdefault(owner_id, {}).setdefault(item.kind, {})[str(item.record_id)] = deepcopy(dict(item.value))
         if not any(t.scope == "ruleset" and t.runtime_id == default_rt for t in targets):
-            return load_module_catalogs(runtimes_list), None
+            return load_module_catalogs(runtimes_list, strict=raise_on_composition_failure), None
         module_sources = [(label, rows) for label, rows in sorted(merged.items()) if label.startswith("module:") and rows]
         core_composed = [(label, rows) for label, rows in sorted(merged.items()) if not label.startswith("module:") and rows]
         return module_sources, core_composed
@@ -241,9 +253,13 @@ def build_composed_dnd_sources(
         if custom_records_out is not None:
             custom_records_out.clear()
         if raise_on_composition_failure:
-            raise
+            from src.engine.module_state import ModuleStateError
+
+            if isinstance(exc, ModuleStateError):
+                raise
+            raise ModuleStateError(str(exc)) from exc
         logger.warning("L5b runtime composition error (%s); falling back to base catalogs", exc)
-        return load_module_catalogs(runtimes_list), None
+        return load_module_catalogs(runtimes_list, strict=False), None
 
 
 def composed_catalog_sources(

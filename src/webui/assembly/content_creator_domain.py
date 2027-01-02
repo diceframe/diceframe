@@ -192,10 +192,18 @@ def _global_scope_runtimes(plugin_host: Any) -> tuple[Any, ...]:
 
 def _composed_core_sources_provider(plugin_host: Any, ruleset_registry: Any) -> Callable[[Any], list[Any]]:
     from src.rulesets.dnd2024.content.catalog import core_catalog_sources
+    from src.webui.content_scope import instance_scope_runtimes
 
-    def provider(_instance: Any) -> list[Any]:
-        runtimes = tuple(getattr(plugin_host, "plugins", {}).values()) if plugin_host is not None else ()
-        core = content_sources.composed_catalog_sources(runtimes, ruleset_registry=ruleset_registry)[1]
+    def provider(instance: Any) -> list[Any]:
+        scoped = instance_scope_runtimes(plugin_host, instance)
+        if scoped is not None:
+            # Explicit game: strict L5b composition over ONLY its own packages.
+            core = content_sources.build_composed_dnd_sources(
+                scoped, ruleset_registry=ruleset_registry, raise_on_composition_failure=True,
+            )[1]
+        else:
+            runtimes = _global_scope_runtimes(plugin_host)
+            core = content_sources.composed_catalog_sources(runtimes, ruleset_registry=ruleset_registry)[1]
         return list(core) if core is not None else list(core_catalog_sources())
     return provider
 

@@ -25,7 +25,7 @@ from src.adventures.graph_v2 import (
 )
 from src.engine import progression
 from src.engine.legacy_game_projection import project_legacy_game_context
-from src.engine.modules import adventure_runtime_state, legacy_combat, ruleset_runtime
+from src.engine.modules import adventure_runtime_state, legacy_combat, module_selection as sel_mod, ruleset_runtime
 from .forms import cr_cap, eligible_forms, known_form_count, validate_selection
 from src.engine.staged_transaction import fork_domain_state
 from src.rulesets.dnd2024.adventure_migrations import (
@@ -313,7 +313,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         provider = DndContentCatalogProvider(
             module_sources=self._module_content_sources,
             core_sources=lambda _instance: self._core_content_sources(),
-            composed_core_sources=self._composed_core_sources,
+            composed_core_sources=self._composed_core_sources, strict=bool(instance is not None and (getattr(instance, "allowed_package_ids", None) is not None or sel_mod.inspect_selection(instance).get("mode") in (sel_mod.MODE_EXPLICIT, sel_mod.MODE_PROTECTED_INVALID))),
         )
         return provider.catalog_for(
             instance,
@@ -779,6 +779,8 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         return resolve_v2_encounter_access(instance, adventure, progress, bundle=bundle)
 
     def _builder(self, draft: dict[str, Any], instance: Any = None) -> Dnd2024CharacterBuilder:
+        # C01: an explicit per-game context (instance) scopes the composed
+        # bundle; None keeps the shared global view (legacy behavior).
         return Dnd2024CharacterBuilder(self._content_bundle(str(draft.get("locale") or ""), instance))
 
     @staticmethod
@@ -1009,43 +1011,43 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
 
     def progression_table(
         self, rule: Any, class_ref: str, start_level: int = 1, end_level: int = 20,
-        locale: str = "",
+        locale: str = "", *, instance: Any = None,
     ) -> list[dict[str, Any]]:
         del rule
         return Dnd2024ProgressionCatalog.from_bundle(
-            self._content_bundle(locale)
+            self._content_bundle(locale, instance)
         ).range(class_ref, start_level, end_level)
 
     def preview_advancement(
-        self, rule: Any, character: dict[str, Any], choices: dict[str, Any] | None = None,
+        self, rule: Any, character: dict[str, Any], choices: dict[str, Any] | None = None, *, instance: Any = None,
     ) -> dict[str, Any]:
         del rule
         canonical = character.get("ruleset_character")
         locale = str(canonical.get("locale") or "") if isinstance(canonical, dict) else ""
-        return Dnd2024AdvancementEngine(self._content_bundle(locale)).preview_next_level(character, choices)
+        return Dnd2024AdvancementEngine(self._content_bundle(locale, instance)).preview_next_level(character, choices)
 
     def apply_advancement(
-        self, rule: Any, character: dict[str, Any], choices: dict[str, Any] | None = None,
+        self, rule: Any, character: dict[str, Any], choices: dict[str, Any] | None = None, *, instance: Any = None,
     ) -> dict[str, Any]:
         del rule
         canonical = character.get("ruleset_character")
         locale = str(canonical.get("locale") or "") if isinstance(canonical, dict) else ""
-        bundle = self._content_bundle(locale)
+        bundle = self._content_bundle(locale, instance)
         advanced = Dnd2024AdvancementEngine(bundle).apply_next_level(character, choices)
         advanced = self._sync_class_resources(bundle, advanced)
-        return self._live_projection(character, advanced, bundle)
+        return self._live_projection(character, advanced, bundle, instance=instance)
 
-    def apply_permanent_modifier(self, rule: Any, character: dict[str, Any], request: dict[str, Any]) -> dict[str, Any]:
+    def apply_permanent_modifier(self, rule: Any, character: dict[str, Any], request: dict[str, Any], *, instance: Any = None) -> dict[str, Any]:
         """Apply one held item's permanent effect; returns the live projection."""
         del rule
         canonical = character.get("ruleset_character") if isinstance(character, dict) else None
         locale = str(canonical.get("locale") or "") if isinstance(canonical, dict) else ""
-        bundle = self._content_bundle(locale)
+        bundle = self._content_bundle(locale, instance)
         updated = apply_item_permanent_effect(character, bundle, request)
-        return self._live_projection(character, updated, bundle)
+        return self._live_projection(character, updated, bundle, instance=instance)
 
     def missing_advancement_choices(
-        self, rule: Any, character: dict[str, Any],
+        self, rule: Any, character: dict[str, Any], *, instance: Any = None,
     ) -> list[dict[str, Any]]:
         """Choices this character still owes, in level order."""
 
@@ -1053,24 +1055,24 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         canonical = character.get("ruleset_character")
         locale = str(canonical.get("locale") or "") if isinstance(canonical, dict) else ""
         return Dnd2024AdvancementEngine(
-            self._content_bundle(locale)
+            self._content_bundle(locale, instance)
         ).missing_choices(character)
 
     def repair_advancement(
         self,
         rule: Any,
         character: dict[str, Any],
-        repairs: dict[str, Any] | None = None,
+        repairs: dict[str, Any] | None = None, *, instance: Any = None,
     ) -> dict[str, Any]:
         """Fill a character's outstanding choices without moving its level."""
 
         del rule
         canonical = character.get("ruleset_character")
         locale = str(canonical.get("locale") or "") if isinstance(canonical, dict) else ""
-        bundle = self._content_bundle(locale)
+        bundle = self._content_bundle(locale, instance)
         repaired = Dnd2024AdvancementEngine(bundle).repair_choices(character, repairs)
         repaired = self._sync_class_resources(bundle, repaired)
-        return self._live_projection(character, repaired, bundle)
+        return self._live_projection(character, repaired, bundle, instance=instance)
 
     def prepared_spell_options(
         self, rule: Any, character: dict[str, Any], *, instance: Any = None,
@@ -1176,13 +1178,13 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
     # 「这一夜过了十小时」这类裁量交给 DM 在裁决时另行推进，不写进规则数据。
     REST_DURATION_MINUTES = {"short": 60, "long": 480}
 
-    def rest_duration_minutes(self, rest: str, character: dict[str, Any] | None = None) -> int:
+    def rest_duration_minutes(self, rest: str, character: dict[str, Any] | None = None, *, instance: Any = None) -> int:
         """Logical minutes one character's rest consumes; the only clock-advance source."""
 
         minutes = self.REST_DURATION_MINUTES.get(rest)
         if minutes is None:
             raise ValueError("rest must be short or long")
-        return species_rest_duration_minutes(self._content_bundle, character, rest, minutes)
+        return species_rest_duration_minutes(lambda loc: self._content_bundle(loc, instance), character, rest, minutes)
 
     def complete_ritual(
         self, rule: Any, character: dict[str, Any], resource_id: str | None = None,
@@ -1207,17 +1209,17 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         )
         return result
 
-    def ritual_options(self, rule: Any, character: dict[str, Any]) -> list[dict[str, Any]]:
+    def ritual_options(self, rule: Any, character: dict[str, Any], *, instance: Any = None) -> list[dict[str, Any]]:
         """Read-only description of the rituals this character could perform."""
 
         del rule
         canonical = character.get("ruleset_character")
         payload = canonical if isinstance(canonical, dict) else character
         locale = str(payload.get("locale") or "") if isinstance(payload, dict) else ""
-        bundle = self._content_bundle(locale)
+        bundle = self._content_bundle(locale, instance)
         return Dnd2024RestEngine(bundle).ritual_options(payload)
 
-    def rest_options(self, rule: Any, character: dict[str, Any]) -> dict[str, Any]:
+    def rest_options(self, rule: Any, character: dict[str, Any], *, instance: Any = None) -> dict[str, Any]:
         """What a Long Rest requires or may change for one character.
 
         Read-only by contract: it neither mutates the sheet nor opens a rest
@@ -1230,7 +1232,7 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         canonical = character.get("ruleset_character")
         payload = canonical if isinstance(canonical, dict) else character
         locale = str(payload.get("locale") or "") if isinstance(payload, dict) else ""
-        bundle = self._content_bundle(locale)
+        bundle = self._content_bundle(locale, instance)
         return Dnd2024RestEngine(bundle).rest_options(payload)
 
     def validate_rest_options(
@@ -2143,9 +2145,9 @@ class Dnd2024Runtime(CharacterRuntimeMixin):
         if reconciler.prepare_owned_rows(sheet, item_names):
             instance.set_character_sheet(user_id, sheet)
 
-    def project_legacy_character(self, character: dict[str, Any]) -> dict[str, Any]:
+    def project_legacy_character(self, character: dict[str, Any], *, instance: Any = None) -> dict[str, Any]:
         locale = str(character.get("locale") or "")
-        sheet = Dnd2024CharacterBuilder(self._content_bundle(locale)).project_legacy(character)
+        sheet = Dnd2024CharacterBuilder(self._content_bundle(locale, instance)).project_legacy(character)
         sync_health_display(sheet, character)
         return sheet
 

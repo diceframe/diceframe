@@ -20,6 +20,7 @@ from src.engine.modules import ruleset_runtime
 from src.engine.staged_transaction import fork_domain_state
 from src.engine.world_events import advance_game_time
 from src.webui.ruleset_draft_validation import validate_draft_shape
+from src.webui.content_scope import call_with_optional_instance
 
 if TYPE_CHECKING:
     from src.rulesets.registry import RulesetRuntimeRegistry
@@ -78,7 +79,8 @@ def read_options(
         return _failure("RULESET_RITUAL_UNAVAILABLE", "该规则尚未提供仪式结算")
     character = instance.get_character_sheet(user_id)
     try:
-        rows = project(instance, character)
+        rule = dependencies.load_rule_for_game(instance)
+        rows = call_with_optional_instance(project, rule, character, instance=instance)
     except ValueError as exc:
         return _failure("RITUAL_OPTIONS_UNAVAILABLE", str(exc))
     return {"ok": True, "game_key": game_key, "user_id": user_id, "ritual_options": rows}
@@ -166,7 +168,9 @@ async def _resolve_authority(
             revision=revision,
         )
     try:
-        result = method(rule, character, parsed.get("resource_id") or None)
+        result = call_with_optional_instance(
+            method, rule, character, parsed.get("resource_id") or None, instance=instance,
+        )
     except (TypeError, ValueError) as exc:
         return _failure("RITUAL_NOT_AVAILABLE", str(exc))
     minutes = result.get("minutes")
