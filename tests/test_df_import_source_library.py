@@ -3,7 +3,8 @@
 覆盖：无 Book Plan 合法（新 tactical 不以 Book 为前置）、legacy Book 仍在
 兼容边界、World 展示文本 source_pages 校验、source_library 输入契约
 （章节树/逻辑块/证据有序/node source_refs 闭集）、degradation resolution
-三值枚举、v2_build 把 World 出处写进 v3 保留 ``source`` 键。
+三值枚举、v2_build 把 World 出处写进 v3 保留 ``source`` 键，以及 R2-2
+编译器落地前 build/doctor 对非空源文库 fail closed（不静默丢正文）。
 """
 
 from __future__ import annotations
@@ -17,7 +18,9 @@ import pytest
 
 from test_dnd2024_plan_v2_contract import sample_plan_v2
 from tools.df_import.plan_check_v2 import check_plan_v2
+from tools.df_import.plan_schema import PlanError
 from tools.df_import.v2_build import build_v2
+from tools.df_import.v2_doctor import doctor_v2
 
 _SHA = "a" * 64
 
@@ -280,7 +283,8 @@ def test_build_writes_world_display_provenance(tmp_path: Path) -> None:
 
 
 def test_build_without_book_still_writes_world_template(tmp_path: Path) -> None:
-    plan = copy.deepcopy(_plan_with_source_library())
+    plan = copy.deepcopy(sample_plan_v2())
+    plan["world"].pop("book", None)
     _write_source_media(tmp_path)
     plugin_id = str(plan["module"]["plugin_id"])
     build_dir = tmp_path / "build" / plugin_id
@@ -292,6 +296,22 @@ def test_build_without_book_still_writes_world_template(tmp_path: Path) -> None:
     )
     assert "primary_lorebook_ref" not in world
     assert world.get("starter_lorebook") == []
+
+
+def test_source_library_build_and_doctor_fail_closed_before_r22(tmp_path: Path) -> None:
+    plan = _plan_with_source_library()
+    _write_source_media(tmp_path)
+    build_dir = tmp_path / "build" / str(plan["module"]["plugin_id"])
+    with pytest.raises(PlanError, match="source_library compilation is unavailable before R2-2"):
+        build_v2(plan, build_dir, source_root=tmp_path)
+    assert not build_dir.exists()
+
+    report = doctor_v2(plan, build_dir, run_smoke_checks=False)
+    assert report["ok"] is False
+    assert "source_library_compilation_unavailable" in _codes(report["issues"])
+    # 公开报告只包含非剧透字段路径，不回显正文或内部 ref。
+    assert "Escort commission" not in str(report)
+    assert "source_block:quest_terms" not in str(report)
 
 
 def _write_source_media(tmp_path: Path) -> None:

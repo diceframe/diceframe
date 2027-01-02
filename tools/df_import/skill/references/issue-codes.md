@@ -16,6 +16,7 @@
 | `plan_duplicate_id` | blocker | 同一命名空间 ID 重复（节点、章节、Book 条目、目标/里程碑、seed fact key、怪物/NPC/遭遇、媒体 asset、degradation/decision/open_question）。重命名其一。 |
 | `plan_reference_unresolved` | blocker | 引用了不存在的对象：`transitions[].to`、`start_node_ids`、`node.chapter_id`、`objectives/milestones.node_ids`、`progress_event` 的目标、`encounter_ref`、遭遇 `enemies[].ref`、`smoke_encounters`、`expected_terminal_nodes`；也包括 Plan v1 不支持的 `scene_ref`、`npc_refs` 与 `item_reward`/`ref`（分别缺场景记录、通用 NPC 记录和物品目录）。补齐声明、删掉不支持的字段或修正拼写。 |
 | `plan_source_pages_missing` | warning | 节点没写 `source_pages`。补上来源页码（便于溯源与人工抽检）。 |
+| `plan_guidance_channel_missing` | warning | 新 tactical Plan 既无 `source_library` 正文也无 legacy `world.book`。按需补源文库，或确认这是仅含结构化资源的极简输入；R2-2 前非空源文库仍不可构建。 |
 | `open_question_blocking` | blocker | `open_questions[]` 中有 `blocking: true`。解决该问题后改为 `false` 并写 `handling`，或删除该条。 |
 
 ## 2. `doctor`：包与目录契约
@@ -23,6 +24,7 @@
 | code | 级别 | 查什么 / 典型修法 |
 |---|---|---|
 | `package_invalid` | blocker | 构建目录缺 `plugin.json`；`validate_content_module.py` 拒绝（manifest/权限/路径/大小/非 JSON 等）；`AdventureBundleLoader.load` 或 `validate_graph_v2` 拒绝。用 `plan-check` 修完 Plan 后**重新 `build`**（不要手改生成的 JSON）；确认 `path` 指向的字段。 |
+| `source_library_compilation_unavailable` | blocker | R2-1 只交付源文库输入校验，R2-2 才交付编译器；当前 Plan 含非空 `source_library`，继续发布会静默丢失正文与引用。等 R2-2 编译能力落地后再 build/doctor，不要删除正文或绕过门禁。 |
 | `runtime_requirement_wrong` | blocker | 生成物使用了遭遇、`rules.*` gate 或 `item_reward`，但 adventure manifest 的 `required_runtime.id` 不是 `core:dnd2024`。从 Plan 重新 `build`（build 强制写 `core:dnd2024`），不要手改生成物。 |
 | `scene_ref_unresolved` | blocker | 构建物中某节点的 `scene_ref` 没有指向包内场景记录。Plan v1 不打包场景；从 Plan 删除 `scene_ref` 后重新 `build`。 |
 | `npc_refs_unresolved` | blocker | 构建物中某节点的 `npc_refs` 有条目没有指向包内通用 `npc` 记录。Plan v1 不打包通用 NPC 记录；从 Plan 删除 `npc_refs` 后重新 `build`。 |
@@ -74,6 +76,24 @@
 | `assembly_failed` | blocker | 真实产品路径装配失败：安装 → 启用 → `create_game`（固定世界模板 id）→ 绑定冒险 → `load_adventure` → 列目录 → 解析 presets → 物化 Book；详见 `doctor_report.json` 的 `smoke.assembly.steps` 的 `step`/`message`。常见：插件配置 schema 缺 `enabled`、目录记录缺失、`world_id` 不一致、Book 未物化。按失败步骤修 Plan 后重新 `build`。 |
 | `combat_smoke_failed` | blocker | `verification.smoke_encounters` 为空、未包含强制开场遭遇、模块声明 ≥2 个遭遇但只列 1 场，或某场无头战斗未正常 `started`/结算（`outcome` 不是 `ended`/`victory`/`defeat`，或 `errors` 非空）。补齐 `smoke_encounters`（至少强制开场 + 另一场）并修遭遇/怪物契约；详情看 `smoke.combat[]`。 |
 | `report_contains_spoiler` | blocker | 已存在的 `report.json` 扫出 Plan 标记的剧透 token（节点名/描述、目标/里程碑、怪物/NPC/遭遇、Book 条目、模板长文本、媒体 id）。ASCII token 按词/标识符边界匹配（短 id 不会命中长词内部），CJK 文本仍按子串匹配。删掉旧 `report.json`，检查 `module.name`/`world.template` 是否误含秘密，再 `python scripts/df_import.py report <run_dir>` 重新生成。 |
+
+### 6.1 Plan v2 产物一致性与场景 smoke
+
+| code | 级别 | 查什么 / 典型修法 |
+|---|---|---|
+| `reference_policy_invalid` | blocker | tactical v2 bundle manifest 未声明 `reference_policy: "adventure-local"`。从当前 Plan 重新 build。 |
+| `adventure_graph_mismatch` | blocker | `adventure.json` 与 `graph_v2_from_plan(plan)` 的确定性投影不一致；不要手改产物，重新 build。 |
+| `plan_keys_leaked` | blocker | 图 JSON 混入 Plan-only 编译键、`source_pages` 或其他非投影字段。重新 build，并检查编译器投影白名单。 |
+| `advancement_table_mismatch` | blocker | `content/advancement.json` 与 `adventure.milestone_advancement` 不一致。重新 build。 |
+| `scene_entities_mismatch` | blocker | 编译后的 scene 实体集合与 `adventure.scenes` 不一致。重新 build。 |
+| `npc_entities_mismatch` | blocker | 编译后的通用 NPC 实体集合与 `adventure.npc_entities` 不一致。重新 build。 |
+| `handout_entities_mismatch` | blocker | 编译后的 handout 实体集合与 `adventure.handouts` 不一致。重新 build。 |
+| `scene_template_invalid` | blocker | portable scene 在 sanitize/物化探针中失败；按异常修场景 tokens/walls/坐标后重新 build。 |
+| `scene_background_missing` | blocker | scene 的 `background_asset` 没有解析到 bundle 内实际存在的图片。检查媒体声明并重新 build。 |
+| `handout_image_invalid` | blocker | handout 图片路径越界、文件缺失，或纯文本 handout 错写 image。修正资产声明并重新 build。 |
+| `ending_unreachable` | blocker | 从 `start_node_ids` 到不了任何 `ending` 节点。补可达结局或修正入口/出边。 |
+| `scene_smoke_failed` | blocker | 产品 smoke 中 portable scene 未全部物化、背景未成功 served；查看 `smoke.v2.scene_details`。 |
+| `story_combat_failed` | blocker | story 模式的遭遇战斗未被接受或未正常结算；检查节点 `encounter_ref` 与内嵌 preset enemies。 |
 
 ## 7. CLI 错误返回（不是 issue 码）
 

@@ -48,7 +48,11 @@ from tools.df_import.plan_schema import (
     MEDIA_PACKAGE_ROLES_V2,
     PlanError,
 )
-from tools.df_import.plan_v2 import graph_v2_from_plan, normalize_plan_v2
+from tools.df_import.plan_v2 import (
+    graph_v2_from_plan,
+    normalize_plan_v2,
+    source_library_has_content,
+)
 
 _PLUGIN_ASSET_DIRS = {"scene_image": "assets/scenes", "portrait": "assets/portraits"}
 _PLUGIN_ASSET_PATTERNS = {"scene_image": "assets/scenes/*", "portrait": "assets/portraits/*"}
@@ -410,6 +414,13 @@ def build_v2(
             f"{len(blockers)} plan blocker(s); first: {first.get('path')}: {first.get('message')}"
         )
     normalized = normalize_plan_v2(raw)
+    if source_library_has_content(normalized):
+        # R2-2 owns the real compiler. Until it lands, never accept authored source
+        # text and silently produce a package that contains neither text nor refs.
+        raise PlanError(
+            "source_library compilation is unavailable before R2-2; "
+            "refusing to build a package that drops authored source text"
+        )
     module = normalized["module"]
     adventure = normalized["adventure"]
     plugin_id = str(module["plugin_id"])
