@@ -38,4 +38,6 @@ globs = [
     "test_content_kind_contracts.py",
     "test_content_kind_contract_export.py",
     "test_df_import_skill_docs.py",
+    # D&D 2024 runtime integration playthrough binds Dnd2024Runtime directly.
+    "test_df_import_lighthouse_playthrough.py",
 ]
