@@ -375,3 +375,14 @@ async def test_read_only_gm_routes_enforce_player_boundary_and_keep_legacy_api(t
         await player_client.close()
 
     assert asyncio.iscoroutinefunction(api.get_game_instance) is False
+
+
+def test_gm_scene_workbench_api_accessor_wires_reveals_snapshot() -> None:
+    from src.webui.assembly.gm_scene_workbench import cached_gm_scene_service
+
+    fake_api = SimpleNamespace(
+        get_game_instance=lambda _key: None,
+        game_adventure_projection=lambda *_args: None,
+    )
+    service = cached_gm_scene_service(fake_api, deps=SimpleNamespace())
+    assert service._deps.reveals_snapshot is adventures.stored_reveals
