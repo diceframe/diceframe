@@ -16,6 +16,7 @@ from .abilities.schema import validate_ability_rules
 from .statblock_schema import CREATURE_TYPES, ENEMY_KEYS
 from .combat.action_adapter import validate_damage_formula
 from .combat.afflictions import validate_condition_affliction
+from .combat.conditional_damage import CONDITIONAL_DAMAGE_KINDS
 from .combat.effect_items import validate_effect_item
 from .combat.move_requirements import validate_move_requirement
 from .combat.primitives import (
@@ -32,6 +33,7 @@ from .combat.primitives import (
     TRAIT_PARAMS,
     UNTIL_GRAPPLE_ENDS_DURATION,
     CombatIntentError,
+    attack_damage_parts,
     validate_reactions,
     validate_statblock_text,
 )
@@ -407,6 +409,28 @@ def _validate_rider(rider: dict[str, Any], label: str) -> None:
         ):
             raise CombatIntentError(f"{label} free attack rider target size limit is invalid")
         return
+    if kind in CONDITIONAL_DAMAGE_KINDS:
+        # S0-MM26：条件伤害——前提成立时加骰（extra_damage）或替骰
+        # （replace_damage）。`damage` 固定一段（与攻击主伤害同类型，由调用方
+        # `_validate_attack_profile` 校）；`requires_move` 已在校验前摘除。
+        if set(rider) - {"kind", "damage", "max_target_size"}:
+            raise CombatIntentError(f"{label} rider has unknown field(s)")
+        rows = rider.get("damage")
+        if (
+            not isinstance(rows, list) or len(rows) != 1
+            or not isinstance(rows[0], dict) or set(rows[0]) != {"dice", "type"}
+        ):
+            raise CombatIntentError(f"{label} rider damage is invalid")
+        from .combat.catalog import DAMAGE_TYPES
+        if str(rows[0].get("type") or "") not in DAMAGE_TYPES:
+            raise CombatIntentError(f"{label} rider damage type is invalid")
+        validate_damage_formula(rows[0].get("dice"))
+        size = rider.get("max_target_size")
+        if size is not None and (
+            not isinstance(size, str) or size not in SIZE_CODES
+        ):
+            raise CombatIntentError(f"{label} rider target size limit is invalid")
+        return
     from .combat.catalog import SAVE_ABILITIES
 
     allowed = {"kind", "save", "max_target_size", "duration"}
@@ -552,10 +576,20 @@ def _validate_attack_profile(attack: dict[str, Any], attack_ids: set[str]) -> No
     if riders is not None:
         if not isinstance(riders, list) or not 0 <= len(riders) <= MAX_ATTACK_RIDERS:
             raise CombatIntentError("enemy attack riders must list 0 to 3 entries")
+        if sum(isinstance(r, dict) and r.get("kind") == "replace_damage" for r in riders) > 1:
+            raise CombatIntentError("enemy attack has multiple damage replacements")
+        main_type = attack_damage_parts(attack)[0]["type"]
         for rider in riders:
             if not isinstance(rider, dict):
                 raise CombatIntentError("enemy attack rider is invalid")
             _validate_rider(rider, "enemy attack")
+            if (
+                str(rider.get("kind") or "") in CONDITIONAL_DAMAGE_KINDS
+                and str(rider["damage"][0]["type"]) != main_type
+            ):
+                raise CombatIntentError(
+                    "enemy attack conditional damage type must match the attack"
+                )
     aliases = attack.get("aliases")
     if aliases is not None:
         # 生物内的别名：SRD 的 Multiattack 常用一个不存在的动作名指代组合

@@ -41,6 +41,7 @@ from .action_adapter import (
     spell_formula_node,
 )
 from .attachments import apply_statblock_riders
+from .conditional_damage import hit_conditional_damage
 from .triggered_attacks import (
     damage_bloodied_trigger_events,
     wants_granted_attack,
@@ -327,7 +328,8 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
         }
         # 伤害骰经通用公式 AST 求值（Issue 212）：主骰 → 附加骰（魔化、
         # 偷袭，按调用方顺序）→ 属性修正；重击翻倍仍由本层在 AST 上显式表达。
-        extra_dice: list[str] = []
+        cond_extra, cond_replace = hit_conditional_damage(combat, actor_id, target, weapon)
+        extra_dice: list[str] = list(cond_extra)
         if "hexed" in target["conditions"] and target["conditions"]["hexed"].get(
             "source_actor_id"
         ) == actor_id:
@@ -379,10 +381,10 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin, CombatWeaponRiderMixin):
         # 主骰与附加骰分开掷：Savage Attacker 只重掷武器自己的骰，若整棵
         # AST 一起掷，重掷会把偷袭 / 印记一起换掉。RNG 顺序与 AST 顺序一致
         # （主骰 → 各附加骰），所以点数序列与合并掷法逐项相同。
-        weapon_node = formula_node_from_dice_formula(damage_formula)
+        weapon_node = formula_node_from_dice_formula(cond_replace or damage_formula)
         if critical:
             weapon_node = double_dice_counts(weapon_node)
-        weapon_dice = damage_dice_count(damage_formula) * (2 if critical else 1)
+        weapon_dice = damage_dice_count(cond_replace or damage_formula) * (2 if critical else 1)
         weapon_total, weapon_rolls, floored = roll_damage_node_with_trace(
             weapon_node, rng, die_floor=die_floor, floored_dice=weapon_dice,
         )

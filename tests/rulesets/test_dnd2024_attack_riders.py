@@ -440,8 +440,10 @@ def test_the_shipped_catalog_uses_the_structured_shape() -> None:
     # 的 Grapple 各挂上一条 until_grapple_ends 的 Restrained（20 → 22）；
     # S0-MM17 给 Stirge 的 Proboscis 挂上 attach rider（22 → 23）；
     # S0-MM20 给 Cockatrice / Death Dog 的 Bite 挂上失败链 / 疾病 affliction
-    # （23 → 25）。
-    assert (riders, multipart) == (25, 22)
+    # （23 → 25）；S0-MM26 给 CR 0-1 的冲锋句补上条件伤害 rider（Boar / Elk /
+    # Giant Goat / Warhorse 的 extra_damage + Goat / Giant Seahorse 的
+    # replace_damage，25 → 31）。
+    assert (riders, multipart) == (31, 22)
 
 
 def test_a_conditional_second_part_is_not_imported() -> None:

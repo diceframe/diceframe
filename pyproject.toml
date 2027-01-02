@@ -205,6 +205,7 @@ files = [
     "src/rulesets/dnd2024/combat/modifier_values.py",
     "src/rulesets/dnd2024/combat/statblock.py",
     "src/rulesets/dnd2024/combat/environment_gates.py",
+    "src/rulesets/dnd2024/combat/conditional_damage.py",
     "src/rulesets/dnd2024/combat/move_requirements.py",
     "src/rulesets/dnd2024/combat/terrain.py",
     "src/rulesets/dnd2024/combat/movement_space.py",

@@ -710,6 +710,9 @@ MAX_ATTACK_DAMAGE_PARTS = 2
 # 由每回合 tick / 攻击封锁 / detach 意图各自消费。
 RIDER_KINDS = frozenset({
     "condition", "grapple", "push", "prone", "attach", "free_attack",
+    # S0-MM26：命中伤害的条件调整（不是命中后落的状态）：移动 / 体型前提成立
+    # 时加骰（extra_damage）或替骰（replace_damage），判定在命中拼骰处。
+    "extra_damage", "replace_damage",
 })
 # 条件名与 `condition` kind 的差别：`grapple` 施加的条件是固定的。
 GRAPPLE_CONDITION = "grappled"
