@@ -937,7 +937,32 @@ def _module_bound_games_for_guard(
             refresh()
         except Exception:  # noqa: BLE001 - 刷新失败不得让 guard 变成 fail-open
             pass
-    return module_bound_games(deps, module_id)
+    bound = list(module_bound_games(deps, module_id))
+    scanner = getattr(deps, "list_save_metadata", None)
+    if callable(scanner):
+        seen = {str(row.get("game_key") or "") for row in bound}
+        try:
+            entries = scanner() or []
+        except Exception:  # noqa: BLE001 - guard cannot verify bindings -> fail closed
+            entries = None
+        if entries is None:
+            bound.append({
+                "game_key": "<save-metadata-scan-failed>",
+                "adventure_id": "", "run_id": "",
+            })
+        else:
+            for entry in entries:
+                if not isinstance(entry, dict) or entry.get("metadata_readable") is not False:
+                    continue
+                key = str(entry.get("game_key") or "<unreadable-save>")
+                if key not in seen:
+                    seen.add(key)
+                    bound.append({
+                        "game_key": key,
+                        "adventure_id": str(entry.get("adventure_id") or ""),
+                        "run_id": str(entry.get("run_id") or ""),
+                    })
+    return bound
 
 
 def assert_module_action_allowed(deps: ModuleDependencies, module_id: str, action: str) -> None:

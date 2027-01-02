@@ -277,6 +277,33 @@ def _mechanics_runtime_binding(runtime_id: str):
     return Dnd2024MechanicsBinding()
 
 
+def map_assets_for_instance(assets: Any, scoped: Any = None, instance: Any = None) -> Any:
+    """Scope contributed map assets to the instance's selected package closure."""
+
+    if not isinstance(assets, dict):
+        return assets
+    status = inspect_selection(instance) if instance is not None else {}
+    mode = status.get("mode")
+    selected = set(status.get("selected_ids") or ())
+    if mode in {"explicit", "protected_invalid"}:
+        def keep(row: dict[str, Any]) -> bool:
+            pid = str(row.get("plugin_id") or "")
+            return (not pid or pid in selected) if mode == "explicit" else not pid
+        return {
+            key: [row for row in (rows or []) if isinstance(row, dict) and keep(row)]
+            for key, rows in assets.items()
+        }
+    if callable(scoped):
+        return {
+            key: [
+                row for row in (rows or [])
+                if scoped(str(row.get("plugin_id") or "")) == "global"
+            ]
+            for key, rows in assets.items()
+        }
+    return assets
+
+
 def wilderness_geometry_for(
     instance: Any, terrain: str, occurrence_id: str, locale: str,
     *, get_runtime: Callable[[Any], Any],
@@ -1083,22 +1110,12 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
         get_all_runtimes=lambda: tuple(get_plugin_host().plugins.values()) if get_plugin_host() is not None else (),
     )
 
-    def _list_map_assets(world_id: str) -> Any:
+    def _list_map_assets(world_id: str, *, instance: Any = None) -> Any:
         host = get_plugin_host()
         if host is not None:
             assets = host.list_map_assets(world_id)
-            # B05: hide explicit-games-only candidates from the legacy map
-            # asset listing consumed by existing (old) games.
-            scoped = getattr(host, "availability_scope", None)
-            if callable(scoped):
-                return {
-                    key: [
-                        row for row in rows
-                        if scoped(str(row.get("plugin_id") or "")) == "global"
-                    ]
-                    for key, rows in assets.items()
-                }
-            return assets
+            # B05 / C06: legacy hides explicit-only packages; explicit games use closure.
+            return map_assets_for_instance(assets, getattr(host, "availability_scope", None), instance)
         return {"maps": [], "locations": [], "icons": [], "scenes": []}
 
     map_deps = maps.MapDependencies(

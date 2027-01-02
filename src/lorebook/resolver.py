@@ -31,6 +31,18 @@ def resolve_active_books(instance: Any, viewer_kind: str = "gm", viewer_uid: str
         game_scopes.add(str(raw_game_key))
         if isinstance(raw_game_key, (tuple, list)):
             game_scopes.add("|".join(str(part) for part in raw_game_key))
+    from src.engine.modules.module_selection import MODE_EXPLICIT, MODE_PROTECTED_INVALID, inspect_selection
+
+    sel_status = inspect_selection(instance)
+    sel_mode = sel_status.get("mode")
+    selected_ids = set(sel_status.get("selected_ids") or ())
+    book_ref_pairs = {
+        (str(ref.get("source_id") or ""), str(ref.get("id") or ""))
+        for ref in (content.get("book_refs") or [])
+        if isinstance(ref, dict)
+        and str(ref.get("source_kind") or "") in {"module", "plugin"}
+        and str(ref.get("kind") or "lorebook") == "lorebook"
+    } if isinstance(content, dict) else set()
     refs = []
     books = {}
     for binding in bindings:
@@ -53,6 +65,14 @@ def resolve_active_books(instance: Any, viewer_kind: str = "gm", viewer_uid: str
         # rows stay tolerated (legacy bindings) and default to enabled.
         if not book.get("enabled", True):
             continue
+        source_kind_early = str(book.get("source_kind") or "").strip().lower()
+        if source_kind_early in {"module", "plugin"}:
+            if sel_mode == MODE_PROTECTED_INVALID:
+                continue
+            if sel_mode == MODE_EXPLICIT:
+                book_source_id = str(book.get("source_id") or "")
+                if book_source_id not in selected_ids and (book_source_id, book_id) not in book_ref_pairs:
+                    continue
         settings = book.get("settings") if isinstance(book.get("settings"), dict) else {}
         explicit_fuzzy = None
         for key in ("fuzzy_enabled", "fuzzy_matching"):
