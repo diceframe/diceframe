@@ -426,9 +426,10 @@ def check_move(
     )
     for cell in occupied_cells(target):
         if cell in claimed and not mover_shares_space:
+            # 不点名阻挡者/格子：未观察到的生物不能经由错误文案被识别（V26）。
             raise SpatialError(
                 "GRID_MOVE_CELL_OCCUPIED",
-                f"target cell {cell} is occupied by {claimed[cell]}",
+                "target cell is occupied by another creature",
             )
     if wall_blocks(
         board, start, target, channel="move", doors=door_overrides(combat),
@@ -442,7 +443,7 @@ def check_move(
     if blocker is not None:
         raise SpatialError(
             "GRID_MOVE_BLOCKED_BY_CREATURE",
-            f"the space of {blocker} blocks this move",
+            "another creature blocks this move",
         )
     cost = move_cost_ft(combat, actor_id, target)
     # S0-MM9C：一段位移可以"走 30 尺只扣 10 尺"。`charge_ft` 是实际扣费，

@@ -26,7 +26,7 @@ from src.rulesets.dnd2024.combat.decision_context import (
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 
 from test_dnd2024_monster_spellcasting import _action, _character, _enemy, _instance
-from test_dnd2024_turn_control_http import _BOARD
+from test_dnd2024_turn_control_http import _BOARD, _fences
 from tests.test_decision_turn_control import FixedRng, _order_turns
 
 _GM = "player:gm"
@@ -67,10 +67,12 @@ def _fixture(
     visible_ally_pos: tuple[int, int] | None = None,
     hidden_player_pos: tuple[int, int] | None = None,
     wall_split: bool = True,
+    walls: list[dict[str, float]] | None = None,
+    spells: list[dict[str, Any]] | None = None,
 ):
     runtime = Dnd2024Runtime()
     engine, instance = _instance(ally=True)
-    action = _action([
+    action = _action(spells if spells is not None else [
         {"spell": "fireball"},
         {"spell": "hold_monster", "usage_limits": {"per_day": 1}},
     ])
@@ -106,7 +108,9 @@ def _fixture(
         }
         ordered.append(_HIDDEN_PLAYER)
     board = deepcopy(_BOARD)
-    if wall_split:
+    if walls is not None:
+        board["walls"] = deepcopy(walls)
+    elif wall_split:
         board["walls"] = [{"x0": 0.0, "y0": 5.0, "x1": 12.0, "y1": 5.0}]
     start = {
         "intent_id": "start-c01-spatial",
@@ -381,6 +385,94 @@ def test_c01_hidden_hostile_position_does_not_change_turn_candidates() -> None:
     assert dec_a["count"] == dec_b["count"] == len(dec_a["items"])
 
 
+def test_c01_hidden_hostile_in_move_corridor_does_not_change_candidates() -> None:
+    walls = [{"x0": 3.0, "y0": 3.0, "x1": 5.0, "y1": 3.0}]
+    rt_a, engine_a, instance_a = _fixture(
+        hidden_pos=None, hidden_player_pos=(4, 4), walls=walls,
+    )
+    rt_b, engine_b, instance_b = _fixture(
+        hidden_pos=None, hidden_player_pos=(5, 4), walls=walls,
+    )
+    for engine, instance in ((engine_a, instance_a), (engine_b, instance_b)):
+        observation = observation_view(engine, instance, _WYRM)
+        assert observation["source"] == "visibility"
+        assert _HIDDEN_PLAYER not in observation["observed_actor_ids"]
+        bridge.set_encounter_default_mode(instance, engine, mode="rules_auto")
+        bridge.configure_enemy_mode(instance, engine, actor_ref=_WYRM, mode="human")
+
+    choices_a = bridge.legal_turn_choices(instance_a, engine_a)
+    choices_b = bridge.legal_turn_choices(instance_b, engine_b)
+    assert _sha(choices_a) == _sha(choices_b)
+    assert _HIDDEN_PLAYER not in json.dumps(choices_a)
+
+    paged_a = bridge.paged_turn_choices(instance_a, engine_a, page=0, page_size=1000)
+    paged_b = bridge.paged_turn_choices(instance_b, engine_b, page=0, page_size=1000)
+    assert paged_a["digest"] == paged_b["digest"]
+    assert (paged_a["total"], paged_a["groups"]) == (paged_b["total"], paged_b["groups"])
+
+    dec_a = rt_a.decision_choices(instance_a, "dnd2024.actor_turn")
+    dec_b = rt_b.decision_choices(instance_b, "dnd2024.actor_turn")
+    assert dec_a["items"] == dec_b["items"]
+    assert dec_a["digest"] == dec_b["digest"]
+    assert dec_a["count"] == dec_b["count"] == len(dec_a["items"])
+
+    # A corridor move the observation view considers legal stays in the catalog
+    # even when the hidden creature really blocks it; the authoritative refusal
+    # is sanitized and never names the unseen blocker.
+    moves = [choice for choice in choices_a if choice.get("type") == "move"]
+    assert moves, "corridor moves should be present"
+    version = int(ruleset_runtime.state(instance_a)["version"])
+    view_a = rt_a.turn_control_context(instance_a, "gm", True)
+    rejected = []
+    for choice in moves:
+        probe = {
+            "intent_id": f"c01-corridor-{choice['choice_id']}",
+            "expected_version": version,
+            "submitted_by": "gm",
+            **{
+                key: value for key, value in choice.items()
+                if key not in {"choice_id", "intent_digest", "group"}
+            },
+            **_fences(view_a),
+        }
+        verdict = engine_a.validate_intent(instance_a, probe)
+        if verdict.get("ok") is not True:
+            rejected.append(verdict)
+    assert rejected, "the hidden creature must still block the authoritative move"
+    for verdict in rejected:
+        text = str(verdict.get("error") or verdict.get("code") or "")
+        assert "GRID_MOVE_" in text, verdict
+        assert _HIDDEN_PLAYER not in json.dumps(verdict)
+
+
+def test_c01_hidden_positions_do_not_change_candidates_when_visibility_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(decision_context, "visible_cells", lambda *_a, **_k: set())
+    rt_a, engine_a, instance_a = _fixture(hidden_pos=None, hidden_player_pos=(4, 4))
+    rt_b, engine_b, instance_b = _fixture(hidden_pos=None, hidden_player_pos=(5, 4))
+    for engine, instance in ((engine_a, instance_a), (engine_b, instance_b)):
+        observation = observation_view(engine, instance, _WYRM)
+        assert observation["source"] == "fail_closed"
+        assert observation["observed_actor_ids"] == [_WYRM]
+        bridge.set_encounter_default_mode(instance, engine, mode="rules_auto")
+        bridge.configure_enemy_mode(instance, engine, actor_ref=_WYRM, mode="human")
+
+    choices_a = bridge.legal_turn_choices(instance_a, engine_a)
+    choices_b = bridge.legal_turn_choices(instance_b, engine_b)
+    assert _sha(choices_a) == _sha(choices_b)
+    assert _HIDDEN_PLAYER not in json.dumps(choices_a)
+    assert "move" in {choice.get("type") for choice in choices_a}
+    paged_a = bridge.paged_turn_choices(instance_a, engine_a, page=0, page_size=1000)
+    paged_b = bridge.paged_turn_choices(instance_b, engine_b, page=0, page_size=1000)
+    assert paged_a["digest"] == paged_b["digest"]
+    assert paged_a["total"] == paged_b["total"]
+    dec_a = rt_a.decision_choices(instance_a, "dnd2024.actor_turn")
+    dec_b = rt_b.decision_choices(instance_b, "dnd2024.actor_turn")
+    assert dec_a["items"] == dec_b["items"]
+    assert dec_a["digest"] == dec_b["digest"]
+
+
 def test_c01_missing_required_context_is_reported_not_silently_trimmed() -> None:
     _, engine, instance = _fixture(hidden_pos=(9, 7))
     combat = ruleset_runtime.state(instance)["combat"]
@@ -467,7 +559,10 @@ def test_c01_missing_target_position_is_reported_and_catalog_survives() -> None:
     combat["spatial_position"].pop(_ALLY, None)
     facts = structured_spatial_facts(engine, instance, _WYRM)
     assert facts["status"] == "incomplete"
-    assert f"position:{_ALLY}" in facts["missing"]
+    # Unlocatable targets are reported through one id-free marker, never by
+    # name (an unobserved participant must not leak through the gap list).
+    assert "observation:unlocatable_targets" in facts["missing"]
+    assert f"position:{_ALLY}" not in facts["missing"]
     assert facts["remediation"]
     spells = {row["spell_ref"]: row for row in facts["spells"]}
     assert spells["spell:fireball"]["origins_status"] == "unavailable"
@@ -488,6 +583,27 @@ def test_c01_missing_target_position_is_reported_and_catalog_survives() -> None:
     assert "end_turn" in {choice.get("type") for choice in choices}
 
 
+def test_c01_missing_hidden_target_position_does_not_leak_identity() -> None:
+    _, engine, instance = _fixture(hidden_pos=None, hidden_player_pos=(9, 7))
+    combat = ruleset_runtime.state(instance)["combat"]
+    combat["spatial_position"].pop(_HIDDEN_PLAYER, None)
+    facts = structured_spatial_facts(engine, instance, _WYRM)
+    assert facts["status"] == "incomplete"
+    assert "observation:unlocatable_targets" in facts["missing"]
+    assert facts["observation"]["source"] == "visibility"
+    assert _HIDDEN_PLAYER not in facts["observation"]["observed_actor_ids"]
+    bundle = decision_context_bundle(engine, instance, "dnd2024.actor_turn", "gm")
+    for blob in (
+        facts,
+        bundle,
+        candidate_preview(engine, instance, _WYRM),
+        paged_grid(engine, instance, _WYRM, page=0, page_size=50),
+    ):
+        text = json.dumps(blob)
+        assert _HIDDEN_PLAYER not in text
+        assert f"position:{_HIDDEN_PLAYER}" not in text
+
+
 def test_c01_missing_spell_effect_is_reported_at_top_level(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -501,6 +617,21 @@ def test_c01_missing_spell_effect_is_reported_at_top_level(
     assert fireball["available"] is False
     assert fireball["origins_status"] == "unavailable"
     assert fireball["origins_unavailable_reason"] == "missing_spell_effect:fireball"
+
+
+def test_c01_unautomated_spell_is_not_reported_as_missing_gap() -> None:
+    _, engine, instance = _fixture(
+        hidden_pos=None,
+        spells=[{"spell": "fireball"}, {"spell": "light"}],
+    )
+    assert "light" in decision_context._unautomated_spell_ids(engine)
+    facts = structured_spatial_facts(engine, instance, _WYRM)
+    assert facts["status"] == "complete"
+    assert not any(str(item).startswith("spell_effect:") for item in facts["missing"])
+    light = next(row for row in facts["spells"] if row["spell_ref"] == "spell:light")
+    assert light["available"] is False
+    assert light["blocked_reason"] == "not_automated"
+    assert light["origins_unavailable_reason"] == "not_automated:light"
 
 
 def test_c01_spatial_facts_include_path_risk_from_observed_only() -> None:

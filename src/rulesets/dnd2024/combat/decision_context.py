@@ -13,13 +13,17 @@ Everything here is a pure, rebuildable derivation (never stored in canonical):
   conservative movement path risk from observed hostiles only.
 * ``candidate_preview`` returns the compact spell rows without precomputed
   origins; paging helpers expose the full grid and every valid origin on demand.
-* Required facts that cannot be derived (missing position, missing catalog
+* Required facts that cannot be derived (missing position, undeclared catalog
   effect) are reported in ``missing``/``remediation`` instead of being dropped.
+  A spell declared in the bundle's ``spell_gap`` ledger has no effect by design
+  and is reported at row level (``not_automated:<id>``) rather than as a gap.
   The observation view fails closed: when sight geometry is unavailable (grid
   actor without a position, theater combat, empty visibility or a visibility
   error) the model projection only contains the actor itself plus an explicit
   ``observation:<reason>`` gap; the full participant list is only the
-  ``authoritative=True`` GM view.
+  ``authoritative=True`` GM view.  Unlocatable targets are reported through the
+  id-free ``observation:unlocatable_targets`` marker so an unseen participant
+  is never named in the model projection.
 
 No engine or turn-control import lives here.  Area-origin geometry comes from
 ``targeting.area_origin_facts`` (a leaf after C01), so the bridge derives its
@@ -121,6 +125,7 @@ def _observation(
     missing: list[str] = []
     grid = _is_grid(combat)
     actor_position_ok = True
+    unlocatable: list[str] = []
     if grid:
         if _position_ok(combat, actor_id):
             locatable: set[str] = {actor_id}
@@ -134,51 +139,65 @@ def _observation(
             if _position_ok(combat, target_id):
                 locatable.add(target_id)
             else:
-                gap = f"position:{target_id}"
-                if gap not in missing:
-                    missing.append(gap)
+                unlocatable.append(target_id)
     else:
         locatable = set(target_ids)
 
     if authoritative:
+        # GM authority already knows every participant; naming each missing
+        # position is safe here.
+        for target_id in sorted(unlocatable):
+            missing.append(f"position:{target_id}")
         observed = sorted({actor_id, *target_ids})
         source = "authoritative"
     elif observed_actor_ids is not None:
-        observed = sorted(
-            {actor_id, *(str(item) for item in observed_actor_ids if str(item))}
-        )
+        declared = {
+            actor_id, *(str(item) for item in observed_actor_ids if str(item)),
+        }
+        for target_id in sorted(unlocatable):
+            if target_id in declared:
+                missing.append(f"position:{target_id}")
+        if any(target_id not in declared for target_id in unlocatable):
+            missing.append("observation:unlocatable_targets")
+        observed = sorted(declared)
         source = "explicit"
-    elif not grid:
-        # Theater has no sight geometry: fail closed rather than exposing every
-        # participant; callers that want a declared public view pass an
-        # explicit ``observed_actor_ids`` set.
-        missing.append("observation:theater")
-        observed = [actor_id]
-        source = "fail_closed"
-    elif not actor_position_ok:
-        missing.append("observation:actor_position")
-        observed = [actor_id]
-        source = "fail_closed"
     else:
-        reason = ""
-        try:
-            cells = set(visible_cells(combat, actor_view))
-        except Exception:
-            cells = set()
-            reason = "visibility_unavailable"
-        if not reason and not cells:
-            reason = "visibility_empty"
-        if reason:
-            missing.append(f"observation:{reason}")
+        # Model-facing observation never names an unlocatable target: an unseen
+        # participant's identity must not leak through the gap list (V26).  A
+        # single id-free marker reports the gap instead.
+        if unlocatable:
+            missing.append("observation:unlocatable_targets")
+        if not grid:
+            # Theater has no sight geometry: fail closed rather than exposing
+            # every participant; callers that want a declared public view pass
+            # an explicit ``observed_actor_ids`` set.
+            missing.append("observation:theater")
+            observed = [actor_id]
+            source = "fail_closed"
+        elif not actor_position_ok:
+            missing.append("observation:actor_position")
             observed = [actor_id]
             source = "fail_closed"
         else:
-            observed_set = {actor_id}
-            for target_id in target_ids:
-                if target_id in locatable and _occupied_cells(combat, target_id) & cells:
-                    observed_set.add(target_id)
-            observed = sorted(observed_set)
-            source = "visibility"
+            reason = ""
+            try:
+                cells = set(visible_cells(combat, actor_view))
+            except Exception:
+                cells = set()
+                reason = "visibility_unavailable"
+            if not reason and not cells:
+                reason = "visibility_empty"
+            if reason:
+                missing.append(f"observation:{reason}")
+                observed = [actor_id]
+                source = "fail_closed"
+            else:
+                observed_set = {actor_id}
+                for target_id in target_ids:
+                    if target_id in locatable and _occupied_cells(combat, target_id) & cells:
+                        observed_set.add(target_id)
+                observed = sorted(observed_set)
+                source = "visibility"
 
     observed_set = set(observed)
     raw_positions = combat.get("spatial_position")
@@ -271,6 +290,33 @@ def _effect_of(engine: Any, spell_id: str) -> Mapping[str, Any] | None:
     return effect if isinstance(effect, Mapping) else None
 
 
+def _unautomated_spell_ids(engine: Any) -> frozenset[str]:
+    """Spells the bundle declares as intentionally not automated (``spell_gap``).
+
+    A spell listed there has no ``spell_effects`` row by design (reference-only
+    spells); absence of an effect is a catalog gap only when the spell is not
+    declared as a design gap.
+    """
+
+    bundle = getattr(engine, "bundle", None)
+    if bundle is None:
+        return frozenset()
+    try:
+        rows = bundle.list("spell_gap")
+    except Exception:
+        return frozenset()
+    ids: set[str] = set()
+    for row in rows or ():
+        if not isinstance(row, Mapping):
+            continue
+        spells = row.get("spells")
+        if isinstance(spells, Mapping):
+            ids.update(str(key) for key in spells)
+        elif isinstance(spells, (list, tuple, set)):
+            ids.update(str(key) for key in spells)
+    return frozenset(ids)
+
+
 def _origin_facts(
     observation: Mapping[str, Any], actor_id: str, effect: Mapping[str, Any],
 ) -> dict[str, Any]:
@@ -297,6 +343,7 @@ def _spell_entries(
     *, include_origins: bool, top_k: int,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     missing: list[str] = list(observation["missing"])
+    unautomated = _unautomated_spell_ids(engine)
     entries: list[dict[str, Any]] = []
     for row in _spell_rows(engine, instance, actor_id):
         action_id = str(row.get("action_id") or "")
@@ -309,12 +356,20 @@ def _spell_entries(
                 continue
             effect = _effect_of(engine, spell_id)
             available = bool(spell.get("available"))
+            origin_reason = ""
             if effect is None:
-                # A catalog gap is required context even when the projector has
-                # already marked the spell unavailable ("not_automated").
-                gap = f"spell_effect:{spell_id}"
-                if gap not in missing:
-                    missing.append(gap)
+                if spell_id in unautomated:
+                    # Declared design gap (``spell_gap``): reference-only spell,
+                    # recorded at row level instead of flagging the whole
+                    # participant as incomplete.
+                    origin_reason = f"not_automated:{spell_id}"
+                else:
+                    # Undeclared catalog gap: required context even when the
+                    # projector already marked the spell unavailable.
+                    origin_reason = f"missing_spell_effect:{spell_id}"
+                    gap = f"spell_effect:{spell_id}"
+                    if gap not in missing:
+                        missing.append(gap)
             mode = str(spell.get("mode") or "")
             entry: dict[str, Any] = {
                 "action_id": action_id,
@@ -341,7 +396,14 @@ def _spell_entries(
                     bool(effect.get("concentration")) if effect is not None else None
                 ),
             }
-            if mode == "area" and effect is not None and not takes_chosen_targets(effect):
+            if effect is None:
+                if include_origins:
+                    entry["origins_status"] = "unavailable"
+                    entry["origins_unavailable_reason"] = origin_reason
+                entry["targets"] = _eligible_targets(
+                    spell, actor_id, observation["actor_side"], observation["targets"],
+                )
+            elif mode == "area" and not takes_chosen_targets(effect):
                 if include_origins:
                     facts = _origin_facts(observation, actor_id, effect)
                     entry["origins_status"] = facts["status"]
@@ -363,12 +425,6 @@ def _spell_entries(
                     else:
                         entry["top_origins"] = []
                         entry["origins_unavailable_reason"] = facts["reason"]
-            elif effect is None:
-                entry["origins_status"] = "unavailable"
-                entry["origins_unavailable_reason"] = f"missing_spell_effect:{spell_id}"
-                entry["targets"] = _eligible_targets(
-                    spell, actor_id, observation["actor_side"], observation["targets"],
-                )
             else:
                 entry["targets"] = _eligible_targets(
                     spell, actor_id, observation["actor_side"], observation["targets"],

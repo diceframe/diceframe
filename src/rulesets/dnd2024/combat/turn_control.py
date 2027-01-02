@@ -288,14 +288,47 @@ def _candidate_observation(
     return observation_view(engine, instance, actor_id, observed_actor_ids=declared)
 
 
-def _candidate_payloads(engine: Any, instance: Any, actor_id: str) -> list[dict[str, Any]]:
+def _observation_instance(
+    instance: Any, observation: Mapping[str, Any],
+) -> Any:
+    """An isolated instance whose combat carries the observation-view positions.
+
+    Candidate admission must be a pure function of the D3 observation view: a
+    hidden creature's occupied cell or blocked path may never decide whether a
+    candidate stays in the catalog (V26/D16).  When the view drops any actor
+    position, validation runs against a fork of the instance with the view's
+    ``spatial_position`` map; real-world enforcement still happens when the
+    intent is submitted.
+    """
+
+    view_combat = observation.get("combat")
+    if not isinstance(view_combat, Mapping):
+        return instance
+    raw_combat = _combat_read(instance)
+    raw_positions = raw_combat.get("spatial_position")
+    view_positions = view_combat.get("spatial_position")
+    raw_keys = set(raw_positions) if isinstance(raw_positions, Mapping) else set()
+    view_keys = set(view_positions) if isinstance(view_positions, Mapping) else set()
+    if raw_keys == view_keys:
+        return instance
+    from src.engine.staged_transaction import fork_domain_state
+
+    shadow = fork_domain_state(instance)
+    state = ruleset_runtime.state(shadow)
+    state["combat"] = deepcopy(dict(view_combat))
+    return shadow
+
+
+def _candidate_payloads(
+    engine: Any, instance: Any, actor_id: str,
+    *, observation: Mapping[str, Any] | None = None,
+) -> list[dict[str, Any]]:
     # available_intents keys its GM branch off gm_uid; querying with the enemy
     # actor id returns the non-GM communication-only view.  Query as the host GM
     # and expand concrete actions/attacks for this turn's actor only.
     gm_uid = str(getattr(instance, "gm_uid", "") or "")
     options = engine.available_intents(instance, gm_uid) if gm_uid else []
     payloads: list[dict[str, Any]] = []
-    observation: dict[str, Any] | None = None
 
     def _observed_view() -> dict[str, Any]:
         nonlocal observation
@@ -448,7 +481,9 @@ def _catalog(
     per group in priority order (basic, attack, spellcasting, move); the
     spellcasting group has its own cap, shares its budget fairly across spells
     and always leaves move room, so spell placements never evict basic actions,
-    spells or movement.
+    spells or movement.  Admission validates every candidate against the D3
+    observation-view battlefield (never the hidden truth), so the catalog is a
+    pure function of what this actor can perceive.
     """
 
     scope = encounter_scope_id(instance)
@@ -465,8 +500,10 @@ def _catalog(
             ),
         }
 
+    observation = _candidate_observation(engine, instance, actor_id)
+    validate_instance = _observation_instance(instance, observation)
     grouped: dict[str, list[dict[str, Any]]] = {name: [] for name in _CANDIDATE_GROUP_ORDER}
-    for payload in _candidate_payloads(engine, instance, actor_id):
+    for payload in _candidate_payloads(engine, instance, actor_id, observation=observation):
         grouped[_payload_group(payload)].append(payload)
     move_payload_count = len({
         _canonical_json(payload) for payload in grouped["move"]
@@ -476,7 +513,6 @@ def _catalog(
 
     deduped: dict[str, dict[str, Any]] = {}
     seen_payloads: set[str] = set()
-    skipped: dict[str, int] = {}
 
     def _admit(payload: dict[str, Any], group: str) -> bool:
         key = _canonical_json(payload)
@@ -491,10 +527,11 @@ def _catalog(
             **fence_fields,
         }
         try:
-            verdict = engine.validate_intent(instance, probe)
-        except (SpatialError, ValueError, CombatIntentError) as exc:
-            code = str(getattr(exc, "code", "") or type(exc).__name__)
-            skipped[code] = skipped.get(code, 0) + 1
+            verdict = engine.validate_intent(validate_instance, probe)
+        except (SpatialError, ValueError, CombatIntentError):
+            # Defensive: malformed/partial state must never crash catalog
+            # rebuild; such a candidate is simply skipped like an ordinary
+            # rejected verdict.
             return False
         if not isinstance(verdict, Mapping) or verdict.get("ok") is not True:
             return False
@@ -537,7 +574,7 @@ def _catalog(
     )
     set_digest = hashlib.sha256(digest_lines.encode("utf-8")).hexdigest()
     members = {str(item[_K_CHOICE]): str(item[_K_IDIGEST]) for item in items}
-    result: dict[str, Any] = {
+    return {
         "id": f"{scope}:{actor_id}:{version}:{set_digest[:12]}",
         "digest": set_digest,
         "count": len(items),
@@ -545,9 +582,6 @@ def _catalog(
         "items": items,
         "groups": groups,
     }
-    if skipped:
-        result["skipped"] = dict(sorted(skipped.items()))
-    return result
 
 
 def paged_turn_choices(

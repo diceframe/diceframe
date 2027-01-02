@@ -190,8 +190,10 @@ def test_c01_catalog_budget_keeps_basic_actions_and_moves(tmp_path: Path, monkey
         for i in range(300)
     ]
     monkeypatch.setattr(
-        bridge, "_candidate_payloads", lambda _engine, _instance, _actor: basic + spells + moves,
+        bridge, "_candidate_payloads",
+        lambda _engine, _instance, _actor, observation=None: basic + spells + moves,
     )
+    monkeypatch.setattr(bridge, "_candidate_observation", lambda *_a, **_k: {})
 
     class _OkEngine:
         def validate_intent(self, _instance: Any, _probe: Any) -> dict[str, Any]:
