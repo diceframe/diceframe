@@ -2,18 +2,41 @@
 
 from __future__ import annotations
 
+import asyncio
+from collections import OrderedDict
+from contextlib import contextmanager
+import contextvars
+from copy import deepcopy
+from collections.abc import Iterator
 import logging
 import shutil
+import time
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Protocol
+
+from src.localization.messages import t
 
 from src.rules.rule_system import RuleSystem
 from src.engine.player_control import is_ai_controlled
 
 logger = logging.getLogger("trpg")
 GameKey = tuple[str, ...]
+
+# Scoped ONLY around a single create_player call of this transaction: captures
+# card ids that this transaction's own seat save newly created (even if a later
+# step inside create_player raises before returning). Other asyncio tasks keep
+# their own context and concurrent saves in later phases run outside this scope.
+_CARD_CAPTURE: contextvars.ContextVar[tuple[str, ...] | None] = contextvars.ContextVar(
+    "creation_library_card_capture", default=None,
+)
+
+
+def record_captured_card(card_id: str) -> None:
+    bucket = _CARD_CAPTURE.get()
+    if bucket is not None and card_id:
+        _CARD_CAPTURE.set((*bucket, str(card_id)))
 
 
 class LifecycleRegistry(Protocol):
@@ -43,6 +66,121 @@ class LifecycleLorebook(Protocol):
 
 class LifecycleRulesets(Protocol):
     def resolve(self, template: dict[str, Any]) -> Any: ...
+
+
+_MSG_NS = "webui.services.module_selection_creation"
+
+
+class ExplicitCreationReceipts:
+    """Bounded in-memory idempotency receipts for explicit game creation.
+
+    Keyed by ``(owner_uid, creation_request_id)`` and bound to a request
+    fingerprint: concurrent retries share one in-flight task (via shield so one
+    caller's disconnect never cancels the shared creation), sequential retries
+    replay only successful receipts, failures are evicted so retry is clean,
+    and conflicting fingerprints are rejected rather than misreturned.
+    """
+
+    def __init__(
+        self,
+        *,
+        max_entries: int = 256,
+        ttl_seconds: float = 600.0,
+        game_exists: Callable[[str], bool] | None = None,
+    ) -> None:
+        self._max = max(1, int(max_entries))
+        self._ttl = max(1.0, float(ttl_seconds))
+        self._game_exists = game_exists
+        self._entries: OrderedDict[tuple[str, str], dict[str, Any]] = OrderedDict()
+        self._lock: asyncio.Lock | None = None
+
+    def _mutex(self) -> asyncio.Lock:
+        if self._lock is None:
+            self._lock = asyncio.Lock()
+        return self._lock
+
+    def _prune_locked(self, now: float) -> None:
+        for key, entry in list(self._entries.items()):
+            task = entry.get("task")
+            inflight = isinstance(task, asyncio.Task) and not task.done()
+            if not inflight and now - float(entry.get("ts", now)) > self._ttl:
+                self._entries.pop(key, None)
+
+    def _done_callback(self, key: tuple[str, str], task: asyncio.Task) -> None:
+        entry = self._entries.get(key)
+        if entry is None or entry.get("task") is not task:
+            return
+        entry.pop("task", None)
+        entry["ts"] = time.monotonic()
+        if task.cancelled():
+            self._entries.pop(key, None)
+            return
+        exc = task.exception()
+        result = task.result() if exc is None else None
+        if exc is None and isinstance(result, dict) and result.get("ok"):
+            entry["result"] = result
+        else:
+            self._entries.pop(key, None)
+
+    async def run(
+        self,
+        *,
+        owner: str,
+        request_id: str,
+        fingerprint: str,
+        factory: Callable[[], Awaitable[dict[str, Any]]],
+    ) -> dict[str, Any]:
+        key = (str(owner or ""), str(request_id or ""))
+        follower = False
+        async with self._mutex():
+            now = time.monotonic()
+            self._prune_locked(now)
+            existing = self._entries.get(key)
+            if existing is not None and "result" in existing and self._game_exists is not None:
+                cached_key = str(existing["result"].get("game_key") or "")
+                try:
+                    alive = bool(cached_key) and bool(self._game_exists(cached_key))
+                except Exception:
+                    alive = True
+                if not alive:
+                    self._entries.pop(key, None)
+                    existing = None
+            if existing is not None:
+                if existing.get("fingerprint") != fingerprint:
+                    return {
+                        "ok": False,
+                        "error_code": "MODULE_SELECTION_REQUEST_CONFLICT",
+                        "error": t(f"{_MSG_NS}.selection_request_conflict"),
+                    }
+                if "result" in existing:
+                    return {**deepcopy(existing["result"]), "creation_reused": True}
+                task = existing.get("task")
+                follower = True
+            else:
+                while len(self._entries) >= self._max:
+                    evictable = next(
+                        (
+                            k for k, row in self._entries.items()
+                            if not (isinstance(row.get("task"), asyncio.Task) and not row["task"].done())
+                        ),
+                        None,
+                    )
+                    if evictable is None:
+                        return {
+                            "ok": False,
+                            "error_code": "MODULE_SELECTION_CREATE_BUSY",
+                            "error": t(f"{_MSG_NS}.selection_create_busy"),
+                        }
+                    self._entries.pop(evictable, None)
+                created_task = asyncio.create_task(factory())
+                self._entries[key] = {"fingerprint": fingerprint, "task": created_task, "ts": now}
+                created_task.add_done_callback(lambda tsk, k=key: self._done_callback(k, tsk))
+                task = created_task
+
+        result = await asyncio.shield(task)
+        if follower and isinstance(result, dict) and result.get("ok"):
+            return {**deepcopy(result), "creation_reused": True}
+        return result
 
 
 @dataclass(frozen=True)
@@ -83,6 +221,13 @@ class GameLifecycleDependencies:
     get_game_defaults: Callable[[], dict[str, Any]] = lambda: {}
     ai_seat_runtime: Any | None = None
     apply_created_ai_seats: Callable[..., dict[str, Any] | None] | None = None
+    # Explicit module-selection creation port (None = unsupported, fails closed).
+    explicit_selection: Any = None
+    explicit_creation_receipts: ExplicitCreationReceipts = field(
+        default_factory=ExplicitCreationReceipts, repr=False, compare=False,
+    )
+    list_character_card_ids: Callable[[], Any] | None = None
+    delete_character_card: Callable[[str], Any] | None = None
 
 
 class CreationPhase(str, Enum):
@@ -117,10 +262,30 @@ class CreationTransaction:
     world_id: str
     phase: CreationPhase = CreationPhase.PREFLIGHTED
     created_binding_ids: list[str] = field(default_factory=list)
+    extra_compensations: list[Callable[[], Any]] = field(default_factory=list)
+    created_world_template_path: Path | None = None
+    created_lorebook_world_id: str = ""
+    created_lorebook_entry_ids: list[str] = field(default_factory=list)
+    created_card_ids: list[str] = field(default_factory=list)
+
+    @contextmanager
+    def capture_cards(self) -> Iterator[None]:
+        token = _CARD_CAPTURE.set(())
+        try:
+            yield
+        finally:
+            captured = _CARD_CAPTURE.get() or ()
+            _CARD_CAPTURE.reset(token)
+            for card_id in captured:
+                if card_id and card_id not in self.created_card_ids:
+                    self.created_card_ids.append(card_id)
 
     def track_binding(self, binding_id: str) -> None:
         if binding_id and binding_id not in self.created_binding_ids:
             self.created_binding_ids.append(binding_id)
+
+    def add_compensation(self, callback: Callable[[], Any]) -> None:
+        self.extra_compensations.append(callback)
 
     def advance(self, phase: CreationPhase) -> None:
         if phase not in _NEXT_CREATION_PHASES.get(self.phase, set()):
@@ -159,12 +324,59 @@ class CreationTransaction:
                     self.world_id,
                     exc_info=True,
                 )
+        for compensate in reversed(self.extra_compensations):
+            try:
+                compensate()
+            except Exception:
+                logger.warning("创建失败附加补偿执行失败", exc_info=True)
+        self.extra_compensations.clear()
+        if self.created_world_template_path is not None:
+            try:
+                self.created_world_template_path.unlink(missing_ok=True)
+            except OSError:
+                logger.warning("清理本次创建的世界模板文件失败: %s", self.created_world_template_path, exc_info=True)
+            self.created_world_template_path = None
+        if self.created_lorebook_entry_ids and lorebook is not None and not self.created_lorebook_world_id:
+            delete_entry = getattr(lorebook, "delete_entry", None)
+            if callable(delete_entry):
+                for entry_id in reversed(self.created_lorebook_entry_ids):
+                    try:
+                        delete_entry(entry_id)
+                    except Exception:
+                        logger.warning("Rollback: failed to delete copied lorebook entry %s", entry_id, exc_info=True)
+        self.created_lorebook_entry_ids.clear()
+        if self.created_lorebook_world_id and lorebook is not None:
+            try:
+                delete_world = getattr(lorebook, "delete_world_cascade", None) or getattr(lorebook, "delete_world", None)
+                if callable(delete_world):
+                    delete_world(self.created_lorebook_world_id)
+            except Exception:
+                logger.warning("Rollback: failed to delete created lorebook world %s", self.created_lorebook_world_id, exc_info=True)
+            self.created_lorebook_world_id = ""
+        if lorebook is not None:
+            try:
+                self.dependencies.refresh_lorebook_index(self.world_id)
+            except Exception:
+                logger.warning("Rollback: failed to refresh lorebook index", exc_info=True)
+        delete_card = getattr(self.dependencies, "delete_character_card", None)
+        if callable(delete_card):
+            for card_id in reversed(self.created_card_ids):
+                try:
+                    delete_card(card_id)
+                except Exception:
+                    logger.warning("Rollback: failed to delete created character card %s", card_id, exc_info=True)
+        self.created_card_ids.clear()
         self.phase = CreationPhase.ROLLED_BACK
 
     async def commit(self, instance: Any) -> None:
         if self.phase is not CreationPhase.OPENING_STARTED:
             raise RuntimeError(f"cannot commit creation from {self.phase.value}")
         await self.dependencies.registry.save(instance)
+        self.extra_compensations.clear()
+        self.created_world_template_path = None
+        self.created_lorebook_world_id = ""
+        self.created_lorebook_entry_ids.clear()
+        self.created_card_ids.clear()
         self.phase = CreationPhase.COMMITTED
 
 

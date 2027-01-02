@@ -510,7 +510,7 @@ def save_character_card(
     cards.append(card)
     cards = dedupe_cards(cards)
     _write_cards(dependencies, cards)
-    return {"ok": True, "card": card}
+    return {"ok": True, "card": card, "created": not replacing_existing}
 
 
 @_locked

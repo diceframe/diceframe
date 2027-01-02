@@ -19,6 +19,7 @@ from src.engine.modules import (  # noqa: F401
     investigation,
     lorebook_runtime,
     mechanics_state,
+    module_selection,
     media,
     narrative_quality_metrics,
     narrative_notes,

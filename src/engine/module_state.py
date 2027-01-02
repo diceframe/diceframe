@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 MODULES_KEY = "modules"
 
@@ -54,16 +54,22 @@ def module_state_spec(name: str) -> ModuleStateSpec:
 
 
 def ensure_module_states(modules: Any) -> dict[str, dict[str, Any]]:
-    """Materialize registered slots and preserve unregistered dict slots."""
+    """Materialize registered slots and preserve unregistered slots verbatim.
 
-    result: dict[str, dict[str, Any]] = {}
+    Unregistered non-dict values are kept too: dropping them on load would let
+    a subsequent save erase forward-schema or half-written evidence and make a
+    newer save look like a legacy one. Registered specs still repair their own
+    non-dict slots via ``ensure``.
+    """
+
+    result: dict[str, Any] = {}
     if isinstance(modules, Mapping):
         for key, value in modules.items():
-            if isinstance(value, dict):
+            if isinstance(value, dict) or (isinstance(key, str) and key not in _SPECS):
                 result[str(key)] = value
     for spec in registered_module_states():
         result[spec.name] = spec.ensure(result.get(spec.name))
-    return result
+    return cast(dict[str, dict[str, Any]], result)
 
 
 def _schema_is_supported(slot: Mapping[str, Any], schema_version: int) -> bool:

@@ -1,0 +1,12 @@
+# src/webui/services/module_selection_creation.py（显式开局确认）
+"zh-CN":
+  selection_disabled: "服务器尚未开启新局的显式模组选择功能。"
+  selection_invalid: "模组选择或确认标识无效，请检查后重新提交。"
+  selection_stale: "自预览以来所选包、权限或来源已变化，请核对差异后重新确认。"
+  selection_blocked: "所选包当前无法用于开启本局，请查看阻断项与差异。"
+  selection_unrepresentable: "当前包组合无法用持久化选择锁表达，未创建任何对局。"
+  selection_reference_outside_scope: "角色卡引用了不属于本局所选闭包的包内容。"
+  selection_request_invalid: "创建请求标识无效。"
+  selection_request_conflict: "该创建请求标识已用于另一份不同的创建请求。"
+  selection_create_busy: "当前并发的开局创建过多，请稍后重试。"
+  selection_lock_failed: "无法写入配对的选择记录与内容包锁，未留下任何对局。"

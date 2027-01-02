@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from src.engine.modules import game_config
 
+import hashlib
 import json
 import logging
 import secrets
 import shutil
 import time
+from types import SimpleNamespace
 from typing import Any
 
 from src.commands.game_lifecycle import RunInitializationError
@@ -220,6 +222,122 @@ async def create_game(
     unclaimed_control_default: str = "",
     world_ref: dict[str, Any] | None = None,
     book_bindings: list[dict[str, Any]] | None = None,
+    module_selection: Any = None,
+    selection_revision: str = "",
+    creation_request_id: Any = "",
+) -> dict[str, Any]:
+    """Create a game; explicit selection is gated, re-confirmed, and idempotent."""
+
+    if not dependencies.handler or not dependencies.registry:
+        return {"ok": False, "error": t("webui.services.game_lifecycle.system_not_ready"), "error_code": "game_lifecycle_system_not_ready"}
+    sel_err_ns = "webui.services.module_selection_creation"
+    invoke_kwargs: dict[str, Any] = dict(
+        game_name=game_name, group_name=group_name, rule_id=rule_id, solo=solo,
+        lorebook_world_id=lorebook_world_id, difficulty=difficulty, description=description,
+        create_lorebook=create_lorebook, blank_lorebook=blank_lorebook, source_world_id=source_world_id,
+        players=players, custom_world=custom_world, gm_uid=gm_uid, room_password=room_password,
+        language=language, scene_image=scene_image, map_background=map_background,
+        adventure_id=adventure_id, adventure_source_kind=adventure_source_kind,
+        adventure_source_id=adventure_source_id, play_mode=play_mode, player_roll_mode=player_roll_mode,
+        narrative_perspective=narrative_perspective, story_mode=story_mode,
+        gm_style_override=gm_style_override, advancement_mode=advancement_mode,
+        advancement_authority=advancement_authority, unclaimed_control_default=unclaimed_control_default,
+        world_ref=world_ref, book_bindings=book_bindings,
+    )
+
+    async def _invoke(explicit: dict[str, Any] | None) -> dict[str, Any]:
+        return await _create_game_transaction(dependencies, world_id, **invoke_kwargs, explicit=explicit)
+
+    if module_selection is None:
+        if str(selection_revision or ""):
+            return {"ok": False, "error_code": "MODULE_SELECTION_INVALID", "error": t(f"{sel_err_ns}.selection_invalid")}
+        return await _invoke(None)
+
+    port = getattr(dependencies, "explicit_selection", None)
+    if port is None or not port.gate_enabled():
+        return {"ok": False, "error_code": "MODULE_SELECTION_CREATE_DISABLED", "error": t(f"{sel_err_ns}.selection_disabled")}
+    if not isinstance(selection_revision, str) or not selection_revision.strip() or len(selection_revision) > 256:
+        return {"ok": False, "error_code": "MODULE_SELECTION_INVALID", "error": t(f"{sel_err_ns}.selection_invalid")}
+    if creation_request_id is not None and not isinstance(creation_request_id, str):
+        return {"ok": False, "error_code": "MODULE_SELECTION_INVALID", "error": t(f"{sel_err_ns}.selection_request_invalid")}
+    req_id = str(creation_request_id or "").strip()
+    if not req_id or len(req_id) > 128:
+        return {"ok": False, "error_code": "MODULE_SELECTION_INVALID", "error": t(f"{sel_err_ns}.selection_request_invalid")}
+
+    resolved_lang = normalize_language(language)
+    players_list = players if isinstance(players, list) else None
+
+    async def _run_explicit() -> dict[str, Any]:
+        prepared = port.prepare(
+            rule_id=str(rule_id or ""), language=resolved_lang, world_id=str(world_id or ""),
+            adventure_id=str(adventure_id or ""), adventure_source_kind=str(adventure_source_kind or ""),
+            adventure_source_id=str(adventure_source_id or ""),
+            module_selection=module_selection, selection_revision=selection_revision,
+            players=players_list, default_source=f"world:{world_id}",
+        )
+        if not isinstance(prepared, dict) or not prepared.get("ok"):
+            if isinstance(prepared, dict):
+                return prepared
+            return {"ok": False, "error_code": "MODULE_SELECTION_INVALID", "error": t(f"{sel_err_ns}.selection_invalid")}
+        result = await _invoke(prepared)
+        if result.get("ok"):
+            result = {
+                **result,
+                "module_selection": {
+                    "package_ids": list(prepared["package_ids"]),
+                    "record_digest": port.record_digest(prepared),
+                },
+            }
+        return result
+
+    normalized_selection: Any = module_selection
+    if isinstance(module_selection, dict):
+        raw_requested = module_selection.get("requested")
+        requested_list = [str(v) for v in raw_requested] if isinstance(raw_requested, list) else []
+        normalized_selection = {**module_selection, "requested": sorted(set(requested_list))}
+    fp = "sha256:" + hashlib.sha256(json.dumps({
+        **invoke_kwargs, "world_id": world_id,
+        "module_selection": normalized_selection, "selection_revision": selection_revision,
+    }, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")).hexdigest()
+    return await dependencies.explicit_creation_receipts.run(
+        owner=str(gm_uid or ""), request_id=req_id, fingerprint=fp, factory=_run_explicit,
+    )
+
+
+async def _create_game_transaction(
+    dependencies: GameLifecycleDependencies,
+    world_id: str,
+    game_name: str = "",
+    group_name: str = "Web端",
+    rule_id: str = "",
+    solo: bool = False,
+    lorebook_world_id: str = "",
+    difficulty: str = "standard",
+    description: str = "",
+    create_lorebook: bool = False,
+    blank_lorebook: bool = False,
+    source_world_id: str = "",
+    players: list[dict] | None = None,
+    custom_world: bool = False,
+    gm_uid: str = "",
+    room_password: str | None = None,
+    language: str = DEFAULT_LANGUAGE,
+    scene_image: dict[str, Any] | None = None,
+    map_background: dict[str, Any] | None = None,
+    adventure_id: str = "",
+    adventure_source_kind: str = "",
+    adventure_source_id: str = "",
+    play_mode: str = "",
+    player_roll_mode: Any = UNSET,
+    narrative_perspective: Any = UNSET,
+    story_mode: Any = UNSET,
+    gm_style_override: Any = UNSET,
+    advancement_mode: Any = UNSET,
+    advancement_authority: Any = UNSET,
+    unclaimed_control_default: str = "",
+    world_ref: dict[str, Any] | None = None,
+    book_bindings: list[dict[str, Any]] | None = None,
+    explicit: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     if not dependencies.handler or not dependencies.registry:
         return {"ok": False, "error": t("webui.services.game_lifecycle.system_not_ready"), "error_code": "game_lifecycle_system_not_ready"}
@@ -403,16 +521,54 @@ async def create_game(
             str(adventure_source_id or ""),
             str(rule_id or ""),
         )
+        if explicit is not None and (
+            runtime is None
+            or str(getattr(runtime, "runtime_id", "") or "") != explicit["runtime_id"]
+            or int(getattr(runtime, "runtime_version", 1) or 1) != int(explicit["runtime_version"])
+        ):
+            transaction.rollback()
+            return {
+                "ok": False,
+                "error_code": "MODULE_SELECTION_STALE",
+                "error": t("webui.services.module_selection_creation.selection_stale"),
+                "keep_draft": True,
+            }
+        if explicit is not None:
+            port = getattr(dependencies, "explicit_selection", None)
+            env_diffs = (
+                port.verify_materialization_inputs(
+                    explicit.get("fingerprints") or {},
+                    world_id=world_id, adventure_id=str(adventure_id or ""),
+                    adventure_binding=adventure_binding,
+                )
+                if port is not None and hasattr(port, "verify_materialization_inputs")
+                else []
+            )
+            if env_diffs:
+                transaction.rollback()
+                return {
+                    "ok": False,
+                    "error_code": "MODULE_SELECTION_STALE",
+                    "error": t("webui.services.module_selection_creation.selection_stale"),
+                    "diffs": env_diffs,
+                    "keep_draft": True,
+                }
+        explicit_scope = (
+            SimpleNamespace(allowed_package_ids=explicit["package_ids"], adventure_binding=adventure_binding)
+            if explicit is not None else None
+        )
         if runtime and runtime.capabilities.character_builder == "professional":
             players = [
                 ruleset_characters.carry_seat_creation_fields(
                     character,
                     ruleset_characters.carry_narrative_fields(
                         character,
-                        runtime.normalize_character_submission(
+                        ruleset_characters.normalize_submission_for_context(
+                            runtime,
                             selected_rule,
                             character,
                             resolved_language,
+                            instance=explicit_scope,
                         ),
                     ),
                 )
@@ -501,6 +657,18 @@ async def create_game(
     )
     if content_error is not None:
         return content_error
+    if explicit is not None:
+        # Install the matched pair on the unpublished candidate BEFORE adventure init,
+        # character join (which persists), and commit. SAVE_BEFORE_PERSIST skips re-stamping.
+        port = getattr(dependencies, "explicit_selection", None)
+        if port is None or not port.install_pair(instance, explicit["slots"]):
+            transaction.rollback()
+            logger.error("写入显式选择记录与锁失败，已回滚: %s", game_key)
+            return {
+                "ok": False,
+                "error_code": "MODULE_SELECTION_LOCK_FAILED",
+                "error": t("webui.services.module_selection_creation.selection_lock_failed"),
+            }
     # Story mode is a module-owned preference and must be established before
     # opening generation so the generation path sees the selected mode.
     module_hooks.record(instance, module_hooks.STORY_MODE, normalized_story_mode)
@@ -561,6 +729,7 @@ async def create_game(
             language=resolved_language,
             game_key=game_key,
             canonical=book_bindings is not None,
+            transaction=transaction,
         )
         if lorebook_binding_id:
             transaction.track_binding(lorebook_binding_id)
@@ -665,6 +834,19 @@ async def create_game(
     instance.configure_session(
         gm_uid=created_players[0]["user_id"] if created_players else ""
     )
+    if explicit is not None:
+        port = getattr(dependencies, "explicit_selection", None)
+        verdict = port.verify_pair_before_commit(instance) if port is not None else {"ok": False, "diffs": []}
+        if not verdict.get("ok"):
+            transaction.rollback()
+            logger.warning("显式开局提交前复核发现漂移，已回滚: %s", game_key)
+            return {
+                "ok": False,
+                "error_code": "MODULE_SELECTION_STALE",
+                "error": t("webui.services.module_selection_creation.selection_stale"),
+                "diffs": verdict.get("diffs", []),
+                "keep_draft": True,
+            }
     try:
         await transaction.commit(instance)
     except Exception:
