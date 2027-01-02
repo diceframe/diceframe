@@ -136,6 +136,44 @@ async def api_module_impact(request: web.Request) -> web.Response:
     return web.json_response(result, status=200 if result.get("ok") else 404)
 
 
+async def api_module_acquisition_plan(request: web.Request) -> web.Response:
+    """Read-only explainable acquisition plan (F02); owner/local host only."""
+
+    if (
+        not is_owner_or_local_host(request)
+        or request.get("bot_authenticated")
+        or request.headers.get("X-Bot-Token")
+        or request.get("seat_token_uid")
+        or request.headers.get(SEAT_TOKEN_HEADER)
+        or request.headers.get("X-Player-Passport")
+        or request.query.get("user")
+        or request.query.get("share", "").lower() in {"1", "true", "yes"}
+    ):
+        return web.json_response({"ok": False, "error_code": "OWNER_REQUIRED"}, status=403)
+    try:
+        body = await request.json()
+    except ValueError as exc:
+        return _failure(
+            "webui.routes.modules.body_must_be_json_object", exc,
+            code="invalid_module_request", status=400,
+        )
+    if not isinstance(body, dict):
+        return web.json_response(
+            error_payload("webui.routes.modules.body_must_be_json_object", code="invalid_module_request"),
+            status=400,
+        )
+    from src.webui.services.acquisition_plan import validate_acquisition_plan_body
+
+    validated, err = validate_acquisition_plan_body(body)
+    if validated is None:
+        return web.json_response(
+            {"ok": False, "error_code": err, "read_only": True},
+            status=400,
+        )
+    result = await _get_api(request).plan_module_acquisition(body)
+    return web.json_response(result, status=200 if result.get("ok") else 400)
+
+
 async def api_module_import_preview(request: web.Request) -> web.Response:
     if request.content_type != "multipart/form-data":
         return web.json_response(
@@ -356,6 +394,7 @@ def register_modules(app: web.Application) -> None:
     app.router.add_get("/api/modules", api_modules)
     # 先注册静态段：``/api/modules/{module_id}`` 会吞掉 ``marketplace``。
     app.router.add_get("/api/modules/marketplace", api_module_marketplace)
+    app.router.add_post("/api/modules/acquisition-plan", api_module_acquisition_plan)
     app.router.add_post("/api/modules/import", api_module_import)
     app.router.add_post("/api/modules/external/preview", api_external_module_preview)
     app.router.add_post("/api/modules/{module_id}/install", api_module_marketplace_install)

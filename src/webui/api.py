@@ -710,6 +710,79 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
     def module_impact_preview(self, module_id: str, *, action: str = "update") -> dict[str, Any]:
         return modules.module_impact_preview(self._module_dependencies, module_id, action=action)
 
+    async def plan_module_acquisition(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Read-only explainable acquisition plan (F02); never downloads or installs packages."""
+
+        from src.webui.services.acquisition_plan import plan_marketplace_acquisition
+
+        deps = self._module_dependencies
+
+        async def _store_candidates() -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+            stores = self.content_stores
+            if stores is None:
+                return [], []
+            items: list[dict[str, Any]] = []
+            errors: list[dict[str, str]] = []
+            try:
+                subscriptions = stores.subscriptions()
+            except Exception as exc:  # noqa: BLE001 - keep read-only plan non-fatal per store
+                return [], [{"store_id": "", "error": str(exc)}]
+            for sub in subscriptions:
+                store_id = str(sub.get("id") or "").strip()
+                if not store_id:
+                    continue
+                try:
+                    data = await stores.browse(store_id, remember_covers=False)
+                except Exception as exc:  # noqa: BLE001 - keep read-only plan non-fatal per store
+                    errors.append({"store_id": store_id, "error": str(exc)})
+                    continue
+                for row in data.get("entries") or ():
+                    if not isinstance(row, dict):
+                        continue
+                    artifact = row.get("artifact") if isinstance(row.get("artifact"), dict) else {}
+                    items.append({
+                        "id": str(row.get("id") or ""),
+                        "source_id": store_id,
+                        "version": str(row.get("version") or ""),
+                        "plugin_type": "content-pack",
+                        "trust_level": "community",
+                        "installable": row.get("status") == "active",
+                        "verification_error": "" if row.get("status") == "active" else str(row.get("status") or ""),
+                        "sha256": str(artifact.get("sha256") or ""),
+                    })
+            return items, errors
+
+        def _runtime_versions() -> dict[str, int] | None:
+            registry = getattr(deps, "ruleset_registry", None)
+            if registry is None:
+                return None
+            lister = getattr(registry, "list_runtimes", None)
+            if not callable(lister):
+                return None
+            try:
+                runtimes = lister()
+            except Exception:  # noqa: BLE001 - non-fatal read-only lookup
+                return None
+            out: dict[str, int] = {}
+            for rt in runtimes or ():
+                rt_id = str(getattr(rt, "runtime_id", "") or "").strip()
+                raw_ver = getattr(rt, "runtime_version", 1)
+                if rt_id and not isinstance(raw_ver, bool):
+                    try:
+                        out[rt_id] = int(raw_ver or 1)
+                    except (TypeError, ValueError):
+                        continue
+            return out
+
+        return await plan_marketplace_acquisition(
+            plugin_host=deps.plugin_host,
+            list_marketplace_plugins=deps.list_marketplace_plugins,
+            list_store_candidates=_store_candidates,
+            impact_preview=lambda mid: modules.module_impact_preview(deps, mid, action="update"),
+            installed_ruleset_versions=_runtime_versions,
+            body=body,
+        )
+
     def preview_module_import(self, payload: bytes) -> dict[str, Any]:
         if self._plugins is None:
             return error_payload("webui.api.plugin_host_disabled", code="plugin_host_disabled")
