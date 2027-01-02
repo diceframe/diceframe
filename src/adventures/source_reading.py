@@ -18,6 +18,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, Callable
 
+from src.adventures.actor_view import actor_view_for
 from src.adventures.resolver import binding_matches
 
 SOURCE_SECTION_KIND = "source_section"
@@ -86,6 +87,11 @@ class AdventureSourceReader:
         self._blocks: dict[str, dict[str, Any]] = (
             {str(key): dict(value) for key, value in blocks.items() if isinstance(value, dict)}
             if isinstance(blocks, dict) else {}
+        )
+        npcs = entities.get("npc")
+        self._npcs: dict[str, dict[str, Any]] = (
+            {str(key): dict(value) for key, value in npcs.items() if isinstance(value, dict)}
+            if isinstance(npcs, dict) else {}
         )
         self._children: dict[str, list[str]] = {section_id: [] for section_id in self._sections}
         self._roots: list[str] = []
@@ -296,6 +302,20 @@ class AdventureSourceReader:
                     }
                     for block_id in self._section_blocks.get(section_id, [])
                 ],
+            }
+        if raw.startswith("npc:"):
+            npc_id = raw[len("npc:"):]
+            npc = self._npcs.get(npc_id)
+            if npc is None:
+                raise SourceReadingError("source_ref_unknown", f"npc not found: {raw!r}")
+            return {
+                "ref": raw,
+                "kind": "npc",
+                "id": npc_id,
+                "name": str(npc.get("name") or npc_id),
+                "description": str(npc.get("description") or ""),
+                "source_refs": [dict(item) for item in npc.get("source_refs") or [] if isinstance(item, dict)],
+                "actor_view": actor_view_for({"npc": self._npcs}, raw),
             }
         _, block_id = _block_ref(raw)
         block = self._require_block(block_id)

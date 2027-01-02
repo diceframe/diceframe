@@ -9,6 +9,7 @@ import logging
 from collections.abc import Callable
 from typing import Any, Protocol
 
+from src.adventures.actor_view import restrict_projection_for_dialogue
 from src.adventures.gates import gates_satisfied
 from src.adventures.graph_v2 import ADVENTURE_GRAPH_FORMAT_V2, project_graph_v2, validate_graph_v2
 from src.adventures.progress import ending_node_id
@@ -294,9 +295,17 @@ class AdventureSceneContext:
                     "scene_view": {},
                     "error_code": "scene_projection_invalid",
                 }
+            dialogue_projection, actor_boundary = restrict_projection_for_dialogue(
+                projection, resolution.bundle.entities,
+                gate_evaluator=lambda conditions: gates_satisfied(
+                    conditions, instance=instance, progress=progress,
+                ),
+            )
             return {
                 "recipe": "structured",
                 "projection": projection,
+                "dialogue_projection": dialogue_projection,
+                "actor_view_boundary": actor_boundary,
                 "scene_view": scene_view,
                 "source_reader": AdventureSourceReader(resolution.bundle),
             }

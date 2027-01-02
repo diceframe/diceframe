@@ -915,7 +915,10 @@ class RoundProcessor:
             sealed_terms=active_sealed_terms,
             spoiler_allowed_context=raw_player_actions_text,
             source_projection=(
-                context_meta.get("projection")
+                (
+                    context_meta.get("adjudication_projection")
+                    or context_meta.get("projection")
+                )
                 if context_meta.get("recipe") == "structured"
                 else None
             ),

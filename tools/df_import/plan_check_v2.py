@@ -28,6 +28,7 @@ from src.adventures.source_blocks import (
     MAX_SOURCE_REFS_PER_NODE,
     MAX_SOURCE_TITLE_CHARS,
     SOURCE_REF_ROLES,
+    is_source_ref,
 )
 from src.content_modules.refs import parse_content_ref
 from tools.df_import.plan_check import check_plan
@@ -42,6 +43,7 @@ from tools.df_import.plan_schema import (
     NODE_KEYS_V2,
     PACKAGED_ASSET_ID_RE,
     PLAN_VERSION_V2,
+    ACTOR_VIEW_PLAN_KEYS,
     SOURCE_BLOCK_PLAN_KEYS,
     SOURCE_EVIDENCE_KEYS,
     SOURCE_LIBRARY_KEYS_V2,
@@ -352,8 +354,55 @@ def _check_scenes(
         _check_scene_walls(scene.get("walls", []), f"{s_path}.walls", issues)
 
 
+def _resolution_index(sections: list[dict[str, Any]], blocks: list[dict[str, Any]]) -> dict[str, str]:
+    index: dict[str, str] = {}
+    for section in sections:
+        section_id = section.get("section_id")
+        if isinstance(section_id, str) and section_id:
+            index[f"source_section:{section_id}"] = str(section.get("resolution", "compile"))
+    for block in blocks:
+        block_id = block.get("block_id")
+        if isinstance(block_id, str) and block_id:
+            index[f"source_block:{block_id}"] = str(block.get("resolution", "compile"))
+    return index
+
+
+def _check_actor_view(
+    view: Any,
+    path: str,
+    *,
+    gm_refs: set[str],
+    source_index: dict[str, str],
+    issues: list[dict[str, str]],
+) -> None:
+    if not isinstance(view, dict):
+        _err("plan_field_invalid", path, "actor_view must be an object", issues)
+        return
+    _check_extra_keys(view, ACTOR_VIEW_PLAN_KEYS, path, issues)
+    for key in ACTOR_VIEW_PLAN_KEYS:
+        if key not in view or view[key] is None:
+            continue
+        refs = view[key]
+        list_path = f"{path}.{key}"
+        if not isinstance(refs, list) or len(refs) > 16:
+            _err("plan_field_invalid", list_path, "actor_view list must have at most 16 refs", issues)
+            continue
+        for index, item in enumerate(refs):
+            ref_path = f"{list_path}[{index}]"
+            ref = item if isinstance(item, str) else ""
+            if not is_source_ref(ref):
+                _err("plan_field_invalid", ref_path, "actor_view entry is not a source ref", issues)
+                continue
+            if source_index.get(ref) == "dropped" or ref not in source_index:
+                _err("plan_reference_unresolved", ref_path, "actor_view ref is not compiled", issues, actual=ref)
+            if ref not in gm_refs:
+                _err("plan_actor_view_outside_source_refs", ref_path, "actor_view ref must be declared in this NPC's source_refs", issues, actual=ref)
+
+
 def _check_npcs_and_handouts(
     adv: dict[str, Any], handout_asset_ids: set[str], issues: list[dict[str, str]],
+    *,
+    source_index: dict[str, str],
 ) -> None:
     npc_rows = adv.get("npc_entities", [])
     if not isinstance(npc_rows, list):
@@ -376,6 +425,16 @@ def _check_npcs_and_handouts(
             _check_text(row.get("name"), f"{path}.name", "npc name", issues)
             if "description" in row and not isinstance(row["description"], str):
                 _err("plan_field_invalid", f"{path}.description", "must be a string", issues)
+            if "actor_view" in row and row["actor_view"] is not None:
+                gm_refs = {
+                    str(entry.get("ref") or "")
+                    for entry in _records(row.get("source_refs"))
+                    if isinstance(entry, dict)
+                }
+                _check_actor_view(
+                    row["actor_view"], f"{path}.actor_view",
+                    gm_refs=gm_refs, source_index=source_index, issues=issues,
+                )
 
     handout_rows = adv.get("handouts", [])
     if not isinstance(handout_rows, list):
@@ -1138,7 +1197,15 @@ def check_plan_v2(raw: Any) -> list[dict[str, str]]:
         handout_ids = _collect_key(adv.get("handouts"), "handout_id")
         _check_milestone_advancement(adv, milestone_ids, own)
         _check_scenes(adv, npc_ids, scene_asset_ids, own)
-        _check_npcs_and_handouts(adv, handout_asset_ids, own)
+        library = raw.get("source_library")
+        source_index = (
+            _resolution_index(
+                _records(library.get("sections")) if isinstance(library, dict) else [],
+                _records(library.get("blocks")) if isinstance(library, dict) else [],
+            )
+            if isinstance(library, dict) else {}
+        )
+        _check_npcs_and_handouts(adv, handout_asset_ids, own, source_index=source_index)
         _check_nodes(adv, npc_ids, scene_ids, handout_ids, item_ids, plugin_id, own)
         _check_node_source_refs(adv.get("nodes"), raw.get("source_library"), own, adv=adv)
     else:

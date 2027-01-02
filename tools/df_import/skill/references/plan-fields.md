@@ -353,8 +353,9 @@ v2 在 `adventure` 下增加 4 个**编译专用 Plan 键**（`plan-check` 校�
 | `name` | 是 | 非空名称 |
 | `description` | 否 | 字符串描述；NPC 扮演与知识边界长文放源块并经 `source_refs` 引用（推荐，§13.6），或 legacy `world.book.entries` |
 | `source_refs` | 否（默认 `[]`） | 资源级源引用，四字段闭集与节点相同（§13.6）；`build` 原样写入 `npc` 实体，经 R1 场景投影消费（如条件 `narration`、`resolution` 规则与 `reference` 真相） |
+| `actor_view` | 否 | NPC 显式角色视图：`{"knowledge_refs": [...], "dialogue_refs": [...]}`，值为裸 `source_block:<id>` / `source_section:<id>` 目标 ref（各 ≤16），必须已在源文库中且属于该 NPC 自身 `source_refs`；`build` 原样写入 `npc` 实体，供角色规划与对白写手白名单消费（R3b-5），不复制正文、不改变 `source_refs` 闭集 |
 
-只允许上述 4 键（`role`、`statblock_id` 等无 bundle 实体消费者的键一律拒绝）。`scenes` 与 `npc_entities` 各不超过 256 条。
+只允许上述 5 键（`role`、`statblock_id` 等无 bundle 实体消费者的键一律拒绝）。`scenes` 与 `npc_entities` 各不超过 256 条。
 
 ### 13.4 `adventure.handouts[]`
 

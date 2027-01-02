@@ -340,6 +340,8 @@ def _npc_entity(row: Mapping[str, Any], plugin_id: str) -> dict[str, Any]:
     entity["description"] = str(row.get("description") or "")
     if isinstance(row.get("source_refs"), list) and row["source_refs"]:
         entity["source_refs"] = copy.deepcopy(row["source_refs"])
+    if isinstance(row.get("actor_view"), dict) and row["actor_view"]:
+        entity["actor_view"] = copy.deepcopy(row["actor_view"])
     return entity
 
 

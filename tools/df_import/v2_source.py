@@ -22,6 +22,7 @@ from src.adventures.scene_projection import (
     MAX_RESOLUTION_BLOCKS_PER_NODE,
 )
 from src.adventures.source_blocks import (
+    MAX_SOURCE_REFS_PER_NODE,
     SOURCE_BLOCK_KIND,
     SOURCE_ENTITY_AUTOMATION_LEVEL,
     SOURCE_SECTION_KIND,
@@ -126,6 +127,29 @@ def _validate_plan_references(
     if isinstance(adventure, Mapping):
         resources.extend(_records(adventure.get("scenes")))
         resources.extend(_records(adventure.get("npc_entities")))
+    for owner in resources:
+        if owner.get("actor_view") is None:
+            continue
+        view = owner["actor_view"]
+        if not isinstance(view, dict):
+            raise PlanError("actor_view must be an object")
+        gm_refs = {
+            str(entry.get("ref") or "")
+            for entry in _records(owner.get("source_refs"))
+            if isinstance(entry, Mapping)
+        }
+        for key, value in view.items():
+            if key not in ("knowledge_refs", "dialogue_refs") or not isinstance(value, list):
+                raise PlanError(f"actor_view.{key} is invalid")
+            if len(value) > MAX_SOURCE_REFS_PER_NODE:
+                raise PlanError(f"actor_view.{key} exceeds maximum entries")
+            for ref in value:
+                target = str(ref)
+                if target in dropped or target not in index:
+                    raise PlanError("an actor_view entry points at a dropped or missing target")
+                if target not in gm_refs:
+                    raise PlanError("an actor_view entry is not declared in source_refs")
+
     for owner in [*nodes, *resources]:
         refs = owner.get("source_refs")
         if refs is None:
