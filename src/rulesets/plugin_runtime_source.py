@@ -129,6 +129,12 @@ class PluginRulesetRuntimeSource:
             if existing is not None:
                 existing[1].close()
             registered.append(runtime_id)
+        active_pkg_ids = self._active_package_ids(plugin_host)
+        for _fp, adapter in list(self._owned.values()):
+            adapter.set_extension_authorization_checker(
+                lambda pkg_id, _kind, _inst, host=plugin_host: pkg_id in self._active_package_ids(host)
+            )
+            adapter.retain_extension_contexts_for_packages(active_pkg_ids)
         if removed:
             logger.info("外部规则 runtime 已撤销注册: %s", ", ".join(removed))
         if registered:
@@ -229,6 +235,19 @@ class PluginRulesetRuntimeSource:
             adapter.capabilities = _dataclass_replace(
                 adapter.capabilities, extension_types=False,
             )
+
+    @staticmethod
+    def _active_package_ids(plugin_host: Any) -> frozenset[str]:
+        active: set[str] = set()
+        for pid, runtime in (getattr(plugin_host, "plugins", {}) or {}).items():
+            status = str(getattr(runtime, "status", "") or "")
+            if status in {"disabled", "failed", "stopped", "stopping"}:
+                continue
+            cfg = getattr(runtime, "config", None) or {}
+            if isinstance(cfg, dict) and cfg.get("enabled") is False:
+                continue
+            active.add(str(pid))
+        return frozenset(active)
 
     def _revoke_stale(self, desired: dict[str, dict[str, Any]]) -> list[str]:
         removed: list[str] = []

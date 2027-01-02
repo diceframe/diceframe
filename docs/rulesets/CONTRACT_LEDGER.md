@@ -240,7 +240,7 @@ python scripts/ruleset_contract_ledger.py --write
 
 - `contracts.py` 类：40 个，其中 Protocol 37 个（方法合计 70 个），dataclass 3 个（RulesetCapabilities、RulesetBinding、RulesetRuntimeMetadata）
 - `RulesetCapabilities` 字段：22 个
-- `RemoteRulesetRuntimeAdapter` JSON RPC operation：26 个
+- `RemoteRulesetRuntimeAdapter` JSON RPC operation：28 个
 - 核心源码直接 import dnd2024 的文件：9 个
 
 ### Protocol 清单（自动生成）
@@ -316,7 +316,7 @@ python scripts/ruleset_contract_ledger.py --write
 
 ### Remote JSON RPC operation（自动生成）
 
-`game_binding`, `describe_experience`, `negotiate_extension_types`, `validate_external_definitions`, `builder_choices`, `validate_character`, `derive_character`, `finalize_character`, `normalize_character_submission`, `available_intents`, `next_automatic_intent`, `expire_world_clock`, `prepare_intent_submission`, `validate_intent`, `validate_sequential_plan`, `resolve_sequential_step`, `resolve_intent`, `preview_intent`, `project_intent_result`, `resolve_narrative_checks`, `apply_event_batch`, `memory_deltas_from_event_batch`, `gameplay_view`, `build_llm_view`, `project_legacy_character`, `migrate_state`
+`prepare_extension_context`, `release_extension_context`, `game_binding`, `describe_experience`, `negotiate_extension_types`, `validate_external_definitions`, `builder_choices`, `validate_character`, `derive_character`, `finalize_character`, `normalize_character_submission`, `available_intents`, `next_automatic_intent`, `expire_world_clock`, `prepare_intent_submission`, `validate_intent`, `validate_sequential_plan`, `resolve_sequential_step`, `resolve_intent`, `preview_intent`, `project_intent_result`, `resolve_narrative_checks`, `apply_event_batch`, `memory_deltas_from_event_batch`, `gameplay_view`, `build_llm_view`, `project_legacy_character`, `migrate_state`
 
 ### 核心源码对 dnd2024 的直接 import（自动生成）
 

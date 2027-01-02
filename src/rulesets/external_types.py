@@ -25,6 +25,8 @@ from src.ruleset_contract_version import parse_contract_version
 
 NEGOTIATE_EXTENSION_TYPES_OP = "negotiate_extension_types"
 VALIDATE_DEFINITIONS_OP = "validate_definitions"
+PREPARE_EXTENSION_CONTEXT_OP = "prepare_extension_context"
+RELEASE_EXTENSION_CONTEXT_OP = "release_extension_context"
 
 MAX_NEGOTIATED_KINDS = 32
 MAX_DEFINITION_RECORDS = 64
@@ -36,6 +38,25 @@ MAX_DIAGNOSTICS = 32
 MAX_DIAGNOSTIC_CODE_CHARS = 64
 MAX_DIAGNOSTIC_MESSAGE_CHARS = 256
 MAX_RECORD_ID_CHARS = 128
+MAX_SCOPED_CONTEXTS = 64
+MAX_CONTEXT_HANDLE_CHARS = 128
+MAX_CONTENT_DIGEST_CHARS = 128
+MAX_OVERRIDE_SCAN_DEPTH = 32
+
+_ALLOWED_PREPARE_RESPONSE_KEYS = frozenset({
+    "runtime_id",
+    "runtime_version",
+    "game_scope",
+    "content_digest",
+    "handle",
+})
+_RESERVED_CLIENT_EXTENSION_KEYS = frozenset({
+    "extension_context",
+    "context_handle",
+    "definition_payload",
+    "extension_records",
+    "__extension_definitions__",
+})
 
 _ALLOWED_NEGOTIATION_KEYS = frozenset({
     "runtime_id",
@@ -112,6 +133,19 @@ class DefinitionAuthorization:
     allowed_kinds: frozenset[str]
     source_package_id: str
     owner_runtime_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class ScopedExtensionContext:
+    """Bounded host-owned handle binding validated records to one game scope and process generation."""
+
+    game_scope: str
+    handle: str
+    content_digest: str
+    generation: int
+    kind: str
+    source_package_id: str
+    accepted_ids: frozenset[str]
 
 
 def _is_positive_int(value: Any) -> bool:
@@ -416,20 +450,88 @@ def normalize_definition_validation_response(
     }
 
 
+def reject_client_extension_overrides(payload: Any, *, max_depth: int = MAX_OVERRIDE_SCAN_DEPTH) -> None:
+    """Reject untrusted client payloads attempting to spoof host-owned extension contexts.
+
+    Iteratively traverses ``Mapping`` / ``list`` / ``tuple`` containers up to
+    ``max_depth`` and fails closed (raises ``ValueError``) when depth is exceeded.
+    """
+
+    stack: list[tuple[Any, int]] = [(payload, 0)]
+    while stack:
+        current, depth = stack.pop()
+        if depth > max_depth:
+            raise ValueError("client payload nesting depth exceeded")
+        if isinstance(current, Mapping):
+            for key, value in current.items():
+                if isinstance(key, str) and key.casefold() in _RESERVED_CLIENT_EXTENSION_KEYS:
+                    raise ValueError(f"client payload may not supply reserved extension field: {key}")
+                if isinstance(value, (Mapping, list, tuple)):
+                    stack.append((value, depth + 1))
+        elif isinstance(current, (list, tuple)):
+            for item in current:
+                if isinstance(item, (Mapping, list, tuple)):
+                    stack.append((item, depth + 1))
+
+
+def normalize_prepare_context_response(
+    raw: Any,
+    *,
+    expected_runtime_id: str,
+    expected_runtime_version: int,
+    expected_game_scope: str,
+    expected_content_digest: str,
+) -> str:
+    """Validate a ``prepare_extension_context`` response and return the bounded opaque handle."""
+
+    if not isinstance(raw, dict):
+        raise ValueError("prepare_extension_context response must be an object")
+    if set(raw) - _ALLOWED_PREPARE_RESPONSE_KEYS:
+        raise ValueError("prepare_extension_context response contains unknown fields")
+    reported_id = raw.get("runtime_id")
+    if not isinstance(reported_id, str) or reported_id != expected_runtime_id:
+        raise ValueError("prepare_extension_context runtime_id mismatch")
+    reported_version = raw.get("runtime_version")
+    if not _is_positive_int(reported_version) or reported_version != expected_runtime_version:
+        raise ValueError("prepare_extension_context runtime_version mismatch")
+    if raw.get("game_scope") != expected_game_scope:
+        raise ValueError("prepare_extension_context game_scope mismatch")
+    if raw.get("content_digest") != expected_content_digest:
+        raise ValueError("prepare_extension_context content_digest mismatch")
+    handle = raw.get("handle")
+    if (
+        not isinstance(handle, str)
+        or not handle.strip()
+        or handle != handle.strip()
+        or len(handle) > MAX_CONTEXT_HANDLE_CHARS
+    ):
+        raise ValueError("prepare_extension_context handle is invalid")
+    return handle
+
+
 __all__ = [
     "DefinitionAuthorization",
     "ExtensionKindSpec",
     "ExternalTypeNegotiation",
+    "MAX_CONTEXT_HANDLE_CHARS",
+    "MAX_CONTENT_DIGEST_CHARS",
     "MAX_DEFINITION_BYTES",
     "MAX_DEFINITION_RECORDS",
     "MAX_DIAGNOSTICS",
     "MAX_JSON_DEPTH",
     "MAX_NEGOTIATED_KINDS",
+    "MAX_OVERRIDE_SCAN_DEPTH",
     "MAX_PAYLOAD_BYTES",
+    "MAX_SCOPED_CONTEXTS",
     "NEGOTIATE_EXTENSION_TYPES_OP",
+    "PREPARE_EXTENSION_CONTEXT_OP",
+    "RELEASE_EXTENSION_CONTEXT_OP",
+    "ScopedExtensionContext",
     "VALIDATE_DEFINITIONS_OP",
     "build_definition_validation_payload",
     "normalize_definition_validation_response",
     "normalize_negotiation_response",
+    "normalize_prepare_context_response",
+    "reject_client_extension_overrides",
     "verify_definition_authorization",
 ]
