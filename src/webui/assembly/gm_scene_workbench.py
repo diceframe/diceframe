@@ -31,6 +31,7 @@ def cached_gm_scene_service(api: Any, *, deps: Any) -> AdventureGmWorkbenchServi
         game_adventure_projection=api.game_adventure_projection,
         progress_snapshot=adventure_runtime_state.progress_snapshot,
         last_context_trace=table_chronicle.last_context_trace,
+        reveals_snapshot=adventures.stored_reveals,
     )
     api._gm_scene_workbench_service = service
     return service
