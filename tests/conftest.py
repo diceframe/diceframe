@@ -20,10 +20,12 @@ def _reset_content_pack_lock_globals():
 
     lock_mod.set_inventory_provider(None)
     lock_mod.set_environment_drift_provider(None)
+    lock_mod.set_composition_checker(None)
     lock_svc.clear_digest_cache()
     yield
     lock_mod.set_inventory_provider(None)
     lock_mod.set_environment_drift_provider(None)
+    lock_mod.set_composition_checker(None)
     lock_svc.clear_digest_cache()
 
 

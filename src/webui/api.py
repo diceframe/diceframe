@@ -2150,6 +2150,9 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
     def saved_game_access(self, game_key: str) -> dict[str, Any]:
         return self._game_packages.saved_game_access(game_key)
 
+    def save_package_state_path(self, game_key: str) -> Path:
+        return self._reg.save_package_state_path(_parse_game_key(game_key))
+
     def export_game_package(self, game_key: str) -> dict[str, Any]:
         return self._game_packages.export_game_package(game_key)
 
@@ -3772,6 +3775,7 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
             config_state=self._config_state,
             restore_secrets=restore_secrets,
             reload_config=reload_config,
+            refresh_content_sources=self.refresh_content_sources,
         )
 
     async def import_tavern_card(self, file_path: str = "", file_data: str = "",

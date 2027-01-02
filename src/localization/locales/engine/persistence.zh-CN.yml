@@ -15,3 +15,4 @@
   save_package_too_large: "存档包不能超过 50 MB"
   state_missing_game_key: "state.json 缺少 game_key"
   state_not_json: "state.json 不是有效 JSON"
+  unsupported_instance_schema: "不支持的存档结构版本，请先升级 DiceFrame 后再导入"

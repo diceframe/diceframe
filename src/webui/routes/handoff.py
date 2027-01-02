@@ -77,6 +77,7 @@ def _get_service(request: web.Request) -> HandoffSyncService:
             delete_game=api.delete_game,
             export_game_memories=api.export_game_memories,
             replace_game_memories=api.replace_game_memories,
+            state_path_for=api.save_package_state_path,
         )
     )
     if isinstance(holder, dict):

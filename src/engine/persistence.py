@@ -998,6 +998,19 @@ async def import_save_zip(
                 return {"ok": False, "error": t("engine.persistence.state_not_json")}
             if not isinstance(state_json, dict) or "game_key" not in state_json:
                 return {"ok": False, "error": t("engine.persistence.state_missing_game_key")}
+            # Fail closed before creating any save directory or importing assets
+            # when the archive targets an unsupported or malformed schema version.
+            if "instance_schema_version" in state_json and state_json.get("instance_schema_version") is not None:
+                from src.migrations.instance import CURRENT_INSTANCE_SCHEMA_VERSION
+
+                raw_ver = state_json.get("instance_schema_version")
+                if isinstance(raw_ver, bool) or not isinstance(raw_ver, int) or raw_ver < 1 or raw_ver > CURRENT_INSTANCE_SCHEMA_VERSION:
+                    return {
+                        "ok": False,
+                        "error_code": "UNSUPPORTED_INSTANCE_SCHEMA",
+                        "error": t("engine.persistence.unsupported_instance_schema"),
+                        "status": 400,
+                    }
             chatlog_data = zf.read("chatlog.jsonl") if "chatlog.jsonl" in names else b""
             scene_image_data = zf.read("scene-image.asset") if "scene-image.asset" in names else b""
             map_background_data = zf.read("map-background.asset") if "map-background.asset" in names else b""
@@ -1075,9 +1088,32 @@ async def import_save_zip(
         if per_run is not None:
             _atomic_write_bytes(per_run, chatlog_data)
     # 立即加载并注册进内存，否则 list_games（只遍历内存）看不到导入的对局
-    await load(registry, new_key)
+    loaded_instance = await load(registry, new_key)
+    module_selection_status: dict[str, Any] = {
+        "mode": "legacy",
+        "locked": False,
+        "missing_ids": [],
+        "diffs": [],
+        "recovery_hint_code": "none",
+        "protection_reasons": [],
+    }
+    if loaded_instance is not None:
+        from src.engine.modules import content_pack_repair
+        from src.engine.modules import module_selection as sel_mod
+
+        sel_info = sel_mod.inspect_selection(loaded_instance)
+        preview = content_pack_repair.repair_preview(loaded_instance)
+        module_selection_status = {
+            **preview,
+            "protection_reasons": list(sel_info.get("reasons") or []),
+        }
     logger.info("已导入存档为新对局: %s", sp.parent.name)
-    return {"ok": True, "game_key": list(new_key), "player_access_closed": access_closed}
+    return {
+        "ok": True,
+        "game_key": list(new_key),
+        "player_access_closed": access_closed,
+        "module_selection_status": module_selection_status,
+    }
 
 
 async def save_all_active(registry: GameRegistry) -> None:

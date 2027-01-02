@@ -33,6 +33,7 @@ import zipfile
 
 import aiohttp
 
+from src.localization.messages import t
 from src.webui.handoff_common import (
     DFHE1_MAGIC as _ENCRYPTED_MAGIC,
     HandoffError,
@@ -65,6 +66,7 @@ class HandoffDependencies:
     delete_game: Callable[[str], dict[str, Any]]
     export_game_memories: Callable[[str], list[dict[str, Any]]]
     replace_game_memories: Callable[[str, list[dict[str, Any]]], Awaitable[int]]
+    state_path_for: Callable[[str], Path] | None = None
 
 
 def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
@@ -227,13 +229,88 @@ class HandoffSyncService:
         self._save_state(state)
         return sid
 
-    def _game_key_for_sync_id(self, state: dict[str, Any], sync_id: str) -> str:
+    def _registered_game_key_for_sync_id(self, state: dict[str, Any], sync_id: str) -> str:
         entry = state["games"].get(sync_id)
         if isinstance(entry, dict):
-            gk = str(entry.get("game_key") or "")
-            if gk and self._deps.get_game_instance(gk) is not None:
-                return gk
+            return str(entry.get("game_key") or "")
         return ""
+
+    def _game_key_for_sync_id(self, state: dict[str, Any], sync_id: str) -> str:
+        gk = self._registered_game_key_for_sync_id(state, sync_id)
+        if gk and self._deps.get_game_instance(gk) is not None:
+            return gk
+        return ""
+
+    def _candidate_state_paths(self, game_key: str) -> list[Path]:
+        if not game_key:
+            return []
+        if self._deps.state_path_for is not None:
+            try:
+                return [Path(self._deps.state_path_for(game_key))]
+            except Exception:
+                logger.warning("Failed to resolve local state path for %s", game_key, exc_info=True)
+                return []
+        parts = [p for p in str(game_key).split("|")]
+        if len(parts) != 3 or any(not p or "/" in p or "\\" in p or p in {".", ".."} for p in parts):
+            return []
+        saves_dir = Path(self._deps.data_dir) / "saves"
+        return [saves_dir / sep.join(parts) / "state.json" for sep in ("#", ",", "|")]
+
+    def _read_local_selection_mode(self, game_key: str) -> tuple[str, bool]:
+        """Return ``(selection_mode, exists)`` checking memory first, then persisted state files.
+
+        Fails closed to ``MODE_PROTECTED_INVALID`` if a persisted ``state.json`` or
+        ``state.backup.json`` exists on disk but cannot be parsed safely.
+        """
+        from src.engine.modules import module_selection as sel_mod
+        from src.engine.persistence import _collect_persisted_module_deps
+
+        local_inst = self._deps.get_game_instance(game_key)
+        if local_inst is not None:
+            local_sel = sel_mod.inspect_selection(local_inst)
+            return str(local_sel.get("mode") or "legacy"), True
+
+        for state_path in self._candidate_state_paths(game_key):
+            for candidate in (state_path, state_path.with_name("state.backup.json")):
+                if not candidate.exists():
+                    continue
+                try:
+                    raw = json.loads(candidate.read_text(encoding="utf-8-sig"))
+                except (OSError, ValueError, json.JSONDecodeError):
+                    return sel_mod.MODE_PROTECTED_INVALID, True
+                if not isinstance(raw, dict):
+                    return sel_mod.MODE_PROTECTED_INVALID, True
+                _sources, meta = _collect_persisted_module_deps(raw)
+                return str(meta.get("selection_mode") or "legacy"), True
+        return "", False
+
+    async def _assign_imported_owner(self, game_key: str, owner_uid: str) -> None:
+        """Persist host ownership ``gm_uid`` without triggering gameplay write locks or restamps."""
+        if not owner_uid:
+            return
+        inst = self._deps.get_game_instance(game_key)
+        if inst is None or str(getattr(inst, "gm_uid", "") or "") == owner_uid:
+            return
+        auth_write = getattr(inst, "authoritative_write", None)
+        if callable(auth_write):
+            async with auth_write(administrative=True) as entered:
+                if not entered:
+                    return
+                prev_gm_uid = str(getattr(inst, "gm_uid", "") or "")
+                inst.gm_uid = owner_uid
+                try:
+                    await self._deps.save_game_instance(inst)
+                except BaseException:
+                    inst.gm_uid = prev_gm_uid
+                    raise
+            return
+        prev_gm_uid = str(getattr(inst, "gm_uid", "") or "")
+        inst.gm_uid = owner_uid
+        try:
+            await self._deps.save_game_instance(inst)
+        except BaseException:
+            inst.gm_uid = prev_gm_uid
+            raise
 
     def _prune_old_backups(self) -> None:
         if not self._backups_dir.is_dir():
@@ -350,6 +427,7 @@ class HandoffSyncService:
             "base_state_sha256": str(meta.get("last_synced_sha256") or ""),
             "memory_count": len(memories),
             "exported_at": _utc_now_iso(),
+            **self._compatibility_metadata(state_json),
         }
 
         buf = io.BytesIO()
@@ -368,13 +446,14 @@ class HandoffSyncService:
         incoming_digest: str,
     ) -> tuple[str, dict[str, Any]]:
         sync_id = str(manifest["sync_id"])
+        registered_key = self._registered_game_key_for_sync_id(state, sync_id)
         existing_key = self._game_key_for_sync_id(state, sync_id)
         if not existing_key:
-            return "create", {}
+            return "create", ({"game_key": registered_key} if registered_key else {})
 
         exported = self._deps.export_game_package(existing_key)
         if not exported.get("ok") or not exported.get("payload"):
-            return "create", {}
+            return "export_failed", {"game_key": existing_key}
         local_memories = self._deps.export_game_memories(existing_key)
         local_digest, local_state_json = _canonical_state_digest(exported["payload"], local_memories)
         meta = state["games"].get(sync_id) or {}
@@ -396,6 +475,68 @@ class HandoffSyncService:
             return "fast_forward", local_summary
         return "conflict", local_summary
 
+    @staticmethod
+    def _compatibility_metadata(state_json: dict[str, Any]) -> dict[str, Any]:
+        from src.engine.persistence import _collect_persisted_module_deps
+
+        _sources, meta = _collect_persisted_module_deps(state_json)
+        modules = state_json.get("modules") if isinstance(state_json.get("modules"), dict) else {}
+        sel = modules.get("module_selection") if isinstance(modules.get("module_selection"), dict) else {}
+        raw_pids = sel.get("package_ids")
+        required_pids = (
+            sorted({str(pid) for pid in raw_pids if isinstance(pid, str) and pid})
+            if isinstance(raw_pids, list)
+            else list(meta.get("module_ids") or [])
+        )
+        return {
+            "instance_schema_version": meta.get("instance_schema_version"),
+            "module_selection_mode": str(meta.get("selection_mode") or "legacy"),
+            "required_package_ids": required_pids,
+        }
+
+    def _guard_incoming_compatibility(
+        self,
+        incoming_state: dict[str, Any],
+        existing_key: str,
+        *,
+        strategy: str,
+    ) -> None:
+        from src.engine.persistence import _collect_persisted_module_deps
+        from src.migrations.instance import CURRENT_INSTANCE_SCHEMA_VERSION
+
+        if "instance_schema_version" in incoming_state and incoming_state.get("instance_schema_version") is not None:
+            raw_ver = incoming_state.get("instance_schema_version")
+            if isinstance(raw_ver, bool) or not isinstance(raw_ver, int) or raw_ver < 1 or raw_ver > CURRENT_INSTANCE_SCHEMA_VERSION:
+                raise HandoffError(
+                    "UNSUPPORTED_INSTANCE_SCHEMA",
+                    "Incoming save targets an unsupported schema version",
+                    status=400,
+                )
+        if not existing_key or strategy == "copy":
+            return
+        from src.engine.modules import module_selection as sel_mod
+
+        local_mode, local_exists = self._read_local_selection_mode(existing_key)
+        if not local_exists:
+            return
+        _sources, incoming_meta = _collect_persisted_module_deps(incoming_state)
+        incoming_mode = str(incoming_meta.get("selection_mode") or "legacy")
+        if local_mode in (sel_mod.MODE_EXPLICIT, sel_mod.MODE_PROTECTED_INVALID):
+            if incoming_mode == "legacy":
+                raise HandoffError(
+                    "HANDOFF_EXPLICIT_SELECTION_DOWNGRADE",
+                    t("webui.services.handoff_sync.explicit_selection_downgrade"),
+                    status=409,
+                    details={"local_mode": local_mode, "incoming_mode": incoming_mode},
+                )
+            if incoming_mode == sel_mod.MODE_PROTECTED_INVALID:
+                raise HandoffError(
+                    "HANDOFF_INVALID_SELECTION_OVERWRITE",
+                    t("webui.services.handoff_sync.invalid_selection_overwrite"),
+                    status=409,
+                    details={"local_mode": local_mode, "incoming_mode": incoming_mode},
+                )
+
     async def import_handoff_package(
         self,
         payload: bytes,
@@ -408,10 +549,22 @@ class HandoffSyncService:
             raise HandoffError("HANDOFF_INVALID_STRATEGY", "strategy must be fast_forward, overwrite, or copy", status=400)
 
         manifest, save_zip_bytes, memories = parse_handoff_zip(payload)
-        incoming_digest, _ = _canonical_state_digest(save_zip_bytes, memories)
+        incoming_digest, incoming_state = _canonical_state_digest(save_zip_bytes, memories)
         sync_id = str(manifest["sync_id"])
         state = self._load_state()
         action, local_summary = self._classify_import(state, manifest, incoming_digest)
+
+        registered_key = local_summary.get("game_key", "") if strategy != "copy" else ""
+        self._guard_incoming_compatibility(incoming_state, registered_key, strategy=strategy)
+        existing_key = registered_key if (registered_key and self._deps.get_game_instance(registered_key) is not None) else ""
+
+        if action == "export_failed" and strategy != "copy":
+            raise HandoffError(
+                "HANDOFF_LOCAL_UNREADABLE",
+                t("webui.services.handoff_sync.local_export_failed"),
+                status=409,
+                details={"sync_id": sync_id, "game_key": registered_key},
+            )
 
         if action == "up_to_date" and strategy != "copy":
             return {
@@ -442,7 +595,6 @@ class HandoffSyncService:
                 },
             )
 
-        existing_key = local_summary.get("game_key", "") if strategy != "copy" else ""
         backup_file = ""
         if existing_key:
             backup_file = self._write_pre_overwrite_backup(sync_id, existing_key)
@@ -452,15 +604,11 @@ class HandoffSyncService:
             raise HandoffError(
                 str(imported.get("error_code") or "HANDOFF_IMPORT_FAILED"),
                 str(imported.get("error") or "Failed to import save package"),
-                status=400,
+                status=int(imported.get("status") or 400),
             )
 
         new_game_key = str(imported["game_key"])
-        if owner_uid:
-            inst = self._deps.get_game_instance(new_game_key)
-            if inst is not None and str(getattr(inst, "gm_uid", "") or "") != owner_uid:
-                inst.gm_uid = owner_uid
-                await self._deps.save_game_instance(inst)
+        await self._assign_imported_owner(new_game_key, owner_uid)
 
         restored_memories = await self._deps.replace_game_memories(new_game_key, memories)
 
@@ -482,7 +630,7 @@ class HandoffSyncService:
         }
         self._save_state(state)
 
-        return {
+        response: dict[str, Any] = {
             "ok": True,
             "action": "copied" if strategy == "copy" else ("overwritten" if existing_key else "created"),
             "sync_id": target_sync_id,
@@ -491,6 +639,9 @@ class HandoffSyncService:
             "memory_count": restored_memories,
             "backup_file": backup_file,
         }
+        if isinstance(imported.get("module_selection_status"), dict):
+            response["module_selection_status"] = dict(imported["module_selection_status"])
+        return response
 
     # ---- LAN / Direct Peer Management & Sync ----
 
@@ -739,14 +890,17 @@ class HandoffSyncService:
                         save_zip = await leg_resp.read()
                         imported = await self._deps.import_game_package(save_zip)
                         if not imported.get("ok"):
-                            raise HandoffError("HANDOFF_IMPORT_FAILED", str(imported.get("error") or "Import failed"), status=400)
+                            raise HandoffError(
+                                str(imported.get("error_code") or "HANDOFF_IMPORT_FAILED"),
+                                str(imported.get("error") or "Import failed"),
+                                status=int(imported.get("status") or 400),
+                            )
                         new_key = str(imported["game_key"])
-                        if owner_uid:
-                            inst = self._deps.get_game_instance(new_key)
-                            if inst is not None and str(getattr(inst, "gm_uid", "") or "") != owner_uid:
-                                inst.gm_uid = owner_uid
-                                await self._deps.save_game_instance(inst)
-                        return {"ok": True, "action": "created_legacy", "game_key": new_key}
+                        await self._assign_imported_owner(new_key, owner_uid)
+                        result: dict[str, Any] = {"ok": True, "action": "created_legacy", "game_key": new_key}
+                        if isinstance(imported.get("module_selection_status"), dict):
+                            result["module_selection_status"] = dict(imported["module_selection_status"])
+                        return result
                 body = await resp.text()
                 raise HandoffError("HANDOFF_PULL_FAILED", f"Peer pull failed (HTTP {resp.status}): {body[:200]}", status=502)
 
@@ -770,11 +924,12 @@ class HandoffSyncService:
             ) as resp:
                 body = await resp.json(content_type=None)
                 if resp.status == 409:
+                    body_dict = body if isinstance(body, dict) else {}
                     raise HandoffError(
-                        "HANDOFF_CONFLICT",
-                        str(body.get("error") or "Remote peer detected a sync conflict"),
+                        str(body_dict.get("error_code") or "HANDOFF_CONFLICT"),
+                        str(body_dict.get("error") or "Remote peer detected a sync conflict"),
                         status=409,
-                        details=body.get("details") if isinstance(body, dict) else {},
+                        details=body_dict.get("details") if isinstance(body_dict.get("details"), dict) else {},
                     )
                 if resp.status != 200 or not body.get("ok"):
                     raise HandoffError(

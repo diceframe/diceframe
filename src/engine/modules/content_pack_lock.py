@@ -24,10 +24,12 @@ SCHEMA_VERSION = 1
 # Provider: (instance, pids | None) -> {pid: {"version": str, "digest": str}}.
 # pids=None returns the stamp-domain candidates; a set asks current enabled rows
 # for exactly those pids (bypassing domain filters for baseline comparison).
-_InventoryProvider = Callable[[Any, set[str] | None], Mapping[str, Mapping[str, Any]]]
+_InventoryProvider = Callable[[Any, set[str] | None], Mapping[str, Mapping[str, Any]] | None]
 _DriftProvider = Callable[[Any, set[str]], list[dict[str, Any]]]
+_CompositionChecker = Callable[[Any, set[str] | None], str]
 _inventory_provider: _InventoryProvider | None = None
 _environment_drift_provider: _DriftProvider | None = None
+_composition_checker: _CompositionChecker | None = None
 _SelectionGuard = Callable[[Any], Mapping[str, Any]]
 _selection_guard: _SelectionGuard | None = None
 
@@ -63,6 +65,21 @@ def set_inventory_provider(provider: _InventoryProvider | None) -> None:
 def set_environment_drift_provider(provider: _DriftProvider | None) -> None:
     global _environment_drift_provider
     _environment_drift_provider = provider
+
+
+def set_composition_checker(provider: _CompositionChecker | None) -> None:
+    """Register an optional read-only composition-health checker ``(instance, pids | None) -> error``."""
+
+    global _composition_checker
+    _composition_checker = provider
+
+
+def get_inventory_provider() -> _InventoryProvider | None:
+    return _inventory_provider
+
+
+def get_composition_checker() -> _CompositionChecker | None:
+    return _composition_checker
 
 
 def _save_runtime_id(instance: Any) -> str:
@@ -289,6 +306,9 @@ def _preflight_inventory(instance: Any) -> None:
 
 def _restamp_current(instance: Any) -> None:
     sel = _selection_state(instance)
+    if sel and sel.get("locked"):
+        # Fail closed even when a caller bypasses INSTANCE_RESET_PREFLIGHT.
+        raise RuntimeError("module selection state is inconsistent before reset/new-run")
     if sel and sel.get("present"):
         # Reset / inherited new run keeps the explicit selection and its lock;
         # never rebind an explicit save to the global enabled set.

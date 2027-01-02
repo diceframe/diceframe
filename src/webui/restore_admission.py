@@ -128,8 +128,17 @@ async def refresh_runtime_after_restore(
     config_state: Any,
     restore_secrets: bool = False,
     reload_config: Callable[[], None] | None = None,
+    refresh_content_sources: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
-    """Reload SQLite stores, game registry, and config state after a committed full restore."""
+    """Reload SQLite stores, caches, content sources, game registry, and config after a full restore."""
+    from src.webui.services import content_pack_lock as content_pack_lock_service
+
+    content_pack_lock_service.clear_digest_cache()
+    content_sources_refreshed = False
+    if refresh_content_sources is not None:
+        refresh_content_sources()
+        content_sources_refreshed = True
+
     if hasattr(memory, "reload"):
         memory.reload()
     if hasattr(lorebook, "reload"):
@@ -168,4 +177,6 @@ async def refresh_runtime_after_restore(
     return {
         "recovered_games": len(recovered),
         "config_reloaded": config_reloaded,
+        "cache_cleared": True,
+        "content_sources_refreshed": content_sources_refreshed,
     }
