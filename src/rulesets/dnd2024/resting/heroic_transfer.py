@@ -43,7 +43,11 @@ def register_long_rest_transfer(
     if not (isinstance(flag, dict) and flag.get("granted") is True):
         return None
     locale = str(canonical.get("locale") or "")
-    bundle = runtime.load_bundle(locale)
+    content_loader = getattr(runtime, "_content_bundle", None)
+    bundle = (
+        content_loader(locale, instance) if callable(content_loader)
+        else runtime.load_bundle(locale)
+    )
     targets: list[str] = []
     players = getattr(instance, "players", None)
     if not isinstance(players, dict):

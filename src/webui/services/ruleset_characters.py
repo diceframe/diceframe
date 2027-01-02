@@ -19,6 +19,7 @@ from src.webui.character_card_projection import dedupe_cards, stamp_card_activit
 from src.engine import module_hooks
 from src.webui.character_contracts import MAX_BIO_CHARS
 from src.webui.character_sheet_authority import adopt_requires_gm_failure
+from src.webui.content_scope import call_with_optional_instance
 from src.localization.messages import t
 from src.rulesets.contracts import CharacterAdjustmentRefreshRuntime
 
@@ -379,6 +380,8 @@ def _apply_profile(
     runtime: Any,
     current: dict[str, Any],
     patch: dict[str, Any],
+    *,
+    instance: Any = None,
 ) -> tuple[dict[str, Any], str]:
     validated = _validate_profile_patch(dependencies, patch)
     canonical = current.get("ruleset_character")
@@ -416,7 +419,9 @@ def _apply_profile(
             canonical.pop("profile", None)
 
     try:
-        projected = runtime.project_legacy_character(canonical)
+        projected = call_with_optional_instance(
+            runtime.project_legacy_character, canonical, instance=instance,
+        )
     except (TypeError, ValueError) as exc:
         raise RulesetCharacterOperationError(
             "INVALID_RULESET_CHARACTER", t("webui.services.ruleset_characters.projection_failed", exc=exc),
@@ -484,6 +489,7 @@ async def _update_live_character_profile_authority(
     try:
         updated, name = _apply_profile(
             dependencies, runtime, instance.get_character_sheet(user_id), patch,
+            instance=instance,
         )
     except RulesetCharacterOperationError as exc:
         return _failure(exc.code, str(exc))
@@ -643,6 +649,8 @@ def _apply_gm_adjustment(
     runtime: Any,
     current: dict[str, Any],
     patch: dict[str, Any],
+    *,
+    instance: Any = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     if not isinstance(patch, dict) or not patch:
         raise RulesetCharacterOperationError("invalid_gm_adjustment", "Adjustment payload is empty")
@@ -751,9 +759,9 @@ def _apply_gm_adjustment(
             summary["abilities"] = changed_abilities
 
     if isinstance(runtime, CharacterAdjustmentRefreshRuntime):
-        runtime.refresh_adjusted_character(canonical, current)
+        call_with_optional_instance(runtime.refresh_adjusted_character, canonical, current, instance=instance)
     try:
-        projected = runtime.project_legacy_character(canonical)
+        projected = call_with_optional_instance(runtime.project_legacy_character, canonical, instance=instance)
     except (TypeError, ValueError) as exc:
         raise RulesetCharacterOperationError(
             "INVALID_RULESET_CHARACTER",
@@ -856,7 +864,7 @@ async def gm_adjust_live_character(
         before_player = deepcopy(instance.players[user_id])
         try:
             updated, summary = _apply_gm_adjustment(
-                runtime, instance.get_character_sheet(user_id), patch,
+                runtime, instance.get_character_sheet(user_id), patch, instance=instance,
             )
         except RulesetCharacterOperationError as exc:
             return _failure(exc.code, str(exc))

@@ -3945,12 +3945,82 @@
       "type": "object"
     },
     "SheetRequest": {
+      "$defs": {
+        "TargetKind": {
+          "enum": [
+            "card",
+            "seat"
+          ],
+          "title": "TargetKind",
+          "type": "string"
+        },
+        "WorkbenchTarget": {
+          "additionalProperties": false,
+          "properties": {
+            "card_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Card Id"
+            },
+            "game_key": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Game Key"
+            },
+            "kind": {
+              "$ref": "#/$defs/TargetKind"
+            },
+            "user_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "User Id"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "title": "WorkbenchTarget",
+          "type": "object"
+        }
+      },
       "additionalProperties": false,
       "properties": {
         "character": {
           "additionalProperties": true,
           "title": "Character",
           "type": "object"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkbenchTarget"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
