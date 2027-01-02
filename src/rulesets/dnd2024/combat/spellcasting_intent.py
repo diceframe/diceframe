@@ -9,7 +9,7 @@ no engine imports) prevents the three callers from drifting apart.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from .primitives import CombatIntentError, save_action_target_ids
@@ -26,6 +26,14 @@ SPELLCASTING_CAST_PAYLOAD_KEYS = (
     "target_ids", "unaffected_ids", "damage_type", "resist_type",
     "area_origin", "direction_deg", "wall_side",
 )
+#: Turn-control transport fences accepted on the wire but never forwarded into
+#: the cast payload.  Attack/move/other verbs already tolerate these fields;
+#: spellcasting's closed key whitelist must accept the same envelope so a
+#: controlled-turn submission is not rejected for carrying its own fences.
+SPELLCASTING_TRANSPORT_KEYS = frozenset({
+    "session_id", "combat_revision", "controller_epoch",
+    "idempotency_key", "timeline_id", "choice_id", "intent_digest",
+})
 
 
 def spell_choice_payload(effect: Mapping[str, Any] | None) -> dict[str, str]:
@@ -61,6 +69,33 @@ def spellcasting_cast_payload(intent: Mapping[str, Any]) -> dict[str, Any]:
 def spellcasting_target_ids(intent: Mapping[str, Any]) -> list[str]:
     raw = save_action_target_ids(intent)
     return [str(item) for item in raw if str(item)]
+
+
+def eligible_spell_targets(
+    spell: Mapping[str, Any], actor_id: str, side: str,
+    targets: Sequence[Mapping[str, Any]],
+) -> list[str]:
+    """Living targets a spell row's side scope allows, independent of knowledge."""
+
+    if str(spell.get("target_scope") or "") == "self":
+        return []
+    target_side = str(spell.get("target_side") or "")
+    if target_side == "self":
+        return []
+    eligible: list[str] = []
+    for target in targets:
+        actor_ref = str(target.get("actor_id") or "")
+        if not actor_ref or actor_ref == actor_id:
+            continue
+        if bool(target.get("is_dead")) or int(target.get("hp") or 0) <= 0:
+            continue
+        target_actor_side = str(target.get("side") or "")
+        if target_side == "ally" and target_actor_side != side:
+            continue
+        if target_side == "enemy" and target_actor_side == side:
+            continue
+        eligible.append(actor_ref)
+    return sorted(eligible)
 
 
 def spellcasting_entry(

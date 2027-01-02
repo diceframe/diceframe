@@ -1,0 +1,364 @@
+"""C01: D16 structured spatial context, observation view and paging (V17, V26)."""
+
+from __future__ import annotations
+
+from copy import deepcopy
+import hashlib
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from src.engine import turn_control as generic_tc
+from src.engine.modules import ruleset_runtime
+from src.rulesets.contracts import DecisionChoiceRuntime, DecisionContextRuntime
+from src.rulesets.dnd2024.combat import decision_context, turn_control as bridge
+from src.rulesets.dnd2024.combat.decision_context import (
+    COORDINATE_SYSTEM,
+    candidate_preview,
+    decision_context_bundle,
+    observation_view,
+    paged_grid,
+    paged_origins,
+    structured_spatial_facts,
+)
+from src.rulesets.dnd2024.runtime import Dnd2024Runtime
+
+from test_dnd2024_monster_spellcasting import _action, _enemy, _instance
+from test_dnd2024_turn_control_http import _BOARD
+from tests.test_decision_turn_control import FixedRng, _order_turns
+
+_GM = "player:gm"
+_ALLY = "player:ally"
+_WYRM = "enemy:wyrmling-1"
+_HIDDEN = "enemy:hidden-9"
+_MINION = "enemy:minion-2"
+
+
+def _actor(actor_id: str, name: str, position: int = 0) -> dict[str, Any]:
+    return {
+        "id": actor_id.removeprefix("enemy:"),
+        "name": name,
+        "hp": 7,
+        "max_hp": 7,
+        "armor_class": 12,
+        "speed": 30,
+        "position": position,
+        "initiative_modifier": 1,
+        "abilities": {
+            "str": 8, "dex": 14, "con": 10, "int": 8, "wis": 8, "cha": 8,
+        },
+        "saving_throws": {},
+        "attacks": [
+            {
+                "id": "claw", "name": "Claw", "attack_bonus": 4,
+                "damage": "1d4", "damage_type": "slashing", "range": 5,
+            },
+        ],
+        "actions": [],
+    }
+
+
+def _fixture(
+    *,
+    hidden_pos: tuple[int, int] | None = (9, 7),
+    visible_ally_pos: tuple[int, int] | None = None,
+    wall_split: bool = True,
+):
+    runtime = Dnd2024Runtime()
+    engine, instance = _instance(ally=True)
+    action = _action([
+        {"spell": "fireball"},
+        {"spell": "hold_monster", "usage_limits": {"per_day": 1}},
+    ])
+    caster = _enemy(action, position=10)
+    enemies = [caster]
+    positions = {
+        _WYRM: {"x": 2, "y": 2, "footprint": {"w": 1, "h": 1}},
+        _GM: {"x": 7, "y": 2, "footprint": {"w": 1, "h": 1}},
+        _ALLY: {"x": 7, "y": 3, "footprint": {"w": 1, "h": 1}},
+    }
+    ordered = [_WYRM, _GM, _ALLY]
+    if hidden_pos is not None:
+        enemies.append(_actor(_HIDDEN, "Hidden"))
+        positions[_HIDDEN] = {
+            "x": hidden_pos[0], "y": hidden_pos[1], "footprint": {"w": 1, "h": 1},
+        }
+        ordered.append(_HIDDEN)
+    if visible_ally_pos is not None:
+        enemies.append(_actor(_MINION, "Minion"))
+        positions[_MINION] = {
+            "x": visible_ally_pos[0], "y": visible_ally_pos[1], "footprint": {"w": 1, "h": 1},
+        }
+        ordered.append(_MINION)
+    board = deepcopy(_BOARD)
+    if wall_split:
+        board["walls"] = [{"x0": 0.0, "y0": 5.0, "x1": 12.0, "y1": 5.0}]
+    start = {
+        "intent_id": "start-c01-spatial",
+        "type": "combat.start",
+        "expected_version": 0,
+        "submitted_by": "gm",
+        "enemies": enemies,
+        "board": board,
+        "spatial_positions": positions,
+    }
+    resolved = engine.resolve_intent(instance, start, FixedRng(3))
+    assert resolved["ok"] is True, resolved
+    assert engine.apply_batch(instance, resolved["event_batch"])["applied"] is True
+    _order_turns(engine, instance, ordered)
+    return runtime, engine, instance
+
+
+def _sha(value: Any) -> str:
+    raw = json.dumps(value, sort_keys=True, ensure_ascii=False, default=str)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def test_c01_observation_view_uses_real_visibility_and_excludes_hidden_target() -> None:
+    _, engine, instance = _fixture(hidden_pos=(9, 7))
+    observation = observation_view(engine, instance, _WYRM)
+    assert observation["source"] == "visibility"
+    observed = set(observation["observed_actor_ids"])
+    assert {_WYRM, _GM, _ALLY} <= observed
+    assert _HIDDEN not in observed
+    assert _HIDDEN not in observation["combat"]["spatial_position"]
+
+    # Explicit GM-declared observation view is also supported and deterministic.
+    explicit = observation_view(engine, instance, _WYRM, observed_actor_ids=[_GM])
+    assert explicit["source"] == "explicit"
+    assert explicit["observed_actor_ids"] == sorted([_WYRM, _GM])
+
+
+def test_c01_structured_spatial_facts_default_top_origins_and_resources() -> None:
+    _, engine, instance = _fixture(hidden_pos=(9, 7))
+    facts = structured_spatial_facts(engine, instance, _WYRM)
+    assert facts["status"] == "complete"
+    assert facts["actor"] == _WYRM
+    assert facts["coordinate_system"] == COORDINATE_SYSTEM
+    assert facts["concentration"] is None
+    assert facts["economy"]["action"]
+    assert _HIDDEN not in json.dumps(facts)
+
+    spells = {row["spell_ref"]: row for row in facts["spells"]}
+    fireball = spells["spell:fireball"]
+    assert fireball["shape"] == "sphere"
+    assert fireball["range_ft"] == 150
+    assert fireball["size_ft"] == 20
+    assert fireball["available"] is True
+    origins = fireball["top_origins"]
+    assert 1 <= len(origins) <= decision_context.DEFAULT_TOP_ORIGINS
+    assert fireball["total_valid_origin_count"] >= len(origins)
+    for origin in origins:
+        assert isinstance(origin["area_origin"], dict)
+        assert origin["coordinate_system"] == COORDINATE_SYSTEM
+        assert origin["enemy_hits"] == len(origin["enemy_targets"])
+        assert origin["friendly_hits"] == len(origin["friendly_targets"])
+        assert origin["enemy_hits"] >= 1
+        assert origin["enemy_hits"] + origin["friendly_hits"] <= 2
+        assert "checks" not in origin
+        assert origin["area_origin"] == {
+            "x": float(origin["area_origin"]["x"]),
+            "y": float(origin["area_origin"]["y"]),
+        }
+    if fireball["total_valid_origin_count"] > len(origins):
+        assert fireball["origins_page"]["has_more"] is True
+        assert fireball["origins_page"]["total"] == fireball["total_valid_origin_count"]
+
+    hold = spells["spell:hold_monster"]
+    assert hold["concentration"] is True
+    assert hold["usage"] == {"per_day": 1}
+    assert hold["remaining"] == 1
+    assert hold["targets"] == sorted([_GM, _ALLY])
+    assert hold["available"] is True
+    assert "top_origins" not in hold
+
+
+def test_c01_top_origin_real_resolve_matches_estimated_hits() -> None:
+    _, engine, instance = _fixture(hidden_pos=(9, 7))
+    facts = structured_spatial_facts(engine, instance, _WYRM)
+    fireball = next(row for row in facts["spells"] if row["spell_ref"] == "spell:fireball")
+    top = fireball["top_origins"][0]
+    assert top["enemy_hits"] == 2
+
+    combat = ruleset_runtime.state(instance)["combat"]
+    before_hp = {
+        actor: int(engine._actor_view(instance, combat, actor)["hp"])
+        for actor in top["enemy_targets"]
+    }
+    intent = {
+        "intent_id": "c01-top-origin",
+        "type": "spellcasting",
+        "actor_id": _WYRM,
+        "action_id": "spellcasting",
+        "spell_ref": "spell:fireball",
+        "area_origin": dict(top["area_origin"]),
+        "expected_version": int(ruleset_runtime.state(instance)["version"]),
+        "submitted_by": "gm",
+    }
+    assert engine.validate_intent(instance, intent)["ok"] is True
+    resolved = engine.resolve_intent(instance, intent, FixedRng(4))
+    assert resolved["ok"] is True, resolved
+    assert engine.apply_batch(instance, resolved["event_batch"])["applied"] is True
+
+    combat = ruleset_runtime.state(instance)["combat"]
+    hit_actors = set()
+    for actor in (_GM, _ALLY):
+        view = engine._actor_view(instance, combat, actor)
+        if int(view["hp"]) < before_hp.get(actor, 12) or "dead" in (view.get("conditions") or {}):
+            hit_actors.add(actor)
+    assert hit_actors == set(top["enemy_targets"])
+    assert len(hit_actors) == top["enemy_hits"]
+
+
+def test_c01_hidden_position_pair_does_not_leak_in_model_view() -> None:
+    _, engine_a, instance_a = _fixture(hidden_pos=(9, 7))
+    _, engine_b, instance_b = _fixture(hidden_pos=(9, 8))
+
+    bundle_a = decision_context_bundle(engine_a, instance_a, "dnd2024.actor_turn", "gm")
+    bundle_b = decision_context_bundle(engine_b, instance_b, "dnd2024.actor_turn", "gm")
+    assert _sha(bundle_a) == _sha(bundle_b)
+    bundle_json = json.dumps(bundle_a)
+    assert _HIDDEN not in bundle_json
+    assert "[9, 7]" not in bundle_json and "[9, 8]" not in bundle_json
+
+    preview_a = candidate_preview(engine_a, instance_a, _WYRM)
+    preview_b = candidate_preview(engine_b, instance_b, _WYRM)
+    assert _sha(preview_a) == _sha(preview_b)
+
+    # Authoritative GM view still sees the real board positions.
+    auth_a = decision_context_bundle(
+        engine_a, instance_a, "dnd2024.actor_turn", "gm", authoritative=True,
+    )
+    auth_b = decision_context_bundle(
+        engine_b, instance_b, "dnd2024.actor_turn", "gm", authoritative=True,
+    )
+    assert auth_a["authoritative"] is True
+    assert _sha(auth_a) != _sha(auth_b)
+    assert _HIDDEN in json.dumps(auth_a)
+
+
+def test_c01_candidate_preview_has_no_precomputed_origins() -> None:
+    _, engine, instance = _fixture(hidden_pos=(9, 7))
+    preview = candidate_preview(engine, instance, _WYRM)
+    fireball = next(row for row in preview["spells"] if row["spell_ref"] == "spell:fireball")
+    assert "top_origins" not in fireball
+    assert "area_origin" not in fireball
+    assert fireball["shape"] == "sphere"
+    facts_bundle = decision_context_bundle(engine, instance, "dnd2024.actor_turn", "gm")
+    preview_json = json.dumps(preview, sort_keys=True)
+    facts_json = json.dumps(facts_bundle["spatial_facts"], sort_keys=True)
+    assert len(preview_json) < len(facts_json)
+
+
+def test_c01_dense_scene_keeps_friendly_fire_lists_without_safe_origin() -> None:
+    _, engine, instance = _fixture(hidden_pos=None, visible_ally_pos=(7, 4))
+    facts = structured_spatial_facts(engine, instance, _WYRM)
+    fireball = next(row for row in facts["spells"] if row["spell_ref"] == "spell:fireball")
+    assert fireball["top_origins"]
+    assert all(origin["friendly_hits"] >= 1 for origin in fireball["top_origins"])
+    assert all(_MINION in origin["friendly_targets"] for origin in fireball["top_origins"])
+    assert fireball["best_zero_friendly_fire_origin"] is None
+
+
+def test_c01_origins_and_grid_pages_expand_on_demand() -> None:
+    _, engine, instance = _fixture(hidden_pos=(9, 7))
+    first = paged_origins(engine, instance, _WYRM, spell_ref="spell:fireball", page=0, page_size=1)
+    assert first["total"] >= 1
+    assert first["page"] == 0 and first["page_size"] == 1
+    assert len(first["items"]) == 1
+    assert first["has_more"] is (first["total"] > 1)
+    assert first["items"][0]["coordinate_system"] == COORDINATE_SYSTEM
+    if first["has_more"]:
+        second = paged_origins(
+            engine, instance, _WYRM, spell_ref="spell:fireball", page=1, page_size=1,
+        )
+        assert second["items"][0] != first["items"][0]
+        assert second["page"] == 1
+
+    grid = paged_grid(engine, instance, _WYRM, page=0, page_size=3)
+    assert grid["board"]["width"] == 12 and grid["board"]["height"] == 9
+    assert grid["cell_size_ft"] == 5
+    assert grid["coordinate_system"] == COORDINATE_SYSTEM
+    assert len(grid["items"]) == 3
+    assert grid["total"] >= 3
+    seen: list[str] = []
+    page = 0
+    while True:
+        chunk = paged_grid(engine, instance, _WYRM, page=page, page_size=10)
+        seen.extend(item["actor_id"] for item in chunk["items"])
+        if not chunk["has_more"]:
+            break
+        page += 1
+    assert _HIDDEN not in seen
+    assert {_WYRM, _GM, _ALLY} <= set(seen)
+    assert len(seen) == len(set(seen))
+
+
+def test_c01_missing_required_context_is_reported_not_silently_trimmed() -> None:
+    _, engine, instance = _fixture(hidden_pos=(9, 7))
+    combat = ruleset_runtime.state(instance)["combat"]
+    combat["spatial_position"].pop(_WYRM, None)
+    facts = structured_spatial_facts(engine, instance, _WYRM)
+    assert facts["status"] == "incomplete"
+    assert any("position" in item and _WYRM in item for item in facts["missing"])
+    assert facts["remediation"]
+    assert "human" in facts["remediation"] or "escalate" in facts["remediation"]
+    spells = {row["spell_ref"]: row for row in facts["spells"]}
+    fireball = spells["spell:fireball"]
+    assert fireball["origins_status"] == "unavailable"
+    assert fireball["top_origins"] == []
+    assert fireball["origins_unavailable_reason"]
+    assert "spell:hold_monster" in spells  # the rest of the required facts stay present
+
+
+def test_c01_spatial_facts_include_path_risk_from_observed_only() -> None:
+    _, engine, instance = _fixture(hidden_pos=(9, 7))
+    facts = structured_spatial_facts(engine, instance, _WYRM)
+    risk = facts["path_risk"]
+    assert risk["source"] == "observed_targets"
+    assert isinstance(risk["threatened_cells"], list)
+    # Visible players at (7,2)/(7,3) have 5ft claw reach; hidden target must not leak.
+    assert _HIDDEN not in json.dumps(risk)
+    assert risk["threat_sources"] == {_GM: 5, _ALLY: 5}
+    assert "7,2" in risk["threatened_cells"] or "7,3" in risk["threatened_cells"]
+
+
+def test_c01_runtime_exposes_decision_choice_and_context_contracts() -> None:
+    runtime, engine, instance = _fixture(hidden_pos=(9, 7))
+    bridge.set_encounter_default_mode(instance, engine, mode="rules_auto")
+    bridge.configure_enemy_mode(instance, engine, actor_ref=_WYRM, mode="human")
+    assert isinstance(runtime, DecisionChoiceRuntime)
+    assert isinstance(runtime, DecisionContextRuntime)
+
+    choices = runtime.decision_choices(instance, "dnd2024.actor_turn")
+    assert choices["actor"] == _WYRM
+    assert choices["count"] == len(choices["items"])
+    types = {item["intent"]["type"] for item in choices["items"]}
+    assert "spellcasting" in types and "end_turn" in types
+    assert choices["groups"]["spellcasting"]["count"] >= 1
+    spell_choice = next(i for i in choices["items"] if i["intent"]["type"] == "spellcasting")
+    intent = runtime.decision_choice_intent(instance, "dnd2024.actor_turn", spell_choice["choice_id"])
+    assert isinstance(intent, dict) and intent.get("type") == "spellcasting"
+    assert runtime.decision_choice_intent(instance, "dnd2024.actor_turn", "missing") is None
+
+    ctx = runtime.decision_context(instance, "dnd2024.actor_turn", "gm", authoritative=False)
+    assert ctx["status"] == "complete"
+    assert ctx["coordinate_system"] == COORDINATE_SYSTEM
+    assert "spatial_facts" in ctx and "candidate_preview" in ctx
+    assert _HIDDEN not in json.dumps(ctx)
+
+
+def test_c01_movement_path_risk_and_paged_catalog_survive_control_scaffold() -> None:
+    # Guard that the control scaffold itself does not mutate spatial facts.
+    runtime, engine, instance = _fixture(hidden_pos=(9, 7))
+    before = _sha(structured_spatial_facts(engine, instance, _WYRM))
+    bridge.set_encounter_default_mode(instance, engine, mode="rules_auto")
+    bridge.configure_enemy_mode(instance, engine, actor_ref=_WYRM, mode="human")
+    after_facts = structured_spatial_facts(engine, instance, _WYRM)
+    assert _sha(after_facts) == before
+    session_id = generic_tc.read_entry(
+        instance, bridge.encounter_scope_id(instance),
+    )["control"]["active_session"]["session_id"]
+    assert session_id

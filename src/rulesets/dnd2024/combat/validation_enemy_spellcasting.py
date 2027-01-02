@@ -17,6 +17,7 @@ from .spell_origin import resolve_spell_origin
 from .spell_shapes import Resolution, Window, shape_of
 from .spellcasting_intent import (
     SPELLCASTING_INTENT_KEYS,
+    SPELLCASTING_TRANSPORT_KEYS,
     spellcasting_entry,
     spellcasting_numeric_blocker,
     spellcasting_resolved_effect,
@@ -45,7 +46,7 @@ class CombatEnemySpellcastingValidationMixin:
     ) -> None:
         if str(actor.get("kind") or "") != "enemy":
             raise CombatIntentError("only enemies cast from a stat block")
-        unknown = set(intent) - SPELLCASTING_INTENT_KEYS
+        unknown = set(intent) - SPELLCASTING_INTENT_KEYS - SPELLCASTING_TRANSPORT_KEYS
         if unknown:
             raise CombatIntentError("spellcasting intent has unknown field")
         action = self._declared_action(actor, intent)
