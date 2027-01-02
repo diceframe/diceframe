@@ -136,9 +136,7 @@ async def api_module_impact(request: web.Request) -> web.Response:
     return web.json_response(result, status=200 if result.get("ok") else 404)
 
 
-async def api_module_acquisition_plan(request: web.Request) -> web.Response:
-    """Read-only explainable acquisition plan (F02); owner/local host only."""
-
+def _require_owner_request(request: web.Request) -> web.Response | None:
     if (
         not is_owner_or_local_host(request)
         or request.get("bot_authenticated")
@@ -150,6 +148,14 @@ async def api_module_acquisition_plan(request: web.Request) -> web.Response:
         or request.query.get("share", "").lower() in {"1", "true", "yes"}
     ):
         return web.json_response({"ok": False, "error_code": "OWNER_REQUIRED"}, status=403)
+    return None
+
+
+async def api_module_acquisition_plan(request: web.Request) -> web.Response:
+    """Read-only explainable acquisition plan (F02); owner/local host only."""
+
+    if (denied := _require_owner_request(request)) is not None:
+        return denied
     try:
         body = await request.json()
     except ValueError as exc:
@@ -172,6 +178,66 @@ async def api_module_acquisition_plan(request: web.Request) -> web.Response:
         )
     result = await _get_api(request).plan_module_acquisition(body)
     return web.json_response(result, status=200 if result.get("ok") else 400)
+
+
+async def api_module_acquisition_execute(request: web.Request) -> web.Response:
+    """Confirmed grouped acquisition (F03); requires owner + X-TRPG-Confirm."""
+
+    if (denied := _require_confirmed_request(request)) is not None:
+        return denied
+    if (denied := _require_owner_request(request)) is not None:
+        return denied
+    try:
+        body = await request.json()
+    except ValueError as exc:
+        return _failure(
+            "webui.routes.modules.body_must_be_json_object", exc,
+            code="invalid_module_request", status=400,
+        )
+    if not isinstance(body, dict):
+        return web.json_response(
+            error_payload("webui.routes.modules.body_must_be_json_object", code="invalid_module_request"),
+            status=400,
+        )
+    from src.webui.services.acquisition_execute import validate_acquisition_execute_body
+
+    validated, err = validate_acquisition_execute_body(body)
+    if validated is None:
+        return web.json_response({"ok": False, "error_code": err}, status=400)
+    try:
+        result = await _get_api(request).execute_module_acquisition(body)
+    except ModuleImpactStale as exc:
+        return web.json_response(
+            {
+                "ok": False,
+                "error_code": "MODULE_IMPACT_STALE",
+                "module_id": exc.module_id,
+                "action": exc.action,
+                "expected_impact_fingerprint": exc.expected_fingerprint,
+                "actual_impact_fingerprint": exc.actual_fingerprint,
+                "games": exc.games,
+            },
+            status=409,
+        )
+    except ModuleInUse as exc:
+        return web.json_response(
+            {
+                "ok": False,
+                "error_code": "MODULE_IN_USE",
+                "module_id": exc.module_id,
+                "action": exc.action,
+                "games": exc.games,
+            },
+            status=409,
+        )
+    code = str(result.get("error_code") or "")
+    if result.get("ok"):
+        status = 200
+    elif code in {"acquisition_request_id_conflict", "acquisition_in_progress", "impact_fingerprint_mismatch", "plan_digest_mismatch"}:
+        status = 409
+    else:
+        status = 400
+    return web.json_response(result, status=status)
 
 
 async def api_module_import_preview(request: web.Request) -> web.Response:
@@ -395,6 +461,7 @@ def register_modules(app: web.Application) -> None:
     # 先注册静态段：``/api/modules/{module_id}`` 会吞掉 ``marketplace``。
     app.router.add_get("/api/modules/marketplace", api_module_marketplace)
     app.router.add_post("/api/modules/acquisition-plan", api_module_acquisition_plan)
+    app.router.add_post("/api/modules/acquisition-execute", api_module_acquisition_execute)
     app.router.add_post("/api/modules/import", api_module_import)
     app.router.add_post("/api/modules/external/preview", api_external_module_preview)
     app.router.add_post("/api/modules/{module_id}/install", api_module_marketplace_install)

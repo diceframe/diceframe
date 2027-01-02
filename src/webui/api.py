@@ -710,6 +710,71 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
     def module_impact_preview(self, module_id: str, *, action: str = "update") -> dict[str, Any]:
         return modules.module_impact_preview(self._module_dependencies, module_id, action=action)
 
+    def _acquisition_runtime_versions(self) -> dict[str, int] | None:
+        deps = self._module_dependencies
+        registry = getattr(deps, "ruleset_registry", None)
+        if registry is None:
+            return None
+        lister = getattr(registry, "list_runtimes", None)
+        if not callable(lister):
+            return None
+        try:
+            runtimes = lister()
+        except Exception:  # noqa: BLE001 - non-fatal read-only lookup
+            return None
+        out: dict[str, int] = {}
+        for rt in runtimes or ():
+            rt_id = str(getattr(rt, "runtime_id", "") or "").strip()
+            raw_ver = getattr(rt, "runtime_version", 1)
+            if rt_id and not isinstance(raw_ver, bool):
+                try:
+                    out[rt_id] = int(raw_ver or 1)
+                except (TypeError, ValueError):
+                    continue
+        return out
+
+    async def _acquisition_store_candidates(
+        self,
+    ) -> tuple[list[dict[str, Any]], dict[tuple[str, str], tuple[str, dict[str, Any]]], list[dict[str, str]]]:
+        stores = self.content_stores
+        if stores is None:
+            return [], {}, []
+        items: list[dict[str, Any]] = []
+        raw_map: dict[tuple[str, str], tuple[str, dict[str, Any]]] = {}
+        errors: list[dict[str, str]] = []
+        try:
+            subscriptions = stores.subscriptions()
+        except Exception as exc:  # noqa: BLE001 - keep read-only plan non-fatal per store
+            return [], {}, [{"store_id": "", "error": str(exc)}]
+        for sub in subscriptions:
+            store_id = str(sub.get("id") or "").strip()
+            store_url = str(sub.get("url") or "").strip()
+            if not store_id:
+                continue
+            try:
+                data = await stores.browse(store_id, remember_covers=False)
+            except Exception as exc:  # noqa: BLE001 - keep read-only plan non-fatal per store
+                errors.append({"store_id": store_id, "error": str(exc)})
+                continue
+            for row in data.get("entries") or ():
+                if not isinstance(row, dict):
+                    continue
+                pid = str(row.get("id") or "").strip()
+                artifact = row.get("artifact") if isinstance(row.get("artifact"), dict) else {}
+                items.append({
+                    "id": pid,
+                    "source_id": store_id,
+                    "version": str(row.get("version") or ""),
+                    "plugin_type": "content-pack",
+                    "trust_level": "community",
+                    "installable": row.get("status") == "active",
+                    "verification_error": "" if row.get("status") == "active" else str(row.get("status") or ""),
+                    "sha256": str(artifact.get("sha256") or ""),
+                })
+                if pid and store_url:
+                    raw_map[(store_id, pid)] = (store_url, row)
+        return items, raw_map, errors
+
     async def plan_module_acquisition(self, body: dict[str, Any]) -> dict[str, Any]:
         """Read-only explainable acquisition plan (F02); never downloads or installs packages."""
 
@@ -718,69 +783,113 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
         deps = self._module_dependencies
 
         async def _store_candidates() -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
-            stores = self.content_stores
-            if stores is None:
-                return [], []
-            items: list[dict[str, Any]] = []
-            errors: list[dict[str, str]] = []
-            try:
-                subscriptions = stores.subscriptions()
-            except Exception as exc:  # noqa: BLE001 - keep read-only plan non-fatal per store
-                return [], [{"store_id": "", "error": str(exc)}]
-            for sub in subscriptions:
-                store_id = str(sub.get("id") or "").strip()
-                if not store_id:
-                    continue
-                try:
-                    data = await stores.browse(store_id, remember_covers=False)
-                except Exception as exc:  # noqa: BLE001 - keep read-only plan non-fatal per store
-                    errors.append({"store_id": store_id, "error": str(exc)})
-                    continue
-                for row in data.get("entries") or ():
-                    if not isinstance(row, dict):
-                        continue
-                    artifact = row.get("artifact") if isinstance(row.get("artifact"), dict) else {}
-                    items.append({
-                        "id": str(row.get("id") or ""),
-                        "source_id": store_id,
-                        "version": str(row.get("version") or ""),
-                        "plugin_type": "content-pack",
-                        "trust_level": "community",
-                        "installable": row.get("status") == "active",
-                        "verification_error": "" if row.get("status") == "active" else str(row.get("status") or ""),
-                        "sha256": str(artifact.get("sha256") or ""),
-                    })
+            items, _raw_map, errors = await self._acquisition_store_candidates()
             return items, errors
-
-        def _runtime_versions() -> dict[str, int] | None:
-            registry = getattr(deps, "ruleset_registry", None)
-            if registry is None:
-                return None
-            lister = getattr(registry, "list_runtimes", None)
-            if not callable(lister):
-                return None
-            try:
-                runtimes = lister()
-            except Exception:  # noqa: BLE001 - non-fatal read-only lookup
-                return None
-            out: dict[str, int] = {}
-            for rt in runtimes or ():
-                rt_id = str(getattr(rt, "runtime_id", "") or "").strip()
-                raw_ver = getattr(rt, "runtime_version", 1)
-                if rt_id and not isinstance(raw_ver, bool):
-                    try:
-                        out[rt_id] = int(raw_ver or 1)
-                    except (TypeError, ValueError):
-                        continue
-            return out
 
         return await plan_marketplace_acquisition(
             plugin_host=deps.plugin_host,
             list_marketplace_plugins=deps.list_marketplace_plugins,
             list_store_candidates=_store_candidates,
             impact_preview=lambda mid: modules.module_impact_preview(deps, mid, action="update"),
-            installed_ruleset_versions=_runtime_versions,
+            installed_ruleset_versions=self._acquisition_runtime_versions,
             body=body,
+        )
+
+    async def execute_module_acquisition(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Confirmed grouped acquisition (F03); delegates staging verification & journal rollback."""
+
+        from urllib.parse import urljoin
+
+        from src.plugin_host.package_limits import MAX_PLUGIN_PACKAGE_BYTES
+        from src.webui.services.acquisition_execute import (
+            execute_grouped_acquisition,
+            validate_acquisition_execute_body,
+        )
+        from src.webui.services.acquisition_plan import AcquisitionPlanRequest, build_acquisition_plan
+
+        request, err = validate_acquisition_execute_body(body)
+        if request is None:
+            return {"ok": False, "error_code": err, "idempotent_replay": False, "recovery_attempted": False}
+
+        deps = self._module_dependencies
+        host = deps.plugin_host
+        if host is None or deps.list_marketplace_plugins is None:
+            return {
+                "ok": False,
+                "error_code": "MODULE_MARKETPLACE_UNAVAILABLE",
+                "idempotent_replay": False,
+                "recovery_attempted": False,
+            }
+
+        listing = await deps.list_marketplace_plugins()
+        if not isinstance(listing, dict) or not listing.get("ok"):
+            return {
+                "ok": False,
+                "error_code": "MODULE_MARKETPLACE_UNAVAILABLE",
+                "idempotent_replay": False,
+                "recovery_attempted": False,
+            }
+        source_meta = listing.get("source") if isinstance(listing.get("source"), dict) else {}
+        default_source = str(source_meta.get("id") or "marketplace").strip() or "marketplace"
+        candidates = [dict(item) for item in (listing.get("plugins") or ()) if isinstance(item, dict)]
+        market_by_key: dict[tuple[str, str], dict[str, Any]] = {}
+        for item in candidates:
+            manifest = item.get("manifest") if isinstance(item.get("manifest"), dict) else {}
+            pid = str(manifest.get("id") or item.get("id") or "").strip()
+            src = str(item.get("source_id") or default_source).strip() or default_source
+            if pid:
+                market_by_key.setdefault((src, pid), item)
+
+        store_items, store_raw_map, _store_errors = await self._acquisition_store_candidates()
+        candidates.extend(store_items)
+
+        def _build(
+            package_id: str,
+            *,
+            preferred_source_id: str = "",
+            source_choices: dict[str, str] | None = None,
+            overwrite: bool = False,
+            local_payloads: list[bytes] = (),
+        ) -> dict[str, Any]:
+            return build_acquisition_plan(
+                AcquisitionPlanRequest(
+                    package_id=package_id,
+                    preferred_source_id=preferred_source_id,
+                    source_choices=source_choices or {},
+                    overwrite=overwrite,
+                    local_payloads=local_payloads,
+                ),
+                plugin_host=host,
+                candidates=candidates,
+                impact_preview=lambda mid: modules.module_impact_preview(deps, mid, action="update"),
+                installed_ruleset_versions=self._acquisition_runtime_versions,
+                default_source=default_source,
+            )
+
+        async def _fetch_package(step: dict[str, Any], *, timeout: Any) -> bytes:
+            key = (str(step.get("source_id") or default_source), str(step.get("id") or ""))
+            if key in market_by_key:
+                marketplace = getattr(host, "marketplace", None)
+                downloader = getattr(marketplace, "download_release", None)
+                if not callable(downloader):
+                    raise ValueError("marketplace archive download is unavailable")
+                return bytes(await downloader(market_by_key[key], timeout=timeout))
+            if key in store_raw_map and self.content_stores is not None:
+                store_url, row = store_raw_map[key]
+                artifact = row.get("artifact") if isinstance(row.get("artifact"), dict) else {}
+                archive_url = urljoin(store_url, str(artifact.get("path") or ""))
+                return bytes(await self.content_stores.fetch(
+                    archive_url, max_bytes=MAX_PLUGIN_PACKAGE_BYTES, archive=True,
+                ))
+            raise ValueError(f"candidate not found for {key[0]}:{key[1]}")
+
+        data_dir = Path(getattr(host, "data_dir", "."))
+        return await execute_grouped_acquisition(
+            request,
+            plugin_host=host,
+            data_dir=data_dir,
+            build_plan=_build,
+            fetch_package=_fetch_package,
         )
 
     def preview_module_import(self, payload: bytes) -> dict[str, Any]:

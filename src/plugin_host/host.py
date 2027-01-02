@@ -825,20 +825,33 @@ class PluginHost(
     async def install_group_from_zips(
         self, payloads: list[bytes], *, overwrite: bool = False,
         expected_impact_fingerprint: str = "",
+        expected_impact_fingerprints: Mapping[str, str] | None = None,
     ) -> list[PluginPublicDetail]:
         return await self._installer.install_group_from_zips(
             payloads, overwrite=overwrite,
             expected_impact_fingerprint=expected_impact_fingerprint,
+            expected_impact_fingerprints=expected_impact_fingerprints,
         )
 
     async def _install_group_from_zips_locked(
         self, payloads: list[bytes], *, overwrite: bool,
         expected_impact_fingerprint: str = "",
+        expected_impact_fingerprints: Mapping[str, str] | None = None,
     ) -> list[PluginPublicDetail]:
         return await self._installer.install_group_from_zips_locked(
             payloads, overwrite=overwrite,
             expected_impact_fingerprint=expected_impact_fingerprint,
+            expected_impact_fingerprints=expected_impact_fingerprints,
         )
+
+    def force_disable_plugin(self, plugin_id: str) -> None:
+        """Persist ``enabled=False`` overriding any schema default (BL-4 high-trust guard)."""
+
+        runtime = self.plugins.get(str(plugin_id or ""))
+        if runtime is None:
+            return
+        runtime.config["enabled"] = False
+        self._storage.save_config(str(plugin_id), runtime)
 
     def store_state(self, selection: StoreSelection) -> str:
         return self._installer.store_state(selection)

@@ -23,6 +23,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from src.plugin_host.manifest_validation import valid_plugin_id
 from src.plugin_host.package_limits import MAX_PLUGIN_PACKAGE_BYTES
 from src.plugin_host.policy import (
     effective_plugin_permissions,
@@ -73,7 +74,7 @@ def validate_acquisition_plan_body(body: Mapping[str, Any]) -> tuple[Acquisition
     """Strictly validate HTTP/service request fields without lossy coercion."""
 
     package_id = body.get("package_id")
-    if not isinstance(package_id, str) or not package_id.strip() or len(package_id.strip()) > MAX_FIELD_LEN:
+    if not isinstance(package_id, str) or not valid_plugin_id(package_id.strip()):
         return None, "invalid_package_id"
     package_id = package_id.strip()
 
@@ -145,6 +146,8 @@ def _candidate_manifest(entry: Mapping[str, Any], plugin_id: str) -> dict[str, A
         manifest["requires"] = dict(entry["requires"])
     if "contributes" not in manifest and isinstance(entry.get("contributes"), dict):
         manifest["contributes"] = dict(entry["contributes"])
+    if "entrypoint" not in manifest and isinstance(entry.get("entrypoint"), list):
+        manifest["entrypoint"] = list(entry["entrypoint"])
     return manifest
 
 
@@ -267,11 +270,16 @@ def _read_local_zip_digest(payload: bytes) -> dict[str, Any] | None:
         if not plugin_id:
             return None
         plugins_req, rulesets_req = _normalized_requires_signature(manifest)
+        entrypoint = manifest.get("entrypoint")
+        contributes = manifest.get("contributes")
         return {
             "id": plugin_id,
             "version": str(manifest.get("version") or ""),
             "plugin_type": str(manifest.get("plugin_type") or ""),
             "permissions": effective_plugin_permissions(dict(manifest)),
+            "risk_level": plugin_risk_level(dict(manifest)),
+            "entrypoint": list(entrypoint) if isinstance(entrypoint, list) else [],
+            "contributes": dict(contributes) if isinstance(contributes, Mapping) else {},
             "requires_plugins": plugins_req,
             "requires_rulesets": rulesets_req,
             "sha256": hashlib.sha256(payload).hexdigest().lower(),
@@ -391,6 +399,16 @@ def _compare_local_digest_with_candidate(
     else:
         if digest.get("requires_plugins") != cand_plugins or digest.get("requires_rulesets") != cand_rulesets:
             mismatches.append("requires")
+    if str(digest.get("risk_level") or "") != plugin_risk_level(dict(candidate_manifest)):
+        mismatches.append("risk_level")
+    cand_entry = candidate_manifest.get("entrypoint")
+    cand_entry_list = list(cand_entry) if isinstance(cand_entry, list) else []
+    if list(digest.get("entrypoint") or ()) != cand_entry_list:
+        mismatches.append("entrypoint")
+    cand_contrib = candidate_manifest.get("contributes")
+    cand_contrib_dict = dict(cand_contrib) if isinstance(cand_contrib, Mapping) else {}
+    if dict(digest.get("contributes") or {}) != cand_contrib_dict:
+        mismatches.append("contributes")
     if candidate_sha256 and str(digest.get("sha256") or "") != candidate_sha256:
         mismatches.append("sha256")
     return mismatches
@@ -413,11 +431,14 @@ def _resolve_installed_ruleset_versions(
 
 
 def _max_minimum_version(versions: Sequence[str]) -> tuple[str, bool]:
-    """Return ``(strictest_version, valid)`` across all incoming requirement edges."""
+    """Validate every version first, then return ``(strictest_version, valid)``."""
 
     cleaned = [str(v).strip() for v in versions if str(v).strip()]
     if not cleaned:
         return "", True
+    for candidate in cleaned:
+        if compare_plugin_versions(candidate, candidate) is None:
+            return candidate, False
     best = cleaned[0]
     for candidate in cleaned[1:]:
         cmp = compare_plugin_versions(candidate, best)
@@ -445,7 +466,7 @@ def _confirmation_entries_for_step(
     added = list(step.get("added_permissions") or ())
     risk_level = str(step.get("risk_level") or "")
 
-    if added:
+    if action in {"upgrade", "reinstall"} and added:
         entries.append({
             "code": "permission_escalation",
             "package_id": pid,
@@ -539,7 +560,7 @@ def build_acquisition_plan(
     """Build a deterministic, order-independent, strictly read-only acquisition plan."""
 
     target_id = str(request.package_id or "").strip() if isinstance(request.package_id, str) else ""
-    if not target_id or len(target_id) > MAX_FIELD_LEN:
+    if not target_id or not valid_plugin_id(target_id):
         return _empty_error_plan("invalid_package_id")
 
     preferred_source = str(request.preferred_source_id or "").strip()
@@ -1037,6 +1058,14 @@ def build_acquisition_plan(
             impact=impact,
         ):
             confirmations_by_key.setdefault((conf["package_id"], conf["code"]), conf)
+
+    # Reject unexpected extra local packages not belonging to the planned graph (BL-2)
+    for extra_id in sorted(set(verified_digests) - discovered):
+        blockers.append({
+            "code": "unexpected_local_package",
+            "package_id": extra_id,
+            "detail": f"local package {extra_id} is not part of the planned dependency graph",
+        })
 
     cycles = sorted(find_dependency_cycles(graph))
     if cycles:
