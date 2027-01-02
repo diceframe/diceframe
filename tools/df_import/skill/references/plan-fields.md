@@ -370,7 +370,8 @@ v2 在 `adventure` 下增加 4 个**编译专用 Plan 键**（`plan-check` 校�
 
 ### 13.5 节点 `gm_notes`、`on_complete` 与图严格度
 
-- 节点闭集 = v1 `_NODE_KEYS` + `gm_notes`；`gm_notes` 为可选字符串（≤4096 字符），进入 bundle 图节点。
+- 节点闭集 = v1 `_NODE_KEYS` + `gm_notes` + `on_close`；`gm_notes` 为可选字符串（≤4096 字符），进入 bundle 图节点。
+- `nodes[].on_close`（R3b-4）：GM 裁定节点进入 `failed`/`closed` 终态时执行的专属后果，走 `validate_close_outcome`（仅 `world_op`/`progress_event`/`reveal`，禁止 `item_reward`/`currency_reward` 与完成转移），每节点 ≤16 条，不执行 `on_complete`。
 - 节点 `scene_ref` 必须形如 `"scene:<scene_id>"` 且解析到 `adventure.scenes`；`npc_refs` 为 `"npc:<npc_id>"` 数组（≤16 项）且全部解析到 `adventure.npc_entities`。
 - `nodes[].on_complete` 走 `src.adventures.outcomes.validate_outcome` 全 5 类校验并归一化，每节点 ≤16 条：
   - `world_op`（必须有非空 `op.op` 名称）；

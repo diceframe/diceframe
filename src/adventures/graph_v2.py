@@ -85,30 +85,39 @@ def _validate_visibility(value: Any, label: str) -> str:
     return str(value)
 
 
-def _validate_node_outcomes(raw: Any, node_id: str) -> list[dict[str, Any]]:
-    """Validate one node's ``on_complete`` outcome declarations（FIX-04 §6.1）。
+def _validate_node_outcomes(
+    raw: Any, node_id: str, *, closing: bool = False,
+) -> list[dict[str, Any]]:
+    """Validate one node's ``on_complete`` / ``on_close`` outcome declarations.
 
-    outcome 的**唯一归属点**是 ``node.on_complete[]``：不做 on_enter / on_leave /
-    transition effects / objective effects / milestone effects（避免 scope 爆炸与
-    多重语义）。类型仍是封闭词表（world_op / item_reward / progress_event）。
+    outcome 的**唯一归属点**是 ``node.on_complete[]`` / ``node.on_close[]``：
+    不做 on_enter / on_leave / transition effects / objective effects /
+    milestone effects（避免 scope 爆炸与多重语义）。类型仍是封闭词表；
+    ``on_close`` 额外禁止发奖与完成转移。
     """
 
-    from src.adventures.outcomes import OutcomeError, validate_outcome
+    from src.adventures.outcomes import (
+        OutcomeError,
+        validate_close_outcome,
+        validate_outcome,
+    )
 
+    field = "on_close" if closing else "on_complete"
+    validator = validate_close_outcome if closing else validate_outcome
     if raw is None:
         return []
     if not isinstance(raw, list):
-        raise AdventureGraphV2Error(f"node {node_id} on_complete must be an array")
+        raise AdventureGraphV2Error(f"node {node_id} {field} must be an array")
     if len(raw) > MAX_OUTCOMES_PER_NODE:
         raise AdventureGraphV2Error(
-            f"node {node_id} on_complete exceeds {MAX_OUTCOMES_PER_NODE} entries"
+            f"node {node_id} {field} exceeds {MAX_OUTCOMES_PER_NODE} entries"
         )
     validated: list[dict[str, Any]] = []
     for entry in raw:
         try:
-            validated.append(validate_outcome(entry))
+            validated.append(validator(entry))
         except OutcomeError as exc:
-            raise AdventureGraphV2Error(f"node {node_id} on_complete: {exc}") from exc
+            raise AdventureGraphV2Error(f"node {node_id} {field}: {exc}") from exc
     return validated
 
 
@@ -267,6 +276,8 @@ def validate_graph_v2(adventure: Any) -> dict[str, Any]:
             "name", "description", "gm_notes",
             # ADV2-04 / FIX-04 §6.1：node 完成后的 outcome 声明（唯一归属点）。
             "on_complete",
+            # R3b-4：失败/关闭终态专属 outcome（不发奖、不执行完成转移）。
+            "on_close",
             # R1-1：节点到客观事实源文库的显式引用（闭集校验见
             # src/adventures/source_blocks.py；玩家投影剥离该字段）。
             "source_refs",
@@ -347,6 +358,7 @@ def validate_graph_v2(adventure: Any) -> dict[str, Any]:
             "description": str(raw.get("description") or ""),
             "transitions": validated_transitions,
             "on_complete": _validate_node_outcomes(raw.get("on_complete"), node_id),
+            "on_close": _validate_node_outcomes(raw.get("on_close"), node_id, closing=True),
             "scene_ref": refs.get("scene_ref"),
             "encounter_ref": refs.get("encounter_ref"),
             "npc_refs": list(npc_refs),
@@ -581,6 +593,7 @@ def project_graph_v2(graph: dict[str, Any], *, viewer_is_gm: bool = False) -> di
             # 尚未发放的 item_reward）。玩家投影不携带 on_complete —— 由 GM/服务端
             # 在推进时执行，绝不通过只读投影泄漏。
             projected.pop("on_complete", None)
+            projected.pop("on_close", None)
             # These references identify internal content records. A public
             # node's prose may be player-safe while its encounter/NPC ids are
             # still spoilers, so a player projection never carries them.

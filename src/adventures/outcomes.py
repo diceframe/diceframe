@@ -27,6 +27,8 @@ from collections.abc import Callable
 from typing import Any
 
 OUTCOME_TYPES = ("world_op", "item_reward", "currency_reward", "progress_event", "reveal")
+# R3b-4：失败/关闭终态只允许世界事实与受控进度/揭示后果；禁止发奖与完成转移。
+CLOSE_OUTCOME_TYPES = ("world_op", "progress_event", "reveal")
 
 REVEAL_KINDS = ("handout", "fact")
 MAX_REVEAL_AUDIENCE_UIDS = 16
@@ -226,8 +228,17 @@ def outcomes_to_intents(
     }
 
 
+def validate_close_outcome(raw: Any) -> dict[str, Any]:
+    """Validate one ``on_close`` declaration; rewards and grants are forbidden."""
+
+    cleaned = validate_outcome(raw)
+    if cleaned["type"] not in CLOSE_OUTCOME_TYPES:
+        raise OutcomeError(f"on_close does not allow outcome type: {cleaned['type']!r}")
+    return cleaned
+
+
 __all__ = [
-    "MAX_CURRENCY_REWARD_AMOUNT", "MAX_ITEM_REWARD_QUANTITY",
+    "CLOSE_OUTCOME_TYPES", "MAX_CURRENCY_REWARD_AMOUNT", "MAX_ITEM_REWARD_QUANTITY",
     "MAX_REVEAL_AUDIENCE_UIDS", "OUTCOME_TYPES", "REVEAL_KINDS",
-    "OutcomeError", "outcomes_to_intents", "validate_outcome",
+    "OutcomeError", "outcomes_to_intents", "validate_close_outcome", "validate_outcome",
 ]

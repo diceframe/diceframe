@@ -172,6 +172,60 @@ def gameplay_tools(deps: GameplayToolDependencies) -> tuple[AgentTool, ...]:
         obj(complete_props, ("game_key", "run_id", "node_id")), complete_node, mutation=True,
         guard=complete_guard, domain="adventures", effect="write"))
 
+    close_props = {
+        **run_prop, "node_id": string(240, minimum=1),
+        "outcome": string(16, choices=("failed", "closed")),
+        "reason": string(1000, minimum=1), "resolution_ref": string(240),
+    }
+    def close_guard(args: dict, owner: str) -> str:
+        game, _viewer = gm_instance(args, owner)
+        return _digest({"run_id": game.run_id, "progress": adventure_runtime_state.progress_snapshot(game)})
+
+    async def close_node(args: dict, owner: str) -> Any:
+        game, _viewer = gm_instance(args, owner)
+        if args["run_id"] != game.run_id or deps.adventure_command is None:
+            raise ValueError("Adventure closure is unavailable or stale")
+        body = {
+            "type": "adventure.node.close", "node_id": args["node_id"],
+            "outcome": args["outcome"], "reason": args["reason"],
+        }
+        if args.get("resolution_ref"):
+            body["resolution_ref"] = args["resolution_ref"]
+        return await _call(deps.adventure_command, game, body, owner, True)
+
+    tools.append(_tool("close_adventure_node", "GM-only ruling that closes or fails an active adventure node without completion rewards",
+        obj(close_props, ("game_key", "run_id", "node_id", "outcome", "reason")), close_node, mutation=True,
+        guard=close_guard, domain="adventures", effect="write"))
+
+    free_action_props = {
+        **run_prop,
+        "facts": {"type": "array", "minItems": 1, "maxItems": 16, "items": {
+            "type": "object", "properties": {
+                "key": {"type": "string", "minLength": 1, "maxLength": 120,
+                        "pattern": r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$"},
+                "value": {},
+                "visibility": string(8, choices=("public", "gm")),
+            }, "required": ("key", "value"), "additionalProperties": False,
+        }},
+    }
+    def free_action_guard(args: dict, owner: str) -> str:
+        from src.engine.world.read import world_revision
+
+        game, _viewer = gm_instance(args, owner)
+        return _digest({"run_id": game.run_id, "revision": world_revision(game.world_state)})
+
+    async def apply_free_action(args: dict, owner: str) -> Any:
+        game, _viewer = gm_instance(args, owner)
+        if args["run_id"] != game.run_id or deps.adventure_command is None:
+            raise ValueError("Free-action consequence command is unavailable or stale")
+        return await _call(deps.adventure_command, game,
+                           {"type": "adventure.free_action.apply", "facts": args["facts"]},
+                           owner, True)
+
+    tools.append(_tool("apply_free_action_consequences", "GM-only adjudication of off-mainline world facts without advancing adventure progress",
+        obj(free_action_props, ("game_key", "run_id", "facts")), apply_free_action, mutation=True,
+        guard=free_action_guard, domain="adventures", effect="write"))
+
     if deps.run_story is not None:
         def read_story(args: dict, owner: str) -> Any:
             _game, viewer = instance(args, owner)

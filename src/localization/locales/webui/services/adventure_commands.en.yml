@@ -13,3 +13,7 @@
   node_choice_invalid: "node_id and choice_id must be strings"
   adventure_v2_runtime_unavailable: "Adventure v2 runtime is unavailable"
   adventure_runtime_unavailable: "Adventure runtime is unavailable"
+  close_gm_only: "Only the GM can rule an adventure node failed or closed"
+  free_action_gm_only: "Only the GM can adjudicate free-action consequences"
+  invalid_close_body: "node_id, outcome and reason are required for a closure ruling"
+  close_unavailable: "Adventure node closure is unavailable"

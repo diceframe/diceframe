@@ -13,7 +13,7 @@ import copy
 from collections.abc import Mapping
 from typing import Any
 
-from src.adventures.outcomes import OutcomeError, validate_outcome
+from src.adventures.outcomes import OutcomeError, validate_close_outcome, validate_outcome
 from tools.df_import.plan import normalize_plan as legacy_normalize
 from tools.df_import.plan_schema import (
     PLAN_VERSION_V2,
@@ -123,6 +123,11 @@ def _node_v2(node: Mapping[str, Any]) -> dict[str, Any]:
     row["on_complete"] = [
         validate_outcome(item) for item in node.get("on_complete") or [] if isinstance(item, dict)
     ]
+    # R3b-4：失败/关闭终态专属 outcome，不发奖、不执行完成转移。
+    if node.get("on_close"):
+        row["on_close"] = [
+            validate_close_outcome(item) for item in node["on_close"] if isinstance(item, dict)
+        ]
     return row
 
 
