@@ -1,12 +1,10 @@
 <script setup lang="ts">
 import StoreCover from './StoreCover.vue'
 import { canApplyMarketVersion } from './marketActions'
+import { dedupeMarketItems } from './marketCompat'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import {
-  AlertTriangle, BookOpen, CloudDownload, Hammer, Heart, Play,
-  Search, Shuffle, SlidersHorizontal, Sparkles, Star, Store as StoreIcon, Upload,
-} from 'lucide-vue-next'
+import { AlertTriangle, BookOpen, CloudDownload, Hammer, Heart, Play, Search, Shuffle, SlidersHorizontal, Sparkles, Star, Store as StoreIcon, Upload } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfFilePicker from '@/components/ui/DfFilePicker.vue'
 import DfLoadingState from '@/components/ui/DfLoadingState.vue'
@@ -47,7 +45,7 @@ const communityDirty = ref(false)
 const communityRef = ref<{ refreshActive: () => Promise<void> } | null>(null)
 const activeTab = ref<'store' | 'installed' | 'community'>('store')
 const installed = ref<ModuleSummary[]>(cachedInstalled?.modules || [])
-const market = ref<ModuleMarketItem[]>(cachedMarket?.modules || cachedMarket?.items || [])
+const market = ref<ModuleMarketItem[]>(dedupeMarketItems(cachedMarket?.modules || cachedMarket?.items || []))
 const loading = ref(!(cachedInstalled || cachedMarket))
 const loaded = ref(Boolean(cachedInstalled || cachedMarket))
 const loadError = ref('')
@@ -203,7 +201,7 @@ async function loadAll() {
       loadInstalledCovers(installed.value)
     } else toast.error(errorMessage(ins.reason))
     if (mkt.status === 'fulfilled') {
-      market.value = mkt.value.modules || mkt.value.items || []
+      market.value = dedupeMarketItems(mkt.value.modules || mkt.value.items || [])
       if (spotlightPool.value.length > 1) spotlightIndex.value = Math.floor(Math.random() * spotlightPool.value.length)
     } else toast.error(errorMessage(mkt.reason))
     if (ins.status === 'rejected' && mkt.status === 'rejected' && !loaded.value) {
@@ -230,7 +228,7 @@ async function refreshInstalled(id: string) {
   const [ins, mkt] = await Promise.allSettled([modulesFeatureApi.list(), modulesFeatureApi.marketplace()])
   if (ins.status === 'fulfilled') { installed.value = ins.value.modules || []; loadInstalledCovers(installed.value) }
   else toast.error(errorMessage(ins.reason))
-  if (mkt.status === 'fulfilled') market.value = mkt.value.modules || mkt.value.items || []
+  if (mkt.status === 'fulfilled') market.value = dedupeMarketItems(mkt.value.modules || mkt.value.items || [])
 }
 const moduleTaskKey = (id: string, updating: boolean) => `${updating ? 'module-update' : 'module-install'}:${id}`
 

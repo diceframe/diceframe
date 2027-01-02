@@ -37,6 +37,7 @@ from src.lorebook.module_books import module_book_display_name, module_book_id
 from src.adventures import AdventureBundleLoader, adventure_display_text
 from src.adventures.resolver import binding_source, binding_uses_source
 from src.plugin_host.registry import ContributionRegistry
+from src.plugin_host.requirements import ruleset_version_satisfies
 from src.version import version_below
 from src.webui.services.module_validation import (
     MODULE_PLUGIN_TYPE,
@@ -435,6 +436,81 @@ def _refresh_adventure_sources(deps: ModuleDependencies) -> None:
         pass
 
 
+def _local_runtime_versions(deps: ModuleDependencies) -> dict[str, int] | None:
+    registry = getattr(deps, "ruleset_registry", None)
+    if registry is None:
+        return None
+    versions: dict[str, int] = {}
+    lister = getattr(registry, "list_runtimes", None)
+    items: Any = None
+    if callable(lister):
+        try:
+            items = lister()
+        except Exception:  # noqa: BLE001 - compatibility lookup stays read-only & non-fatal
+            return None
+    elif hasattr(registry, "runtimes"):
+        raw = getattr(registry, "runtimes")
+        items = list(raw.values()) if isinstance(raw, dict) else raw
+    else:
+        return None
+    for rt in items or ():
+        rt_id = str(getattr(rt, "runtime_id", "") or "").strip()
+        raw_ver = getattr(rt, "runtime_version", 1)
+        if rt_id and not isinstance(raw_ver, bool):
+            try:
+                versions[rt_id] = int(raw_ver or 1)
+            except (TypeError, ValueError):
+                continue
+    return versions
+
+
+def _project_local_compatibility(
+    requirements: list[dict[str, Any]],
+    *,
+    system_agnostic: bool,
+    runtime_versions: dict[str, int] | None,
+) -> dict[str, Any]:
+    """Read-only compatibility verdict; display tags are never treated as proof."""
+    clean_reqs = [
+        row for row in requirements
+        if isinstance(row, dict) and str(row.get("id") or "").strip()
+    ]
+    if not clean_reqs:
+        return {
+            "status": "system_agnostic" if system_agnostic else "unknown",
+            "missing_runtimes": [],
+            "incompatible_runtimes": [],
+        }
+    if runtime_versions is None:
+        return {
+            "status": "unknown",
+            "missing_runtimes": [],
+            "incompatible_runtimes": [],
+        }
+    missing: list[str] = []
+    incompatible: list[dict[str, Any]] = []
+    for req in clean_reqs:
+        rt_id = str(req["id"]).strip()
+        if rt_id not in runtime_versions:
+            missing.append(rt_id)
+            continue
+        installed_ver = runtime_versions[rt_id]
+        if not ruleset_version_satisfies(req, installed_ver):
+            mismatch: dict[str, Any] = {
+                "id": rt_id,
+                "installed_version": installed_ver,
+                "minimum_version": req.get("minimum_version", 1),
+            }
+            if "maximum_version" in req:
+                mismatch["maximum_version"] = req["maximum_version"]
+            incompatible.append(mismatch)
+    return {
+        "status": "incompatible" if (missing or incompatible) else "compatible",
+        "missing_runtimes": sorted(dict.fromkeys(missing)),
+        "incompatible_runtimes": incompatible,
+    }
+
+
 async def module_marketplace(
     deps: ModuleDependencies, *, keyword: str = "", ruleset: str = "",
 ) -> dict[str, Any]:
@@ -472,12 +548,26 @@ async def module_marketplace(
     ruleset_filter = str(ruleset or "").strip().lower()
     if ruleset_filter in {"", "all"}:
         ruleset_filter = ""
+    source_meta = listing.get("source") if isinstance(listing.get("source"), dict) else {}
+    default_source_id = str(source_meta.get("id") or "").strip()
+    runtime_versions = _local_runtime_versions(deps)
+    seen_source_keys: set[str] = set()
     modules: list[dict[str, Any]] = []
     for item in listing.get("plugins") or []:
         if str(item.get("plugin_type") or "") != MODULE_PLUGIN_TYPE:
             continue
         profile = str(item.get("content_profile") or "content-pack")
         if profile not in _MARKETPLACE_CONTENT_PROFILES:
+            continue
+        plugin_id = str(item.get("id") or "").strip()
+        trust_level = str(item.get("trust_level") or "")
+        source_id = str(
+            item.get("source_id")
+            or default_source_id
+            or ("official" if trust_level == "official" else "marketplace")
+        ).strip()
+        source_key = f"{source_id}:{plugin_id}"
+        if source_key in seen_source_keys:
             continue
         targets = [str(target) for target in (item.get("ruleset_targets") or [])]
         target_ids = {target.rsplit(":", 1)[-1].lower() for target in targets}
@@ -495,6 +585,16 @@ async def module_marketplace(
             continue
         if needle and needle not in _market_search_text(item):
             continue
+        seen_source_keys.add(source_key)
+        raw_reqs = item.get("ruleset_requirements")
+        ruleset_requirements = [
+            dict(row) for row in raw_reqs if isinstance(row, dict)
+        ] if isinstance(raw_reqs, list) else []
+        local_compat = _project_local_compatibility(
+            ruleset_requirements,
+            system_agnostic=agnostic,
+            runtime_versions=runtime_versions,
+        )
         installed_version = str(item.get("installed_version") or "")
         latest = item.get("latest") if isinstance(item.get("latest"), dict) else {}
         approved_commit = str(item.get("approved_commit") or "").strip()
@@ -520,7 +620,9 @@ async def module_marketplace(
             )
         )
         modules.append({
-            "id": str(item.get("id") or ""),
+            "id": plugin_id,
+            "source_id": source_id,
+            "source_key": source_key,
             "name": str(item.get("name") or ""),
             "version": str(item.get("version") or ""),
             "latest_version": latest_version,
@@ -537,10 +639,12 @@ async def module_marketplace(
             "capabilities": ["adventure"] if profile == "adventure-module" else [],
             "ruleset_targets": targets,
             "ruleset_declared": declared,
+            "ruleset_requirements": ruleset_requirements,
+            "local_compatibility": local_compat,
             "system_agnostic": agnostic,
             "languages": list(item.get("languages") or []),
             "tags": list(item.get("tags") or []),
-            "trust_level": str(item.get("trust_level") or ""),
+            "trust_level": trust_level,
             "distribution": str(item.get("distribution") or ""),
             "repository_url": str(item.get("repository_url") or ""),
             "release_url": str(item.get("release_url") or ""),

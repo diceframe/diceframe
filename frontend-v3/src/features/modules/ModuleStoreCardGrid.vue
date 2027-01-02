@@ -6,6 +6,7 @@ import DfButton from '@/components/ui/DfButton.vue'
 import DfProgressBar from '@/components/ui/DfProgressBar.vue'
 import { useAppLocale } from '@/lib/i18n'
 import { canApplyMarketVersion } from './marketActions'
+import { localCompatBadgeClass, localCompatBadgeKey, localCompatStatus, marketItemKey } from './marketCompat'
 import type { ModuleMarketItem } from './api'
 
 const props = defineProps<{
@@ -40,7 +41,7 @@ function shortRuleset(target: string): string {
   <div v-else class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-4">
     <article
       v-for="item in items"
-      :key="item.id"
+      :key="marketItemKey(item)"
       class="group relative overflow-hidden rounded-2xl flex flex-col min-w-0 border transition-all cursor-pointer min-h-[210px] df-glass-panel border-[var(--border-subtle)] hover:border-[var(--accent-border)]"
       @click="emit('detail', item)"
     >
@@ -79,6 +80,19 @@ function shortRuleset(target: string): string {
           {{ item.description || t('noDescription') }}
         </p>
         <div class="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+          <span
+            class="px-2 py-0.5 rounded font-semibold"
+            :class="localCompatBadgeClass(localCompatStatus(item))"
+            :data-testid="`module-compat-${marketItemKey(item)}`"
+          >
+            {{ t(localCompatBadgeKey(localCompatStatus(item))) }}
+          </span>
+          <span
+            v-if="item.source_id && item.source_id !== 'official' && item.source_id !== 'marketplace'"
+            class="px-2 py-0.5 rounded font-mono text-[var(--text-secondary)] bg-[var(--bg-surface-2)] border border-[var(--border-subtle)]"
+          >
+            {{ item.source_id }}
+          </span>
           <span
             v-for="lg in (item.languages || []).slice(0, 2)"
             :key="`lang-${lg}`"
