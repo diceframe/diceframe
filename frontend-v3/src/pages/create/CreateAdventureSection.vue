@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { AlertTriangle, Compass } from 'lucide-vue-next'
 import AdventureLanguageHint from '@/features/create/AdventureLanguageHint.vue'
+import CreatePreviewPanel from '@/features/create/CreatePreviewPanel.vue'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfSectionLink from '@/components/ui/DfSectionLink.vue'
 import type { RuleSummary, WorldSummary } from '@/api/types'
@@ -11,12 +12,16 @@ import {
   type AdventureIssueKey,
   type AdventureSummary,
 } from '@/features/create/adventureSelection'
+import { useCreationPreview } from '@/features/create/useCreationPreview'
 import { useAppLocale } from '@/lib/i18n'
 
 const props = defineProps<{
   catalogue: AdventureSummary[]
   selectedKey: string
   selectedAdventure?: AdventureSummary
+  selectedRuleId?: string
+  selectedWorldId?: string
+  gameLanguage?: string
   rules: RuleSummary[]
   worlds: WorldSummary[]
   issue: AdventureIssueKey
@@ -31,6 +36,21 @@ const emit = defineEmits<{
 }>()
 
 const { locale, t } = useAppLocale()
+
+const creationPreview = useCreationPreview({
+  ruleId: computed(() => String(props.selectedRuleId || '')),
+  worldId: computed(() => String(props.selectedWorldId || '')),
+  adventureId: computed(() => String(props.selectedAdventure?.adventure_id || '')),
+  adventureSourceKind: computed(() => String(props.selectedAdventure?.source_kind || '')),
+  adventureSourceId: computed(() => String(props.selectedAdventure?.source_id || '')),
+  requestedModules: computed(() => {
+    const adv = props.selectedAdventure
+    if (adv?.source_kind === 'plugin' && adv.source_id) return [String(adv.source_id)]
+    return []
+  }),
+  language: computed(() => String(props.gameLanguage || locale.value || '')),
+  explicitCreateEnabled: false,
+})
 
 function worldIdOf(w: WorldSummary): string {
   return String(w.world_id || w.id || '')
@@ -150,5 +170,18 @@ const worldPolicyLabel = computed(() => {
         </DfButton>
       </div>
     </div>
+
+    <CreatePreviewPanel
+      v-if="selectedAdventure && selectedRuleId"
+      :support-status="creationPreview.supportStatus.value"
+      :loading="creationPreview.loading.value"
+      :preview="creationPreview.preview.value"
+      :error-message="creationPreview.errorMessage.value"
+      :can-confirm="creationPreview.canConfirm.value"
+      :is-confirmed="creationPreview.isConfirmed.value"
+      :needs-reconfirm="creationPreview.needsReconfirm.value"
+      @run-preview="creationPreview.runPreview"
+      @confirm="creationPreview.confirmPreview"
+    />
   </div>
 </template>

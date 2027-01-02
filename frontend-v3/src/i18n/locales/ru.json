@@ -7769,5 +7769,17 @@
   "importWorkbenchReportTitle": "Сводка отчёта проверки",
   "importWorkbenchReportWarnings": "В отчёте проверки {count} неблокирующих предупреждений.",
   "importWorkbenchSectionsTitle": "Редактирование по разделам профиля",
-  "importWorkbenchSectionGeneral": "Все поля"
+  "importWorkbenchSectionGeneral": "Все поля",
+  "createPreviewTitle": "Проверка совместимости и предпросмотр модулей",
+  "createPreviewCheckBtn": "Проверить совместимость",
+  "createPreviewLoading": "Проверка…",
+  "createPreviewLegacyMode": "Этот сервер не поддерживает предпросмотр модулей; используется стандартное создание.",
+  "createPreviewBlockedTitle": "Найдены блокирующие проблемы",
+  "createPreviewModulesTitle": "Разрешённые пакеты контента",
+  "createPreviewReasonRequested": "Выбрано",
+  "createPreviewReasonDependency": "Требуется для {by}",
+  "createPreviewConfirmedHint": "Предпросмотр для этого выбора подтверждён (только чтение; явное создание отключено).",
+  "createPreviewStaleHint": "Выбор изменён. Выполните предпросмотр снова и подтвердите его.",
+  "createPreviewOnlyHint": "Только предпросмотр без записи; явное создание с модулями ещё не включено.",
+  "createPreviewConfirmBtn": "Подтвердить предпросмотр"
 }

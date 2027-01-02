@@ -7769,5 +7769,17 @@
   "importWorkbenchReportTitle": "レビューレポート概要",
   "importWorkbenchReportWarnings": "レビューレポートに {count} 件の非ブロッキング警告があります。",
   "importWorkbenchSectionsTitle": "プロファイルセクション別に編集",
-  "importWorkbenchSectionGeneral": "すべてのフィールド"
+  "importWorkbenchSectionGeneral": "すべてのフィールド",
+  "createPreviewTitle": "互換性とモジュールプレビュー",
+  "createPreviewCheckBtn": "互換性を確認",
+  "createPreviewLoading": "確認中…",
+  "createPreviewLegacyMode": "このサーバーは開始前モジュールプレビューに対応していません。従来の作成手順を使用します。",
+  "createPreviewBlockedTitle": "ブロック要因が見つかりました",
+  "createPreviewModulesTitle": "解決されたコンテンツパック",
+  "createPreviewReasonRequested": "選択済み",
+  "createPreviewReasonDependency": "{by} による依存",
+  "createPreviewConfirmedHint": "この選択の読み取り専用プレビューを確認済みです（明示的作成は未有効）。",
+  "createPreviewStaleHint": "選択が変更されました。再プレビューして確認してください。",
+  "createPreviewOnlyHint": "読み取り専用プレビューのみです。明示的モジュール作成はまだ有効化されていません。",
+  "createPreviewConfirmBtn": "プレビューを確認"
 }

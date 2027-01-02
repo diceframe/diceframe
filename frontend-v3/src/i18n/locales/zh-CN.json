@@ -7822,5 +7822,17 @@
   "importWorkbenchReportTitle": "审阅报告摘要",
   "importWorkbenchReportWarnings": "审阅报告包含 {count} 条非阻断警告。",
   "importWorkbenchSectionsTitle": "按 Profile 分区编辑",
-  "importWorkbenchSectionGeneral": "全部字段"
+  "importWorkbenchSectionGeneral": "全部字段",
+  "createPreviewTitle": "兼容性与模组预览",
+  "createPreviewCheckBtn": "检查兼容性",
+  "createPreviewLoading": "检查中…",
+  "createPreviewLegacyMode": "当前服务端不支持开局模组预览，将沿用传统开局流程。",
+  "createPreviewBlockedTitle": "发现阻断项",
+  "createPreviewModulesTitle": "已解析的内容包",
+  "createPreviewReasonRequested": "手动选择",
+  "createPreviewReasonDependency": "由 {by} 依赖",
+  "createPreviewConfirmedHint": "当前选择已完成只读预览确认（显式开局写入暂未开放）。",
+  "createPreviewStaleHint": "选择已变更，请重新检查并确认预览。",
+  "createPreviewOnlyHint": "当前仅提供只读预览，尚未开放显式模组开局。",
+  "createPreviewConfirmBtn": "确认预览"
 }

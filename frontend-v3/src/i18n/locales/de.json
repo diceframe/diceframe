@@ -7769,5 +7769,17 @@
   "importWorkbenchReportTitle": "Prüfbericht-Zusammenfassung",
   "importWorkbenchReportWarnings": "Der Prüfbericht enthält {count} nicht blockierende Warnungen.",
   "importWorkbenchSectionsTitle": "Nach Profilabschnitten bearbeiten",
-  "importWorkbenchSectionGeneral": "Alle Felder"
+  "importWorkbenchSectionGeneral": "Alle Felder",
+  "createPreviewTitle": "Kompatibilitäts- & Modulvorschau",
+  "createPreviewCheckBtn": "Kompatibilität prüfen",
+  "createPreviewLoading": "Prüfung läuft…",
+  "createPreviewLegacyMode": "Dieser Server unterstützt keine Vorab-Modulvorschau; es wird der Standardstart verwendet.",
+  "createPreviewBlockedTitle": "Blockierende Probleme gefunden",
+  "createPreviewModulesTitle": "Aufgelöste Inhaltspakete",
+  "createPreviewReasonRequested": "Ausgewählt",
+  "createPreviewReasonDependency": "Benötigt von {by}",
+  "createPreviewConfirmedHint": "Vorschau für diese Auswahl bestätigt (nur lesend; explizite Erstellung noch deaktiviert).",
+  "createPreviewStaleHint": "Auswahl geändert. Bitte Vorschau erneut prüfen und bestätigen.",
+  "createPreviewOnlyHint": "Nur schreibgeschützte Vorschau; explizite Modulerstellung ist noch nicht aktiviert.",
+  "createPreviewConfirmBtn": "Vorschau bestätigen"
 }

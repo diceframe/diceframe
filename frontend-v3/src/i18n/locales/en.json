@@ -7822,5 +7822,17 @@
   "importWorkbenchReportTitle": "Review report summary",
   "importWorkbenchReportWarnings": "The review report has {count} non-blocking warnings.",
   "importWorkbenchSectionsTitle": "Edit by profile section",
-  "importWorkbenchSectionGeneral": "All fields"
+  "importWorkbenchSectionGeneral": "All fields",
+  "createPreviewTitle": "Compatibility & module preview",
+  "createPreviewCheckBtn": "Check compatibility",
+  "createPreviewLoading": "Checking…",
+  "createPreviewLegacyMode": "This server does not support pre-game module preview; using standard creation.",
+  "createPreviewBlockedTitle": "Blocking issues found",
+  "createPreviewModulesTitle": "Resolved content packages",
+  "createPreviewReasonRequested": "Selected",
+  "createPreviewReasonDependency": "Required by {by}",
+  "createPreviewConfirmedHint": "Preview confirmed for this selection (read-only; explicit creation remains disabled).",
+  "createPreviewStaleHint": "Selection changed. Run the preview again to re-confirm.",
+  "createPreviewOnlyHint": "Read-only preview only; explicit module creation is not enabled yet.",
+  "createPreviewConfirmBtn": "Confirm preview"
 }
