@@ -63,6 +63,7 @@ files = [
     "tools/df_import/revision.py",
     "tools/df_import/smoke.py",
     "src/webui/routes/importer.py",
+    "src/adventures/source_reading.py",
     "src/webui/services/adventure_importer.py",
     "src/webui/services/adventure_workbench.py",
     "src/webui/routes/workbench.py",
