@@ -1249,7 +1249,16 @@ def recover_after_restore(
 
     updated = _copy_control(control)
     _require(
-        isinstance(combat_revision, int) and not isinstance(combat_revision, bool),
+        isinstance(run_id, str) and bool(run_id.strip()),
+        "invalid_run_id",
+    )
+    _require(
+        isinstance(config_fingerprint, str) and bool(config_fingerprint.strip()),
+        "invalid_config_fingerprint",
+    )
+    _require(
+        isinstance(combat_revision, int) and not isinstance(combat_revision, bool)
+        and combat_revision >= 0,
         "invalid_combat_revision",
     )
     _require(
