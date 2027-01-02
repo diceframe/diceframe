@@ -358,6 +358,17 @@ WorldState v1 已经有 facts / clock / scheduled events，但这不等于 Entit
 
 ---
 
+## 0.8 按局模块内容作用域（Module Content Scope）
+
+当前主线新增“一个游戏到底使用哪些已安装内容包”的显式作用域，与“安装”“宿主全局启用”分离（完整决策见 [ADR-0020](adr/0020-module-content-scope.md)）：
+
+- **选择闭包**：`src/content_modules/module_selection.py` 从显式根与冒险 owner 解析硬依赖闭包、有序模块与稳定 blocker；`src/content_modules/game_context.py` 持有不可变单局内容上下文。
+- **可用范围**：`src/plugin_host/availability_scope.py` 支持仅静态 catalog 内容包 opt-in `explicit_games_only`；旧局目录、冒险来源、锁域、视图投影与地图资产均不消费候选包，默认 `global` 保持旧行为。
+- **显式存档与锁**：`src/engine/modules/module_selection.py` 持久化版本化选择记录并与 `content_pack_lock` 的 `selection_digest` 成对校验；实例存档 schema 49 作为 reader fence（不推断旧档选择）；半写入/矛盾记录 `protected_invalid` 一律 fail closed。
+- **运行期作用域**：`src/webui/content_scope.py` 为显式局与 BuilderContext 解析本局允许运行时；规则目录、L5b 组合、升级/休息/仪式/工作台/旅行营地/角色投影全部按本局闭包读取，缺失/禁用/组合失败抛 `ModuleStateError`，legacy 局保持全局/SRD 路径。资料册模块书、地图资产/背景、冒险绑定与 AI 检索均按本局作用域裁剪与校验；模块守卫在扫描失败时 fail closed。
+- **预览与创建**：`src/webui/services/game_preview.py` 提供协商门只读预览与语言无关的 `selection_revision`；`src/webui/services/builder_context.py` 提供逐调用重检的服务端建卡上下文；显式创建（`ExplicitSelectionCoordinator` + `ExplicitCreationReceipts`）受默认关闭开关保护，要求非空幂等键，在首次持久化前成对写入记录与锁并支持精确事务回滚。
+
+---
 
 ## 1. 文档目标
 

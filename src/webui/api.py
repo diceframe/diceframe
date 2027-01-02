@@ -3437,6 +3437,36 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
 
     # ---- 创建游戏 ----
 
+    def game_creation_preview(self, payload: dict[str, Any]) -> dict[str, Any]:
+        from src.content_modules.module_selection import SelectionRevisionStore
+        from src.webui.services import content_pack_lock as content_pack_lock_service
+        from src.webui.services import game_preview as game_preview_service
+
+        def _resolve_binding(
+            adventure_id: str, runtime: Any, world_id: str, language: str,
+            source_kind: str = "", source_id: str = "", rule_id: str = "",
+        ) -> Any:
+            deps = getattr(self, "_adventure_dependencies", None)
+            if deps is None:
+                return None
+            return adventures.resolve_binding_for_runtime(
+                deps, adventure_id, runtime, world_id, language,
+                source_kind=source_kind, source_id=source_id, rule_id=rule_id,
+            )
+
+        deps = game_preview_service.GamePreviewDependencies(
+            load_rule=self._load_rule_by_id,
+            ruleset_registry=self._ruleset_registry,
+            resolve_adventure_binding=_resolve_binding,
+            get_runtimes=lambda: list(self._plugins.plugins.values()) if self._plugins else (),
+            revision_provider=lambda: getattr(self._plugins, "mechanics_revision", None) if self._plugins is not None else None,
+            mechanics_available=lambda: self._plugins is not None,
+            package_digest=content_pack_lock_service.package_semantic_digest,
+            revision_store=SelectionRevisionStore(),
+            load_world_template=self._load_world_template,
+        )
+        return game_preview_service.preview_game_creation(deps, **payload)
+
     async def create_game(self, world_id: str, game_name: str = "",
                            group_name: str = "Web端", rule_id: str = "",
                            solo: bool = False,

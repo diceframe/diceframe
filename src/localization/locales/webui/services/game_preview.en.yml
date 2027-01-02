@@ -1,0 +1,9 @@
+# src/webui/services/game_preview.py 返回给请求方的提示（B04 只读开局预览）。
+"en":
+  adventure_source_invalid: "The adventure source could not be resolved; nothing was created or changed."
+  module_selection_invalid: "module_selection must be an object like {\"schema_version\": 1, \"requested\": [\"package-id\"]} with non-empty id strings."
+  module_selection_schema_unsupported: "module_selection schema_version is not supported; this server supports %{supported}."
+  preview_requires_negotiation: "This preview endpoint requires the negotiated module_selection object."
+  rule_not_found: "Rule %{rule_id} was not found; no default rule is guessed."
+  rule_required: "Choose a rule before previewing this game."
+  runtime_missing: "The ruleset runtime for this rule is unavailable; the preview is blocked instead of falling back."

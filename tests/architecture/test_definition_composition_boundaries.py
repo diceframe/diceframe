@@ -25,6 +25,8 @@ NEW_MODULES = (
     "composition_types.py",
     "content_paths.py",
     "custom_variant_records.py",
+    "game_context.py",
+    "module_selection.py",
     "snapshot.py",
     "version_requirements.py",
 )
@@ -139,6 +141,8 @@ def test_module_line_budgets_well_below_ratchet() -> None:
         "composition_manifest.py": 750,
         "composition_graph.py": 450,
         "composition.py": 900,
+        "module_selection.py": 400,
+        "game_context.py": 400,
         "snapshot.py": 400,
     }
     for name, limit in limits.items():
