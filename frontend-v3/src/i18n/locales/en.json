@@ -7832,6 +7832,10 @@
   "turnControlFailed": "Turn control action failed",
   "turnControlAttack": "Attack",
   "turnControlIntentGeneric": "Action",
+  "turnControlMultiattack": "Multiattack",
+  "turnControlSequenceTitle": "Multiattack sequence",
+  "turnControlSequenceStep": "Step {current} of {total}",
+  "turnControlSequenceRemaining": "{count} step(s) remaining",
   "turnControlChecks": "{count} checks",
   "turnControlDamage": "Damage {count}",
   "turnControlPositions": "{count} moves"

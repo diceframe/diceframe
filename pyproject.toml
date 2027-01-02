@@ -27,6 +27,7 @@ check_untyped_defs = true
 files = [
     "scripts/architecture_fitness.py",
     "src/engine/turn_continuation.py",
+    "src/engine/turn_control.py",
     "scripts/bench_mechanics_scene.py",
     "scripts/content_contract.py",
     "scripts/df_content.py",
@@ -177,6 +178,7 @@ files = [
     "src/rulesets/dnd2024/runtime.py",
     "src/rulesets/dnd2024/combat/turn_runtime_mixin.py",
     "src/rulesets/dnd2024/combat/decision_context.py",
+    "src/rulesets/dnd2024/combat/multiattack_sequence.py",
     "src/rulesets/dnd2024/import_adapter.py",
     "src/rulesets/dnd2024/binding.py",
     "src/rulesets/dnd2024/character/builder.py",

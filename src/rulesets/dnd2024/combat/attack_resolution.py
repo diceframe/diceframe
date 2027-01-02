@@ -41,6 +41,12 @@ from src.rulesets.dnd2024.features.attack_declarations import (
 light_extra_attack_source,
     unarmed_option,
 )
+from .multiattack_sequence import (
+    EV_TRUNCATED as _ms_EV_TRUNCATED, attack_only_steps as _ms_attack_only_steps,
+    is_continuation_intent as _ms_is_continuation_intent, is_step_mode as _ms_is_step_mode,
+    sequence_id_for as _ms_sequence_id_for, started_event as _ms_started_event,
+    step_event as _ms_step_event,
+)
 from .multiattack_parts import (
     multiattack_action_targets,
     multiattack_cast_placed,
@@ -530,6 +536,10 @@ class CombatAttackResolutionMixin:
         action = self._declared_action(actor, intent)
         if action is None:  # pragma: no cover - validation guards this
             raise CombatIntentError("multiattack profile is not available to the actor")
+        if _ms_is_step_mode(intent):
+            return self._multiattack_sequence_start(
+                instance, combat, intent, rng, actor, action,
+            )
         # 一次 Multiattack 的每一击/动作段共享同一份规则本地账本：前一段用掉
         # 的 per_turn/recharge 规则，后一段在同一批内必须看得到（见 ability_rules）。
         rule_ctx = AbilityRuleContext()
@@ -712,6 +722,78 @@ class CombatAttackResolutionMixin:
                         "attacks_left": total - made,
                     })
                     return events
+        return events
+
+    def _multiattack_sequence_start(
+        self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
+        rng: Any, actor: dict[str, Any], action: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        """C03: resolve the first attack step of a pausable Multiattack.
+
+        The batch buys the action once through ``attack.spent`` with the full
+        remaining budget; the other steps stay in the persisted sequence
+        envelope and are continued by ordinary ``attack`` intents.
+        """
+
+        actor_id = str(actor["actor_id"])
+        target_id = str(intent["target_id"])
+        sequence_id = _ms_sequence_id_for(
+            actor_id, str(intent.get("intent_id") or ""),
+            intent.get("expected_version"),
+        )
+        steps = _ms_attack_only_steps(
+            actor, action, intent, sequence_id=sequence_id,
+        )
+        target = self._actor_view(instance, combat, target_id)
+        target_hp = int(target["hp"])
+        target_temp_hp = int(target.get("temp_hp", 0) or 0)
+        attempt = {**intent, "attack_id": steps[0]["attack_id"]}
+        part_events = self._attack_events(
+            instance, combat, attempt, rng,
+            attacks_in_action=len(steps),
+            spend_attack_action=True,
+            from_attack_action=False,
+            multiattack=True,
+            rule_ctx=AbilityRuleContext(),
+            used_this_batch={},
+        )
+        events = list(part_events)
+        events.append(_ms_started_event(
+            sequence_id=sequence_id,
+            actor_id=actor_id,
+            action_id=str(action.get("id") or ""),
+            target_id=target_id,
+            steps=steps,
+        ))
+        target_hp, _temp_hp = _apply_damage_events(
+            part_events, target_id, target_hp, target_temp_hp,
+        )
+        if any(
+            event.get("type") == "dnd2024.combat.ended"
+            for event in part_events
+        ):
+            return events
+        remaining = len(steps) - 1
+        if remaining <= 0:
+            return events
+        if target_hp <= 0:
+            reason = "target_defeated"
+        elif any(
+            event.get("type") == "dnd2024.decision.pending"
+            for event in part_events
+        ):
+            reason = "pending_decision"
+        else:
+            reason = ""
+        if reason:
+            events.append({
+                "type": _ms_EV_TRUNCATED,
+                "actor_id": actor_id,
+                "action_id": str(action.get("id") or ""),
+                "reason": reason,
+                "attacks_made": 1,
+                "attacks_left": remaining,
+            })
         return events
 
     def _multiattack_action_part_events(
@@ -1381,8 +1463,12 @@ class CombatAttackResolutionMixin:
         if windows:
             for window in windows:
                 events.append({"type": "dnd2024.decision.pending", **window})
-            return events
-        return self._attack_post_roll_events(
-            instance, combat, actor, target, weapon, check_event, settlement,
-            events, rng, rule_ctx=rule_ctx,
-        )
+            result = events
+        else:
+            result = self._attack_post_roll_events(
+                instance, combat, actor, target, weapon, check_event, settlement,
+                events, rng, rule_ctx=rule_ctx,
+            )
+        if _ms_is_continuation_intent(intent):
+            result.append(_ms_step_event(intent, actor_id=actor_id))
+        return result

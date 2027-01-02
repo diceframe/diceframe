@@ -43,6 +43,9 @@ from src.engine import decision_control as dc
 from src.engine import turn_control as generic_tc
 from src.engine.modules import ruleset_runtime
 from src.engine.turn_continuation import evaluate_plan_continuation
+from .multiattack_sequence import (
+    completed_step_identity as _ms_completed_step_identity, project_progress as _ms_project_progress,
+)
 from src.rulesets.dnd2024.combat.check_modes import condition_flags
 from src.rulesets.dnd2024.combat.primitives import CombatIntentError
 from src.rulesets.dnd2024.combat.turn_control import (
@@ -111,7 +114,7 @@ _POS_COPY_KEYS = ("distance", "target_cell", "movement_cost", "forced")
 _MATCH_KEYS = frozenset({
     "type", "actor_id", "target_id", "target_ids", "weapon_ref", "attack_id",
     "spell_ref", "slot_level", "distance", "target_cell", "direction_deg",
-    "area_origin", "capability_id",
+    "area_origin", "capability_id", "action_id", "sequence_id", "step_id",
 })
 
 
@@ -600,14 +603,17 @@ def _completed_records(
             continue
         seen.add(ref)
         facts = extract_batch_facts(row)
-        out.append({
+        record = {
             "receipt_ref": ref,
             "ledger_index": idx,
             "intent_type": str(row.get("intent_type") or ""),
             "intent_id": str(row.get("intent_id") or ""),
             "actor_id": seg_actor,
             "target_ids": list(facts["segment"]["target_ids"]),
-        })
+        }
+        events = [ev for ev in (row.get("events") or []) if isinstance(ev, Mapping)]
+        record.update(_ms_completed_step_identity(events))
+        out.append(record)
     return out
 
 
@@ -758,6 +764,9 @@ def build_outcome_receipt(
         "legal_choices": legal_choices,
         "legal_choices_scope": LEGAL_CHOICES_SCOPE,
         "next_decision": _next_human_decision(instance, scope),
+        "sequence_progress": _ms_project_progress(
+            instance, scope=scope or "", actor_id=current_actor, combat=combat,
+        ),
     }
     receipt: dict[str, Any] = {
         **facts,
@@ -1013,6 +1022,11 @@ def turn_context_projection(
         "next_decision": _next_human_decision(instance, scope) if authorized else None,
         "controller_mode": mode_now,
         "stable_normal_point": bool(stable),
+        "sequence_progress": (
+            _ms_project_progress(
+                instance, scope=scope or "", actor_id=current_actor, combat=combat,
+            ) if authorized else None
+        ),
     }
 
 

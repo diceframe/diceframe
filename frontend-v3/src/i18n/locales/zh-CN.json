@@ -7832,6 +7832,10 @@
   "turnControlFailed": "回合控制操作失败",
   "turnControlAttack": "攻击",
   "turnControlIntentGeneric": "动作",
+  "turnControlMultiattack": "多重攻击",
+  "turnControlSequenceTitle": "多重攻击序列",
+  "turnControlSequenceStep": "第 {current}/{total} 段",
+  "turnControlSequenceRemaining": "剩余 {count} 段",
   "turnControlChecks": "检定 {count} 次",
   "turnControlDamage": "伤害 {count}",
   "turnControlPositions": "位移 {count} 次"

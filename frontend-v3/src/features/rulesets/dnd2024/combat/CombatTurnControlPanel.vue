@@ -8,6 +8,7 @@ import {
   canControlCurrentTurn,
   receiptDamageTotal,
   receiptLabelKey,
+  sequenceProgressOf,
   type TurnControlProjection,
 } from './turnControlBridge'
 
@@ -41,6 +42,13 @@ const checksCount = computed(() => (
 const damageTotal = computed(() => receiptDamageTotal(receipt.value))
 const movesCount = computed(() => (
   receipt.value && Array.isArray(receipt.value.positions) ? receipt.value.positions.length : 0
+))
+// C03: live pausable multiattack sequence progress (current / remaining steps).
+const sequenceProgress = computed(() => sequenceProgressOf(props.turnControl))
+const sequenceStep = computed(() => Number(sequenceProgress.value?.completed_step_ids?.length || 0) + 1)
+const sequenceTotal = computed(() => Number(sequenceProgress.value?.total_steps || 0))
+const sequenceRemaining = computed(() => (
+  Array.isArray(sequenceProgress.value?.remaining_steps) ? sequenceProgress.value!.remaining_steps.length : 0
 ))
 </script>
 
@@ -104,6 +112,18 @@ const movesCount = computed(() => (
       <span v-if="checksCount">{{ t('turnControlChecks', { count: checksCount }) }}</span>
       <span v-if="damageTotal">{{ t('turnControlDamage', { count: damageTotal }) }}</span>
       <span v-if="movesCount">{{ t('turnControlPositions', { count: movesCount }) }}</span>
+    </div>
+
+    <div
+      v-if="sequenceProgress"
+      class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-[var(--bg-surface-2)] px-2.5 py-1.5 text-[11.5px] text-[var(--text-secondary)]"
+      data-testid="combat-turn-sequence-progress"
+      aria-live="polite"
+    >
+      <span class="font-semibold text-[var(--text-primary)]">{{ t('turnControlSequenceTitle') }}</span>
+      <span class="text-[var(--accent-strong)]">{{ t('turnControlMultiattack') }}</span>
+      <span>{{ t('turnControlSequenceStep', { current: sequenceStep, total: sequenceTotal }) }}</span>
+      <span>{{ t('turnControlSequenceRemaining', { count: sequenceRemaining }) }}</span>
     </div>
   </div>
 </template>

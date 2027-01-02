@@ -30,6 +30,12 @@ from src.rulesets.dnd2024.combat.spellcasting_intent import (
     spell_choice_payload,
 )
 from src.rulesets.dnd2024.combat.targeting import area_origin_facts
+from .multiattack_sequence import (
+    active_progress as _ms_active_progress, check_sequence_intent as _ms_check_sequence_intent,
+    continuation_payload as _ms_continuation_payload, current_step as _ms_current_step,
+    multiattack_candidate_payloads as _ms_multiattack_candidate_payloads, project_progress as _ms_project_progress,
+    session_progress_fields as _ms_session_progress_fields, turn_id_of as _ms_turn_id_of,
+)
 
 _K_TYPE = "type"
 _K_ACTOR = "actor_id"
@@ -59,6 +65,7 @@ _MECHANICS_KEYS: tuple[str, ...] = (
     _K_TYPE, _K_ACTOR, _K_TARGET, _K_TARGETS, _K_WEAPON, _K_ATTACK,
     _K_SPELL, _K_SLOT, _K_DIST, _K_CELL, _K_DIR, _K_AREA, _K_CAP,
     "action_id", "unaffected_ids", "damage_type", "resist_type", "wall_side",
+    "sequence_mode", "sequence_id", "step_id",
 )
 
 _BASIC_TURN_ACTIONS: tuple[str, ...] = (
@@ -66,7 +73,7 @@ _BASIC_TURN_ACTIONS: tuple[str, ...] = (
 )
 
 _TURN_CONTROLLED_INTENT_TYPES = frozenset({
-    "attack", "move", "spellcasting", *_BASIC_TURN_ACTIONS,
+    "attack", "multiattack", "move", "spellcasting", *_BASIC_TURN_ACTIONS,
 })
 
 TURN_CONTROL_ACTIONS: tuple[str, ...] = (
@@ -352,6 +359,16 @@ def _candidate_payloads(
     gm_uid = str(getattr(instance, "gm_uid", "") or "")
     options = engine.available_intents(instance, gm_uid) if gm_uid else []
     payloads: list[dict[str, Any]] = []
+    # C03 D4: read the persisted sequence progress from the turn control
+    # envelope here, keeping the historical ``_candidate_payloads`` call
+    # shape so existing test seams that monkeypatch it stay compatible.
+    scope = encounter_scope_id(instance)
+    control = generic_tc.read_control(instance, scope) if scope else None
+    turn_id = _ms_turn_id_of(scope, _combat_read(instance), actor_id) if scope else ""
+    epoch = int(control.get("controller_epoch") or 1) if isinstance(control, Mapping) else 1
+    progress = _ms_active_progress(
+        control, actor_id=actor_id, turn_id=turn_id, epoch=epoch,
+    ) if isinstance(control, Mapping) and turn_id else None
 
     def _observed_view() -> dict[str, Any]:
         nonlocal observation
@@ -364,6 +381,8 @@ def _candidate_payloads(
             continue
         row_type = row.get(_K_TYPE)
         if row_type == "attack":
+            if progress is not None:
+                continue
             observed_ids = set(_observed_view().get("observed_actor_ids") or ())
             weapons = [
                 weapon for weapon in (row.get("weapons") or [])
@@ -396,6 +415,18 @@ def _candidate_payloads(
                         _K_ATTACK: attack_id,
                         _K_TARGET: target_id,
                     })
+        elif row_type == "multiattack":
+            if progress is not None:
+                continue
+            observed_ids = set(_observed_view().get("observed_actor_ids") or ())
+            targets = sorted(
+                str(target.get("actor_id"))
+                for target in (row.get("targets") or [])
+                if isinstance(target, Mapping) and target.get("actor_id")
+                and not target.get("is_dead")
+                and str(target.get("actor_id")) in observed_ids
+            )
+            payloads.extend(_ms_multiattack_candidate_payloads(row, actor_id, targets))
         elif row_type in _BASIC_TURN_ACTIONS:
             payloads.append({_K_TYPE: str(row_type), _K_ACTOR: actor_id})
         elif row_type == "spellcasting":
@@ -410,6 +441,38 @@ def _candidate_payloads(
                 engine, instance, actor_id,
                 combat=view_combat if isinstance(view_combat, Mapping) else None,
             ))
+    if progress is not None:
+        step = _ms_current_step(progress)
+        if step is not None:
+            observed_ids = set(_observed_view().get("observed_actor_ids") or ())
+            attack_id = str(step.get("attack_id") or "")
+            for row in options:
+                if not isinstance(row, Mapping) or row.get(_K_ACTOR) != actor_id:
+                    continue
+                if row.get(_K_TYPE) != "attack":
+                    continue
+                weapons = [
+                    weapon for weapon in (row.get("weapons") or [])
+                    if isinstance(weapon, Mapping)
+                ]
+                available = {
+                    str(weapon.get(_K_ATTACK) or weapon.get("id") or weapon.get(_K_WEAPON) or "")
+                    for weapon in weapons
+                }
+                if attack_id not in available:
+                    continue
+                targets = sorted(
+                    str(target.get("actor_id"))
+                    for target in (row.get("targets") or [])
+                    if isinstance(target, Mapping) and target.get("actor_id")
+                    and not target.get("is_dead")
+                    and str(target.get("actor_id")) in observed_ids
+                )
+                for target_id in targets:
+                    payloads.append(
+                        _ms_continuation_payload(actor_id, progress, step, target_id),
+                    )
+                break
     return payloads
 
 
@@ -419,7 +482,7 @@ def _payload_group(payload: Mapping[str, Any]) -> str:
         return "move"
     if intent_type == "spellcasting":
         return "spellcasting"
-    if intent_type == "attack":
+    if intent_type in {"attack", "multiattack"}:
         return "attack"
     return "basic"
 
@@ -526,7 +589,9 @@ def _catalog(
     observation = _candidate_observation(engine, instance, actor_id)
     validate_instance = _observation_instance(instance, observation)
     grouped: dict[str, list[dict[str, Any]]] = {name: [] for name in _CANDIDATE_GROUP_ORDER}
-    for payload in _candidate_payloads(engine, instance, actor_id, observation=observation):
+    for payload in _candidate_payloads(
+        engine, instance, actor_id, observation=observation,
+    ):
         grouped[_payload_group(payload)].append(payload)
     move_payload_count = len({
         _canonical_json(payload) for payload in grouped["move"]
@@ -726,6 +791,15 @@ def sync_instance(
     scope = encounter_scope_id(instance)
     if not scope or generic_tc.read_entry(instance, scope) is None:
         return
+    prior_entry = generic_tc.read_entry(instance, scope)
+    prior_active = (
+        prior_entry["control"].get("active_session")
+        if isinstance(prior_entry, Mapping) else None
+    )
+    prior_progress = (
+        prior_active.get("sequence_progress")
+        if isinstance(prior_active, Mapping) else None
+    )
     combat = _combat_read(instance)
     if combat.get("status") != "active":
         generic_tc.sync_waiting_session(
@@ -736,6 +810,7 @@ def sync_instance(
             managed_actor=False,
             combat_revision=_version_of(instance),
             legal_choice_set={"id": f"{scope}:ended", "digest": "0" * 64, "count": 0},
+            session_fields={"sequence_progress": None},
             decision_ref="dnd2024.actor_turn",
             receipt_ref=receipt_ref,
             retain_override_actors=set(),
@@ -753,6 +828,13 @@ def sync_instance(
         if (stable and managed)
         else {"id": f"{scope}:{version}:inactive", "digest": "0" * 64, "count": 0}
     )
+    # C03: the sequence extension must already be on the session when the
+    # lazy catalog factory builds the stored legal_choice_set, otherwise
+    # the persisted choice set is derived from a stale progression.
+    session_fields = _ms_session_progress_fields(
+        instance, scope=scope, engine=engine, combat=combat,
+        prior_progress=prior_progress, receipt_ref=receipt_ref,
+    )
     generic_tc.sync_waiting_session(
         instance,
         scope_id=scope,
@@ -761,6 +843,7 @@ def sync_instance(
         managed_actor=managed,
         combat_revision=version,
         legal_choice_set=legal_choice_set,
+        session_fields=session_fields,
         decision_ref="dnd2024.actor_turn",
         receipt_ref=receipt_ref,
         retain_override_actors=_retain_override_actors(combat, current_actor),
@@ -791,7 +874,7 @@ def controlled_actor_context(
         current_actor = ""
     stable = _stable_normal_point(engine, combat)
     managed = is_managed_enemy_actor(instance, current_actor) if current_actor else False
-    return generic_tc.controlled_actor_context(
+    ctx = generic_tc.controlled_actor_context(
         instance,
         scope_id=scope,
         current_actor_ref=current_actor,
@@ -801,6 +884,11 @@ def controlled_actor_context(
         viewer_is_authorized=viewer_is_authorized is True,
         outcome_receipt=outcome_receipt,
     )
+    ctx["sequence_progress"] = (
+        _ms_project_progress(instance, scope=scope, actor_id=current_actor, combat=combat)
+        if viewer_is_authorized is True else None
+    )
+    return ctx
 
 
 def _require_b01_mode(mode: str) -> None:
@@ -1396,3 +1484,14 @@ def check_normal_turn_intent(
         return
     except dc.DecisionContractError as exc:
         raise TurnControlRefusal(str(exc), code=exc.code or "invalid_control_state") from exc
+
+def check_sequence_intent(
+    engine: Any, instance: Any, combat: Mapping[str, Any], intent: Mapping[str, Any],
+    actor: Mapping[str, Any],
+) -> None:
+    """C03: engine validation gate for sequence step continuation fields."""
+
+    del engine
+    _ms_check_sequence_intent(
+        instance, combat, intent, actor, scope=encounter_scope_id(instance),
+    )

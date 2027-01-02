@@ -7779,6 +7779,10 @@
   "turnControlFailed": "ターン制御操作に失敗しました",
   "turnControlAttack": "攻撃",
   "turnControlIntentGeneric": "アクション",
+  "turnControlMultiattack": "複数回攻撃",
+  "turnControlSequenceTitle": "複数回攻撃の連続",
+  "turnControlSequenceStep": "{current}/{total} 回目",
+  "turnControlSequenceRemaining": "残り {count} 回",
   "turnControlChecks": "判定 {count} 回",
   "turnControlDamage": "ダメージ {count}",
   "turnControlPositions": "移動 {count} 回"

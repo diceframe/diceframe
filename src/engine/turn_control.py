@@ -362,6 +362,29 @@ def _cancel_preserving_overrides(
     return updated
 
 
+def _apply_session_fields(
+    control: dict[str, Any], session_fields: Mapping[str, Any] | None,
+) -> None:
+    """Merge ruleset-owned extension fields onto the active session.
+
+    The generic layer carries these fields without interpreting them;
+    a ``None`` value clears the key.  They are applied before a lazy
+    ``legal_choice_set`` factory runs so a stored choice set is always
+    derived from the same session state that will be persisted.
+    """
+
+    if session_fields is None:
+        return
+    session = control.get("active_session")
+    if not isinstance(session, dict):
+        return
+    for key, value in session_fields.items():
+        if value is None:
+            session.pop(str(key), None)
+        else:
+            session[str(key)] = deepcopy(value)
+
+
 def sync_waiting_session(
     instance: Any, *,
     scope_id: str,
@@ -373,6 +396,7 @@ def sync_waiting_session(
     decision_ref: str = "actor_turn",
     receipt_ref: str | None = None,
     retain_override_actors: Collection[str] | None = None,
+    session_fields: Mapping[str, Any] | None = None,
 ) -> None:
     """Reconcile the persisted waiting session with the current decision point.
 
@@ -498,6 +522,7 @@ def sync_waiting_session(
             control["decision_overrides"] = dict(overrides)
             if isinstance(control.get("active_session"), dict):
                 control["active_session"]["timeline_id"] = timeline_id
+            _apply_session_fields(control, session_fields)
             dc.validate_control_state(control)
             entry["control"] = control
             entry["synced_actor_ref"] = current_actor_ref
@@ -551,6 +576,7 @@ def sync_waiting_session(
         control["decision_overrides"] = dict(overrides)
         if isinstance(control.get("active_session"), dict):
             control["active_session"]["timeline_id"] = timeline_id
+        _apply_session_fields(control, session_fields)
         dc.validate_control_state(control)
 
     if (

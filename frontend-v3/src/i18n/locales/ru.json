@@ -7779,6 +7779,10 @@
   "turnControlFailed": "Ошибка управления ходом",
   "turnControlAttack": "Атака",
   "turnControlIntentGeneric": "Действие",
+  "turnControlMultiattack": "Мультиатака",
+  "turnControlSequenceTitle": "Серия мультиатаки",
+  "turnControlSequenceStep": "Шаг {current} из {total}",
+  "turnControlSequenceRemaining": "Осталось шагов: {count}",
   "turnControlChecks": "Проверок: {count}",
   "turnControlDamage": "Урон {count}",
   "turnControlPositions": "Перемещений: {count}"

@@ -384,4 +384,45 @@ describe('CombatActionDock', () => {
       type: 'form.change', actor_id: 'enemy:1', action_id: 'shapechange', form_id: null,
     })
   })
+
+  it('stages a step-mode multiattack from the managed special actions pane', async () => {
+    const wrapper = mount(CombatActionDock, {
+      props: {
+        gameKey: 'g1',
+        stateVersion: 4,
+        actions: [
+          {
+            type: 'multiattack', actor_id: 'enemy:1', action_id: 'multi',
+            label: 'Multiattack', targets: [{ actor_id: 'player:u1', name: 'Hero' }],
+            choice_ids: ['bite_claw'],
+          },
+        ],
+        currentActor: {
+          actor_id: 'enemy:1', name: 'Goblin', kind: 'enemy', side: 'enemy',
+          hp: 12, max_hp: 12, position: 0,
+        },
+        economy: { action: true, bonus_action: true, movement: 30 },
+        tokens: [],
+        grid: stubGrid(),
+        targetId: 'player:u1',
+        distanceToTarget: 5,
+        tab: 'special',
+        spellRef: '',
+        castOriginId: '',
+        turnControl: {
+          actor_ref: 'enemy:1',
+          decision_session_id: 'sess-1',
+          combat_revision: 4,
+          controller_epoch: 1,
+          controller_mode: 'human',
+          can_control: true,
+        },
+      },
+    })
+    await wrapper.find('[data-testid="combat-special-stage-btn"]').trigger('click')
+    expect(wrapper.emitted('stage')?.[0]?.[0]).toEqual({
+      type: 'multiattack', actor_id: 'enemy:1', action_id: 'multi', target_id: 'player:u1',
+      sequence_mode: 'step', choice: 'bite_claw',
+    })
+  })
 })

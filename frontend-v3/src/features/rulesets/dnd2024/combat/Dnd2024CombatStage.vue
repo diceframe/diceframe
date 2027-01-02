@@ -148,7 +148,7 @@ const isOwnTurn = computed(() => resolveIsOwnTurn({
 }))
 const dockActions = computed<RulesetCombatAction[]>(() => filterDockActions(actions.value, {
   currentActorId: currentActorId.value, isEnemyTurn: isEnemyTurn.value, canControl: canControlTurn.value,
-  turnControlDeclared: turnControl.value !== undefined,
+  turnControlDeclared: turnControl.value !== undefined, turnControl: turnControl.value,
 }))
 const showTurnControlPanel = computed(() => Boolean(props.isGm && isEnemyTurn.value && turnControl.value))
 const stageIntent = (payload: JsonRecord) => emit('submit', withTurnFences(payload, turnControl.value, currentActorId.value))
@@ -372,6 +372,7 @@ function rollTreasure(): void {
         <CombatActionDock
           v-model:tab="dockTab" v-model:spell-ref="selectedSpellRef" v-model:cast-origin-id="castOriginId"
           :game-key="gameKey" :rule-id="ruleId" :state-version="stateVersion"
+          :turn-control="turnControl || null"
           :actions="dockActions" :current-actor="currentActor" :economy="economy"
           :tokens="tokens" :grid="grid" :teleport="teleport" :scene-objects="sceneObjects"
           :target-id="selectedTargetId" :distance-to-target="distanceToTarget"
@@ -481,6 +482,7 @@ function rollTreasure(): void {
     <CombatActionDock
       v-model:tab="dockTab" v-model:spell-ref="selectedSpellRef" v-model:cast-origin-id="castOriginId"
       :game-key="gameKey" :rule-id="ruleId" :state-version="stateVersion"
+      :turn-control="turnControl || null"
       :actions="dockActions" :current-actor="currentActor" :economy="economy"
       :tokens="tokens" :grid="grid" :teleport="teleport" :scene-objects="sceneObjects"
       :target-id="selectedTargetId" :distance-to-target="distanceToTarget"

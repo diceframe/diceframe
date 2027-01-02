@@ -17,6 +17,10 @@ from ..features.attack_declarations import (
     declaration_value, unarmed_option, validate_cunning_strike, validate_uses,
     validate_weapon_selection,
 )
+from .multiattack_sequence import (
+    SEQUENCE_MODE as _ms_SEQUENCE_MODE, attack_only_steps as _ms_attack_only_steps,
+    is_step_mode as _ms_is_step_mode,
+)
 from .multiattack_parts import (
     multiattack_action_targets,
     multiattack_cast_targets,
@@ -24,6 +28,7 @@ from .multiattack_parts import (
 )
 from .spellcasting_intent import (
     SPELLCASTING_CAST_PAYLOAD_KEYS,
+    SPELLCASTING_TRANSPORT_KEYS,
     spellcasting_cast_payload,
 )
 from .primitives import (
@@ -717,14 +722,20 @@ class CombatValidationAttackMixin:
             "target_id", "action_id", "choice",
             # S0-MM5：池形状按声明的顺序结算，所以 `sequence` 只属于这一形状。
             "sequence",
-        } | set(SPELLCASTING_CAST_PAYLOAD_KEYS)):
+            # C03: step-mode initiator + ordinary turn-control transport fences.
+            _ms_SEQUENCE_MODE,
+        } | set(SPELLCASTING_CAST_PAYLOAD_KEYS) | set(SPELLCASTING_TRANSPORT_KEYS)):
             raise CombatIntentError("multiattack intent has unknown field(s)")
+        if _ms_SEQUENCE_MODE in intent and not _ms_is_step_mode(intent):
+            raise CombatIntentError("multiattack sequence_mode is invalid")
         action = self._declared_action(actor, intent)
         if action is None:
             raise CombatIntentError("multiattack profile is not available to the actor")
         parts = self._multiattack_parts(actor, action, intent)
         if not parts:
             raise CombatIntentError("multiattack resolves to no attack")
+        if _ms_is_step_mode(intent):
+            _ms_attack_only_steps(actor, action, intent, sequence_id="seq_probe")
         # S0-MM14 C2：替换项（区域豁免 / 施法）自带目标与几何；`target_id` 仍是
         # 攻击目标。没带替换项的分支收到这些字段等于静默忽略，直接拒绝。
         scope = multiattack_scope(intent)

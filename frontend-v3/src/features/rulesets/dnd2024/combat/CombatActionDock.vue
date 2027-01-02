@@ -17,6 +17,7 @@ import { lightRowsForTab } from './combatSupport'
 import type { TeleportCast } from './useTeleportCast'
 import type { GridCombat, PlaceableArea } from './useGridCombat'
 import type { RulesetCombatAction, RulesetCombatActor, RulesetSceneObject } from '@/features/rulesets/contracts/playContract'
+import { canControlCurrentTurn, type TurnControlProjection } from './turnControlBridge'
 
 const props = defineProps<{
   gameKey: string
@@ -34,6 +35,7 @@ const props = defineProps<{
   isGm?: boolean
   busy?: boolean
   fullscreen?: boolean
+  turnControl?: TurnControlProjection | null
 }>()
 
 const activeTab = defineModel<'attack' | 'spell' | 'move' | 'item' | 'feature' | 'special' | 'enemy_spellcasting'>('tab', { required: true })
@@ -51,6 +53,11 @@ const emit = defineEmits<{
 
 const { t } = useAppLocale()
 const moveDistance = ref(15)
+// C03: a managed turn starts Multiattack as a pausable step sequence.
+const managedSequence = computed(() => Boolean(
+  props.turnControl && props.currentActor
+  && canControlCurrentTurn(props.turnControl, props.currentActor.actor_id),
+))
 
 const findAction = (type: string) => props.actions.find(r => r.type === type) || null
 const attackAction = computed(() => findAction('attack'))
@@ -380,6 +387,7 @@ const showHeaderBar = computed(() => Boolean(props.currentActor || endTurnAction
       :current-actor="currentActor"
       :target-id="targetId"
       :busy="busy"
+      :managed-sequence="managedSequence"
       @stage="emit('stage', $event)"
     />
   </div>
