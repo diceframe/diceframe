@@ -21,6 +21,10 @@ A plugin can be installed as a **candidate for explicit new games only**
 from __future__ import annotations
 
 import json
+import logging
+import os
+import tempfile
+from threading import Lock
 from pathlib import Path
 from typing import Any
 
@@ -58,43 +62,64 @@ class AvailabilityScopeStore:
     def __init__(self, path: Path) -> None:
         self._path = Path(path)
         self._scopes: dict[str, str] = {}
-        self._load()
-
-    def _load(self) -> None:
+        self._lock = Lock()
+        self._invalid = False
         try:
             raw = json.loads(self._path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return
-        if isinstance(raw, dict):
-            self._scopes = {
-                str(k): str(v) for k, v in raw.items()
-                if str(v) in SCOPES and str(k)
-            }
+            if not isinstance(raw, dict) or any(not key or val not in SCOPES for key, val in raw.items()):
+                raise ValueError("invalid availability scopes")
+            self._scopes = raw
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, RecursionError):
+            self._invalid = True
+            logging.getLogger(__name__).exception("Cannot load availability scopes at %s", self._path)
 
-    def _save(self) -> None:
+    def _save(self, updated: dict[str, str]) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        self._path.write_text(
-            json.dumps(self._scopes, sort_keys=True, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
+        with tempfile.NamedTemporaryFile(
+            dir=self._path.parent, mode="w", encoding="utf-8", delete=False,
+        ) as stream:
+            temporary = Path(stream.name)
+            try:
+                json.dump(updated, stream, sort_keys=True, ensure_ascii=False, indent=2)
+                stream.flush()
+                os.fsync(stream.fileno())
+            except OSError:
+                stream.close()
+                temporary.unlink(missing_ok=True)
+                raise
+        try:
+            temporary.replace(self._path)
+        finally:
+            temporary.unlink(missing_ok=True)
+        self._scopes = updated
 
     def scope_of(self, plugin_id: str) -> str:
+        if self._invalid:
+            return AVAILABILITY_EXPLICIT_GAMES_ONLY
         return self._scopes.get(str(plugin_id or ""), AVAILABILITY_GLOBAL)
 
     def set_scope(self, plugin_id: str, scope: str, *, manifest: Any) -> None:
+        if self._invalid:
+            raise ValueError(t(f"{_NS}.store_unavailable"))
         validate_scope_change(manifest, scope)
         pid = str(plugin_id or "")
         if not pid:
             raise ValueError(t(f"{_NS}.plugin_id_required"))
-        if scope == AVAILABILITY_GLOBAL:
-            self._scopes.pop(pid, None)
-        else:
-            self._scopes[pid] = scope
-        self._save()
+        with self._lock:
+            updated = self._scopes.copy()
+            if scope == AVAILABILITY_GLOBAL:
+                updated.pop(pid, None)
+            else:
+                updated[pid] = scope
+            self._save(updated)
 
     def forget(self, plugin_id: str) -> None:
-        if self._scopes.pop(str(plugin_id or ""), None) is not None:
-            self._save()
+        with self._lock:
+            updated = self._scopes.copy()
+            if updated.pop(str(plugin_id or ""), None) is not None:
+                self._save(updated)
 
     def all_scopes(self) -> dict[str, str]:
         return dict(self._scopes)

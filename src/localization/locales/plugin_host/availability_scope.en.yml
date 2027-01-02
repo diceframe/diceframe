@@ -6,3 +6,4 @@
   requires_catalog_delivery: "Only static catalog content packs can be restricted to explicit new games; this package uses delivery mode '%{delivery_mode}'."
   requires_content_pack: "Only content packages can be restricted to explicit new games; this plugin is of type '%{plugin_type}'."
   scope_unknown: "Unknown availability scope '%{scope}'."
+  store_unavailable: "Restore availability_scopes.json and restart before changing package availability."

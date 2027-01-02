@@ -231,3 +231,31 @@ async def test_disabled_candidate_stays_non_executable_and_preview_sees_it(tmp_p
         assert rt.config.get("enabled") is False
     finally:
         store.close()
+
+
+@pytest.mark.parametrize("raw", ["{", "[]", '{"pack":"typo"}'])
+def test_invalid_store_does_not_widen_scope(tmp_path, raw):
+    path = tmp_path / "availability_scopes.json"
+    path.write_text(raw, encoding="utf-8")
+    store = AvailabilityScopeStore(path)
+    assert store.scope_of("pack") != AVAILABILITY_GLOBAL
+    with pytest.raises(ValueError):
+        store.set_scope("pack", AVAILABILITY_GLOBAL, manifest={"id": "pack"})
+    assert path.read_text(encoding="utf-8") == raw
+
+
+def test_replace_failure_preserves_scope(tmp_path, monkeypatch):
+    path = tmp_path / "availability_scopes.json"
+    store = AvailabilityScopeStore(path)
+    store.set_scope("pack", AVAILABILITY_EXPLICIT_GAMES_ONLY, manifest={
+        "plugin_type": "content-pack", "content_delivery_mode": "catalog",
+    })
+
+    def fail(*args):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(Path, "replace", fail)
+    with pytest.raises(OSError):
+        store.set_scope("pack", AVAILABILITY_GLOBAL, manifest={"id": "pack"})
+    assert store.scope_of("pack") == AVAILABILITY_EXPLICIT_GAMES_ONLY
+    assert AvailabilityScopeStore(path).scope_of("pack") == AVAILABILITY_EXPLICIT_GAMES_ONLY
