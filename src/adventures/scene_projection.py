@@ -17,6 +17,9 @@
   （运行时不递归整章——自动内联章节是 build 期职责）。
 - **去重**（§4.3 #6）：按 ref 聚合，正文只保留一份，但保留全部 role、via、
   条件与证据；不取"最强 role"。
+- **条件三态**（R1-3 审核修复）：明确不满足则排除；满足则正常路由；无求值器
+  或求值异常不等于满足，不自动内联、不参与肯定完成判断，只保留受控 reference
+  并在 ``applicability.unresolved_conditions`` 留痕（区分 unavailable/failed）。
 - **activation 过滤**（R1-3）：narration 属于节点入场 activation——本
   activation 已呈现（``progress["narration_activations"]`` 中 ``presented``）
   则不再逐轮 inline，留痕于 ``applicability.presented_narration``；合法重
@@ -216,6 +219,7 @@ def _route_entry(
     sections: dict[str, dict[str, Any]], gate_evaluator: GateEvaluator | None,
     inline: dict[str, dict[str, Any]], resolution: dict[str, dict[str, Any]],
     references: dict[str, dict[str, Any]], excluded: list[dict[str, Any]],
+    unresolved: list[dict[str, Any]],
     *,
     suppress_narration: bool = False,
     presented_narration: list[dict[str, Any]] | None = None,
@@ -230,15 +234,30 @@ def _route_entry(
     ref = str(entry.get("ref") or "")
     role = str(entry.get("role") or "")
     conditions = list(entry.get("conditions") or [])
-    if conditions and gate_evaluator is not None:
-        try:
-            satisfied = bool(gate_evaluator(conditions))
-        except Exception:
-            satisfied = None  # 无法求值：保持为查阅入口，不排除、不猜测
-        if satisfied is False:
-            record = {"ref": ref, "role": role, "via": via}
-            if record not in excluded:  # focus 与 active 两轮遍历可能命中同一条目
-                excluded.append(record)
+    if conditions:
+        failure = ""
+        if gate_evaluator is None:
+            failure = "evaluator_unavailable"
+        else:
+            try:
+                satisfied = bool(gate_evaluator(conditions))
+            except Exception:
+                failure = "evaluation_failed"
+            else:
+                if satisfied is False:
+                    record = {"ref": ref, "role": role, "via": via}
+                    if record not in excluded:  # focus 与 active 两轮遍历可能命中同一条目
+                        excluded.append(record)
+                    return False
+        if failure:
+            # 未知或求值异常不等于满足：正文不得自动内联，resolution 不得作出
+            # 肯定完成判断；GM 只能沿受控索引查阅，并可审计失败原因。
+            target = _source_target(ref, blocks, sections)
+            if target is not None:
+                _add_reference(references, ref, target, via, entry.get("usage_hint"), sections)
+            record = {"ref": ref, "role": role, "via": via, "reason": failure}
+            if record not in unresolved:
+                unresolved.append(record)
             return False
     if role == "narration" and suppress_narration:
         # 入场 narration 已在本 activation 呈现：不逐轮重复；留痕可审计。
@@ -285,6 +304,7 @@ def project_scene_sources(
     resolution: dict[str, dict[str, Any]] = {}
     references: dict[str, dict[str, Any]] = {}
     excluded: list[dict[str, Any]] = []
+    unresolved: list[dict[str, Any]] = []
     presented_narration: list[dict[str, Any]] = []
     resources: list[dict[str, Any]] = []
     present_refs: list[str] = []
@@ -299,7 +319,7 @@ def project_scene_sources(
         for index, entry in enumerate(node.get(SOURCE_REFS_FIELD) or []):
             _route_entry(
                 entry, f"node:{node_id}", blocks, sections, gate_evaluator,
-                inline, resolution, references, excluded,
+                inline, resolution, references, excluded, unresolved,
                 suppress_narration=suppress,
                 presented_narration=presented_narration,
             )
@@ -319,7 +339,7 @@ def project_scene_sources(
             for index, entry in enumerate(entity.get(SOURCE_REFS_FIELD) or []):
                 _route_entry(
                     entry, ref, blocks, sections, gate_evaluator,
-                    inline, resolution, references, excluded,
+                    inline, resolution, references, excluded, unresolved,
                 )
 
     # 2) 全部合法 active（含非焦点）的 resolution：完成评估不漏。
@@ -331,7 +351,7 @@ def project_scene_sources(
             if str(entry.get("role") or "") == "resolution":
                 if _route_entry(
                     entry, f"node:{node_id}", blocks, sections, gate_evaluator,
-                    inline, resolution, references, excluded,
+                    inline, resolution, references, excluded, unresolved,
                 ):
                     node_resolution_refs.append(str(entry.get("ref") or ""))
         for _, ref, entity in _node_resources(node, entities):
@@ -339,7 +359,7 @@ def project_scene_sources(
                 if str(entry.get("role") or "") == "resolution":
                     if _route_entry(
                         entry, ref, blocks, sections, gate_evaluator,
-                        inline, resolution, references, excluded,
+                        inline, resolution, references, excluded, unresolved,
                     ):
                         node_resolution_refs.append(str(entry.get("ref") or ""))
         distinct = sorted(set(node_resolution_refs))
@@ -394,6 +414,7 @@ def project_scene_sources(
         },
         "applicability": {
             "excluded_by_run_state": excluded,
+            "unresolved_conditions": unresolved,
             "presented_narration": presented_narration,
         },
     }

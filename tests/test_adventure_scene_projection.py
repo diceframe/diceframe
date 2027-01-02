@@ -363,21 +363,38 @@ def test_conditions_excluded_passed_and_unevaluable() -> None:
     assert projection["applicability"]["excluded_by_run_state"] == [
         {"ref": SOURCE_BLOCK_PREFIX + "gate_resolution", "role": "resolution", "via": "node:gate"},
     ]
-    # 无法求值（无 evaluator）→ 保持为查阅入口，不排除
+    assert projection["applicability"]["unresolved_conditions"] == []
+
+    # 无 evaluator 不等于条件满足：自动 inline/resolution 均为空，只保留 GM 查阅入口。
     projection = project_scene_sources(graph, progress_or_default(record), entities)
-    assert {item["ref"] for item in projection["sources"]["resolution"]} == {
-        SOURCE_BLOCK_PREFIX + "gate_resolution",
+    assert projection["sources"]["inline"] == []
+    assert projection["sources"]["resolution"] == []
+    assert {item["ref"] for item in projection["sources"]["references"]} == {
+        SOURCE_BLOCK_PREFIX + "quest_terms", SOURCE_BLOCK_PREFIX + "gate_resolution",
     }
     assert projection["applicability"]["excluded_by_run_state"] == []
+    assert projection["applicability"]["unresolved_conditions"] == [
+        {"ref": SOURCE_BLOCK_PREFIX + "quest_terms", "role": "gm_guidance",
+         "via": "node:gate", "reason": "evaluator_unavailable"},
+        {"ref": SOURCE_BLOCK_PREFIX + "gate_resolution", "role": "resolution",
+         "via": "node:gate", "reason": "evaluator_unavailable"},
+    ]
 
     def broken(conditions: list) -> bool:
         raise RuntimeError("state unavailable")
 
+    # 求值器异常同样不得自动带入正文或作出肯定完成判断；异常文本不外泄。
     projection = project_scene_sources(graph, progress_or_default(record), entities,
                                        gate_evaluator=broken)
-    assert {item["ref"] for item in projection["sources"]["resolution"]} == {
-        SOURCE_BLOCK_PREFIX + "gate_resolution",
-    }
+    assert projection["sources"]["inline"] == []
+    assert projection["sources"]["resolution"] == []
+    assert projection["applicability"]["unresolved_conditions"] == [
+        {"ref": SOURCE_BLOCK_PREFIX + "quest_terms", "role": "gm_guidance",
+         "via": "node:gate", "reason": "evaluation_failed"},
+        {"ref": SOURCE_BLOCK_PREFIX + "gate_resolution", "role": "resolution",
+         "via": "node:gate", "reason": "evaluation_failed"},
+    ]
+    assert "state unavailable" not in str(projection)
 
 
 def test_projection_is_deterministic_for_same_run_state() -> None:
