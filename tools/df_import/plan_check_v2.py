@@ -21,7 +21,7 @@ from src.adventures.graph_v2 import (
     MAX_OUTCOMES_PER_NODE,
     MAX_REFS_PER_NODE,
 )
-from src.adventures.outcomes import OutcomeError, validate_outcome
+from src.adventures.outcomes import OutcomeError, validate_close_outcome, validate_outcome
 from src.adventures.reveals import handout_entity_id
 from src.adventures.source_blocks import (
     MAX_SOURCE_BLOCK_TEXT_CHARS,
@@ -203,7 +203,7 @@ def _v1_projection(raw: dict[str, Any]) -> dict[str, Any]:
             view["adventure"]["nodes"] = [
                 {
                     k: v for k, v in node.items()
-                    if k in _NODE_KEYS and k not in ("on_complete", "scene_ref", "npc_refs")
+                    if k in _NODE_KEYS and k not in ("on_complete", "on_close", "scene_ref", "npc_refs")
                 }
                 if isinstance(node, dict) else node
                 for node in nodes
@@ -476,7 +476,7 @@ def _fact_keys_available(adventure: dict[str, Any]) -> set[str]:
             if isinstance(key, str) and key:
                 keys.add(key)
     for node in _records(adventure.get("nodes")):
-        for outcome in _records(node.get("on_complete")):
+        for outcome in [* _records(node.get("on_complete")), * _records(node.get("on_close"))]:
             if outcome.get("type") != "world_op":
                 continue
             op = outcome.get("op")
@@ -491,20 +491,24 @@ def _check_outcomes(
     node: dict[str, Any], node_path: str, target_maps: dict[str, set[str]],
     plugin_id: str, item_ids: set[str], handout_ids: set[str], fact_keys: set[str],
     issues: list[dict[str, str]],
+    *,
+    closing: bool = False,
 ) -> None:
-    outcomes = node.get("on_complete", [])
-    oc_path = f"{node_path}.on_complete"
+    field = "on_close" if closing else "on_complete"
+    outcomes = node.get(field, [])
+    oc_path = f"{node_path}.{field}"
+    validator = validate_close_outcome if closing else validate_outcome
     if outcomes is None:
         return
     if not isinstance(outcomes, list):
         _err("plan_field_invalid", oc_path, "must be an array", issues)
         return
     if len(outcomes) > MAX_OUTCOMES_PER_NODE:
-        _err("plan_field_invalid", oc_path, f"on_complete exceeds {MAX_OUTCOMES_PER_NODE} entries", issues, actual=str(len(outcomes)))
+        _err("plan_field_invalid", oc_path, f"{field} exceeds {MAX_OUTCOMES_PER_NODE} entries", issues, actual=str(len(outcomes)))
     for o_index, outcome in enumerate(outcomes):
         o_path = f"{oc_path}[{o_index}]"
         try:
-            normalized = validate_outcome(outcome)
+            normalized = validator(outcome)
         except OutcomeError as exc:
             _err("plan_field_invalid", o_path, str(exc), issues)
             continue
@@ -589,6 +593,10 @@ def _check_nodes(
                     )
             _check_outcomes(
                 raw_node, path, target_maps, plugin_id, item_ids, handout_ids, fact_keys, issues,
+            )
+            _check_outcomes(
+                raw_node, path, target_maps, plugin_id, item_ids, handout_ids, fact_keys, issues,
+                closing=True,
             )
             scene_ref = raw_node.get("scene_ref")
             if scene_ref is not None and scene_ref != "":

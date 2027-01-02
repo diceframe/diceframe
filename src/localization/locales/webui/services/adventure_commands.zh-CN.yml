@@ -13,3 +13,7 @@
   node_choice_invalid: "node_id 和 choice_id 必须是字符串"
   adventure_v2_runtime_unavailable: "冒险 v2 运行时不可用"
   adventure_runtime_unavailable: "冒险运行时不可用"
+  close_gm_only: "只有 GM 可以裁定冒险节点失败或关闭"
+  free_action_gm_only: "只有 GM 可以裁定模组外行动后果"
+  invalid_close_body: "关闭裁定必须提供 node_id、outcome 与 reason"
+  close_unavailable: "冒险节点关闭当前不可用"

@@ -100,6 +100,7 @@ class RulesetGameplayDependencies:
     # Existing authoritative-intent HTTP seam for Adventure v2 completion.
     # The callback is explicit so this service never reaches through WebAPI.
     complete_adventure_node: Callable[[Any, str, str, str], dict[str, Any]] | None = None
+    close_adventure_node: Callable[..., dict[str, Any]] | None = None
     request_adventure_choice: Callable[[Any, str, str, str], dict[str, Any]] | None = None
     seat_runtime: SeatRuntime | None = None
     # 组合根晚绑定的 SSE 广播器：写回成功后按 viewer 白名单广播场景投影。
@@ -1110,6 +1111,7 @@ async def submit_intent(
 ) -> dict[str, Any]:
     is_adventure_command = isinstance(body, dict) and body.get('type') in {
         'adventure.node.complete', 'adventure.choice.request',
+        'adventure.node.close', 'adventure.free_action.apply',
         'adventure.completion_suggestion.dismiss',
     }
     instance, rule, runtime, effective_requester, error = _context(
@@ -1129,6 +1131,7 @@ async def submit_intent(
                 save=dependencies.save_instance,
                 complete=dependencies.complete_adventure_node,
                 request_choice=dependencies.request_adventure_choice,
+                close=dependencies.close_adventure_node,
                 admission=lambda: _intent_write_error(instance, requester_id, requester_is_gm),
                 binding=lambda: _ensure_compatible_adventure_binding(dependencies, runtime, instance),
                 get_instance=dependencies.get_instance,

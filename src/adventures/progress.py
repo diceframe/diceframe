@@ -406,8 +406,118 @@ def complete_milestone(
     return True
 
 
+# R3b-4：失败/关闭终态与 completed 严格分离；旧存档缺字段读作空列表。
+CLOSED_NODES_KEY = "closed_nodes"
+NODE_CLOSURES_KEY = "node_closures"
+CLOSURE_OUTCOMES = ("failed", "closed")
+MAX_NODE_CLOSURES = 256
+
+
+def validate_closure_state(progress: Any) -> None:
+    """Fail closed on corrupt closure state; missing keys read as empty lists."""
+
+    if not isinstance(progress, dict):
+        raise ProgressError("adventure progress is invalid")
+    closed = progress.get(CLOSED_NODES_KEY)
+    if closed is not None and (
+        not isinstance(closed, list)
+        or len(closed) > MAX_NODE_CLOSURES
+        or any(not isinstance(item, str) or not item for item in closed)
+    ):
+        raise ProgressError("saved closed_nodes are invalid")
+    closures = progress.get(NODE_CLOSURES_KEY)
+    if closures is not None and (
+        not isinstance(closures, list) or len(closures) > MAX_NODE_CLOSURES
+        or any(not isinstance(row, dict) for row in closures)
+    ):
+        raise ProgressError("saved node_closures are invalid")
+
+
+def node_closure_record(progress: Any, node_id: str) -> dict[str, Any] | None:
+    """Return the recorded closure for *node_id*, or ``None`` for old saves."""
+
+    validate_closure_state(progress)
+    for row in progress.get(NODE_CLOSURES_KEY) or []:
+        if str(row.get("node_id") or "") == str(node_id or ""):
+            return row
+    return None
+
+
+def close_node(
+    progress: dict[str, Any],
+    graph: dict[str, Any],
+    node_id: str,
+    *,
+    outcome: str,
+    reason: str,
+    world_ops: list[dict[str, Any]] | None = None,
+    resolution_ref: str = "",
+    round_number: int = 0,
+    recorded_at: str = "",
+) -> dict[str, Any]:
+    """Close one active node into a non-completed terminal state (R3b-4).
+
+    绝不调用 ``complete_node``、不写 ``completed_nodes`` / ``selected_choices`` /
+    ``ending_node_id``、不激活 transition；仅追加可审计的 closure 记录与 history。
+    相同 ``node_id + outcome + reason`` 重放为幂等 no-op；不同裁定 fail closed。
+    """
+
+    wanted = str(node_id or "")
+    if outcome not in CLOSURE_OUTCOMES:
+        raise ProgressError(f"closure outcome is invalid: {outcome!r}")
+    clean_reason = str(reason or "").strip()
+    if not clean_reason or len(clean_reason) > 1000:
+        raise ProgressError("closure reason must be 1..1000 characters")
+    validate_closure_state(progress)
+    validate_choice_state(progress, graph)
+    validate_narration_activations(progress)
+    if wanted not in _node_map(graph):
+        raise ProgressError(f"node does not exist: {wanted!r}")
+    if wanted in {str(item) for item in progress.get("completed_nodes") or []}:
+        raise ProgressError(f"completed node cannot be closed: {wanted!r}")
+    existing = node_closure_record(progress, wanted)
+    if existing is not None:
+        if (
+            str(existing.get("outcome") or "") == outcome
+            and str(existing.get("reason") or "") == clean_reason
+            and wanted in {str(item) for item in progress.get(CLOSED_NODES_KEY) or []}
+        ):
+            return {"ok": True, "idempotent": True, "node_id": wanted, "record": dict(existing)}
+        raise ProgressError(f"node already closed with a different ruling: {wanted!r}")
+    active = progress.get("active_nodes")
+    if not isinstance(active, list) or wanted not in {str(item) for item in active}:
+        raise ProgressError(f"node is not active: {wanted!r}")
+
+    record = {
+        "node_id": wanted,
+        "outcome": outcome,
+        "reason": clean_reason,
+        "resolution_ref": str(resolution_ref or ""),
+        "world_ops": [dict(item) for item in (world_ops or []) if isinstance(item, dict)],
+        "round": int(round_number),
+        "recorded_at": str(recorded_at or ""),
+    }
+    active.remove(wanted)
+    closed = progress.setdefault(CLOSED_NODES_KEY, [])
+    if wanted not in closed:
+        closed.append(wanted)
+    closures = progress.setdefault(NODE_CLOSURES_KEY, [])
+    closures.append(record)
+    if len(closures) > MAX_NODE_CLOSURES:
+        del closures[:-MAX_NODE_CLOSURES]
+    _append_history(progress, {
+        "kind": "node_closed", "id": wanted, "outcome": outcome, "reason": clean_reason,
+    })
+    return {"ok": True, "idempotent": False, "node_id": wanted, "record": record}
+
+
 __all__ = [
+    "CLOSED_NODES_KEY",
+    "CLOSURE_OUTCOMES",
     "MAX_HISTORY",
+    "MAX_NODE_CLOSURES",
+    "NODE_CLOSURES_KEY",
+    "NARRATION_ACTIVATIONS_KEY",
     "NARRATION_ACTIVATIONS_KEY",
     "SCENE_ANCHOR_KEY",
     "ChoiceRequired",
@@ -415,6 +525,7 @@ __all__ = [
     "activation_record",
     "begin_activation",
     "clear_focused_node",
+    "close_node",
     "clear_scene_anchor",
     "complete_milestone",
     "complete_node",
@@ -423,8 +534,10 @@ __all__ = [
     "ensure_activation",
     "mark_narration_presented",
     "new_progress",
+    "node_closure_record",
     "scene_anchor_ref",
     "set_focused_node",
     "set_scene_anchor",
+    "validate_closure_state",
     "validate_narration_activations",
 ]

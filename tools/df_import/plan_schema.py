@@ -119,7 +119,7 @@ _CHAPTER_KEYS = ("id", "name")
 
 _NODE_KEYS = (
     "id", "type", "visibility", "name", "description", "source_pages",
-    "chapter_id", "optional", "transitions", "on_complete", "encounter_ref",
+    "chapter_id", "optional", "transitions", "on_complete", "on_close", "encounter_ref",
     "scene_ref", "npc_refs", "choice_mode",
 )
 

@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable, Mapping
+from datetime import datetime, timezone
 from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
@@ -35,12 +36,16 @@ from src.adventures.graph_v2 import (
 )
 from src.adventures.outcomes import OutcomeError, outcomes_to_intents
 from src.adventures.progress import (
+    CLOSED_NODES_KEY,
+    CLOSURE_OUTCOMES,
     ProgressError,
+    close_node,
     complete_milestone,
     complete_node,
     complete_objective,
     ending_node_id,
     new_progress,
+    node_closure_record,
     validate_choice_state,
 )
 from src.adventures.reveals import (
@@ -556,6 +561,148 @@ def complete_adventure_node(
     }
 
 
+def close_adventure_node(
+    dependencies: AdventureRuntimeDependencies,
+    instance: Any,
+    node_id: str,
+    *,
+    outcome: str,
+    reason: str,
+    resolution_ref: str = "",
+) -> dict[str, Any]:
+    """R3b-4：GM 裁定 active 节点进入失败/关闭终态（与 completed 严格分离）。
+
+    单一权威事务：只读校验 → ``on_close``（仅 world_op / progress_event /
+    reveal，禁止发奖）→ ``close_node``（不调用 ``complete_node``、不激活后继）
+    → 清除待确认完成提议；任一失败恢复全部 before-image。相同裁定的重放幂等。
+    """
+
+    if outcome not in CLOSURE_OUTCOMES:
+        raise ProgressError(f"closure outcome is invalid: {outcome!r}")
+    resolution = resolve_instance_adventure(dependencies, instance)
+    if resolution is None:
+        raise AdventureRuntimeError("game has no bound adventure")
+    graph = adventure_graph(resolution)
+    if graph is None:
+        raise AdventureRuntimeError("bound adventure is not an Adventure v2 graph")
+    wanted = str(node_id or "")
+    node = next(
+        (item for item in graph.get("nodes", []) if item.get("id") == wanted), None,
+    )
+    if node is None:
+        raise AdventureRuntimeError(f"node does not exist: {wanted!r}")
+
+    adventure_runtime_state.require_writable(instance)
+    progress = adventure_runtime_state.progress(instance)
+    if not isinstance(progress, dict) or not progress:
+        raise AdventureRuntimeError("adventure progress is not initialized")
+    existing = node_closure_record(progress, wanted)
+    if existing is not None:
+        return close_node(
+            progress, graph, wanted, outcome=outcome, reason=reason,
+            resolution_ref=resolution_ref,
+        )
+
+    intents = outcomes_to_intents(node.get("on_close"), default_source="")
+    if intents["reward_intents"]:
+        raise OutcomeError("on_close must not declare reward outcomes")
+
+    before_progress = deepcopy(progress)
+    before_world = deepcopy(getattr(instance, "world_state", None))
+    before_economy = deepcopy(economy_state.state(instance))
+    before_scenes = tactical_scene.snapshot(instance)
+    before_ruleset_state = deepcopy(ruleset_runtime.read_state(instance))
+    try:
+        fact_reveal_ops: list[dict[str, Any]] = []
+        bundle = getattr(resolution, "bundle", resolution)
+        handout_entities = (
+            (bundle.entities or {}).get("handout", {})
+            if bundle is not None and isinstance(getattr(bundle, "entities", None), Mapping)
+            else {}
+        )
+        if intents["reveal_intents"]:
+            from src.engine.world.read import world_facts
+
+            facts = world_facts(getattr(instance, "world_state", None))
+            for reveal in intents["reveal_intents"]:
+                if reveal["kind"] == "handout":
+                    entity = handout_entities.get(handout_entity_id(reveal["ref"]))
+                    if not isinstance(entity, Mapping):
+                        raise OutcomeError(f"handout reveal target is missing: {reveal['ref']}")
+                    if entity.get("image") is not None:
+                        validate_handout_image_path(entity["image"])
+                else:
+                    fact = facts.get(reveal["ref"])
+                    if not isinstance(fact, Mapping) or "value" not in fact:
+                        raise OutcomeError(f"fact reveal target does not exist: {reveal['ref']}")
+                    fact_reveal_ops.append({
+                        "op": "set_fact", "key": reveal["ref"],
+                        "value": deepcopy(fact["value"]), "visibility": "public",
+                    })
+        world_ops = [*intents["world_ops"], *fact_reveal_ops]
+        world_summary: dict[str, Any] | None = None
+        if world_ops:
+            from src.engine.world_state import apply_world_ops
+
+            world_summary = apply_world_ops(instance, world_ops)
+        closed = close_node(
+            progress, graph, wanted, outcome=outcome, reason=reason,
+            world_ops=world_ops, resolution_ref=resolution_ref,
+            round_number=progression_state.peek_round_value(instance),
+            recorded_at=datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        )
+        adventure_runtime_state.clear_completion_suggestion(instance, wanted)
+        reached_milestones: list[str] = []
+        activated = _apply_progress_events(
+            progress, graph, intents["progress_events"],
+            reached_milestones=reached_milestones,
+        )
+        if activated or reached_milestones:
+            raise OutcomeError("on_close must not activate nodes")
+        if intents["reveal_intents"]:
+            reveals_map = progress.get("reveals")
+            if reveals_map is None:
+                reveals_map = {}
+                progress["reveals"] = reveals_map
+            if not isinstance(reveals_map, dict):
+                raise AdventureRuntimeError("adventure progress reveals slot is corrupt")
+            source_ref = (
+                f"adventure:{bundle.manifest.adventure_id}"
+                if bundle is not None and getattr(bundle, "manifest", None) is not None
+                else ""
+            )
+            for reveal in intents["reveal_intents"]:
+                record_reveal(
+                    reveals_map, reveal,
+                    round_number=progression_state.peek_round_value(instance),
+                    node_id=wanted, source_ref=source_ref,
+                )
+        adventure_runtime_state.replace_progress(instance, progress)
+    except BaseException:
+        adventure_runtime_state.replace_progress(instance, before_progress)
+        if before_world is not None:
+            instance.world_state = before_world
+        if before_economy is not None:
+            economy_state.replace_state(instance, before_economy)
+        tactical_scene.restore(instance, before_scenes)
+        ruleset_runtime.replace_state(instance, before_ruleset_state)
+        raise
+
+    return {
+        "ok": True,
+        "node_id": wanted,
+        "outcome": outcome,
+        "reason": str(reason or "").strip(),
+        "resolution_ref": str(resolution_ref or ""),
+        "idempotent": bool(closed.get("idempotent")),
+        "closed_nodes": list(progress.get(CLOSED_NODES_KEY) or []),
+        "world_ops": len(world_ops),
+        "world_summary": world_summary,
+        "progress_events": list(intents["progress_events"]),
+        "reveal_intents": list(intents["reveal_intents"]),
+    }
+
+
 def request_adventure_choice(
     dependencies: AdventureRuntimeDependencies, instance: Any,
     node_id: str, choice_id: str, actor_uid: str,
@@ -733,6 +880,7 @@ __all__ = [
     "sync_adventure_gates",
     "adventure_graph",
     "capture_completion_before_image",
+    "close_adventure_node",
     "complete_adventure_node",
     "discard_completion_suggestion",
     "initialize_adventure_new_run",

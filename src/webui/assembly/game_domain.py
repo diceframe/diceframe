@@ -907,6 +907,18 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
             if get_adventure_runtime_dependencies() is not None
             else {"ok": False}
         ),
+        close_adventure_node=lambda instance, node_id, outcome, reason, resolution_ref="": (
+            adventure_runtime.close_adventure_node(
+                get_adventure_runtime_dependencies(),
+                instance,
+                node_id,
+                outcome=outcome,
+                reason=reason,
+                resolution_ref=resolution_ref,
+            )
+            if get_adventure_runtime_dependencies() is not None
+            else {"ok": False}
+        ),
         request_adventure_choice=lambda instance, node_id, choice_id, actor_uid: (
             adventure_runtime.request_adventure_choice(
                 get_adventure_runtime_dependencies(),
