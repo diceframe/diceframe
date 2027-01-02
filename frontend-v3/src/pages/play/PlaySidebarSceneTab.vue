@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { Image, ImagePlus, Map } from 'lucide-vue-next'
+import DfButton from '@/components/ui/DfButton.vue'
 import DfImageLightbox from '@/components/common/DfImageLightbox.vue'
+import AdventureReaderPanel from '@/features/play/AdventureReaderPanel.vue'
 import SceneCard from '@/features/rulesets/SceneCard.vue'
 import type { RulesetGameplayScene } from '@/features/rulesets/contracts/playContract'
 import MapGraphPanel from './MapGraphPanel.vue'
@@ -24,6 +26,7 @@ const emit = defineEmits<{
 const props = withDefaults(defineProps<{
   game: GameDetail
   gameKey: string
+  runId?: string
   players: PlayerSeat[]
   npcs: Array<Record<string, unknown>>
   scenes?: TacticalSceneProjection[]
@@ -51,7 +54,7 @@ const props = withDefaults(defineProps<{
   galleryBlobUrls: () => ({}),
 })
 
-const sceneSubTab = defineModel<'locations' | 'tactical' | 'gallery'>('sceneSubTab', { required: true })
+const sceneSubTab = defineModel<'locations' | 'tactical' | 'gallery' | 'reader'>('sceneSubTab', { required: true })
 const { t } = useAppLocale()
 const lightboxSrc = ref('')
 const lightboxAlt = ref('')
@@ -96,10 +99,11 @@ function openGalleryImage(img: { asset_id: string; prompt?: string }) {
       @replaced="emit('refresh')"
     />
 
-    <div class="grid grid-cols-3 gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-1 text-[11px]">
+    <div class="grid grid-cols-4 gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-1 text-[11px]">
       <button type="button" class="h-7 rounded-lg font-medium transition-colors cursor-pointer" :class="sceneSubTab === 'locations' ? 'bg-[var(--bg-active)] text-[var(--accent-strong)] font-semibold' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'" @click="sceneSubTab = 'locations'">{{ t('sceneTabLocations') }}</button>
       <button type="button" class="h-7 rounded-lg font-medium transition-colors cursor-pointer" :class="sceneSubTab === 'tactical' ? 'bg-[var(--bg-active)] text-[var(--accent-strong)] font-semibold' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'" @click="sceneSubTab = 'tactical'">{{ t('sceneTabTactical') }}</button>
       <button type="button" class="h-7 rounded-lg font-medium transition-colors cursor-pointer" :class="sceneSubTab === 'gallery' ? 'bg-[var(--bg-active)] text-[var(--accent-strong)] font-semibold' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'" @click="sceneSubTab = 'gallery'">{{ t('sceneTabGallery') }} ({{ galleryImages.length }})</button>
+      <DfButton v-if="isGm" size="xs" variant="ghost" class="h-7 w-full rounded-lg text-[11px] font-medium" :class="sceneSubTab === 'reader' ? 'bg-[var(--bg-active)] text-[var(--accent-strong)] font-semibold' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'" @click="sceneSubTab = 'reader'">{{ t('adventureReaderTitle') }}</DfButton>
     </div>
 
     <template v-if="sceneSubTab === 'locations'">
@@ -126,7 +130,7 @@ function openGalleryImage(img: { asset_id: string; prompt?: string }) {
       <p v-else class="text-xs text-[var(--text-muted)] text-center py-4">{{ t('noTacticalSceneYet') }}</p>
     </template>
 
-    <template v-else>
+    <template v-else-if="sceneSubTab === 'gallery'">
       <div v-if="isGm" class="grid grid-cols-1 gap-2">
         <button type="button" :disabled="busy" class="w-full h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-primary)] inline-flex items-center justify-center gap-1.5 hover:border-[var(--accent-border)] cursor-pointer disabled:opacity-50" @click="emit('generate-scene-art')">
           <ImagePlus class="h-4 w-4 text-[var(--accent-strong)]" />
@@ -144,6 +148,10 @@ function openGalleryImage(img: { asset_id: string; prompt?: string }) {
         </button>
       </div>
       <p v-else class="text-xs text-[var(--text-muted)] text-center py-4">{{ t('none') }}</p>
+    </template>
+
+    <template v-else-if="sceneSubTab === 'reader'">
+      <AdventureReaderPanel :game-key="gameKey" :run-id="runId || game.run_id || ''" :is-gm="isGm" />
     </template>
 
     <div v-if="npcs.length" class="space-y-2 pt-2 border-t border-[var(--border-subtle)]">

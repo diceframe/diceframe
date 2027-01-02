@@ -102,7 +102,7 @@ const openAccordion = ref<Record<string, boolean>>({
 const quickPinText = ref('')
 const skillsExpanded = ref(false)
 const inventoryExpanded = ref(false)
-const sceneSubTab = ref<'locations' | 'tactical' | 'gallery'>('locations')
+const sceneSubTab = ref<'locations' | 'tactical' | 'gallery' | 'reader'>('locations')
 const galleryImages = ref<Array<{ asset_id: string; prompt?: string; round?: number; created_at?: string }>>([])
 const galleryBlobUrls = ref<Record<string, string>>({})
 
@@ -221,6 +221,7 @@ const rulesetSidebarStatusPanel = computed(() => {
       <!-- Declarative Interactive Puzzles & Personal Epilogue (epilogue also reachable in finale/ended rooms) -->
       <InteractivePuzzlePanel
         :game-key="gameKey"
+        :run-id="game.run_id || ''"
         :players="players"
         :active-user-id="activeUserId"
         :viewer-query="viewerQuery"
@@ -236,6 +237,7 @@ const rulesetSidebarStatusPanel = computed(() => {
         v-model:scene-sub-tab="sceneSubTab"
         :game="game"
         :game-key="gameKey"
+        :run-id="game.run_id || ''"
         :players="players"
         :npcs="npcs"
         :scenes="scenes"
@@ -267,6 +269,7 @@ const rulesetSidebarStatusPanel = computed(() => {
       <PlayGmWorkbenchTab
         :game="game"
         :game-key="gameKey"
+        :run-id="game.run_id || ''"
         :players="players"
         :busy="busy"
         @force-advance="emit('force-advance')"
