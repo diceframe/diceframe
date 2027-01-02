@@ -157,6 +157,22 @@ describe('WorkbenchSourceAuthoringPanel', () => {
     expect(workbenchApi.applySourceRefs).toHaveBeenCalledTimes(1)
   })
 
+  it('invalidates a preview when the selected targets change', async () => {
+    vi.mocked(workbenchApi.previewSourceRefs).mockResolvedValue({ ok: true, preview: preview() })
+    const wrapper = mount(BatchHarness)
+    if (!currentAuthoring) throw new Error('missing authoring')
+    currentAuthoring.entryRole.value = 'reference'
+    await wrapper.find('input[placeholder*="source_block"]').setValue('source_block:opening')
+    await flushPromises()
+    await clickLabel(wrapper, 'importWorkbenchBatchPreview')
+    await flushPromises()
+    expect(currentAuthoring.canApplyBatch.value).toBe(true)
+    currentAuthoring.selectedNodeIds.value = ['n09']
+    expect(currentAuthoring.canApplyBatch.value).toBe(false)
+    expect(await currentAuthoring.applyBatch()).toBe(false)
+    expect(workbenchApi.applySourceRefs).not.toHaveBeenCalled()
+  })
+
   it('re-previews after a 409 conflict instead of applying stale changes', async () => {
     vi.mocked(workbenchApi.previewSourceRefs)
       .mockResolvedValueOnce({ ok: true, preview: preview() })

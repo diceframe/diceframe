@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, ref, type Ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch, type Ref } from 'vue'
 import { ApiError, errorMessage } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
@@ -138,15 +138,27 @@ export function useWorkbenchSourceAuthoring(
     }
   }
 
+  const previewKey = computed(() => JSON.stringify([
+    activeDraft.value?.draft_id, batchBody(activeDraft.value?.base_digest ?? ''), excludedNodeIds.value,
+  ]))
+  let generation = 0
+  watch(previewKey, () => {
+    generation++
+    resetPreview()
+  }, { flush: 'sync' })
+
   async function previewBatch() {
     const current = activeDraft.value
     if (!current || !canPreview.value) return false
+    const requestGeneration = generation
     previewing.value = true
     try {
       const res = await workbenchApi.previewSourceRefs(current.draft_id, batchBody(current.base_digest))
-      if (!disposed) preview.value = res.preview
+      if (disposed || requestGeneration !== generation) return false
+      preview.value = res.preview
       return Boolean(res.preview)
     } catch (err) {
+      if (disposed || requestGeneration !== generation) return false
       toast.error(errorMessage(err))
       if (err instanceof ApiError && err.status === 409) await recoverAfterConflict(current.draft_id)
       return false
