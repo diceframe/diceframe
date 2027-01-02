@@ -21,9 +21,17 @@ from dataclasses import dataclass
 from itertools import islice
 from typing import Any, Callable
 
+from src.adventures.source_reading import (
+    AdventureSourceReadingDependencies,
+    AdventureSourceService,
+)
 from src.knowledge.visibility import classify_audience
 from src.webui.services._common import is_game_gm
 from src.webui.services.assistant_agent_contracts import AgentTool, obj, string
+
+SOURCE_TOOL_ACTIONS = ("toc", "read_block", "read_section", "relations", "search")
+MAX_SOURCE_QUERY_CHARS = 200
+MAX_SOURCE_LIMIT = 50
 
 QUERY_SOURCES = ("world_facts", "lorebook", "adventure_entities")
 
@@ -47,6 +55,7 @@ class AdventureQueryToolDependencies:
     get_game: Callable[[str], Any]
     lorebook: Any = None
     resolve_adventure: Callable[[Any], Any] | None = None
+    source_service: AdventureSourceService | None = None
 
 
 def _cut(value: str, limit: int) -> tuple[str, bool]:
@@ -240,6 +249,11 @@ def adventure_query_tools(deps: AdventureQueryToolDependencies) -> tuple[AgentTo
             )
             for kind in sorted(entities_map, key=str):
                 bucket = entities_map.get(kind)
+                if kind in ("source_block", "source_section"):
+                    # Source text is read whole through the shared GM source
+                    # reading service (read_adventure_source), never as a
+                    # 600-character generic entity preview.
+                    continue
                 if kind == "adventure":
                     # Unpack graph nodes so gm_notes are queryable without dumping
                     # the entire graph record as one blob.
@@ -325,6 +339,49 @@ def adventure_query_tools(deps: AdventureQueryToolDependencies) -> tuple[AgentTo
             "omitted_count": max(0, omitted_count),
         }
 
+    source_service = deps.source_service
+    if source_service is None and deps.resolve_adventure is not None:
+        source_service = AdventureSourceService(AdventureSourceReadingDependencies(
+            get_game=deps.get_game,
+            resolve_adventure=deps.resolve_adventure,
+            is_gm=lambda game, owner: is_game_gm(game, owner, owner_authenticated=False),
+        ))
+
+    def read_adventure_source(args: dict, owner: str) -> dict[str, Any]:
+        if source_service is None:
+            raise ValueError("Adventure source reading is unavailable")
+        action = str(args.get("action") or "")
+        if action not in SOURCE_TOOL_ACTIONS:
+            raise ValueError(f"Unsupported source action: {action!r}")
+        game_key = str(args.get("game_key") or "")
+        run_id = str(args.get("run_id") or "")
+        raw_ref = args.get("ref")
+        ref = raw_ref if isinstance(raw_ref, str) else ""
+        if action in {"read_block", "read_section", "relations"} and not ref:
+            raise ValueError(f"ref is required for action {action!r}")
+        if action == "toc":
+            return source_service.toc(game_key, run_id, owner)
+        if action == "read_block":
+            return source_service.read_block(game_key, run_id, owner, ref)
+        if action == "relations":
+            return source_service.relations(game_key, run_id, owner, ref)
+        if action == "read_section":
+            cursor = args.get("cursor") or ""
+            if not isinstance(cursor, str):
+                raise ValueError("cursor must be a string")
+            return source_service.read_section(
+                game_key, run_id, owner, ref, cursor=cursor, limit=args.get("limit"),
+            )
+        query = args.get("query")
+        if not isinstance(query, str) or not query.strip():
+            raise ValueError("query is required for search")
+        section_ref = args.get("section_ref") or ""
+        if not isinstance(section_ref, str):
+            raise ValueError("section_ref must be a string")
+        return source_service.search(
+            game_key, run_id, owner, query, section_ref=section_ref, limit=args.get("limit"),
+        )
+
     schema = obj({
         "game_key": string(240, minimum=1),
         "run_id": string(240, minimum=1),
@@ -351,7 +408,28 @@ def adventure_query_tools(deps: AdventureQueryToolDependencies) -> tuple[AgentTo
         domain="games",
         effect="read",
     )
-    return (tool,)
+    source_schema = obj({
+        "action": string(24, choices=SOURCE_TOOL_ACTIONS),
+        "game_key": string(240, minimum=1),
+        "run_id": string(240, minimum=1),
+        "ref": string(MAX_REF_CHARS, minimum=1),
+        "cursor": string(MAX_REF_CHARS),
+        "limit": {"type": "integer", "minimum": 1, "maximum": MAX_SOURCE_LIMIT},
+        "query": string(MAX_SOURCE_QUERY_CHARS),
+        "section_ref": string(MAX_REF_CHARS),
+    }, ("action", "game_key", "run_id"))
+    source_tool = AgentTool(
+        "read_adventure_source",
+        "GM-only read-only access to the bound adventure's source library: toc (titles/paths only), "
+        "read_block (whole block text, never truncated), read_section (whole blocks with cursor "
+        "continuation), relations (explicit links) and search (logical block candidates only). "
+        "Every read carries run/adventure/ref provenance.",
+        source_schema,
+        read_adventure_source,
+        domain="games",
+        effect="read",
+    )
+    return (tool, source_tool)
 
 
 __all__ = [
@@ -362,7 +440,10 @@ __all__ = [
     "MAX_LIMIT",
     "MAX_QUERY_CHARS",
     "MAX_REFS",
+    "MAX_SOURCE_LIMIT",
+    "MAX_SOURCE_QUERY_CHARS",
     "MAX_TOTAL_TEXT_CHARS",
     "QUERY_SOURCES",
+    "SOURCE_TOOL_ACTIONS",
     "adventure_query_tools",
 ]

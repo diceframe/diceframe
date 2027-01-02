@@ -2457,6 +2457,8 @@ closed），投影只读、不推进 activation。
 
 源文库编译与交付闸门（R2-2）：导入器 `df-import` 把 Plan 的 `source_library` 确定性编译成上述源实体（`automation_level: "reference"`、`source_ref: "module:<plugin_id>"`），原样复制 `provenance` 并现场计算 `text_sha256`；`index_only` 记录只允许被 `reference` 角色引用，`dropped` 记录不写入包且不得被任何节点、交叉引用或父节引用。纯 `authored` 原创计划可省略 `source` 声明；`source_library` 与 `world.book.entries` 互斥，source-backed 包不写 `content/lorebooks`、manifest `lorebooks` 贡献或 `primary_lorebook_ref`（写 `starter_lorebook: []`），legacy Book 包输出不变。节点 `source_refs` 透传到 `adventure.json`。doctor 重算期望实体并双向比对（缺失、多余、篡改均阻断），再做静态预算检查（内联块 ≤1200 字符、每节点 resolution ≤1、index_only 仅 reference）与可选的工作区证据重验；公开报告只含路径、码与计数，不回显正文、标题或内部 ref。
 
+共享源文读取与 Assistant 迁移（R3b-1）：`src/adventures/source_reading.py` 的 `AdventureSourceReader` 提供规则中立的只读语义：目录（仅标题/路径/块计数，不含正文）、精确块读取（完整正文，不做 600 字预览截断）、章节按完整块分页续读（`cursor` 必须属于当前章节，永不返回半块）、显式关系（父/子章节、`see_also` 出边与显式反向引用）及限定章节子树的有界检索（只返回逻辑块 ref/名称/路径，不返回片段正文）。`src/adventures/source_reading.py` 的 `AdventureSourceService` 在任何解析/读取前强制严格 GM 身份、当前 `run_id`、已绑定冒险与 `binding_matches`；成功响应统一携带 `run_id`、冒险身份（`adventure_id`/`version`/`content_digest`）与请求 ref。Assistant 的 `query_module_knowledge` 不再以 600 字裁剪输出 `source_block`/`source_section`，源文读取改由新工具 `read_adventure_source` 调用同一 GM 服务；玩家安全路径与玩家 API 不暴露该服务。
+
 ### 15.4.2 自由计划、幕间成长与结团
 
 `modules.run_story`（schema 1）拥有当前 run 的轻量计划、revision、当前场景、
