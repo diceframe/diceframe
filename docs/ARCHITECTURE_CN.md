@@ -2418,6 +2418,24 @@ D&D 均通过 `adventure_formats` 声明 v2，CoC/自定义规则不依赖显示
 恢复世界、进度和经济。其它旧规则结构化意图不放开。前端创建页与内容库复用兼容 helper。
 见 [ADR-0009](adr/0009-universal-adventures.md) 与[作者契约](adventures/UNIVERSAL_ADVENTURES.md)。
 
+### 15.4.1.2 源文库与块级来源证明
+
+规则中立的源文库是 graph v2 包内的只读实体：`content/source_sections/<id>.json` 与
+`content/source_blocks/<id>.json`，经 `AdventureBundleLoader` 加载并在 bundle 边界校验。
+节点与场景/NPC/遭遇目录资源通过冻结四字段 `source_refs`（`ref`、`role`、
+`conditions?`、`usage_hint?`）引用源块或章节；`role` 限于 `narration`、`gm_guidance`、
+`resolution`、`reference`，`reference` 必须带 GM 专用 `usage_hint`。运行时
+`SceneProjection` 按焦点、场景与条件规则把引用投影给服务端 GM；玩家视图剥离源文、
+章节路径与内部 ref。
+
+每个 `source_block` 以 `provenance.kind` 区分来源，三类块共用同一实体与投影：
+`authored`（作者原创，必须正整数 `revision`，不得携带物理 `evidence`）、`extracted`
+（导入抽取，有序非空六字段证据，`revision` 可省略）与 `adapted`（翻译/改编，必须
+`revision`、`relation: translation | adaptation` 与原始证据）。编译产物携带
+`text_sha256`（精确 UTF-8 文本摘要，作者不手填）。旧版无 `provenance` 但具完整合法
+证据的 bundle 按 extracted 兼容读取且不写回；无证据旧块拒绝加载，不能洗成原创。
+缺失或未知来源一律 fail closed。
+
 ### 15.4.2 自由计划、幕间成长与结团
 
 `modules.run_story`（schema 1）拥有当前 run 的轻量计划、revision、当前场景、

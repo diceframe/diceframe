@@ -2420,6 +2420,26 @@ world, progress and economy. Other legacy structured intents remain unavailable.
 Creation/library clients share one compatibility helper. See
 [ADR-0009](adr/0009-universal-adventures.md) and the [contract](adventures/UNIVERSAL_ADVENTURES.md).
 
+### 15.4.1.2 Source library and block-level provenance
+
+A rule-neutral source library lives inside a graph v2 package as read-only entities:
+`content/source_sections/<id>.json` and `content/source_blocks/<id>.json`. The
+`AdventureBundleLoader` loads them and validates them at the bundle boundary. Nodes and
+scene/NPC/encounter catalog resources reference blocks or sections through the frozen
+four-field `source_refs` entry (`ref`, `role`, `conditions?`, `usage_hint?`). `role` is
+limited to `narration`, `gm_guidance`, `resolution` and `reference`; `reference` requires a
+GM-only `usage_hint`. The runtime `SceneProjection` maps these references into server-side
+GM views; player projections strip source text, section paths and internal refs.
+
+Each `source_block` declares `provenance.kind`, so authored, extracted and adapted blocks
+share one logical entity and projection: `authored` (original text, positive `revision`,
+no physical `evidence`), `extracted` (ordered non-empty six-field evidence; `revision`
+optional) and `adapted` (positive `revision`, `relation: translation | adaptation`, raw
+evidence retained). Compiled blocks carry `text_sha256`, an exact UTF-8 digest of `text`
+that authors do not fill in. Older bundles without `provenance` but with complete valid
+evidence remain readable as extracted without rewriting; evidence-less legacy blocks are
+rejected rather than relabelled as authored. Missing or unknown provenance fails closed.
+
 ### 15.4.2 Free-game plans, intermissions and finales
 
 `modules.run_story` (schema 1) owns a per-run plan, revision, current/revealed/

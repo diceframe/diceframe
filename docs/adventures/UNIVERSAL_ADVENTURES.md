@@ -56,6 +56,19 @@ Imported source resources can remain inert records with `automation_level:
 A reference label cannot conceal extra mechanical fields. Source numbers remain
 evidence, not executable effects. Data packages still forbid execution entry points.
 
+Graph v2 packages may carry a rule-neutral read-only source library
+(`content/source_sections`, `content/source_blocks`), referenced from nodes and catalog
+resources through `source_refs` (`ref`, `role`, `conditions?`, `usage_hint?`). Each
+source block declares `provenance.kind`: `authored` blocks keep a stable block ID and a
+positive `revision` without physical evidence; `extracted` blocks require ordered
+six-field evidence and may omit `revision`; `adapted` blocks require raw evidence,
+`relation: translation | adaptation` and a positive `revision`. Compiled blocks carry a
+`text_sha256` over their exact text (authors do not fill it in). Older evidence-backed
+blocks without `provenance` remain readable as extracted without rewriting;
+evidence-less blocks are rejected rather than treated as authored. Source libraries are
+GM material: referencing them never publishes them or turns them into handouts or
+Lorebook entries.
+
 Narrator-proposed completion stays advisory unless the rule skin declares an
 `adventure_progression` block (`auto_confirm_completion`, optionally
 `activation_narration`). With the block on, the engine settles proposals after
