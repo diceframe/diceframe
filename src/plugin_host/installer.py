@@ -476,6 +476,7 @@ class PluginInstaller:
         *,
         overwrite: bool = False,
         expected_impact_fingerprint: str = "",
+        expected_impact_fingerprints: Mapping[str, str] | None = None,
     ) -> list[PluginPublicDetail]:
         """Publish a preflighted package group as one recoverable transaction."""
 
@@ -485,6 +486,7 @@ class PluginInstaller:
             return await self.install_group_from_zips_locked(
                 payloads, overwrite=overwrite,
                 expected_impact_fingerprint=expected_impact_fingerprint,
+                expected_impact_fingerprints=expected_impact_fingerprints,
             )
 
     async def install_group_from_zips_locked(
@@ -493,6 +495,7 @@ class PluginInstaller:
         *,
         overwrite: bool,
         expected_impact_fingerprint: str = "",
+        expected_impact_fingerprints: Mapping[str, str] | None = None,
     ) -> list[PluginPublicDetail]:
         plan = self.plan_install_group(payloads, overwrite=overwrite)
         if not plan.get("ok"):
@@ -534,10 +537,16 @@ class PluginInstaller:
                     if staging.exists() or backup.exists():
                         raise ValueError(f"插件 {plugin_id} 存在未清理的组安装现场")
                     if target.exists() or plugin_id in self._plugins:
+                        per_pkg_fp = (
+                            str(expected_impact_fingerprints.get(plugin_id) or "")
+                            if isinstance(expected_impact_fingerprints, Mapping)
+                            and plugin_id in expected_impact_fingerprints
+                            else expected_impact_fingerprint
+                        )
                         self._call_guard(
                             plugin_id,
                             "overwrite",
-                            expected_impact_fingerprint=expected_impact_fingerprint,
+                            expected_impact_fingerprint=per_pkg_fp,
                         )
                     planned_paths.append((plugin_id, source_dir, staging, backup, target))
 

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import StoreCover from './StoreCover.vue'
 import { canApplyMarketVersion, isMarketVersionBlocked } from './marketActions'
+import { localCompatBadgeClass, localCompatBadgeKey, localCompatStatus } from './marketCompat'
 import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { AlertTriangle, ArrowRight, CloudDownload, ExternalLink, Globe, Heart, Loader2, ShieldCheck, Star, Tag, User } from 'lucide-vue-next'
@@ -249,6 +250,27 @@ async function setRating(stars: number | null) {
       >
         <AlertTriangle class="h-4 w-4 shrink-0 mt-0.5" />
         <span>{{ item.verification_error || t(item.needs_core_update ? 'modNeedsCoreUpdate' : 'unavailable') }}</span>
+      </div>
+
+      <!-- Read-only Local Compatibility & Source -->
+      <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/45 px-3.5 py-2.5 space-y-1.5 text-[11px]" data-testid="module-detail-compat">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="px-2 py-0.5 rounded font-semibold" :class="localCompatBadgeClass(localCompatStatus(item))">
+            {{ t(localCompatBadgeKey(localCompatStatus(item))) }}
+          </span>
+          <span v-if="item.source_id" class="font-mono text-[var(--text-secondary)]">
+            {{ t('modCompatSourceLabel') }}: {{ item.source_id }}
+          </span>
+        </div>
+        <p v-if="item.local_compatibility?.missing_runtimes?.length" class="text-[var(--danger)] font-mono">
+          {{ t('modCompatMissingRuntimes', { list: item.local_compatibility.missing_runtimes.join(', ') }) }}
+        </p>
+        <p v-if="item.local_compatibility?.incompatible_runtimes?.length" class="text-[var(--danger)] font-mono">
+          {{ item.local_compatibility.incompatible_runtimes.map(r => `${r.id} (${r.installed_version} < ${r.minimum_version})`).join(', ') }}
+        </p>
+        <p v-if="localCompatStatus(item) === 'unknown'" class="text-[var(--text-muted)]">
+          {{ t('modCompatDeclaredTagsHint') }}
+        </p>
       </div>
 
       <!-- Ruleset Targets, Languages & Tags -->

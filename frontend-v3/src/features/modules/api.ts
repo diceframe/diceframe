@@ -41,8 +41,21 @@ export interface ModuleDetail extends ModuleSummary {
   actions?: Record<string, ModuleActionGuard>
 }
 
+export interface ModuleLocalCompatibility {
+  status: 'compatible' | 'incompatible' | 'system_agnostic' | 'unknown'
+  missing_runtimes?: string[]
+  incompatible_runtimes?: Array<{
+    id: string
+    installed_version: number
+    minimum_version: number
+    maximum_version?: number
+  }>
+}
+
 export interface ModuleMarketItem {
   id: string
+  source_id?: string
+  source_key?: string
   name: string
   version: string
   latest_version?: string
@@ -52,6 +65,10 @@ export interface ModuleMarketItem {
   adventure_count?: number
   capabilities?: ModuleCapability[]
   ruleset_targets?: string[]
+  ruleset_declared?: boolean
+  system_agnostic?: boolean
+  ruleset_requirements?: Array<{ id: string; minimum_version: number; maximum_version?: number }>
+  local_compatibility?: ModuleLocalCompatibility
   languages?: string[]
   tags?: string[]
   trust_level?: string

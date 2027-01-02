@@ -249,6 +249,31 @@ class PluginMarketplace:
         })
         return resolved
 
+    async def download_release(
+        self,
+        indexed_item: dict[str, Any],
+        *,
+        timeout: Any = None,
+    ) -> bytes:
+        """Resolve and download one marketplace release archive into memory."""
+
+        if indexed_item.get("distribution") == "bundled":
+            raise ValueError(t("plugin_host.marketplace.bundled_plugin"))
+        item = await self.resolve_release(indexed_item)
+        archive_url = str(item.get("archive_url") or "")
+        result = await self.mirrors.download_bytes(
+            archive_url,
+            max_bytes=MAX_PLUGIN_PACKAGE_BYTES,
+            timeout=timeout,
+        )
+        if not result.ok or not isinstance(result.data, (bytes, bytearray)):
+            raise ValueError(result.error or t("plugin_host.marketplace.latest_release_unreadable"))
+        data = bytes(result.data)
+        approved_digest = str(item.get("approved_artifact_sha256") or "").strip().lower()
+        if approved_digest and hashlib.sha256(data).hexdigest().lower() != approved_digest:
+            raise ValueError("approved artifact sha256 mismatch")
+        return data
+
     async def package_for_plugin(
         self,
         plugin_id: str,
