@@ -64,7 +64,7 @@ export function buildJoinLink(
 /**
  * Native DiceFrame mobile app QR pairing payload:
  * `diceframe://pair?s=<normalizedBackendUrl>&c=<code>`
- * Mirrors frontend-v2/src/utils/shareLink.ts and src/webui/pairing.py.
+ * Mirrors src/webui/pairing.py.
  */
 export function buildPairingPayload(backendUrl: string, code: string): string {
   const params = new URLSearchParams({ s: normalizePublicBaseUrl(backendUrl), c: code })

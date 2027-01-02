@@ -51,8 +51,7 @@ FORBIDDEN_PATTERNS = [
     re.compile(r"(^|/)\.claude/"),
     re.compile(r"(^|/)node_modules/"),
     re.compile(r"(^|/)tests/"),
-    re.compile(r"(^|/)frontend-v2/tests/"),
-    re.compile(r"(^|/)frontend-v2/e2e/"),
+    re.compile(r"(^|/)frontend-v3/e2e/"),
     re.compile(r"(^|/)test-results/"),
     re.compile(r"(^|/)playwright-report/"),
     re.compile(r"\.(?:log|pyc|pyo|sqlite|db)$"),
@@ -341,8 +340,6 @@ def validate_zip(output_zip: Path) -> None:
         raise RuntimeError("Portable zip should not contain Start DiceFrame.bat")
     if any(name.lower().endswith(".bat") for name in names):
         raise RuntimeError("Portable zip should not contain batch launchers")
-    if not any("/app/static-v2/assets/" in name and name.endswith(".js") for name in names):
-        raise RuntimeError("Portable zip is missing built frontend assets")
     if not any("/app/static-v3/assets/" in name and name.endswith(".js") for name in names):
         raise RuntimeError("Portable zip is missing built frontend-v3 assets")
     if any("/app/frontend-v2/" in name or "/app/frontend-v3/" in name for name in names):
@@ -406,7 +403,6 @@ def main() -> int:
     build_release.prepare_package_tree(app_dir, include_cloudflared=False)
     (app_dir / "web_ui.bat").unlink(missing_ok=True)
     build_release.build_frontend(app_dir)
-    remove_generated_tree(app_dir / "frontend-v2")
     remove_generated_tree(app_dir / "frontend-v3")
     install_python_runtime(
         runtime_dir,

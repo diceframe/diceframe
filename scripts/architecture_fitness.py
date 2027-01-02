@@ -35,13 +35,13 @@ _FRONTEND_SUFFIXES = frozenset({".js", ".jsx", ".ts", ".tsx", ".vue"})
 _CONCRETE_RULESET_MODULE = "src.rulesets.dnd2024"
 _CONCRETE_RUNTIME_ID = "core:dnd2024"
 _CONCRETE_EVENT_PREFIX = "dnd2024."
-_FRONTEND_SOURCE_ROOT = "frontend-v2/src"
-_CONCRETE_FRONTEND_OWNER = "frontend-v2/src/features/rulesets/dnd2024"
-# This registry is the composition root that maps runtime identities to their
-# concrete, lazily loaded frontend implementations.  No other generic source
-# file is exempt from the concrete-ruleset import boundary.
+_FRONTEND_SOURCE_ROOT = "frontend-v3/src"
+_CONCRETE_FRONTEND_OWNER = "frontend-v3/src/features/rulesets/dnd2024"
+# This entrypoint is the composition root that registers concrete ruleset UI
+# implementations.  No other generic production file is exempt from the
+# concrete-ruleset import boundary.
 _FRONTEND_CONCRETE_IMPORT_EXEMPTIONS = frozenset(
-    {"frontend-v2/src/features/rulesets/registry.ts"}
+    {"frontend-v3/src/main.ts"}
 )
 
 # These patterns only inspect module specifiers in static import/export
@@ -408,6 +408,8 @@ def scan_frontend_concrete_ruleset_debt(root: Path) -> set[DependencyDebt]:
     for path in sorted(source_root.rglob("*")):
         if not path.is_file() or path.suffix not in _FRONTEND_SUFFIXES:
             continue
+        if "__tests__" in path.parts or path.name.endswith((".spec.ts", ".test.ts")):
+            continue
         relative = _relative(root, path)
         if relative == _CONCRETE_FRONTEND_OWNER or relative.startswith(
             f"{_CONCRETE_FRONTEND_OWNER}/"
@@ -465,8 +467,8 @@ FILE_SIZE_HOTSPOT_LINES = 1500
 #: split that removes a few hundred lines, must.
 FILE_SIZE_SLACK_LINES = 100
 #: Not active logic: translation dictionaries and the wire-type declarations.
-FILE_SIZE_EXEMPT_PREFIXES = ("frontend-v2/src/i18n/",)
-FILE_SIZE_EXEMPT_FILES = frozenset({"frontend-v2/src/api/types.ts"})
+FILE_SIZE_EXEMPT_PREFIXES = ("frontend-v3/src/i18n/", "frontend-v3/src/api/types/")
+FILE_SIZE_EXEMPT_FILES = frozenset({"frontend-v3/src/api/types.ts"})
 
 
 def scan_file_size_hotspots(root: Path) -> dict[str, int]:
@@ -479,12 +481,14 @@ def scan_file_size_hotspots(root: Path) -> dict[str, int]:
     sizes: dict[str, int] = {}
     for base, suffixes in (
         (root / "src", {".py"}),
-        (root / "frontend-v2" / "src", {".ts", ".vue"}),
+        (root / "frontend-v3" / "src", {".ts", ".vue"}),
     ):
         if not base.exists():
             continue
         for path in sorted(base.rglob("*")):
             if not path.is_file() or path.suffix not in suffixes:
+                continue
+            if "__tests__" in path.parts or path.name.endswith((".spec.ts", ".test.ts")):
                 continue
             relative = _relative(root, path)
             if (

@@ -2,33 +2,33 @@ import type { TownNpc } from '../types'
 
 const FALLBACK_SHEETS_BY_WORLD: Record<string, string[]> = {
   qingyun: [
-    '/v2-assets/town-assets/worlds/qingyun/characters/shen_shuang/spritesheet.webp',
-    '/v2-assets/town-assets/worlds/qingyun/characters/hua_niang/spritesheet.webp',
-    '/v2-assets/town-assets/worlds/qingyun/characters/su_mochen/spritesheet.webp',
-    '/v2-assets/town-assets/worlds/qingyun/characters/gu_qing/spritesheet.webp',
-    '/v2-assets/town-assets/worlds/qingyun/characters/lu_weng/spritesheet.webp',
-    '/v2-assets/town-assets/worlds/qingyun/characters/a_zhu/spritesheet.webp',
-    '/v2-assets/town-assets/worlds/qingyun/characters/liu_shan/spritesheet.webp',
+    '/shared-assets/town-assets/worlds/qingyun/characters/shen_shuang/spritesheet.webp',
+    '/shared-assets/town-assets/worlds/qingyun/characters/hua_niang/spritesheet.webp',
+    '/shared-assets/town-assets/worlds/qingyun/characters/su_mochen/spritesheet.webp',
+    '/shared-assets/town-assets/worlds/qingyun/characters/gu_qing/spritesheet.webp',
+    '/shared-assets/town-assets/worlds/qingyun/characters/lu_weng/spritesheet.webp',
+    '/shared-assets/town-assets/worlds/qingyun/characters/a_zhu/spritesheet.webp',
+    '/shared-assets/town-assets/worlds/qingyun/characters/liu_shan/spritesheet.webp',
   ],
   mistbrook: [
-    '/v2-assets/town-assets/worlds/mistbrook/characters/aelin/spritesheet.webp',
-    '/v2-assets/town-assets/worlds/mistbrook/characters/maeve/spritesheet.webp',
-    '/v2-assets/town-assets/worlds/mistbrook/characters/orik/spritesheet.webp',
-    '/v2-assets/town-assets/worlds/mistbrook/characters/clara/spritesheet.webp',
-    '/v2-assets/town-assets/worlds/mistbrook/characters/bram/spritesheet.webp',
-    '/v2-assets/town-assets/worlds/mistbrook/characters/finn/spritesheet.webp',
-    '/v2-assets/town-assets/worlds/mistbrook/characters/raven/spritesheet.webp',
+    '/shared-assets/town-assets/worlds/mistbrook/characters/aelin/spritesheet.webp',
+    '/shared-assets/town-assets/worlds/mistbrook/characters/maeve/spritesheet.webp',
+    '/shared-assets/town-assets/worlds/mistbrook/characters/orik/spritesheet.webp',
+    '/shared-assets/town-assets/worlds/mistbrook/characters/clara/spritesheet.webp',
+    '/shared-assets/town-assets/worlds/mistbrook/characters/bram/spritesheet.webp',
+    '/shared-assets/town-assets/worlds/mistbrook/characters/finn/spritesheet.webp',
+    '/shared-assets/town-assets/worlds/mistbrook/characters/raven/spritesheet.webp',
   ],
 }
 
 export const DEFAULT_FALLBACK_SHEET = FALLBACK_SHEETS_BY_WORLD.qingyun[0]
 
 export const BUILTIN_PROP_URLS: Record<string, string> = {
-  bench: '/v2-assets/town-assets/props/bench.webp',
-  campfire: '/v2-assets/town-assets/props/campfire.webp',
-  stall: '/v2-assets/town-assets/props/stall.webp',
-  noticeboard: '/v2-assets/town-assets/props/noticeboard.webp',
-  lantern_post: '/v2-assets/town-assets/props/lantern_post.webp',
+  bench: '/shared-assets/town-assets/props/bench.webp',
+  campfire: '/shared-assets/town-assets/props/campfire.webp',
+  stall: '/shared-assets/town-assets/props/stall.webp',
+  noticeboard: '/shared-assets/town-assets/props/noticeboard.webp',
+  lantern_post: '/shared-assets/town-assets/props/lantern_post.webp',
 }
 
 export interface RainDrop {
@@ -65,7 +65,7 @@ export function resolveSceneThemeKey(themeId: string | undefined): 'qingyun' | '
 export function resolveTmjUrl(rawTmj: string, themeKey: string): string {
   return rawTmj && !rawTmj.includes('/worlds/bianjing/') && !rawTmj.includes('/worlds/pixel_hamlet/')
     ? rawTmj
-    : `/v2-assets/town-assets/worlds/${themeKey}/map.tmj`
+    : `/shared-assets/town-assets/worlds/${themeKey}/map.tmj`
 }
 
 export function resolveBackgroundUrl(rawBg: string, themeKey: string, fallbackUrl: string): string {

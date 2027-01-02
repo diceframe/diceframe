@@ -40,9 +40,9 @@ purchase_balance
 
 报价语义不依赖翻译后的关键词作为权威。结构化报价可携带 `evidence` 原文证据，服务端校验证据是否来自可信玩家行动或 GM 叙事；无法验证时只保留无价意图，不创建订单。
 
-## 前端语言目录（V3 默认前端与 V2 冻结快照）
+## 前端语言目录
 
-默认前端 `frontend-v3/` 使用独立的五语 JSON 目录：`frontend-v3/src/i18n/locales/{zh-CN,en,ja,de,ru}.json`，**禁止**耦合回旧版 `frontend-v2` 的词条。改动 V3 界面文案后需运行：
+前端 `frontend-v3/` 使用独立的五语 JSON 目录：`frontend-v3/src/i18n/locales/{zh-CN,en,ja,de,ru}.json`。改动界面文案后需运行：
 
 ```bash
 cd frontend-v3
@@ -50,8 +50,6 @@ npm run check               # PR 门禁：typecheck、lint、test、locales:chec
 npm run locales:missing     # 列出当前待补齐的 en / zh-CN 缺译键
 npm run locales:check:strict # 发版前严格门禁：要求 zh-CN 与 en 100% 键对齐
 ```
-
-旧版 `frontend-v2/` 已作为 `/legacy/` 兼容快照冻结，仅在维护必要修复时更新下方所列的 `frontend-v2/src/i18n/` 与 `source-review.json`。
 
 ## 状态与回退
 
@@ -67,31 +65,9 @@ npm run locales:check:strict # 发版前严格门禁：要求 zh-CN 与 en 100% 
 
 检定成功等级不使用显示文本做身份。后端 `src/engine/check_verdict.py` 定义稳定 code，显示文本在 `src/localization/locales/engine/check_verdict.<语言>.yml`；前端对应键为 `verdict.<code>`。新增语言只需加资源文件，不得修改机制判断；缺失时回退英文。自定义规则 runtime 可选声明 `verdict_code`（或 `success` 布尔），否则核心只能靠已落盘骰值与精确历史标签识别，识别不了就不启用推骰、幸运抵扣等可选分支，不猜译文。见 [ADR-0015](../adr/0015-backend-localization-contract.md)。
 
-## 社区译文队列
-
-`frontend-v2/src/i18n/community-proposals.json` 存放**机器起草、未经核对**的 `apiErrors.<code>` 草稿（de / ja / ru）。
-这些字符串不在语言目录里，也没有登记来源指纹，因此对界面完全无效：`policy.ts` 只放行指纹匹配的社区键，未核对时继续显示英文。
-它的唯一用途是让志愿者按条核对，而不是让核心维护者代签。
-
-```bash
-cd frontend-v2
-npm run locales:queue          # 列出各语言缺哪些 API 错误键、哪些已有草稿，以及接受步骤
-```
-
-接受一批草稿的步骤是：逐条核对（必要时改写）→ 把值复制进 `src/i18n/messages/<locale>.ts` 的 `apiErrors` 块 →
-只对这些已核对的键运行 `npm run locales:review -- --locale <locale> --keys …`。核对记录只能由读得懂该语言的人登记，
-不得为了消除过时提示而批量重签。
 ## 贡献流程
 
-1. **默认 V3 前端**：修改 `frontend-v3/src/i18n/locales/<locale>.json`（保留插值参数、协议标签与持久化身份），核对社区译文后运行 `npm run locales:review -- --locale de --keys <键名>` 登记本次核对的键，再运行 `npm run check`。缺译的键可以省略。
-2. **旧版 V2 兼容快照**（仅维护必要修复时）：修改 `frontend-v2/src/i18n/messages/<locale>.ts`，若英文来源有变化先核对译文再登记已核对键：
-
-   ```bash
-   cd frontend-v2
-   npm run locales:review -- --locale de --keys scriptImportHint,apiErrors.WORLD_NOT_FOUND
-   npm run locales:check
-   ```
-
-3. 译文与核对记录一起提交，不要重新生成整份已接受基线来消除过时提示。
+1. 修改 `frontend-v3/src/i18n/locales/<locale>.json`（保留插值参数、协议标签与持久化身份），核对社区译文后运行 `npm run locales:review -- --locale de --keys <键名>` 登记本次核对的键，再运行 `npm run check`。缺译的键可以省略。
+2. 译文与核对记录一起提交，不要重新生成整份已接受基线来消除过时提示。
 
 官方用户文档只发布英文和简体中文，其他文档翻译可由社区独立维护，不成为核心发布要求。修改显示语言不得悄悄改写对局语言、规则 ID、角色 ID 或数值机制。

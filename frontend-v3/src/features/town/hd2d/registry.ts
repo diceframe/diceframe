@@ -6,7 +6,7 @@
  *   is declared here as pure data.
  * - Future worlds (Snow Village, Desert Oasis, Cyberpunk Alley, etc.) can be added solely
  *   by registering a new ThemeSkin + optional drop-in PNG overrides under
- *   `/v2-assets/town-assets/hd2d/<slot>/<id>.png` with zero renderer changes.
+ *   `/shared-assets/town-assets/hd2d/<slot>/<id>.png` with zero renderer changes.
  *
  * Universal Pixel Density Lock: HD2D_PPU = 16 pixels per world tile.
  */

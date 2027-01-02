@@ -413,7 +413,7 @@ Locale **MUST NOT**：
 任何新增或修改的代码 **MUST** 遵守以下四条反硬编码红线，禁止以“先写死以后再抽”作为合入理由：
 
 1. **前端面向用户文案（禁止内联双语硬编码）**：
-   - 前端新增或修改用户可见文案 **MUST** 写入 `frontend-v3/src/i18n/locales/{zh-CN,en,ja,de,ru}.json`（功能 PR 至少提供贡献者熟悉的一种核心语言 `zh-CN` 或 `en`，不必强行机翻不熟悉的语言；发版前由 `--strict` 门禁收口中英 100% 齐平）并通过 `t(...)` 消费，**MUST NOT** 在组件模板或逻辑中新增内联 `zh ? '...' : '...'`、`isZh ? ...` 或裸中文/英文字面量；`frontend-v2` 已废弃冻结（仅随包保留 `/legacy/` 静态快照，测试与 V2 专属审计已退役），不再新增功能或文案。
+   - 前端新增或修改用户可见文案 **MUST** 写入 `frontend-v3/src/i18n/locales/{zh-CN,en,ja,de,ru}.json`（功能 PR 至少提供贡献者熟悉的一种核心语言 `zh-CN` 或 `en`，不必强行机翻不熟悉的语言；发版前由 `--strict` 门禁收口中英 100% 齐平）并通过 `t(...)` 消费，**MUST NOT** 在组件模板或逻辑中新增内联 `zh ? '...' : '...'`、`isZh ? ...` 或裸中文/英文字面量；旧版 `frontend-v2` 已退役移除。
    - 修改文案后 **MUST** 通过 `cd frontend-v3 && npm run check`（含 `locales:check` 与 `audit:ui` 的 `inline-i18n-ternary` 规则）；发版前跑 `npm run locales:check:strict`。
 
 2. **后端面向用户文案（统一本地化目录）**：
@@ -879,7 +879,7 @@ DiceFrame 的代码组织目标是让一个功能的主要行为具有明确 own
 
 ```text
 frontend product feature
-→ frontend-v2/src/features/<domain>/
+→ frontend-v3/src/features/<domain>/
 
 HTTP adaptation
 → src/webui/routes/

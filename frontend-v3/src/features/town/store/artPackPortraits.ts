@@ -32,7 +32,7 @@ export function createArtPackPortraits(deps: ArtPackPortraitsDeps) {
       return
     }
     try {
-      const resp = await fetch(`/v2-assets/town-assets/${encodeURIComponent(themeId)}/manifest.json`)
+      const resp = await fetch(`/shared-assets/town-assets/${encodeURIComponent(themeId)}/manifest.json`)
       if (!resp.ok) return
       const manifest = (await resp.json()) as { slots?: Record<string, string> }
       const map: Record<string, string> = {}

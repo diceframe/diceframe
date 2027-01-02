@@ -40,9 +40,9 @@ Economy boundary notices and the economy planner repair prompt live in `messages
 
 Quote semantics do not treat translated keywords as authority. A structured quote may carry verbatim `evidence`; the server verifies that it came from trusted player action or GM narration, and downgrades unverifiable evidence to an unpriced intent without creating an order.
 
-## Frontend catalogs (default V3 and frozen legacy V2)
+## Frontend catalogs
 
-The default V3 frontend (`frontend-v3/`) maintains independent five-locale JSON catalogs at `frontend-v3/src/i18n/locales/{zh-CN,en,ja,de,ru}.json` without coupling back to `frontend-v2`. After updating V3 UI copy, run:
+The frontend (`frontend-v3/`) maintains independent five-locale JSON catalogs at `frontend-v3/src/i18n/locales/{zh-CN,en,ja,de,ru}.json`. After updating UI copy, run:
 
 ```bash
 cd frontend-v3
@@ -50,8 +50,6 @@ npm run check               # PR gate: typecheck, lint, test, locales:check (eit
 npm run locales:missing     # list pending en / zh-CN keys awaiting translation
 npm run locales:check:strict # release gate: enforces 100% zh-CN / en key parity
 ```
-
-The legacy `frontend-v2/` catalog and `source-review.json` described below remain frozen for `/legacy/` compatibility fixes only.
 
 ## Status and fallback
 
@@ -63,31 +61,9 @@ Set a community language to `paused` when its continued maintenance or correctne
 
 The source fingerprint mechanism covers the central frontend catalog, including nested API errors. Shared backend text/field helpers and content overlays honor paused status and fall back to English. Other feature-local/backend translations are not automatically checked for semantic staleness; a pause is the explicit fallback control for a discontinued catalog. This is a deliberate display policy, not a promise of complete translated rule content.
 
-## Community translation queue
-
-`frontend-v2/src/i18n/community-proposals.json` holds **machine-drafted, unreviewed** `apiErrors.<code>` proposals for de / ja / ru.
-They are not in any locale catalog and no source fingerprint is recorded for them, so they have no effect on the UI:
-`policy.ts` only lets a community string override English once its English source fingerprint has been reviewed. The file exists
-so a volunteer can check entries one by one, not so the core maintainer can sign on their behalf.
-
-```bash
-cd frontend-v2
-npm run locales:queue          # which API error keys each locale still lacks, and which have a draft
-```
-
-To accept a batch: review (and rewrite if needed) each line, copy the accepted values into the `apiErrors` block of
-`src/i18n/messages/<locale>.ts`, then record the review for exactly those keys with `npm run locales:review`.
 ## Contributor workflow
 
-1. **Default V3 frontend**: update `frontend-v3/src/i18n/locales/<locale>.json` (preserving interpolation parameters, protocol tags, and canonical identities), then record only the reviewed keys with `npm run locales:review -- --locale de --keys <key>` from `frontend-v3` and run `npm run check`. Untranslated entries can be omitted.
-2. **Frozen legacy V2 snapshot** (compatibility maintenance only): update `frontend-v2/src/i18n/messages/<locale>.ts`, review any changed English sources, and record only reviewed keys:
-
-   ```bash
-   cd frontend-v2
-   npm run locales:review -- --locale de --keys scriptImportHint,apiErrors.WORLD_NOT_FOUND
-   npm run locales:check
-   ```
-
-3. Submit the translation and review record together. Never regenerate the accepted baseline merely to silence stale-key reports.
+1. Update `frontend-v3/src/i18n/locales/<locale>.json` (preserving interpolation parameters, protocol tags, and canonical identities), then record only the reviewed keys with `npm run locales:review -- --locale de --keys <key>` from `frontend-v3` and run `npm run check`. Untranslated entries can be omitted.
+2. Submit the translation and review record together. Never regenerate the accepted baseline merely to silence stale-key reports.
 
 Official user documentation is published in English and Simplified Chinese. Other documentation translations may be maintained separately by community volunteers, without a core release requirement. Updating display language must never silently rewrite a game's language, rule ID, character IDs or numerical mechanics.

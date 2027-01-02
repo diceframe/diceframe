@@ -30,21 +30,21 @@ describe('PortraitImage', () => {
     })
     const femaleImg = female.find('[data-testid="portrait-silhouette-female"]')
     expect(femaleImg.exists()).toBe(true)
-    expect(femaleImg.attributes('src')).toBe('/v2-assets/avatars/v3/default/female.webp')
+    expect(femaleImg.attributes('src')).toBe('/shared-assets/avatars/v3/default/female.webp')
 
     const male = mount(PortraitImage, {
       props: { name: '老佩里', contextText: '老佩里？他这人古怪得很。', fallbackMode: 'silhouette', size: 40 },
     })
     const maleImg = male.find('[data-testid="portrait-silhouette-male"]')
     expect(maleImg.exists()).toBe(true)
-    expect(maleImg.attributes('src')).toBe('/v2-assets/avatars/v3/default/male.webp')
+    expect(maleImg.attributes('src')).toBe('/shared-assets/avatars/v3/default/male.webp')
 
     const neutral = mount(PortraitImage, {
       props: { name: '站务员', fallbackMode: 'silhouette', size: 40 },
     })
     const neutralImg = neutral.find('[data-testid="portrait-silhouette-neutral"]')
     expect(neutralImg.exists()).toBe(true)
-    expect(neutralImg.attributes('src')).toBe('/v2-assets/avatars/v3/default/neutral.webp')
+    expect(neutralImg.attributes('src')).toBe('/shared-assets/avatars/v3/default/neutral.webp')
 
     await neutralImg.trigger('error')
     expect(neutral.find('[data-testid="portrait-silhouette-neutral"]').exists()).toBe(false)

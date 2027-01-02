@@ -20,14 +20,12 @@ python -m pytest -q tests/rulesets/
 python -m pytest -q -k "permission or migration"
 ```
 
-前端测试位于 `frontend-v2/tests`：
+前端测试位于 `frontend-v3/src/**/__tests__`：
 
 ```bash
-cd frontend-v2
-npm ci
-npm test
-npm run typecheck
-npm run lint
+cd frontend-v3
+npm ci --legacy-peer-deps
+npm run check
 npm run build
 ```
 

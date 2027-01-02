@@ -12,10 +12,6 @@ from src.webui.routes.pages import register_pages
 
 @pytest.fixture
 def v3_app(tmp_path: Path):
-    static_v2 = tmp_path / "static-v2"
-    static_v2.mkdir(parents=True)
-    (static_v2 / "index.html").write_text("<html>v2</html>", encoding="utf-8")
-
     static_v3 = tmp_path / "static-v3"
     (static_v3 / "assets").mkdir(parents=True)
     (static_v3 / "index.html").write_text("<!doctype html><html>v3</html>", encoding="utf-8")
@@ -23,7 +19,7 @@ def v3_app(tmp_path: Path):
     (static_v3 / "assets" / "index-ABC123.css").write_text("body{}", encoding="utf-8")
 
     app = web.Application()
-    app["static_v2_dir"] = static_v2
+    app["static_v3_dir"] = static_v3
     register_pages(app)
     return app
 

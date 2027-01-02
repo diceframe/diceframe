@@ -7,7 +7,7 @@ indoor building shelters, and zero-clipping collision masks) deterministically f
 Asset-First Architecture:
 - Automatically composes real transparent PNG textures from:
   1. Active Asset Pack (`data/towns/asset_library/packs/<pack_id>/`)
-  2. Built-in modular folder (`static-shared/town-assets/modular/` or legacy `static-v2/town-assets/modular/`)
+  2. Built-in modular folder (`static-shared/town-assets/modular/`)
   3. Cross-save User Asset Library (`data/towns/asset_library/items/`)
 - Gracefully synthesizes clean low-noise painterly terrain & crisp architectural silhouettes
   whenever transparent modular PNGs have not yet been generated, so seeded random maps work
@@ -97,13 +97,9 @@ def _find_modular_roots(data_dir: Path, pack_id: str = "") -> list[Path]:
             pdir = Path(data_dir) / "towns" / "asset_library" / "packs" / clean_pid
             if pdir.is_dir():
                 roots.append(pdir)
-    for cand in (
-        project_root / "static-shared" / "town-assets" / "modular",
-        project_root / "frontend-v2" / "public" / "town-assets" / "modular",
-        project_root / "static-v2" / "town-assets" / "modular",
-    ):
-        if cand.is_dir():
-            roots.append(cand)
+    builtin_modular = project_root / "static-shared" / "town-assets" / "modular"
+    if builtin_modular.is_dir():
+        roots.append(builtin_modular)
     return roots
 
 

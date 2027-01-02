@@ -17,32 +17,36 @@ from src.webui.routes.pages import register_pages
 
 @pytest.fixture
 def client(tmp_path: Path):
-    static = tmp_path / "static-v2"
-    (static / "assets").mkdir(parents=True)
-    (static / "assets" / "app-Bme8bERS.js").write_text("console.log(1)", encoding="utf-8")
-    (static / "assets" / "style-0AfFvExl.css").write_text("body{}", encoding="utf-8")
-    (static / "favicon.svg").write_text("<svg/>", encoding="utf-8")
-    (static / "_redirects").write_text("/* /index.html 200", encoding="utf-8")
+    static_v3 = tmp_path / "static-v3"
+    (static_v3 / "assets").mkdir(parents=True)
+    (static_v3 / "assets" / "app-Bme8bERS.js").write_text("console.log(1)", encoding="utf-8")
+    (static_v3 / "assets" / "style-0AfFvExl.css").write_text("body{}", encoding="utf-8")
+    static_shared = tmp_path / "static-shared"
+    static_shared.mkdir(parents=True)
+    (static_shared / "favicon.svg").write_text("<svg/>", encoding="utf-8")
+    (static_shared / "_redirects").write_text("/* /index.html 200", encoding="utf-8")
     app = web.Application()
-    app["static_v2_dir"] = static
+    app["static_v3_dir"] = static_v3
+    app["static_shared_dir"] = static_shared
     register_pages(app)
     return app
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("asset", ["assets/app-Bme8bERS.js", "assets/style-0AfFvExl.css"])
+@pytest.mark.parametrize("asset", ["app-Bme8bERS.js", "style-0AfFvExl.css"])
 async def test_hashed_assets_are_immutable(client, asset):
     async with TestClient(TestServer(client)) as http:
-        response = await http.get("/v2-assets/" + asset)
+        response = await http.get("/assets/" + asset)
         assert response.status == 200
         assert response.headers["Cache-Control"] == "public, max-age=31536000, immutable"
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("prefix", ["/shared-assets/", "/v2-assets/"])
 @pytest.mark.parametrize("root_file", ["favicon.svg", "_redirects"])
-async def test_root_files_stay_no_cache(client, root_file):
+async def test_root_files_stay_no_cache(client, prefix, root_file):
     async with TestClient(TestServer(client)) as http:
-        response = await http.get("/v2-assets/" + root_file)
+        response = await http.get(prefix + root_file)
         assert response.status == 200
         assert response.headers["Cache-Control"] == "no-cache"
 
@@ -50,5 +54,6 @@ async def test_root_files_stay_no_cache(client, root_file):
 @pytest.mark.asyncio
 async def test_traversal_outside_static_dir_is_forbidden(client):
     async with TestClient(TestServer(client)) as http:
-        response = await http.get("/v2-assets/..%2Fsecret.txt")
-        assert response.status in (403, 404)
+        assert (await http.get("/shared-assets/..%2Fsecret.txt")).status in (403, 404)
+        assert (await http.get("/v2-assets/..%2Fsecret.txt")).status in (403, 404)
+        assert (await http.get("/assets/..%2Fsecret.txt")).status in (403, 404)

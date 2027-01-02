@@ -74,21 +74,6 @@ RUNTIME_IMPORTER_SCRIPTS = (
     "scripts/df_content.py",
 )
 
-FRONTEND_FILES = [
-    ".npmrc",
-    "index.html",
-    "package-lock.json",
-    "package.json",
-    "tsconfig.app.json",
-    "tsconfig.json",
-    "vite.config.ts",
-    "vitest.config.ts",
-]
-
-FRONTEND_DIRS = [
-    "src",
-]
-
 FRONTEND_V3_FILES = [
     "index.html",
     "package-lock.json",
@@ -99,8 +84,17 @@ FRONTEND_V3_FILES = [
 ]
 
 FRONTEND_V3_DIRS = [
+    "public",
     "src",
 ]
+
+# Tiny transition redirect stub kept in release/Docker archives so pre-retirement
+# updaters (which check static-v2/index.html) can self-upgrade seamlessly to V3-only builds.
+LEGACY_V2_COMPAT_STUB_HTML = (
+    '<!doctype html><meta charset="utf-8">'
+    '<meta http-equiv="refresh" content="0;url=/">'
+    '<title>DiceFrame</title><a href="/">DiceFrame</a>\n'
+)
 
 EXCLUDED_DIR_NAMES = {
     ".git",
@@ -143,8 +137,7 @@ FORBIDDEN_ZIP_PATTERNS = [
     re.compile(r"(^|/)\.claude/"),
     re.compile(r"(^|/)node_modules/"),
     re.compile(r"(^|/)tests/"),
-    re.compile(r"(^|/)frontend-v2/tests/"),
-    re.compile(r"(^|/)frontend-v2/e2e/"),
+    re.compile(r"(^|/)frontend-v3/e2e/"),
     re.compile(r"(^|/)test-results/"),
     re.compile(r"(^|/)playwright-report/"),
     re.compile(r"\.(?:log|pyc|pyo|sqlite|db)$"),
@@ -279,13 +272,6 @@ def prepare_package_tree(package_dir: Path, *, include_cloudflared: bool = False
     copy_tree(ROOT / "tools" / "df_import", package_dir / "tools" / "df_import")
     copy_tree(ROOT / "tools" / "df_content", package_dir / "tools" / "df_content")
 
-    frontend_dir = package_dir / "frontend-v2"
-    frontend_dir.mkdir(parents=True, exist_ok=True)
-    for rel in FRONTEND_FILES:
-        copy_file(ROOT / "frontend-v2" / rel, frontend_dir / rel)
-    for rel in FRONTEND_DIRS:
-        copy_tree(ROOT / "frontend-v2" / rel, frontend_dir / rel)
-
     frontend_v3_dir = package_dir / "frontend-v3"
     frontend_v3_dir.mkdir(parents=True, exist_ok=True)
     for rel in FRONTEND_V3_FILES:
@@ -312,12 +298,6 @@ def prepare_runtime_app_tree(app_dir: Path) -> None:
         copy_file(ROOT / rel, app_dir / rel)
     copy_tree(ROOT / "tools" / "df_import", app_dir / "tools" / "df_import")
     copy_tree(ROOT / "tools" / "df_content", app_dir / "tools" / "df_content")
-    frontend_dir = app_dir / "frontend-v2"
-    frontend_dir.mkdir(parents=True, exist_ok=True)
-    for rel in FRONTEND_FILES:
-        copy_file(ROOT / "frontend-v2" / rel, frontend_dir / rel)
-    for rel in FRONTEND_DIRS:
-        copy_tree(ROOT / "frontend-v2" / rel, frontend_dir / rel)
     frontend_v3_dir = app_dir / "frontend-v3"
     frontend_v3_dir.mkdir(parents=True, exist_ok=True)
     for rel in FRONTEND_V3_FILES:
@@ -329,26 +309,26 @@ def prepare_runtime_app_tree(app_dir: Path) -> None:
     )
 
 
+def write_legacy_v2_compat_stub(target_root: Path) -> None:
+    """Write a minimal static-v2/index.html redirect stub for pre-retirement self-updaters."""
+    stub_path = target_root / "static-v2" / "index.html"
+    stub_path.parent.mkdir(parents=True, exist_ok=True)
+    stub_path.write_text(LEGACY_V2_COMPAT_STUB_HTML, encoding="utf-8")
+
+
 def build_frontend(package_dir: Path) -> None:
-    frontend_dir = package_dir / "frontend-v2"
     frontend_v3_dir = package_dir / "frontend-v3"
     npm = shutil.which("npm.cmd") or shutil.which("npm")
     if not npm:
         raise RuntimeError("npm not found. Install Node.js 20.19+ or 22.12+ before building a release.")
-    # Build frozen V2 snapshot (/legacy/ fallback + shared public assets)
-    run([npm, "ci"], frontend_dir)
-    run([npm, "run", "build"], frontend_dir)
-    shutil.rmtree(frontend_dir / "node_modules", ignore_errors=True)
-    for tsbuild in frontend_dir.glob("*.tsbuildinfo"):
+    # Build primary V3 UI (served at / and hot-updatable via ADR-0018)
+    run([npm, "ci", "--legacy-peer-deps"], frontend_v3_dir)
+    run([npm, "run", "build"], frontend_v3_dir)
+    shutil.rmtree(frontend_v3_dir / "node_modules", ignore_errors=True)
+    for tsbuild in frontend_v3_dir.glob("*.tsbuildinfo"):
         tsbuild.unlink(missing_ok=True)
-    # Build primary default V3 UI (served at / and hot-updatable via ADR-0018)
-    if (frontend_v3_dir / "package.json").is_file():
-        run([npm, "ci", "--legacy-peer-deps"], frontend_v3_dir)
-        run([npm, "run", "build"], frontend_v3_dir)
-        shutil.rmtree(frontend_v3_dir / "node_modules", ignore_errors=True)
-        for tsbuild in frontend_v3_dir.glob("*.tsbuildinfo"):
-            tsbuild.unlink(missing_ok=True)
-        build_ui_bundle.write_builtin_manifest(package_dir / "static-v3")
+    build_ui_bundle.write_builtin_manifest(package_dir / "static-v3")
+    write_legacy_v2_compat_stub(package_dir)
 
 
 def make_zip(package_dir: Path, output_zip: Path) -> None:
@@ -380,16 +360,14 @@ def validate_zip(output_zip: Path) -> None:
     if bad:
         preview = "\n".join(bad[:20])
         raise RuntimeError(f"Release zip contains forbidden paths:\n{preview}")
-    if not any(name.endswith("/static-v2/index.html") for name in names):
-        raise RuntimeError("Release zip is missing static-v2/index.html")
-    if not any("/static-v2/assets/" in name and name.endswith(".js") for name in names):
-        raise RuntimeError("Release zip is missing built frontend assets")
     if not any(name.endswith("/static-v3/index.html") for name in names):
         raise RuntimeError("Release zip is missing static-v3/index.html")
     if not any(name.endswith("/static-v3/ui-manifest.json") for name in names):
         raise RuntimeError("Release zip is missing static-v3/ui-manifest.json")
     if not any("/static-v3/assets/" in name and name.endswith(".js") for name in names):
         raise RuntimeError("Release zip is missing built frontend-v3 assets")
+    if not any(name.endswith("/static-v2/index.html") for name in names):
+        raise RuntimeError("Release zip is missing static-v2/index.html upgrade compatibility stub")
     if not any(name.endswith("/static-shared/favicon.svg") for name in names):
         raise RuntimeError("Release zip is missing static-shared/favicon.svg")
     for relative in REQUIRED_RUNTIME_SOURCE_FILES:

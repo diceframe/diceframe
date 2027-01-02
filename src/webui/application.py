@@ -97,7 +97,7 @@ LifecycleHandler = Callable[[web.Application], Awaitable[None]]
 @dataclass(frozen=True)
 class ApplicationDependencies:
     data_dir: Path
-    static_v2_dir: Path
+    static_v3_dir: Path
     cors_origins: frozenset[str]
     transport: ServerTransport
     config_state: dict[str, Any]
@@ -113,6 +113,7 @@ class ApplicationDependencies:
     test_embedding: Handler
     activate_local_embedding: Handler
     test_proxy: Handler
+    static_shared_dir: Path | None = None
     host_data_dir: Path | None = None
     reload_config: Callable[[], None] | None = None
 
@@ -150,7 +151,11 @@ def create_app(dependencies: ApplicationDependencies) -> web.Application:
     )
     application["connection_pool"] = ConnectionPool()
     application["sse_tickets"] = SseTicketStore()
-    application["static_v2_dir"] = dependencies.static_v2_dir
+    application["static_v3_dir"] = dependencies.static_v3_dir
+    application["static_shared_dir"] = (
+        dependencies.static_shared_dir
+        or Path(dependencies.static_v3_dir).parent / "static-shared"
+    )
     application["cors_origins"] = dependencies.cors_origins
     application["runtime_control"] = {
         "boot_id": secrets.token_hex(8),
@@ -181,7 +186,7 @@ def create_app(dependencies: ApplicationDependencies) -> web.Application:
     application[TOWN_SERVICE_KEY] = TownService(dependencies.data_dir, dependencies.config_state)
     ui_bundle_manager = UiBundleManager(
         Path(host_data),
-        Path(dependencies.static_v2_dir).parent / "static-v3",
+        Path(dependencies.static_v3_dir),
         app_version=__version__,
     )
     ui_bundle_manager.reconcile_app_version()

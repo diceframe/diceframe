@@ -1072,7 +1072,10 @@ class UpdaterService:
             if not (
                 (package_root / "web_server.py").is_file()
                 and (package_root / "src").is_dir()
-                and (package_root / "static-v2" / "index.html").is_file()
+                and (
+                    (package_root / "static-v3" / "index.html").is_file()
+                    or (package_root / "static-v2" / "index.html").is_file()
+                )
             ):
                 raise ValueError(t("webui.services.updater.source_package_invalid"))
 

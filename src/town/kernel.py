@@ -666,11 +666,11 @@ def apply_command(town: dict[str, Any], command: dict[str, Any]) -> dict[str, An
                 profile["name"] = nm
         if "avatarUrl" in command and command.get("avatarUrl") is not None:
             av = str(command.get("avatarUrl") or "").strip()[:260]
-            if av and (av.startswith("/api/town/") or av.startswith("/v2-assets/")):
+            if av and (av.startswith("/api/town/") or av.startswith("/shared-assets/") or av.startswith("/v2-assets/")):
                 profile["avatarUrl"] = av
         if "spriteSheetUrl" in command and command.get("spriteSheetUrl") is not None:
             sp = str(command.get("spriteSheetUrl") or "").strip()[:260]
-            if sp and (sp.startswith("token:") or sp.startswith("/api/town/") or sp.startswith("/v2-assets/")):
+            if sp and (sp.startswith("token:") or sp.startswith("/api/town/") or sp.startswith("/shared-assets/") or sp.startswith("/v2-assets/")):
                 profile["spriteSheetUrl"] = sp
         return ok("player_profile_updated")
 

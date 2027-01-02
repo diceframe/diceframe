@@ -1,5 +1,5 @@
 /**
- * GAL gameplay mode creation contract (mirrors src/gameplays/gal & frontend-v2/src/features/create/galMode.ts).
+ * GAL gameplay mode creation contract (mirrors src/gameplays/gal).
  *
  * Backend requires: play_mode === 'gal' && rule_id === 'gal_narrative' && solo === true.
  */

@@ -317,3 +317,22 @@ export interface RendezvousRoomResponse {
   expires_at: string
   invitations: Array<{ peer_id: string; token: string }>
 }
+
+export interface GameMutationResponse {
+  story_mode?: 'prose' | 'dialogue' | string
+  ok?: boolean
+  error?: string
+  error_code?: string
+  game_key?: string
+  world_id?: string
+  world_name?: string
+  narration?: string
+  players?: Array<Record<string, unknown>>
+  round_number?: number
+  state?: string
+  seed_code?: string
+  language?: string
+  generated_password?: string
+  adventure_binding?: Record<string, unknown>
+  [key: string]: unknown
+}

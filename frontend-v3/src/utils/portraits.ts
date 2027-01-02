@@ -54,7 +54,7 @@ export function builtinPortraits(ruleId?: string): BuiltinPortrait[] {
     ruleId: rule,
     index,
     style: index < 4 ? 'realistic' : 'anime',
-    image: `/v2-assets/avatars/v3/${rule}/${image}`,
+    image: `/shared-assets/avatars/v3/${rule}/${image}`,
     position: '50% 26%',
   }))
 }
@@ -87,7 +87,7 @@ export function initials(name?: string): string {
 export type SilhouetteGender = 'male' | 'female' | 'neutral'
 
 export function silhouettePortraitUrl(gender: SilhouetteGender): string {
-  return `/v2-assets/avatars/v3/default/${gender}.webp`
+  return `/shared-assets/avatars/v3/default/${gender}.webp`
 }
 
 const FEMALE_HINT_RE = /小姐|女士|姑娘|夫人|太太|奶奶|婆婆|阿姨|大娘|大婶|少女|圣女|女巫|女仆|修女|姐姐|妹妹|公主|女王|王后|老板娘|师姐|师妹|女侠|女爵|莉莉|玛丽|艾莉|苏菲|克莱尔|伊丽莎白|夏洛特|安娜|\b(?:ms|mrs|miss|lady|queen|princess|duchess|sister|maid|witch|madam|madame|alice|anna|claire|elena|emily|lily|mary|sophie|victoria)\b/i

@@ -227,9 +227,12 @@ def validate_package_tree(
     required_files = (
         package_root / "app" / "web_server.py",
         package_root / "app" / "src" / "version.py",
-        package_root / "app" / "static-v2" / "index.html",
     )
-    if not all(path.is_file() for path in required_files):
+    has_frontend_entry = (
+        (package_root / "app" / "static-v3" / "index.html").is_file()
+        or (package_root / "app" / "static-v2" / "index.html").is_file()
+    )
+    if not (all(path.is_file() for path in required_files) and has_frontend_entry):
         raise ValueError("Docker update package is missing required application files")
     version_text = required_files[1].read_text(encoding="utf-8")
     version_match = re.search(r'__version__\s*=\s*["\']([^"\']+)["\']', version_text)

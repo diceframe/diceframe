@@ -1,8 +1,0 @@
-node_modules
-dist
-dist-ssr
-*.local
-.vite
-test-results
-playwright-report
-*.tsbuildinfo

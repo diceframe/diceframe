@@ -31,10 +31,10 @@ COMMANDS = [
             "--cov-report=term:skip-covered",
         ],
     ),
-    ("Frontend lint", [NPM, "run", "lint"], ROOT / "frontend-v2"),
-    ("Frontend type check", [NPM, "run", "typecheck"], ROOT / "frontend-v2"),
-    ("Frontend unit tests", [NPM, "run", "test"], ROOT / "frontend-v2"),
-    ("Frontend production build", [NPM, "run", "build"], ROOT / "frontend-v2"),
+    ("Frontend lint", [NPM, "run", "lint"], ROOT / "frontend-v3"),
+    ("Frontend type check", [NPM, "run", "typecheck"], ROOT / "frontend-v3"),
+    ("Frontend unit tests", [NPM, "run", "test"], ROOT / "frontend-v3"),
+    ("Frontend production build", [NPM, "run", "build"], ROOT / "frontend-v3"),
 ]
 
 

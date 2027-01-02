@@ -39,7 +39,7 @@ def main() -> int:
     parser.add_argument(
         "--assets-dir",
         type=Path,
-        default=Path(__file__).resolve().parents[2] / "static-v2" / "assets",
+        default=Path(__file__).resolve().parents[2] / "static-v3" / "assets",
     )
     args = parser.parse_args()
     for prefix, size_kib, budget_kib in check_assets(args.assets_dir.resolve()):

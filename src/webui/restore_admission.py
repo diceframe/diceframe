@@ -158,7 +158,8 @@ async def refresh_runtime_after_restore(
             rules_dir=rules_dir,
             worlds_dir=worlds_dir,
             adventures_dir=data_dir / "templates" / "adventures",
-            static_v2_dir=data_dir.parent / "static-v2",
+            static_v3_dir=data_dir.parent / "static-v3",
+            static_shared_dir=data_dir.parent / "static-shared",
         )
         reloaded = ConfigStore(paths, os.environ, logger=logger).load()
         config_state.clear()

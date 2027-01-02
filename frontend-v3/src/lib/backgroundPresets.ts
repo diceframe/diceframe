@@ -9,7 +9,7 @@ export interface BackgroundPreset {
   labelKey: string
 }
 
-const SEEDREAM_ROOT = '/v2-assets/ui/presets/seedream'
+const SEEDREAM_ROOT = '/shared-assets/ui/presets/seedream'
 
 function seedreamPreset(slot: BackgroundSlot, variant: string, labelKey: string): BackgroundPreset {
   const file = `${slot}-${variant}.webp`
@@ -27,47 +27,47 @@ function classicPreset(id: string, url: string): BackgroundPreset {
 
 export const BACKGROUND_PRESETS: Record<BackgroundSlot, BackgroundPreset[]> = {
   login: [
-    classicPreset('classic', '/v2-assets/ui/campaign-mountain-city.jpg'),
+    classicPreset('classic', '/shared-assets/ui/campaign-mountain-city.jpg'),
     seedreamPreset('login', 'mist-gate', 'backgroundPresetSeedreamA'),
     seedreamPreset('login', 'star-harbor', 'backgroundPresetSeedreamB'),
   ],
   atmosphere: [
-    classicPreset('classic', '/v2-assets/ui/dark-fantasy-atmosphere.jpg'),
+    classicPreset('classic', '/shared-assets/ui/dark-fantasy-atmosphere.jpg'),
     seedreamPreset('atmosphere', 'candle-library', 'backgroundPresetSeedreamA'),
     seedreamPreset('atmosphere', 'moon-forest', 'backgroundPresetSeedreamB'),
   ],
   'scene-dnd5e': [
-    classicPreset('classic', '/v2-assets/ui/dnd-ashen-throne.webp'),
+    classicPreset('classic', '/shared-assets/ui/dnd-ashen-throne.webp'),
     seedreamPreset('scene-dnd5e', 'dragon-spire', 'backgroundPresetSeedreamA'),
     seedreamPreset('scene-dnd5e', 'sunken-crypt', 'backgroundPresetSeedreamB'),
   ],
   'scene-freeform-fantasy': [
-    classicPreset('classic', '/v2-assets/ui/rules/rule-freeform-fantasy.webp'),
+    classicPreset('classic', '/shared-assets/ui/rules/rule-freeform-fantasy.webp'),
     seedreamPreset('scene-freeform-fantasy', 'floating-isles', 'backgroundPresetSeedreamA'),
     seedreamPreset('scene-freeform-fantasy', 'fae-wood', 'backgroundPresetSeedreamB'),
   ],
   'scene-freeform-coc': [
-    classicPreset('classic', '/v2-assets/ui/rules/rule-freeform-coc.webp'),
+    classicPreset('classic', '/shared-assets/ui/rules/rule-freeform-coc.webp'),
     seedreamPreset('scene-freeform-coc', 'fog-pier', 'backgroundPresetSeedreamA'),
     seedreamPreset('scene-freeform-coc', 'old-archive', 'backgroundPresetSeedreamB'),
   ],
   'scene-freeform-cyberpunk': [
-    classicPreset('classic', '/v2-assets/ui/rules/rule-freeform-cyberpunk.webp'),
+    classicPreset('classic', '/shared-assets/ui/rules/rule-freeform-cyberpunk.webp'),
     seedreamPreset('scene-freeform-cyberpunk', 'neon-alley', 'backgroundPresetSeedreamA'),
     seedreamPreset('scene-freeform-cyberpunk', 'sky-bridge', 'backgroundPresetSeedreamB'),
   ],
   'scene-freeform-wuxia': [
-    classicPreset('classic', '/v2-assets/ui/rules/rule-freeform-wuxia.webp'),
+    classicPreset('classic', '/shared-assets/ui/rules/rule-freeform-wuxia.webp'),
     seedreamPreset('scene-freeform-wuxia', 'cloud-pavilion', 'backgroundPresetSeedreamA'),
     seedreamPreset('scene-freeform-wuxia', 'river-swordsman', 'backgroundPresetSeedreamB'),
   ],
   'scene-tavern-free': [
-    classicPreset('classic', '/v2-assets/ui/rules/rule-tavern-free.webp'),
+    classicPreset('classic', '/shared-assets/ui/rules/rule-tavern-free.webp'),
     seedreamPreset('scene-tavern-free', 'hearth-inn', 'backgroundPresetSeedreamA'),
     seedreamPreset('scene-tavern-free', 'harbor-taproom', 'backgroundPresetSeedreamB'),
   ],
   ruins: [
-    classicPreset('classic', '/v2-assets/ui/campaign-moonlit-ruins.jpg'),
+    classicPreset('classic', '/shared-assets/ui/campaign-moonlit-ruins.jpg'),
     seedreamPreset('ruins', 'moon-temple', 'backgroundPresetSeedreamA'),
     seedreamPreset('ruins', 'drowned-citadel', 'backgroundPresetSeedreamB'),
   ],

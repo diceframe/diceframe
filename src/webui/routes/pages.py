@@ -2,13 +2,10 @@
 
 from __future__ import annotations
 
-import html as html_lib
 import mimetypes
 from pathlib import Path
 
 from aiohttp import web
-
-from src.localization.messages import t
 
 
 NOINDEX_HEADER_VALUE = "noindex, nofollow, noarchive"
@@ -25,85 +22,14 @@ async def add_response_security_headers(
     response.headers["Permissions-Policy"] = "camera=(), microphone=(self), geolocation=()"
 
 
-def _legacy_sunset_banner_html(accept_language: str) -> str:
-    lang = "zh-CN" if "zh" in (accept_language or "").lower() else "en"
-    notice = html_lib.escape(t("webui.routes.pages.legacy_sunset_notice", lang))
-    cta = html_lib.escape(t("webui.routes.pages.legacy_sunset_cta", lang))
-    return (
-        '<style>'
-        '#df-legacy-sunset-bar{'
-        'position:sticky;top:0;z-index:2147483000;display:flex;flex-wrap:wrap;'
-        'align-items:center;justify-content:center;gap:10px;padding:7px 14px;'
-        'background:linear-gradient(90deg,#2a1d11,#1f1610);color:#f3dfc1;'
-        'border-bottom:1px solid rgba(212,163,92,.45);'
-        'font:500 12.5px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;'
-        '}'
-        '#df-legacy-sunset-bar a{'
-        'display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;'
-        'background:#d4a35c;color:#14100b;font-weight:700;text-decoration:none;'
-        'font-size:12px;white-space:nowrap;'
-        '}'
-        '#df-legacy-sunset-bar a:hover{filter:brightness(1.1);}'
-        '</style>'
-        f'<div id="df-legacy-sunset-bar" role="status">'
-        f'<span>{notice}</span>'
-        f'<a href="/">{cta}</a>'
-        f'</div>'
-    )
-
-
-def _v2_index_response(request: web.Request) -> web.FileResponse:
-    return web.FileResponse(
-        request.app["static_v2_dir"] / "index.html",
-        headers={
-            "Content-Type": "text/html; charset=utf-8",
-            # index.html 引用带 hash 的 JS/CSS chunk；升级后旧 chunk 会被删除。
-            # 不加 no-cache 时浏览器对 index.html 做启发式缓存，复用旧版会引用已删除的
-            # chunk 导致 404 白屏(只有背景、需 F5 才恢复)。no-cache 让浏览器每次
-            # 重新验证(配合已有的 ETag/Last-Modified 协商)，确保拿到最新 chunk 引用。
-            "Cache-Control": "no-cache",
-        },
-    )
-
-
 async def index(request: web.Request) -> web.StreamResponse:
-    """Serve V3 by default when built; fall back to frozen V2 if static-v3 is absent."""
-    v3_index_path = _resolve_v3_dir(request) / "index.html"
-    if v3_index_path.is_file():
-        return web.FileResponse(
-            v3_index_path,
-            headers={
-                "Content-Type": "text/html; charset=utf-8",
-                "Cache-Control": "no-cache",
-            },
-        )
-    return _v2_index_response(request)
+    """Serve the primary V3 SPA entry point."""
+    return await v3_index(request)
 
 
-async def legacy_v2_redirect(_request: web.Request) -> web.Response:
-    raise web.HTTPFound("/legacy/")
-
-
-async def legacy_v2_index(request: web.Request) -> web.StreamResponse:
-    """Serve frozen V2 snapshot at /legacy/ with a non-dismissible sunset banner."""
-    index_path: Path = request.app["static_v2_dir"] / "index.html"
-    if not index_path.is_file():
-        raise web.HTTPNotFound(text="Legacy V2 UI is not bundled in this build")
-    html = index_path.read_text(encoding="utf-8")
-    banner = _legacy_sunset_banner_html(request.headers.get("Accept-Language", ""))
-    if "<body>" in html:
-        html = html.replace("<body>", f"<body>{banner}", 1)
-    else:
-        html = f"{banner}{html}"
-    return web.Response(
-        text=html,
-        content_type="text/html",
-        charset="utf-8",
-        headers={
-            "Cache-Control": "no-cache",
-            "Vary": "Accept-Language",
-        },
-    )
+async def retired_legacy_redirect(_request: web.Request) -> web.Response:
+    """Redirect retired V2 URLs cleanly to the primary V3 SPA."""
+    raise web.HTTPFound("/")
 
 
 async def player_page(request: web.Request) -> web.StreamResponse:
@@ -129,7 +55,7 @@ def _resolve_shared_dir(request: web.Request) -> Path:
     configured = request.app.get("static_shared_dir")
     if isinstance(configured, Path):
         return configured
-    return Path(request.app["static_v2_dir"]).parent / "static-shared"
+    return _resolve_v3_dir(request).parent / "static-shared"
 
 
 def _resolve_safe_static_file(root: Path, filename: str) -> Path | None:
@@ -144,31 +70,6 @@ def _resolve_safe_static_file(root: Path, filename: str) -> Path | None:
         if root_resolved in webp_fallback.parents and webp_fallback.is_file():
             return webp_fallback
     return None
-
-
-async def v2_static_file(request: web.Request) -> web.FileResponse:
-    filename = request.match_info.get("file", "")
-    static_dir: Path = request.app["static_v2_dir"]
-    shared_dir: Path = _resolve_shared_dir(request)
-    path = _resolve_safe_static_file(static_dir, filename)
-    matched_root = static_dir
-    if path is None and shared_dir.is_dir():
-        path = _resolve_safe_static_file(shared_dir, filename)
-        matched_root = shared_dir
-    if path is None:
-        raise web.HTTPNotFound(text="static asset not found")
-    # Vite 构建产物按内容哈希命名（assets/Name-Hash.js）：同一哈希永远对应
-    # 同一内容，升级后 index.html（no-cache）引用的是新哈希，旧缓存条目自然
-    # 作废。对它们发 immutable 长缓存，启动时不再逐 chunk 回源重验证——
-    # 此前全部 no-cache，更新重启窗口里任何一次重验证失败就会渲染出无样式
-    # 页面，且要手动重启才恢复（用户实测复现）。根级非哈希文件仍走 no-cache。
-    assets_dir = (matched_root / "assets").resolve()
-    cache = (
-        "public, max-age=31536000, immutable"
-        if matched_root == static_dir and assets_dir in path.parents
-        else "no-cache"
-    )
-    return web.FileResponse(path, headers={"Content-Type": _guess_content_type(path), "Cache-Control": cache})
 
 
 async def shared_static_file(request: web.Request) -> web.FileResponse:
@@ -217,7 +118,10 @@ def _resolve_v3_dir(request: web.Request) -> Path:
     manager = request.app.get(UI_BUNDLE_MANAGER_KEY)
     if manager is not None:
         return manager.resolve_active_dir()
-    return request.app["static_v2_dir"].parent / "static-v3"
+    configured = request.app.get("static_v3_dir")
+    if isinstance(configured, Path):
+        return configured
+    return Path(__file__).resolve().parents[3] / "static-v3"
 
 
 async def v3_index(request: web.Request) -> web.FileResponse:
@@ -268,11 +172,13 @@ def register_pages(app: web.Application) -> None:
     app.router.add_get("/player", player_page)
     app.router.add_get("/player.html", player_page)
     app.router.add_get("/login", login_page)
-    app.router.add_get("/legacy", legacy_v2_redirect)
-    app.router.add_get("/legacy/", legacy_v2_index)
-    app.router.add_get("/v2-preview/", legacy_v2_index)
+    app.router.add_get("/legacy", retired_legacy_redirect)
+    app.router.add_get("/legacy/", retired_legacy_redirect)
+    app.router.add_get("/v2-preview/", retired_legacy_redirect)
     app.router.add_get("/v3-preview", v3_preview_redirect)
     app.router.add_get("/v3-preview/", v3_index)
     app.router.add_get("/v3-preview/assets/{file:.*}", v3_static_asset)
-    app.router.add_get("/v2-assets/{file:.*}", v2_static_file)
+    # Read-compatibility alias so persisted saves/plugins referencing /v2-assets/*
+    # continue resolving transparently from static-shared/.
+    app.router.add_get("/v2-assets/{file:.*}", shared_static_file)
     app.router.add_get("/shared-assets/{file:.*}", shared_static_file)

@@ -47,7 +47,7 @@ export function minimapBackgroundUrl(
   return (
     town.thumbnailUrl ||
     town.mapUrl ||
-    `/v2-assets/town-assets/worlds/${town.themeId || 'qingyun'}/thumbnail.jpg`
+    `/shared-assets/town-assets/worlds/${town.themeId || 'qingyun'}/thumbnail.jpg`
   )
 }
 

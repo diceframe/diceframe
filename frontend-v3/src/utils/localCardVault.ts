@@ -1,9 +1,8 @@
 /**
  * Browser-local character card vault & account-free Player Passport store.
  *
- * Uses the same localStorage keys as frontend-v2 (`diceframe_local_card_vault_v1`,
- * `diceframe_player_passport_v1`) so players switching between v2 and v3 keep
- * their local vault and passport seamlessly, with read fallback from legacy v3 keys.
+ * Persists under stable localStorage keys (`diceframe_local_card_vault_v1`,
+ * `diceframe_player_passport_v1`), with read fallback from early v3 keys.
  */
 
 import type { CharacterCard } from '@/api/types'

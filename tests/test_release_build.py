@@ -104,36 +104,49 @@ def test_validate_avatar_and_background_payload_enforces_single_shared_copy(tmp_
         build_release.validate_avatar_payload(_make_zip(dup_avatars), require_source=False)
 
     dup_town = dict(good_entries)
-    dup_town["DiceFrame/static-v2/town-assets/worlds/qingyun/background.webp"] = b"dup"
+    dup_town["DiceFrame/static-v3/town-assets/worlds/qingyun/background.webp"] = b"dup"
     with pytest.raises(RuntimeError, match="duplicates shared town-assets"):
         build_release.validate_background_payload(_make_zip(dup_town), require_source=False)
 
 
+def test_write_legacy_v2_compat_stub(tmp_path):
+    build_release.write_legacy_v2_compat_stub(tmp_path)
+    stub = tmp_path / "static-v2" / "index.html"
+    assert stub.is_file()
+    html = stub.read_text(encoding="utf-8")
+    assert 'url=/' in html
+
+
 @pytest.mark.asyncio
-async def test_v2_static_file_falls_back_to_static_shared_and_webp(tmp_path):
+async def test_shared_assets_and_legacy_v2_alias_resolve_webp(tmp_path):
     from aiohttp import web
     from aiohttp.test_utils import TestClient, TestServer
     from src.webui.routes.pages import register_pages
 
-    static_v2 = tmp_path / "static-v2"
+    static_v3 = tmp_path / "static-v3"
     static_shared = tmp_path / "static-shared"
-    (static_v2 / "assets").mkdir(parents=True)
-    (static_v2 / "assets" / "app-123.js").write_text("console.log('ok')", encoding="utf-8")
+    (static_v3 / "assets").mkdir(parents=True)
+    (static_v3 / "assets" / "app-123.js").write_text("console.log('ok')", encoding="utf-8")
     (static_shared / "ui").mkdir(parents=True)
     (static_shared / "ui" / "dnd-ashen-throne.webp").write_bytes(b"RIFF\x00\x00\x00\x00WEBP")
     (static_shared / "favicon.svg").write_text("<svg/>", encoding="utf-8")
 
     app = web.Application()
-    app["static_v2_dir"] = static_v2
+    app["static_v3_dir"] = static_v3
     app["static_shared_dir"] = static_shared
     register_pages(app)
 
     async with TestClient(TestServer(app)) as client:
-        r_js = await client.get("/v2-assets/assets/app-123.js")
+        # V3 immutable hashed assets
+        r_js = await client.get("/assets/app-123.js")
         assert r_js.status == 200
         assert "immutable" in r_js.headers.get("Cache-Control", "")
 
-        # Direct WebP in static-shared
+        # Direct WebP in static-shared via both /shared-assets and /v2-assets alias
+        r_shared = await client.get("/shared-assets/ui/dnd-ashen-throne.webp")
+        assert r_shared.status == 200
+        assert r_shared.headers["Content-Type"].startswith("image/webp")
+
         r_webp = await client.get("/v2-assets/ui/dnd-ashen-throne.webp")
         assert r_webp.status == 200
         assert r_webp.headers["Content-Type"].startswith("image/webp")
@@ -143,15 +156,14 @@ async def test_v2_static_file_falls_back_to_static_shared_and_webp(tmp_path):
         assert r_legacy.status == 200
         assert r_legacy.headers["Content-Type"].startswith("image/webp")
 
-        # /shared-assets and /favicon.svg work independently of static-v2
-        r_shared = await client.get("/shared-assets/ui/dnd-ashen-throne.webp")
-        assert r_shared.status == 200
         r_fav = await client.get("/favicon.svg")
         assert r_fav.status == 200
 
-        # Path traversal stays blocked
+        # Path traversal stays blocked on both prefixes
         r_bad = await client.get("/v2-assets/../static-shared/favicon.svg")
         assert r_bad.status in {400, 403, 404}
+        r_bad2 = await client.get("/shared-assets/../static-shared/favicon.svg")
+        assert r_bad2.status in {400, 403, 404}
 
 def test_runtime_app_tree_ships_only_importer_tools(monkeypatch, tmp_path):
     root = tmp_path / "root"

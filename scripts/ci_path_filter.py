@@ -283,8 +283,8 @@ def classify_file(
             flags["backend_dnd"] = True
         return flags
 
-    # 8. Frozen frontend-v2, legal/, web_ui.bat (checked by release/packaging tests).
-    if path.startswith("frontend-v2/") or path.startswith("legal/") or path == "web_ui.bat":
+    # 8. legal/, web_ui.bat (checked by release/packaging tests).
+    if path.startswith("legal/") or path == "web_ui.bat":
         flags["backend_core"] = True
         return flags
 

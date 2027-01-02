@@ -55,10 +55,8 @@ def _make_bundle_zip(
 
 
 async def _make_client(tmp_path: Path) -> tuple[TestClient, UiBundleManager, Path]:
-    builtin_v2 = tmp_path / "static-v2"
     builtin_v3 = tmp_path / "static-v3"
     (builtin_v3 / "assets").mkdir(parents=True)
-    builtin_v2.mkdir(parents=True)
     (builtin_v3 / "index.html").write_text("<!doctype html><title>Builtin V3</title>", encoding="utf-8")
     (builtin_v3 / "assets" / "index-builtin.js").write_text("window.__v='builtin';", encoding="utf-8")
 
@@ -66,7 +64,7 @@ async def _make_client(tmp_path: Path) -> tuple[TestClient, UiBundleManager, Pat
     manager = UiBundleManager(data_dir, builtin_v3)
 
     app = web.Application()
-    app["static_v2_dir"] = builtin_v2
+    app["static_v3_dir"] = builtin_v3
     app[UI_BUNDLE_MANAGER_KEY] = manager
     register_pages(app)
     register_ui_bundles(app)
@@ -204,9 +202,7 @@ async def test_remote_ui_check_download_and_conflict_staging(tmp_path: Path, mon
     from src.webui.services.system import NoReleaseError, is_newer_version
     from src.webui.services.ui_bundles import UiBundleRemoteUpdater
 
-    builtin_v2 = tmp_path / "static-v2"
     builtin_v3 = tmp_path / "static-v3"
-    builtin_v2.mkdir(parents=True)
     builtin_v3.mkdir(parents=True)
     (builtin_v3 / "index.html").write_text("<title>Builtin</title>", encoding="utf-8")
 
@@ -250,7 +246,7 @@ async def test_remote_ui_check_download_and_conflict_staging(tmp_path: Path, mon
     )
 
     app = web.Application()
-    app["static_v2_dir"] = builtin_v2
+    app["static_v3_dir"] = builtin_v3
     app[UI_BUNDLE_MANAGER_KEY] = manager
     app[UI_BUNDLE_REMOTE_KEY] = remote
     register_pages(app)
@@ -493,18 +489,15 @@ async def test_remote_ui_bundle_rejects_truncated_download(tmp_path: Path) -> No
 
 
 @pytest.mark.asyncio
-async def test_root_serves_v3_default_and_legacy_route_injects_sunset_banner(tmp_path: Path) -> None:
-    builtin_v2 = tmp_path / "static-v2"
+async def test_root_serves_v3_default_and_retired_legacy_routes_redirect(tmp_path: Path) -> None:
     builtin_v3 = tmp_path / "static-v3"
-    (builtin_v2 / "assets").mkdir(parents=True)
     (builtin_v3 / "assets").mkdir(parents=True)
-    (builtin_v2 / "index.html").write_text("<!doctype html><html><body><div id='app'>V2</div></body></html>", encoding="utf-8")
     (builtin_v3 / "index.html").write_text("<!doctype html><html><body><div id='app'>V3 Default</div></body></html>", encoding="utf-8")
     (builtin_v3 / "assets" / "app-v3.js").write_text("console.log('v3');", encoding="utf-8")
 
     manager = UiBundleManager(tmp_path / "data", builtin_v3)
     app = web.Application()
-    app["static_v2_dir"] = builtin_v2
+    app["static_v3_dir"] = builtin_v3
     app[UI_BUNDLE_MANAGER_KEY] = manager
     register_pages(app)
     register_ui_bundles(app)
@@ -530,40 +523,22 @@ async def test_root_serves_v3_default_and_legacy_route_injects_sunset_banner(tmp
         assert (await client.post("/api/system/ui-bundle/install", data=form, headers={"X-TRPG-Confirm": "true"})).status == 200
         assert "Hot Root 3.5" in await (await client.get("/")).text()
 
-        # /legacy redirects to /legacy/
-        redir = await client.get("/legacy", allow_redirects=False)
-        assert redir.status == 302
-        assert redir.headers["Location"] == "/legacy/"
-
-        # /legacy/ serves frozen V2 with non-dismissible sunset banner (zh & en)
-        legacy_zh = await client.get("/legacy/", headers={"Accept-Language": "zh-CN,zh;q=0.9"})
-        assert legacy_zh.status == 200
-        body_zh = await legacy_zh.text()
-        assert "df-legacy-sunset-bar" in body_zh
-        assert 'href="/"' in body_zh
-        assert "切回新版 V3" in body_zh
-        assert "<div id='app'>V2</div>" in body_zh
-
-        legacy_en = await client.get("/legacy/", headers={"Accept-Language": "en-US,en;q=0.9"})
-        assert legacy_en.status == 200
-        body_en = await legacy_en.text()
-        assert "Switch back to V3" in body_en
+        # Retired V2 routes (/legacy, /legacy/, /v2-preview/) redirect cleanly to /
+        for retired_path in ("/legacy", "/legacy/", "/v2-preview/"):
+            redir = await client.get(retired_path, allow_redirects=False)
+            assert redir.status == 302
+            assert redir.headers["Location"] == "/"
 
 
 @pytest.mark.asyncio
-async def test_root_falls_back_to_v2_when_static_v3_is_absent(tmp_path: Path) -> None:
-    builtin_v2 = tmp_path / "static-v2"
-    builtin_v2.mkdir(parents=True)
-    (builtin_v2 / "index.html").write_text("<!doctype html><body>V2 Fallback</body>", encoding="utf-8")
-
+async def test_root_returns_404_when_static_v3_is_absent(tmp_path: Path) -> None:
     app = web.Application()
-    app["static_v2_dir"] = builtin_v2
+    app["static_v3_dir"] = tmp_path / "missing-static-v3"
     register_pages(app)
 
     async with TestClient(TestServer(app)) as client:
         resp = await client.get("/")
-        assert resp.status == 200
-        assert "V2 Fallback" in await resp.text()
+        assert resp.status == 404
 
 
 def test_app_upgrade_resets_and_removes_clean_external_bundle(tmp_path: Path) -> None:

@@ -63,10 +63,10 @@ async def test_robots_txt_allows_crawlers_to_observe_noindex():
 
 def test_frontend_html_declares_noindex():
     index_html = (
-        Path(__file__).resolve().parents[1] / "frontend-v2" / "index.html"
+        Path(__file__).resolve().parents[1] / "frontend-v3" / "index.html"
     ).read_text(encoding="utf-8")
 
-    assert '<meta name="robots" content="noindex, nofollow, noarchive">' in index_html
+    assert '<meta name="robots" content="noindex, nofollow, noarchive"' in index_html
 
 
 def test_static_image_types_do_not_depend_on_the_windows_mime_registry():
@@ -92,14 +92,15 @@ async def test_frontend_assets_load_with_incorrect_system_mime_types(
         lambda *args, **kwargs: ("text/plain", None),
     )
     asset = b"/* frontend asset */"
-    (tmp_path / filename).write_bytes(asset)
+    (tmp_path / "assets").mkdir(parents=True)
+    (tmp_path / "assets" / filename).write_bytes(asset)
     app = web.Application()
-    app["static_v2_dir"] = tmp_path
+    app["static_v3_dir"] = tmp_path
     app.on_response_prepare.append(add_response_security_headers)
     register_pages(app)
 
     async with TestClient(TestServer(app)) as client:
-        response = await client.get(f"/v2-assets/{filename}")
+        response = await client.get(f"/assets/{filename}")
         assert response.status == 200
         assert response.content_type == content_type
         assert response.charset == "utf-8"

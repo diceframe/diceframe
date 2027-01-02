@@ -1,14 +1,5 @@
 FROM node:22-bookworm-slim AS frontend-build
 
-WORKDIR /build/frontend-v2
-
-COPY frontend-v2/package.json frontend-v2/package-lock.json ./
-RUN npm ci
-
-COPY frontend-v2/ ./
-COPY src/localization/ /build/src/localization/
-RUN npm run build
-
 WORKDIR /build/frontend-v3
 COPY frontend-v3/package.json frontend-v3/package-lock.json ./
 RUN npm ci --legacy-peer-deps
@@ -22,7 +13,6 @@ ARG VERSION=""
 ARG COMMIT_SHA=""
 WORKDIR /build
 COPY . ./
-COPY --from=frontend-build /build/static-v2 ./static-v2
 COPY --from=frontend-build /build/static-v3 ./static-v3
 RUN DICEFRAME_BUILD_VERSION="${VERSION}" python scripts/build_docker_update.py \
       --allow-dirty --skip-frontend --commit "${COMMIT_SHA}" --output-dir /seed-dist \

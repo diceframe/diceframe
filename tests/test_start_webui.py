@@ -7,7 +7,7 @@ from scripts import start_webui
 
 
 def test_ensure_frontend_repairs_an_incomplete_node_modules(monkeypatch, tmp_path: Path):
-    frontend_dir = tmp_path / "frontend-v2"
+    frontend_dir = tmp_path / "frontend-v3"
     (frontend_dir / "node_modules").mkdir(parents=True)
     monkeypatch.setattr(start_webui, "FRONTEND_DIR", frontend_dir)
     monkeypatch.setattr(start_webui, "frontend_built", lambda: False)
@@ -21,11 +21,11 @@ def test_ensure_frontend_repairs_an_incomplete_node_modules(monkeypatch, tmp_pat
     )
 
     assert start_webui.ensure_frontend() == 0
-    assert commands == [["npm.cmd", "ci", "--include=dev"], ["npm.cmd", "run", "build"]]
+    assert commands == [["npm.cmd", "ci", "--legacy-peer-deps", "--include=dev"], ["npm.cmd", "run", "build"]]
 
 
 def test_ensure_frontend_repairs_missing_declared_package(monkeypatch, tmp_path: Path):
-    frontend_dir = tmp_path / "frontend-v2"
+    frontend_dir = tmp_path / "frontend-v3"
     bin_dir = frontend_dir / "node_modules" / ".bin"
     bin_dir.mkdir(parents=True)
     (bin_dir / "vue-tsc.cmd").touch()
@@ -46,4 +46,4 @@ def test_ensure_frontend_repairs_missing_declared_package(monkeypatch, tmp_path:
     )
 
     assert start_webui.ensure_frontend() == 0
-    assert commands == [["npm.cmd", "ci", "--include=dev"], ["npm.cmd", "run", "build"]]
+    assert commands == [["npm.cmd", "ci", "--legacy-peer-deps", "--include=dev"], ["npm.cmd", "run", "build"]]

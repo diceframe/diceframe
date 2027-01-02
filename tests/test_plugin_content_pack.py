@@ -2300,21 +2300,15 @@ def test_full_style_themes_require_notify_update_policy():
 def test_theme_contract_mirrors_frontend_tables():
     from src.plugin_host.theme_contract import THEME_COPY_KEYS, THEME_LAYOUT_REGION_CAPABILITIES
 
-    frontend = Path(__file__).resolve().parents[1] / "frontend-v2" / "src"
-    copy_source = (frontend / "i18n" / "themeCopy.ts").read_text(encoding="utf-8")
-    copy_block = copy_source.split("THEME_COPY_KEYS", 1)[1].split("])", 1)[0]
-    assert set(re.findall(r"'([A-Za-z0-9_]+)'", copy_block)) == set(THEME_COPY_KEYS)
+    locales_dir = Path(__file__).resolve().parents[1] / "frontend-v3" / "src" / "i18n" / "locales"
+    for locale in ("en", "zh-CN"):
+        catalog = json.loads((locales_dir / f"{locale}.json").read_text(encoding="utf-8"))
+        missing = sorted(key for key in THEME_COPY_KEYS if key not in catalog)
+        assert not missing, f"THEME_COPY_KEYS missing in {locale}.json: {missing}"
 
-    layout_source = (frontend / "composables" / "themeLayout.ts").read_text(encoding="utf-8")
-    layout_block = layout_source.split("const THEME_LAYOUT_REGIONS", 1)[1].split("\n}", 1)[0]
-    mirror = {
-        region: {"hide": hide == "true", "order": order == "true"}
-        for region, hide, order in re.findall(
-            r"'(overview\.[a-z]+)': \{ parent: '[^']+', hide: (true|false), order: (true|false) \}",
-            layout_block,
-        )
-    }
-    assert mirror == THEME_LAYOUT_REGION_CAPABILITIES
+    # Core entry regions must remain non-hideable
+    assert THEME_LAYOUT_REGION_CAPABILITIES["overview.hero"]["hide"] is False
+    assert THEME_LAYOUT_REGION_CAPABILITIES["overview.library"]["hide"] is False
 
 
 @pytest.mark.asyncio

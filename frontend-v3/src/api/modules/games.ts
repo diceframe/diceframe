@@ -1,6 +1,6 @@
 import { api, apiBlob } from '../client'
 import type { KpAdoptRulingResponse, KpNegotiateResponse, KpQuestionResponse } from '../kpNegotiation'
-import type { CharacterCard, GameDetail, GameSummary, LogEntry, MemoryEntry, PlayerSeat, PrivateMessage, SceneImageRef } from '../types'
+import type { CharacterCard, GameDetail, GameMutationResponse, GameSummary, LogEntry, MemoryEntry, PlayerSeat, PrivateMessage, SceneImageRef } from '../types'
 
 export interface PlayViewerQuery {
   user?: string
@@ -44,9 +44,9 @@ export const gamesApi = {
       body: JSON.stringify(payload),
     }),
   create: (payload: Record<string, unknown>) =>
-    api<{ ok?: boolean; game_key?: string; world_name?: string; generated_password?: string; error?: string; error_code?: string }>('/games/create', { method: 'POST', body: JSON.stringify(payload) }),
+    api<GameMutationResponse>('/games/create', { method: 'POST', body: JSON.stringify(payload) }),
   createFromSeed: (payload: string | Record<string, unknown>) =>
-    api<{ ok?: boolean; game_key?: string; world_name?: string; error?: string; error_code?: string }>('/games/create-from-seed', {
+    api<GameMutationResponse>('/games/create-from-seed', {
       method: 'POST',
       body: JSON.stringify(typeof payload === 'string' ? { seed_code: payload } : payload),
     }),

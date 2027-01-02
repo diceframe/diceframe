@@ -75,7 +75,8 @@ class RuntimePaths:
     rules_dir: Path
     worlds_dir: Path
     adventures_dir: Path
-    static_v2_dir: Path
+    static_v3_dir: Path
+    static_shared_dir: Path
 
     @classmethod
     def from_root(
@@ -100,7 +101,8 @@ class RuntimePaths:
             rules_dir=data_dir / "templates" / "rules",
             worlds_dir=data_dir / "templates" / "worlds",
             adventures_dir=data_dir / "templates" / "adventures",
-            static_v2_dir=root / "static-v2",
+            static_v3_dir=root / "static-v3",
+            static_shared_dir=root / "static-shared",
         )
 
 

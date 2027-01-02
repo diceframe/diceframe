@@ -16,7 +16,7 @@ It automatically:
 2. Extracts the 21 poses cleanly (connected-component row grouping with fallback to 6x5 grid)
 3. Aligns all 21 frames into exact 1024x1024 (6 cols x 5 rows, 170x204 cells) preserving subtle 3/4 stride depth
 4. Extracts a crisp 160x160 bust portrait from Idle Down (Row 3, Col 0)
-5. Writes spritesheet.png & portrait.png to BOTH frontend-v2/public/town-assets and static-v2/town-assets
+5. Writes spritesheet.png & portrait.png to static-shared/town-assets
 """
 
 from __future__ import annotations
@@ -296,7 +296,7 @@ def main() -> int:
             print(f"[SKIP] Unknown character id '{char_id}' ({f.name})")
             continue
         sheet, portrait = compose_standard_sheet_and_portrait(f)
-        for base in (ROOT / "frontend-v2" / "public" / "town-assets", ROOT / "static-v2" / "town-assets"):
+        for base in (ROOT / "static-shared" / "town-assets",):
             out_dir = base / "worlds" / world_id / "characters" / char_id
             out_dir.mkdir(parents=True, exist_ok=True)
             sheet.save(out_dir / "spritesheet.png", format="PNG")

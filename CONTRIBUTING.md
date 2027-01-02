@@ -84,8 +84,8 @@ python -m pytest -q -k economy
 CI 的 `npm ci` 直接报 `Missing: ... from lock file` 而失败。所以改依赖时请用 npm 10 重新生成：
 
 ```bash
-cd frontend-v2
-npx npm@10 install --package-lock-only
+cd frontend-v3
+npx npm@10 install --package-lock-only --legacy-peer-deps
 ```
 
 `engines` 只会在版本不符时给出 `EBADENGINE` 警告，不会拦住安装——看到它就说明 lockfile 会被写坏。
@@ -93,11 +93,8 @@ npx npm@10 install --package-lock-only
 前端改动至少运行：
 
 ```bash
-cd frontend-v2
-npm run locales:check
-npm run typecheck
-npm run lint
-npm test -- --maxWorkers=1
+cd frontend-v3
+npm run check
 npm run build
 ```
 

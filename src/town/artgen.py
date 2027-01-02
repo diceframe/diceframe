@@ -47,13 +47,9 @@ _PROP_PROMPTS: dict[str, str] = {
 
 def _find_pose_reference() -> bytes | None:
     root = Path(__file__).resolve().parents[2]
-    for candidate in (
-        root / "static-shared" / "town-assets" / "worlds" / "templates" / "reference-21frame.png",
-        root / "frontend-v2" / "public" / "town-assets" / "worlds" / "templates" / "reference-21frame.png",
-        root / "static-v2" / "town-assets" / "worlds" / "templates" / "reference-21frame.png",
-    ):
-        if candidate.is_file():
-            return candidate.read_bytes()
+    candidate = root / "static-shared" / "town-assets" / "worlds" / "templates" / "reference-21frame.png"
+    if candidate.is_file():
+        return candidate.read_bytes()
     return None
 
 

@@ -6,7 +6,7 @@ Reads credentials securely from (in order):
 
 Outputs clean transparent PNG props, modular buildings, seamless clean terrain textures,
 and refreshed 21-frame 4-direction spritesheets directly into:
-  frontend-v2/public/town-assets/  AND  static-v2/town-assets/
+  static-shared/town-assets/
 
 Usage:
   python tools/generate_town_assets_seedream.py --only props
@@ -36,8 +36,8 @@ sys.path.insert(0, str(ROOT))
 from src.runtime_env import load_project_env
 from src.town.chromakey import process_21frame_greenscreen, process_single_prop_greenscreen
 
-PUBLIC_ROOT = ROOT / "frontend-v2" / "public" / "town-assets"
-STATIC_ROOT = ROOT / "static-v2" / "town-assets"
+PUBLIC_ROOT = ROOT / "static-shared" / "town-assets"
+STATIC_ROOT = PUBLIC_ROOT
 DEFAULT_ENDPOINT = "https://ark.cn-beijing.volces.com/api/v3/images/generations"
 DEFAULT_MODEL = "doubao-seedream-5-5-261028"
 
