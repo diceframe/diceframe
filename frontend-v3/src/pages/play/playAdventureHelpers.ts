@@ -60,18 +60,63 @@ export function loadSceneBackdropUrl(
     .then(onResolved)
 }
 
+export interface AdventureChoiceLockHint {
+  type: string
+  subject?: string
+  required?: number
+  current?: number | null
+}
+
+export interface InlineAdventureChoiceOption {
+  choice_id: string
+  choice_label?: string
+  available?: boolean
+  lock_hints?: AdventureChoiceLockHint[]
+}
+
 export interface InlineAdventureChoice {
   nodeId: string
   nodeName: string
   reason?: string
-  options: Array<{ choice_id: string; choice_label?: string }>
+  options: InlineAdventureChoiceOption[]
 }
 
-export function extractPendingAdventureChoice(raw: JsonRecord | null): InlineAdventureChoice | null {
+export interface AdventureEndingInfo {
+  ended: boolean
+  endingNodeId?: string
+  endingName?: string
+  endingDescription?: string
+}
+
+export interface ActiveChapterInfo {
+  chapterId: string
+  chapterName: string
+  nodeId: string
+  nodeName: string
+}
+
+function unwrapAdventureProjection(raw: JsonRecord | null): JsonRecord | null {
   if (!raw) return null
   const adv = (raw.adventure && typeof raw.adventure === 'object' ? raw.adventure : raw) as JsonRecord
   const proj = adv.projection as JsonRecord | undefined
-  if (!proj || typeof proj !== 'object') return null
+  return proj && typeof proj === 'object' ? proj : null
+}
+
+function parseLockHints(rawHints: unknown): AdventureChoiceLockHint[] {
+  if (!Array.isArray(rawHints)) return []
+  return rawHints
+    .filter((item): item is JsonRecord => Boolean(item && typeof item === 'object' && typeof (item as JsonRecord).type === 'string'))
+    .map(item => ({
+      type: String(item.type),
+      subject: typeof item.subject === 'string' ? item.subject : undefined,
+      required: typeof item.required === 'number' && Number.isFinite(item.required) ? item.required : undefined,
+      current: typeof item.current === 'number' && Number.isFinite(item.current) ? item.current : (item.current === null ? null : undefined),
+    }))
+}
+
+export function extractPendingAdventureChoice(raw: JsonRecord | null): InlineAdventureChoice | null {
+  const proj = unwrapAdventureProjection(raw)
+  if (!proj) return null
   const progress = (proj.progress && typeof proj.progress === 'object' ? proj.progress : {}) as JsonRecord
   const activeNodes = new Set<string>(Array.isArray(progress.active_nodes) ? progress.active_nodes.map(String) : [])
   const nodes = Array.isArray(proj.nodes) ? (proj.nodes as JsonRecord[]) : []
@@ -83,7 +128,12 @@ export function extractPendingAdventureChoice(raw: JsonRecord | null): InlineAdv
     const transitions = Array.isArray(node.transitions)
       ? (node.transitions as JsonRecord[])
         .filter(tr => tr && typeof tr === 'object' && typeof tr.choice_id === 'string' && tr.choice_id)
-        .map(tr => ({ choice_id: String(tr.choice_id), choice_label: tr.choice_label ? String(tr.choice_label) : undefined }))
+        .map((tr): InlineAdventureChoiceOption => ({
+          choice_id: String(tr.choice_id),
+          choice_label: tr.choice_label ? String(tr.choice_label) : undefined,
+          ...(typeof tr.available === 'boolean' ? { available: tr.available } : {}),
+          ...(Array.isArray(tr.lock_hints) ? { lock_hints: parseLockHints(tr.lock_hints) } : {}),
+        }))
       : []
     if (!transitions.length) continue
     const sug = suggestions.find(s => String(s.node_id) === nodeId)
@@ -95,6 +145,45 @@ export function extractPendingAdventureChoice(raw: JsonRecord | null): InlineAdv
     }
   }
   return null
+}
+
+export function extractAdventureEnding(raw: JsonRecord | null): AdventureEndingInfo | null {
+  const proj = unwrapAdventureProjection(raw)
+  if (!proj) return null
+  const progress = (proj.progress && typeof proj.progress === 'object' ? proj.progress : {}) as JsonRecord
+  const endingId = typeof progress.ending_node_id === 'string' && progress.ending_node_id.trim()
+    ? progress.ending_node_id.trim()
+    : ''
+  const ended = Boolean(progress.ended || endingId)
+  if (!ended) return { ended: false }
+  const nodes = Array.isArray(proj.nodes) ? (proj.nodes as JsonRecord[]) : []
+  const endingNode = endingId
+    ? nodes.find(node => node && String(node.id || '') === endingId)
+    : undefined
+  return {
+    ended: true,
+    ...(endingId ? { endingNodeId: endingId } : {}),
+    ...(endingNode?.name ? { endingName: String(endingNode.name) } : {}),
+    ...(endingNode?.description ? { endingDescription: String(endingNode.description) } : {}),
+  }
+}
+
+export function extractActiveChapter(raw: JsonRecord | null): ActiveChapterInfo | null {
+  const proj = unwrapAdventureProjection(raw)
+  if (!proj) return null
+  const progress = (proj.progress && typeof proj.progress === 'object' ? proj.progress : {}) as JsonRecord
+  const activeNodes = Array.isArray(progress.active_nodes) ? progress.active_nodes.map(String).filter(Boolean) : []
+  if (!activeNodes.length) return null
+  const nodes = Array.isArray(proj.nodes) ? (proj.nodes as JsonRecord[]) : []
+  const chapters = Array.isArray(proj.chapters) ? (proj.chapters as JsonRecord[]) : []
+  const activeNode = nodes.find(node => node && activeNodes.includes(String(node.id || '')))
+  if (!activeNode) return null
+  const nodeId = String(activeNode.id || '')
+  const nodeName = String(activeNode.name || nodeId)
+  const chapterId = String(activeNode.chapter_id || '')
+  const chapter = chapterId ? chapters.find(ch => ch && String(ch.id || '') === chapterId) : undefined
+  const chapterName = String(chapter?.name || '')
+  return { chapterId, chapterName, nodeId, nodeName }
 }
 
 export async function loadGroupedRoundImages(

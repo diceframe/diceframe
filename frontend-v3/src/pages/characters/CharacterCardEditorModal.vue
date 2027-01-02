@@ -9,6 +9,8 @@ import CardAuthoritativeSummaryBar from './CardAuthoritativeSummaryBar.vue'
 import PortraitPickerModal from './PortraitPickerModal.vue'
 import RoleplayProfileEditor, { type RoleplayProfile } from '@/components/common/RoleplayProfileEditor.vue'
 import VoicePicker from '@/components/common/VoicePicker.vue'
+import StandingPortraitField from '@/features/portraits/StandingPortraitField.vue'
+import type { StandingPortraitExpressions, StandingPortraitRef } from '@/api/modules/standingPortraits'
 import GenericCharacterBuilder from '@/features/rulesets/GenericCharacterBuilder.vue'
 import { resolveRulesetBuilderForRule } from '@/features/rulesets/uiRegistry'
 import AdvancementWorkbenchHost from '@/features/rulesets/workbench/components/AdvancementWorkbenchHost.vue'
@@ -57,17 +59,17 @@ const customGold = ref(0)
 const equipmentRows = ref<EquipmentRow[]>([])
 const inventoryRows = ref<InventoryRow[]>([])
 const editingPortrait = ref<CharacterPortrait | null>(null)
-const voiceProfile = ref('')
-const roleplayProfile = ref<RoleplayProfile | null>(null)
+const standingPortrait = ref<StandingPortraitRef | null>(null)
+const standingPortraitExpressions = ref<StandingPortraitExpressions>({})
+const standingPortraitDirty = ref(false)
+const voiceProfile = ref(''); const roleplayProfile = ref<RoleplayProfile | null>(null)
 const portraitPickerOpen = ref(false); const cardAdvOpen = ref(false)
 const startLevelAdv = ref<InstanceType<typeof StartingLevelAdvanceHost> | null>(null)
 const personaProfile = ref<PersonaProfileFields>(blankPersonaProfile())
 const builderDiscovery = ref<RuleBuilderDiscovery>({ supported: false, quickPresets: [], genericChoices: null })
-const selectedPresetId = ref('')
-const ruleAttrs = ref<RuleAttrSpec[]>([])
-const ruleAttrsTotal = ref<number | null>(null)
-const ruleMeta = ref<Record<string, unknown>>({})
-const editorSnapshot = () => JSON.stringify([draft.value?.rule_id, draft.value?.character_name, draft.value?.race, draft.value?.class, draft.value?.background, customAttrs.value, customSkills.value, customGold.value, equipmentRows.value, inventoryRows.value, editingPortrait.value, voiceProfile.value, roleplayProfile.value, personaProfile.value, selectedPresetId.value])
+const selectedPresetId = ref(''); const ruleAttrs = ref<RuleAttrSpec[]>([])
+const ruleAttrsTotal = ref<number | null>(null); const ruleMeta = ref<Record<string, unknown>>({})
+const editorSnapshot = () => JSON.stringify([draft.value?.rule_id, draft.value?.character_name, draft.value?.race, draft.value?.class, draft.value?.background, customAttrs.value, customSkills.value, customGold.value, equipmentRows.value, inventoryRows.value, editingPortrait.value, standingPortrait.value, standingPortraitExpressions.value, voiceProfile.value, roleplayProfile.value, personaProfile.value, selectedPresetId.value])
 const draftGuard = useCardEditorDraftGuard({ snapshot: editorSnapshot, active: computed(() => Boolean(draft.value)) })
 async function requestClose() { if (!saving.value && (await draftGuard.confirmClose())) emit('close') }
 function cardId(c: CharacterCard | null): string {
@@ -148,11 +150,11 @@ watch(
     equipmentRows.value = parsed.equipment
     inventoryRows.value = parsed.inventory
     editingPortrait.value = (parsed.portrait || null) as CharacterPortrait | null
-    voiceProfile.value = parsed.voice_profile
-    roleplayProfile.value = parsed.roleplay_profile as RoleplayProfile | null
-    personaProfile.value = personaProfileOf(c)
-    draft.value = { ...c }
-    draftGuard.captureBaseline()
+    standingPortrait.value = parsed.standing_portrait?.kind === 'upload' && parsed.standing_portrait.asset_id ? { ...parsed.standing_portrait } : null
+    standingPortraitExpressions.value = { ...(parsed.standing_portrait_expressions || {}) }
+    standingPortraitDirty.value = false
+    voiceProfile.value = parsed.voice_profile; roleplayProfile.value = parsed.roleplay_profile as RoleplayProfile | null
+    personaProfile.value = personaProfileOf(c); draft.value = { ...c }; draftGuard.captureBaseline()
     const rid = String(c.rule_id || props.rules[0]?.rule_id || '')
     if (rid) void loadRuleSchemaAndBuilder(rid, !existing)
   },
@@ -217,29 +219,18 @@ async function saveCard() {
   saving.value = true
   try {
     const id = cardId(draft.value)
+    const hasStanding = standingPortraitDirty.value || Boolean(standingPortrait.value) || Object.keys(standingPortraitExpressions.value || {}).length > 0
+    const standingFields = hasStanding ? { standing_portrait: standingPortrait.value, standing_portrait_expressions: Object.keys(standingPortraitExpressions.value || {}).length ? standingPortraitExpressions.value : null } : {}
     const basePayload = buildCardPayload({
-      character_name: draft.value.character_name,
-      race: draft.value.race,
-      class: draft.value.class,
-      background: draft.value.background,
-      gold: customGold.value,
-      portrait: editingPortrait.value,
-      voice_profile: voiceProfile.value,
-      roleplay_profile: roleplayProfile.value,
+      character_name: draft.value.character_name, race: draft.value.race, class: draft.value.class, background: draft.value.background,
+      gold: customGold.value, portrait: editingPortrait.value, voice_profile: voiceProfile.value, roleplay_profile: roleplayProfile.value,
+      ...standingFields,
       profile: personaProfilePayload(personaProfile.value, { includeBackstory: false }),
-      attrs: customAttrs.value,
-      skills: customSkills.value,
-      equipment: equipmentRows.value,
-      inventory: inventoryRows.value,
+      attrs: customAttrs.value, skills: customSkills.value, equipment: equipmentRows.value, inventory: inventoryRows.value,
     })
     if (id) {
       if (editingIsAuthoritative.value) {
-        await charactersApi.updateCardProfile(id, {
-          character_name: draft.value.character_name.trim(),
-          portrait: editingPortrait.value,
-          roleplay_profile: roleplayProfile.value,
-          profile: personaProfilePayload(personaProfile.value),
-        })
+        await charactersApi.updateCardProfile(id, { character_name: draft.value.character_name.trim(), portrait: editingPortrait.value, roleplay_profile: roleplayProfile.value, ...standingFields, profile: personaProfilePayload(personaProfile.value) })
       } else {
         await charactersApi.updateCard(id, basePayload)
       }
@@ -248,23 +239,10 @@ async function saveCard() {
       let createPayload: Record<string, unknown> = { ...basePayload, rule_id: targetRuleId }
       const disc = await discoverRuleBuilder(targetRuleId, locale.value)
       if (disc.supported) {
-        const finalized = await finalizeAuthoritativeCharacter(targetRuleId, disc, {
-          presetId: selectedPresetId.value || undefined,
-          name: draft.value.character_name.trim(),
-          background: draft.value.background || '',
-          portrait: editingPortrait.value,
-          language: locale.value,
-        })
+        const finalized = await finalizeAuthoritativeCharacter(targetRuleId, disc, { presetId: selectedPresetId.value || undefined, name: draft.value.character_name.trim(), background: draft.value.background || '', portrait: editingPortrait.value, language: locale.value })
         if (finalized) {
           const finalizedWithProfile = mergePersonaProfileIntoFinalized(finalized, personaProfile.value)
-          createPayload = {
-            ...finalizedWithProfile,
-            rule_id: targetRuleId,
-            character_name: draft.value.character_name.trim(),
-            ...(voiceProfile.value ? { voice_profile: voiceProfile.value } : {}),
-            ...(roleplayProfile.value ? { roleplay_profile: roleplayProfile.value } : {}),
-            ...(editingPortrait.value ? { portrait: editingPortrait.value } : {}),
-          }
+          createPayload = { ...finalizedWithProfile, rule_id: targetRuleId, character_name: draft.value.character_name.trim(), ...standingFields, ...(voiceProfile.value ? { voice_profile: voiceProfile.value } : {}), ...(roleplayProfile.value ? { roleplay_profile: roleplayProfile.value } : {}), ...(editingPortrait.value ? { portrait: editingPortrait.value } : {}) }
         }
       }
       await charactersApi.createCard(createPayload)
@@ -393,6 +371,14 @@ function attrSpecFor(key: string): RuleAttrSpec | undefined {
             <textarea data-testid="card-editor-background" v-model="draft.background" rows="3" class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2.5 text-[13px] text-[var(--text-primary)] outline-none" />
           </div>
           <PersonaProfileEditor v-model="personaProfile" :hide-backstory="!editingIsAuthoritative" />
+          <StandingPortraitField
+            v-model:standing-portrait="standingPortrait"
+            v-model:standing-portrait-expressions="standingPortraitExpressions"
+            v-model:voice-profile="voiceProfile"
+            :character-name="draft.character_name"
+            :language="locale"
+            @updated="standingPortraitDirty = true"
+          />
           <VoicePicker v-if="!editingIsAuthoritative" v-model="voiceProfile" :language="locale" compact />
           <RoleplayProfileEditor v-model="roleplayProfile" compact />
         </template>
