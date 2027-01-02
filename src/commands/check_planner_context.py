@@ -475,6 +475,7 @@ def _planner_context(
     rule: RuleSystem | None,
     *,
     scene_view: dict[str, Any] | None = None,
+    projection: dict[str, Any] | None = None,
 ) -> str:
     players = []
     for action in instance.action_queue:
@@ -590,6 +591,12 @@ def _planner_context(
     clue_hints = _investigation_clue_hints(instance)
     if clue_hints:
         payload["investigation_clues"] = clue_hints
+    if projection is not None:
+        from src.llm.consumer_context import check_planner_source_blocks
+
+        adjudication_sources = check_planner_source_blocks(projection)
+        if adjudication_sources:
+            payload["adjudication_sources"] = adjudication_sources
     # 权威世界真相（Issue #284）：只给模型 canonical 事实与取值，让它能用稳定的
     # 地点 id 提出 world_requirements；玩家可见投影走 project_visible_state。
     visible_world = project_visible_state(instance, viewer_is_gm=True)

@@ -914,6 +914,11 @@ class RoundProcessor:
             allowed_player_uids=allowed_uids,
             sealed_terms=active_sealed_terms,
             spoiler_allowed_context=raw_player_actions_text,
+            source_projection=(
+                context_meta.get("projection")
+                if context_meta.get("recipe") == "structured"
+                else None
+            ),
         )
         has_sealed_spoilers = bool(active_sealed_terms)
         # In human_review mode, NEVER stream unapproved draft tokens to players.
