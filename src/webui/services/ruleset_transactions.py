@@ -154,6 +154,7 @@ async def execute_intent_transaction(
     rng_factory: Callable[[], Any],
     is_combat_active: Callable[[Any], bool],
     advance_adventure_world: Callable[[Any], Any] | None = None,
+    prepare_decision: Callable[[Any, dict[str, Any]], dict[str, Any] | None] | None = None,
 ) -> IntentTransactionOutcome:
     """Plan a structured or sequential intent on an isolated clone and commit atomically."""
 
@@ -278,6 +279,39 @@ async def execute_intent_transaction(
                     applied=True,
                     memory_batches=tuple([*batches, *automatic_batches]),
                 )
+
+            if prepare_decision is not None and not is_sequential:
+                # Optional domain decision gate runs on the isolated stage
+                # before mechanics resolution.  A replayed settlement never
+                # resolves or applies mechanics again; a refusal aborts the
+                # stage (discarding any staged session/idempotency holds).
+                decision_step = prepare_decision(staged, prepared)
+                if isinstance(decision_step, dict) and decision_step:
+                    if decision_step.get("replayed"):
+                        step_result = dict(decision_step.get("result") or {})
+                        if decision_step.get("receipt_ref") is not None:
+                            step_result.setdefault(
+                                "receipt_ref", decision_step.get("receipt_ref"),
+                            )
+                        return _PlannedIntent(
+                            "replayed", prepared,
+                            result={
+                                **step_result,
+                                "applied": False,
+                                "replayed": True,
+                                "automatic_event_batches": [],
+                                "automatic_results": [],
+                            },
+                        )
+                    if decision_step.get("handled") and not decision_step.get("ok", False):
+                        return _PlannedIntent(
+                            "error", prepared,
+                            error=_normalize_rejection(
+                                decision_step,
+                                default_code="INTENT_REJECTED",
+                                default_message="decision submission refused",
+                            ),
+                        )
 
             resolved = runtime.resolve_intent(staged, prepared, rng)
             if not isinstance(resolved, dict) or not resolved.get("ok"):

@@ -28,6 +28,7 @@ from typing import Any, Mapping
 
 from src.engine.decision_principal import (
     build_context,
+    candidate_choice_digests,
     make_principal,
     submit_validated_choice,
 )
@@ -43,9 +44,9 @@ PC_SEAT_DOMAIN = "player_seat"
 PC_KNOWLEDGE_SCOPE = "seat_perception"
 
 _PUBLIC_CHOICE_FIELDS: tuple[str, ...] = (
-    "type", "actor_id", "target_id", "target_ids", "weapon_ref",
+    "type", "actor_id", "target_id", "target_ids", "weapon_ref", "attack_id",
     "spell_ref", "slot_level", "distance", "capability_id",
-    "direction_deg", "area_origin",
+    "direction_deg", "area_origin", "target_cell",
 )
 
 
@@ -84,7 +85,7 @@ class PcDecisionAdapter:
         facts = hosted_intent_context(self.engine, instance, self.seat_uid)
         seat_rev = int(get_control(instance, self.seat_uid)["revision"])
         version = int(self.engine.read_state(instance).get("version", 0))
-        return build_context(
+        context = build_context(
             principal=self.principal,
             actor_ref=actor_ref,
             knowledge_scope=PC_KNOWLEDGE_SCOPE,
@@ -95,6 +96,12 @@ class PcDecisionAdapter:
             seat_control_revision=seat_rev,
             facts=facts,
         )
+        digests, set_digest = candidate_choice_digests(
+            self._candidates(instance, actor_ref),
+        )
+        context["choice_digests"] = digests
+        context["choice_set_digest"] = set_digest
+        return context
 
     def _candidates(
         self, instance: Any, actor_ref: str,

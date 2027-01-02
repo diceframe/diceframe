@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from copy import deepcopy
 from typing import Any
 
 from src.engine import decision_control as dc
@@ -23,10 +24,35 @@ _K_ACTOR = "actor_id"
 _K_SESSION = "session_id"
 _K_REVISION = "combat_revision"
 _K_EPOCH = "controller_epoch"
+_K_TARGET = "target_id"
+_K_TARGETS = "target_ids"
+_K_WEAPON = "weapon_ref"
+_K_ATTACK = "attack_id"
+_K_SPELL = "spell_ref"
+_K_SLOT = "slot_level"
+_K_DIST = "distance"
+_K_CELL = "target_cell"
+_K_DIR = "direction_deg"
+_K_AREA = "area_origin"
+_K_CAP = "capability_id"
+_K_CHOICE = "choice_id"
+_K_IDIGEST = "intent_digest"
+_K_IDEM = "idempotency_key"
 
 _WINDOW_INTENT_TYPES = frozenset({
     "decision.resolve", "legendary_action", "legendary_action.skip",
 })
+
+_MECHANICS_KEYS: tuple[str, ...] = (
+    _K_TYPE, _K_ACTOR, _K_TARGET, _K_TARGETS, _K_WEAPON, _K_ATTACK,
+    _K_SPELL, _K_SLOT, _K_DIST, _K_CELL, _K_DIR, _K_AREA, _K_CAP,
+)
+
+_BASIC_TURN_ACTIONS: tuple[str, ...] = (
+    "end_turn", "dodge", "disengage", "dash", "hide",
+)
+
+_MAX_TURN_CANDIDATES = 24
 
 
 class TurnControlRefusal(CombatIntentError):
@@ -79,41 +105,197 @@ def _mode_fingerprint(parts: Mapping[str, Any]) -> str:
     return "tc1:" + hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 
 
-def _choice_summary(
-    engine: Any, instance: Any, actor_id: str, version: int,
-) -> dict[str, Any]:
-    # available_intents keys its GM branch off gm_uid; querying with the enemy
-    # actor id returns the non-GM communication-only view.  Query as the host
-    # GM and keep rows belonging to this normal turn (excludes combat.message
-    # and combat.end, which carry no actor_id).
-    gm_uid = str(getattr(instance, "gm_uid", "") or "")
-    options = engine.available_intents(instance, gm_uid) if gm_uid else []
-    rows = sorted(
-        json.dumps(
-            {
-                k: row.get(k)
-                for k in (
-                    "type", "actor_id", "target_id", "weapon_ref", "attack_id",
-                    "spell_ref", "slot_level",
-                )
-                if k in row
-            },
-            sort_keys=True,
-            ensure_ascii=True,
-        )
-        for row in options
-        if isinstance(row, Mapping) and row.get(_K_ACTOR) == actor_id
+def _canonical_json(value: Any) -> str:
+    return json.dumps(
+        value, sort_keys=True, ensure_ascii=True, separators=(",", ":"), default=str,
     )
-    digest = hashlib.sha256("\n".join(rows).encode("utf-8")).hexdigest()
-    scope = encounter_scope_id(instance)
+
+
+def _mechanics_payload(intent: Mapping[str, Any]) -> dict[str, Any]:
+    """Whitelisted mechanics fields that bind a choice to an intent."""
+
     return {
-        "id": f"{scope}:{actor_id}:{version}:{digest[:12]}",
-        "digest": digest,
-        "count": len(rows),
+        key: deepcopy(intent.get(key))
+        for key in _MECHANICS_KEYS
+        if intent.get(key) is not None
     }
 
 
-def sync_instance(instance: Any, engine: Any) -> None:
+def _payload_digest(intent: Mapping[str, Any]) -> str:
+    raw = _canonical_json(_mechanics_payload(intent))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _candidate_payloads(engine: Any, instance: Any, actor_id: str) -> list[dict[str, Any]]:
+    # available_intents keys its GM branch off gm_uid; querying with the enemy
+    # actor id returns the non-GM communication-only view.  Query as the host GM
+    # and expand concrete actions/attacks for this turn's actor only.
+    gm_uid = str(getattr(instance, "gm_uid", "") or "")
+    options = engine.available_intents(instance, gm_uid) if gm_uid else []
+    payloads: list[dict[str, Any]] = []
+    for row in options:
+        if not isinstance(row, Mapping) or row.get(_K_ACTOR) != actor_id:
+            continue
+        row_type = row.get(_K_TYPE)
+        if row_type == "attack":
+            weapons = [
+                weapon for weapon in (row.get("weapons") or [])
+                if isinstance(weapon, Mapping)
+            ]
+            targets = sorted(
+                (
+                    str(target.get("actor_id"))
+                    for target in (row.get("targets") or [])
+                    if isinstance(target, Mapping) and target.get("actor_id")
+                    and not target.get("is_dead")
+                ),
+            )
+            attack_ids = sorted(
+                {
+                    str(
+                        weapon.get(_K_ATTACK) or weapon.get("id")
+                        or weapon.get(_K_WEAPON) or ""
+                    )
+                    for weapon in weapons
+                }
+                - {""},
+            )
+            for attack_id in attack_ids:
+                for target_id in targets:
+                    payloads.append({
+                        _K_TYPE: "attack",
+                        _K_ACTOR: actor_id,
+                        _K_ATTACK: attack_id,
+                        _K_TARGET: target_id,
+                    })
+        elif row_type in _BASIC_TURN_ACTIONS:
+            payloads.append({_K_TYPE: str(row_type), _K_ACTOR: actor_id})
+    return payloads
+
+
+def _catalog(
+    instance: Any, engine: Any, actor_id: str, version: int,
+) -> dict[str, Any]:
+    """Rebuild the server-authoritative normal-turn candidate set (derived)."""
+
+    scope = encounter_scope_id(instance)
+    gm_uid = str(getattr(instance, "gm_uid", "") or "")
+    control = generic_tc.read_control(instance, scope) if scope else None
+    active = control.get("active_session") if isinstance(control, Mapping) else None
+    fence_fields: dict[str, Any] = {}
+    if isinstance(active, Mapping) and active.get("session_id"):
+        fence_fields = {
+            _K_SESSION: str(active["session_id"]),
+            _K_REVISION: version,
+            _K_EPOCH: active.get("controller_epoch") or (
+                control.get("controller_epoch") if isinstance(control, Mapping) else 1
+            ),
+        }
+
+    deduped: dict[str, dict[str, Any]] = {}
+    raw_payloads = sorted(
+        _candidate_payloads(engine, instance, actor_id),
+        key=_canonical_json,
+    )
+    for payload in raw_payloads:
+        key = _canonical_json(payload)
+        if key in deduped:
+            continue
+        probe = {
+            "intent_id": f"tc-probe-{version}-{len(deduped)}",
+            "expected_version": version,
+            "submitted_by": gm_uid or "gm",
+            **payload,
+            **fence_fields,
+        }
+        verdict = engine.validate_intent(instance, probe)
+        if not isinstance(verdict, Mapping) or verdict.get("ok") is not True:
+            continue
+        digest = _payload_digest(payload)
+        choice_id = f"ic_{digest[:16]}"
+        deduped[key] = {
+            _K_CHOICE: choice_id,
+            _K_IDIGEST: digest,
+            "intent": payload,
+        }
+        if len(deduped) >= _MAX_TURN_CANDIDATES:
+            break
+
+    items = sorted(deduped.values(), key=lambda item: str(item[_K_CHOICE]))
+    digest_lines = "\n".join(
+        f"{item[_K_CHOICE]}:{item[_K_IDIGEST]}" for item in items
+    )
+    set_digest = hashlib.sha256(digest_lines.encode("utf-8")).hexdigest()
+    members = {str(item[_K_CHOICE]): str(item[_K_IDIGEST]) for item in items}
+    return {
+        "id": f"{scope}:{actor_id}:{version}:{set_digest[:12]}",
+        "digest": set_digest,
+        "count": len(items),
+        "choices": members,
+        "items": items,
+    }
+
+
+def _public_choice_set(catalog: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "id": str(catalog["id"]),
+        "digest": str(catalog["digest"]),
+        "count": int(catalog["count"]),
+        "choices": dict(catalog.get("choices") or {}),
+    }
+
+
+def legal_turn_choices(instance: Any, engine: Any) -> list[dict[str, Any]]:
+    """Derived legal candidates for the current turn (pure read, not stored)."""
+
+    scope = encounter_scope_id(instance)
+    control = generic_tc.read_control(instance, scope) if scope else None
+    combat = _combat_read(instance)
+    try:
+        current_actor = str(engine._current_actor(combat))
+    except CombatIntentError:
+        current_actor = ""
+    if not current_actor:
+        return []
+    catalog = _catalog(instance, engine, current_actor, _version_of(instance))
+    return [
+        {
+            _K_CHOICE: item[_K_CHOICE],
+            _K_IDIGEST: item[_K_IDIGEST],
+            **deepcopy(item["intent"]),
+        }
+        for item in catalog["items"]
+    ]
+
+
+def _retain_override_actors(
+    combat: Mapping[str, Any], current_actor: str,
+) -> set[str]:
+    """Living scheduled enemy refs plus the current actor (prunes dead future holds)."""
+
+    retain: set[str] = {current_actor} if current_actor else set()
+    refs = [str(ref) for ref in (combat.get("initiative") or [])]
+    for row in combat.get("turn_slots") or []:
+        if isinstance(row, Mapping) and row.get("actor_id"):
+            refs.append(str(row["actor_id"]))
+    enemies = combat.get("enemies") or {}
+    if not isinstance(enemies, Mapping):
+        return retain
+    for ref in refs:
+        kind, raw_id = actor_kind(ref)
+        if kind != "enemy" or raw_id not in enemies:
+            continue
+        row = enemies.get(raw_id)
+        hp = row.get("hp", 0) if isinstance(row, Mapping) else 0
+        dead = bool(row.get("dead")) if isinstance(row, Mapping) else True
+        if isinstance(hp, (int, float)) and hp > 0 and not dead:
+            retain.add(ref)
+    return retain
+
+
+def sync_instance(
+    instance: Any, engine: Any, *, receipt_ref: str | None = None,
+) -> None:
     """Materialise or reconcile the waiting session on the given instance."""
 
     scope = encounter_scope_id(instance)
@@ -121,9 +303,6 @@ def sync_instance(instance: Any, engine: Any) -> None:
         return
     combat = _combat_read(instance)
     if combat.get("status") != "active":
-        current_actor = ""
-        stable = False
-        managed = False
         generic_tc.sync_waiting_session(
             instance,
             scope_id=scope,
@@ -133,6 +312,8 @@ def sync_instance(instance: Any, engine: Any) -> None:
             combat_revision=_version_of(instance),
             legal_choice_set={"id": f"{scope}:ended", "digest": "0" * 64, "count": 0},
             decision_ref="dnd2024.actor_turn",
+            receipt_ref=receipt_ref,
+            retain_override_actors=set(),
         )
         return
     try:
@@ -142,8 +323,8 @@ def sync_instance(instance: Any, engine: Any) -> None:
     stable = _stable_normal_point(engine, combat)
     managed = is_managed_enemy_actor(instance, current_actor)
     version = _version_of(instance)
-    summary = (
-        _choice_summary(engine, instance, current_actor, version)
+    legal_choice_set: Mapping[str, Any] | Callable[[], Mapping[str, Any]] = (
+        (lambda: _catalog_public(instance, engine, current_actor, version))
         if (stable and managed)
         else {"id": f"{scope}:{version}:inactive", "digest": "0" * 64, "count": 0}
     )
@@ -154,9 +335,22 @@ def sync_instance(instance: Any, engine: Any) -> None:
         stable_normal_point=stable,
         managed_actor=managed,
         combat_revision=version,
-        legal_choice_set=summary,
+        legal_choice_set=legal_choice_set,
         decision_ref="dnd2024.actor_turn",
+        receipt_ref=receipt_ref,
+        retain_override_actors=_retain_override_actors(combat, current_actor),
     )
+
+
+def _catalog_public(
+    instance: Any, engine: Any, actor_id: str, version: int,
+) -> dict[str, Any]:
+    catalog = _catalog(instance, engine, actor_id, version)
+    return {
+        "id": str(catalog["id"]),
+        "digest": str(catalog["digest"]),
+        "count": int(catalog["count"]),
+    }
 
 
 def controlled_actor_context(
@@ -232,14 +426,28 @@ def set_encounter_default_mode(
     return controlled_actor_context(instance, engine, viewer_is_authorized=True)
 
 
+def _enemy_is_actionable(instance: Any, actor_ref: str) -> bool:
+    _, raw_id = actor_kind(str(actor_ref or ""))
+    enemies = _combat_read(instance).get("enemies") or {}
+    row = enemies.get(raw_id) if isinstance(enemies, Mapping) else None
+    if not isinstance(row, Mapping):
+        return False
+    hp = row.get("hp", 0)
+    if row.get("dead") or (isinstance(hp, (int, float)) and hp <= 0):
+        return False
+    return True
+
+
 def takeover_enemy(
     instance: Any, engine: Any, *, actor_ref: str, mode: str = "human",
 ) -> dict[str, Any]:
-    """Temporary decision-point takeover (B01 supports human/rules_auto only)."""
+    """Temporary decision-point takeover (B01/B02 support human/rules_auto)."""
 
     _require_b01_mode(mode)
     if not is_managed_enemy_actor(instance, actor_ref):
         raise CombatIntentError("actor is not an encounter enemy", code="actor_domain_violation")
+    if not _enemy_is_actionable(instance, actor_ref):
+        raise CombatIntentError("actor is not actionable", code="actor_not_actionable")
     scope = encounter_scope_id(instance)
     generic_tc.takeover_actor(
         instance, scope_id=scope, actor_ref=actor_ref, mode=mode,
@@ -248,10 +456,249 @@ def takeover_enemy(
     return controlled_actor_context(instance, engine, viewer_is_authorized=True)
 
 
-def after_batch(engine: Any, instance: Any) -> None:
+def restore_enemy_for_turn(
+    instance: Any, engine: Any, *, actor_ref: str,
+) -> dict[str, Any]:
+    """Give the current human enemy's remaining actions to rules_auto (this turn only)."""
+
+    combat = _combat_read(instance)
+    try:
+        current_actor = str(engine._current_actor(combat))
+    except CombatIntentError:
+        current_actor = ""
+    if not current_actor or actor_ref != current_actor:
+        raise CombatIntentError(
+            "actor is not the current turn actor", code="actor_not_current",
+        )
+    if not is_managed_enemy_actor(instance, actor_ref):
+        raise CombatIntentError("actor is not an encounter enemy", code="actor_domain_violation")
+    # Writes only a temporary decision_overrides entry: persistent actor_overrides
+    # stay untouched and the temporary hold is pruned when the turn hands off.
+    return takeover_enemy(instance, engine, actor_ref=actor_ref, mode="rules_auto")
+
+
+def restore_enemy_persistent_auto(
+    instance: Any, engine: Any, *, actor_ref: str,
+) -> dict[str, Any]:
+    """Persist actor mode rules_auto and resume automatic handling from now on."""
+
+    if not is_managed_enemy_actor(instance, actor_ref):
+        raise CombatIntentError("actor is not an encounter enemy", code="actor_domain_violation")
+    scope = encounter_scope_id(instance)
+    if not scope:
+        raise CombatIntentError("no active encounter", code="no_active_encounter")
+    generic_tc.restore_persistent_mode(
+        instance, scope_id=scope, actor_ref=actor_ref, mode="rules_auto",
+    )
+    sync_instance(instance, engine)
+    return controlled_actor_context(instance, engine, viewer_is_authorized=True)
+
+
+def _refusal(code: str, message: str = "") -> dict[str, Any]:
+    text = message or code
+    return {
+        "handled": True, "ok": False,
+        "code": code, "error_code": code, "error": text,
+    }
+
+
+def _replayed_result(receipt_ref: str) -> dict[str, Any]:
+    return {
+        "handled": True,
+        "ok": True,
+        "replayed": True,
+        "receipt_ref": receipt_ref,
+        "result": {"receipt_ref": receipt_ref, "replayed": True, "applied": False},
+    }
+
+
+def make_turn_decision_preparer(
+    engine: Any,
+) -> Callable[[Any, dict[str, Any]], dict[str, Any] | None]:
+    """Build the staged pre-resolution hook for human normal-turn submissions.
+
+    Runs exclusively on the staged transaction aggregate.  Verified choices
+    move the session to ``committing`` via A05 ``dc.submit_decision`` (registering
+    the idempotency hold on staged only); non-choices, mechanic mismatches and
+    broken fences return a structured refusal without touching live state.
+    """
+
+    def _prepare(instance: Any, intent: dict[str, Any]) -> dict[str, Any] | None:
+        if not isinstance(intent, Mapping):
+            return None
+        scope = encounter_scope_id(instance)
+        if not scope:
+            return None
+        try:
+            entry = generic_tc.read_entry(instance, scope)
+        except dc.DecisionContractError as exc:
+            return _refusal(exc.code or "invalid_control_state", str(exc))
+        if entry is None:
+            return None
+        itype = str(intent.get(_K_TYPE) or "")
+        if itype in _WINDOW_INTENT_TYPES:
+            return None
+        control = entry["control"]
+        version = _version_of(instance)
+        idem_key = intent.get(_K_IDEM)
+        payload_digest = _payload_digest(intent)
+        ledger = control.get("idempotency") or {}
+        if isinstance(idem_key, str) and idem_key:
+            record = ledger.get(idem_key) if isinstance(ledger, Mapping) else None
+            if isinstance(record, Mapping) and record.get("receipt_ref") is not None:
+                # Settled replay never re-resolves mechanics and must also be
+                # honoured after handoff/restart when current actor/mode moved.
+                fp = record.get("fingerprint")
+                fp_map = fp if isinstance(fp, Mapping) else {}
+                matches = fp_map.get(_K_IDIGEST) == payload_digest
+                for req_key, fp_key in (
+                    (_K_SESSION, "session_id"),
+                    (_K_REVISION, "combat_revision"),
+                    (_K_EPOCH, "controller_epoch"),
+                ):
+                    if intent.get(req_key) is not None and fp_map.get(fp_key) != intent.get(req_key):
+                        matches = False
+                if not matches:
+                    return _refusal("idempotency_conflict")
+                return _replayed_result(str(record["receipt_ref"]))
+
+        combat = _combat_read(instance)
+        if not _stable_normal_point(engine, combat):
+            return None
+        try:
+            current_actor = str(engine._current_actor(combat))
+        except CombatIntentError:
+            return None
+        if not is_managed_enemy_actor(instance, current_actor):
+            return None
+        if dc.effective_mode(control, current_actor) != "human":
+            return None
+        actor_id = intent.get(_K_ACTOR)
+        if actor_id is not None and str(actor_id) != current_actor:
+            return None
+
+        active = control.get("active_session")
+        if not isinstance(active, Mapping):
+            return _refusal("no_active_session")
+
+        catalog = _catalog(instance, engine, current_actor, version)
+        if int(catalog["count"]) <= 0:
+            return _refusal("choice_set_unavailable")
+        by_digest = {
+            str(item[_K_IDIGEST]): str(item[_K_CHOICE])
+            for item in catalog["items"]
+        }
+        choice_id = by_digest.get(payload_digest)
+        if choice_id is None:
+            return _refusal("choice_not_in_set")
+        if intent.get(_K_CHOICE) is not None and str(intent.get(_K_CHOICE)) != choice_id:
+            return _refusal("choice_not_in_set")
+        if intent.get(_K_IDIGEST) is not None and str(intent.get(_K_IDIGEST)) != payload_digest:
+            return _refusal("intent_digest_mismatch")
+
+        req_session = (
+            str(intent[_K_SESSION]) if intent.get(_K_SESSION) is not None
+            else str(active["session_id"])
+        )
+        req_revision = (
+            intent[_K_REVISION] if _K_REVISION in intent else version
+        )
+        req_epoch = (
+            intent[_K_EPOCH] if _K_EPOCH in intent
+            else active.get("controller_epoch")
+        )
+        key_text = (
+            str(idem_key)
+            if isinstance(idem_key, str) and idem_key.strip()
+            else f"auto:{active['session_id']}:{payload_digest[:24]}"
+        )
+        request = {
+            _K_IDEM: key_text,
+            "run_id": entry["run_id"],
+            "config_fingerprint": entry["config_fingerprint"],
+            _K_REVISION: req_revision,
+            _K_EPOCH: req_epoch,
+            "legal_choice_set": _public_choice_set(catalog),
+            _K_CHOICE: choice_id,
+            _K_IDIGEST: payload_digest,
+        }
+        try:
+            new_control, outcome = dc.submit_decision(
+                control, session_id=req_session, request=request,
+            )
+        except dc.DecisionContractError as exc:
+            return _refusal(exc.code or "invalid_control_state", str(exc))
+        if outcome.get("replayed"):
+            receipt = outcome.get("receipt_ref")
+            if receipt:
+                return _replayed_result(str(receipt))
+            return _refusal("session_committing")
+        generic_tc.write_control(instance, scope_id=scope, control=new_control)
+        return None
+
+    return _prepare
+
+
+def make_turn_recovery_repair(
+    engine: Any, *, rebuild_candidates: bool = True,
+) -> Callable[[Any], dict[str, Any]]:
+    """Build a restart recovery repair callback (runs on staged aggregate)."""
+
+    def _repair(instance: Any) -> dict[str, Any]:
+        scope = encounter_scope_id(instance)
+        entry = generic_tc.read_entry(instance, scope) if scope else None
+        if entry is None:
+            return {
+                "changed": False, "status": "unconfigured",
+                "reason": "", "proposal_valid": False,
+            }
+        before_control = entry["control"]
+        version = _version_of(instance)
+        active = before_control.get("active_session")
+        rebuilt: dict[str, Any] | None = None
+        if rebuild_candidates and isinstance(active, Mapping):
+            combat = _combat_read(instance)
+            try:
+                current_actor = str(engine._current_actor(combat))
+            except CombatIntentError:
+                current_actor = ""
+            if (
+                current_actor
+                and active.get("actor_ref") == current_actor
+                and is_managed_enemy_actor(instance, current_actor)
+            ):
+                rebuilt = _public_choice_set(
+                    _catalog(instance, engine, current_actor, version),
+                )
+        new_control, dc_report = dc.recover_after_restore(
+            before_control,
+            run_id=str(entry["run_id"]),
+            config_fingerprint=str(entry["config_fingerprint"]),
+            combat_revision=version,
+            rebuilt_choice_set=rebuilt,
+        )
+        generic_tc.write_control(instance, scope_id=scope, control=new_control)
+        try:
+            sync_instance(instance, engine)
+        except dc.DecisionContractError:
+            # Never mask recovery's invalidation report with reconciliation noise.
+            pass
+        after_entry = generic_tc.read_entry(instance, scope)
+        after_control = after_entry["control"] if after_entry is not None else None
+        return {
+            **dc_report,
+            "changed": after_control != before_control,
+        }
+
+    return _repair
+
+
+def after_batch(
+    engine: Any, instance: Any, batch_id: str | None = None,
+) -> None:
     """Post-apply hook on the applied instance (staged during transactions)."""
 
-    sync_instance(instance, engine)
+    sync_instance(instance, engine, receipt_ref=batch_id or None)
 
 
 def guard_automatic_intent(

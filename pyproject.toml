@@ -428,6 +428,7 @@ files = [
     "src/webui/mechanics_events.py",
     "src/webui/mechanics_gameplay.py",
     "src/webui/services/ruleset_gameplay.py",
+    "src/webui/assembly/decision_turn_submission.py",
     "src/webui/rest_api.py",
     "src/webui/rest_plans.py",
     "src/webui/scene_board.py",
