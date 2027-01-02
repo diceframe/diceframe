@@ -3436,8 +3436,8 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
         )
 
     def game_creation_preview(self, payload: dict[str, Any]) -> dict[str, Any]:
-        from src.webui.services import module_composition
-        return module_composition.preview_game_creation_from_api(
+        from src.webui.assembly.creation_preview import preview_game_creation_from_api
+        return preview_game_creation_from_api(
             load_rule=self._load_rule_by_id, ruleset_registry=self._ruleset_registry,
             adventure_dependencies=getattr(self, "_adventure_dependencies", None), plugins=self._plugins,
             load_world_template=self._load_world_template, payload=payload,

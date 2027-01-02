@@ -27,14 +27,9 @@ async def api_preview_game(request: web.Request) -> web.Response:
     except Exception:
         body = None
     if not isinstance(body, dict):
-        return web.json_response(
-            {
-                "ok": False,
-                "error_code": "module_selection_invalid",
-                "error": t("webui.services.module_selection_creation.selection_invalid"),
-            },
-            status=400,
-        )
+        from src.webui.services.module_selection_creation import invalid_selection
+
+        return web.json_response(invalid_selection(), status=400)
     result = _get_api(request).game_creation_preview({
         "rule_id": body.get("rule_id", ""),
         "language": body.get("language", ""),
