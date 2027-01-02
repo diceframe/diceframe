@@ -616,3 +616,79 @@ class CharacterItemPreparationRuntime(Protocol):
         user_id: str,
         item_names: frozenset[str],
     ) -> None: ...
+
+
+# ---------------------------------------------------------------------------
+# Decision-control capability contracts (A05 freeze; all optional)
+#
+# The generic layer owns modes, controller epochs, session lifecycle, fences,
+# atomic transitions and audit.  A ruleset opts into these small capabilities
+# only when it can provide them; a missing capability degrades explicitly
+# (no legal-choice capability -> no ``ai_assist``/``ai_auto``; no fallback
+# policy -> AI failure waits for a human).  None of them mention initiative,
+# action economy, spell slots, conditions or actor-id prefixes.
+# ---------------------------------------------------------------------------
+
+
+@runtime_checkable
+class DecisionPointRuntime(Protocol):
+    """Optional: report the current stable atomic decision point."""
+
+    def decision_point(self, instance: Any) -> dict[str, Any] | None: ...
+
+
+@runtime_checkable
+class DecisionChoiceRuntime(Protocol):
+    """Optional: server-built, really validated legal choices for a decision."""
+
+    def decision_choices(
+        self, instance: Any, decision_ref: str,
+    ) -> dict[str, Any]: ...
+
+    def decision_choice_intent(
+        self, instance: Any, decision_ref: str, choice_id: str,
+    ) -> dict[str, Any] | None: ...
+
+
+@runtime_checkable
+class DecisionContextRuntime(Protocol):
+    """Optional: knowledge-limited context bundle for one decision/viewer."""
+
+    def decision_context(
+        self, instance: Any, decision_ref: str, viewer_ref: str,
+        *, authoritative: bool = False,
+    ) -> dict[str, Any]: ...
+
+
+@runtime_checkable
+class DecisionOutcomeRuntime(Protocol):
+    """Optional: derive a receipt from the events a decision really emitted."""
+
+    def decision_outcome(
+        self, instance: Any, decision_ref: str, batch: dict[str, Any],
+    ) -> dict[str, Any]: ...
+
+
+@runtime_checkable
+class DecisionRoutingRuntime(Protocol):
+    """Optional: zero-model demand facts and tier eligibility for routing."""
+
+    def decision_demand(
+        self, instance: Any, decision_ref: str,
+    ) -> dict[str, Any]: ...
+
+
+@runtime_checkable
+class EncounterObjectiveRuntime(Protocol):
+    """Optional: encounter objective state and non-annihilation closure."""
+
+    def encounter_objective(self, instance: Any) -> dict[str, Any] | None: ...
+
+
+@runtime_checkable
+class DecisionFallbackPolicy(Protocol):
+    """Optional deterministic fallback choice used when an AI plan fails."""
+
+    def fallback_choice(
+        self, instance: Any, decision_ref: str,
+    ) -> dict[str, Any] | None: ...
