@@ -12,7 +12,7 @@ import {
   type AdventureIssueKey,
   type AdventureSummary,
 } from '@/features/create/adventureSelection'
-import { useCreationPreview } from '@/features/create/useCreationPreview'
+import { useCreationPreview, type CreationPreviewController } from '@/features/create/useCreationPreview'
 import { useAppLocale } from '@/lib/i18n'
 
 const props = defineProps<{
@@ -22,6 +22,7 @@ const props = defineProps<{
   selectedRuleId?: string
   selectedWorldId?: string
   gameLanguage?: string
+  creationPreview?: CreationPreviewController
   rules: RuleSummary[]
   worlds: WorldSummary[]
   issue: AdventureIssueKey
@@ -37,17 +38,13 @@ const emit = defineEmits<{
 
 const { locale, t } = useAppLocale()
 
-const creationPreview = useCreationPreview({
+const creationPreview = props.creationPreview || useCreationPreview({
   ruleId: computed(() => String(props.selectedRuleId || '')),
   worldId: computed(() => String(props.selectedWorldId || '')),
   adventureId: computed(() => String(props.selectedAdventure?.adventure_id || '')),
   adventureSourceKind: computed(() => String(props.selectedAdventure?.source_kind || '')),
   adventureSourceId: computed(() => String(props.selectedAdventure?.source_id || '')),
-  requestedModules: computed(() => {
-    const adv = props.selectedAdventure
-    if (adv?.source_kind === 'plugin' && adv.source_id) return [String(adv.source_id)]
-    return []
-  }),
+  requestedModules: computed(() => []),
   language: computed(() => String(props.gameLanguage || locale.value || '')),
   explicitCreateEnabled: false,
 })
@@ -180,6 +177,8 @@ const worldPolicyLabel = computed(() => {
       :can-confirm="creationPreview.canConfirm.value"
       :is-confirmed="creationPreview.isConfirmed.value"
       :needs-reconfirm="creationPreview.needsReconfirm.value"
+      :explicit-create-ready="creationPreview.serverExplicitCreateEnabled.value"
+      :stale-diffs="creationPreview.staleDiffs.value"
       @run-preview="creationPreview.runPreview"
       @confirm="creationPreview.confirmPreview"
     />

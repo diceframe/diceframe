@@ -7834,5 +7834,8 @@
   "createPreviewConfirmedHint": "Preview confirmed for this selection (read-only; explicit creation remains disabled).",
   "createPreviewStaleHint": "Selection changed. Run the preview again to re-confirm.",
   "createPreviewOnlyHint": "Read-only preview only; explicit module creation is not enabled yet.",
-  "createPreviewConfirmBtn": "Confirm preview"
+  "createPreviewConfirmBtn": "Confirm preview",
+  "createPreviewStaleCreateFailed": "Selection changed before creation. Your character draft was kept; please re-check and confirm.",
+  "createPreviewGoStep1Btn": "Back to step 1 to re-check",
+  "createPreviewExplicitCreateReady": "Preview confirmed and ready for explicit creation."
 }

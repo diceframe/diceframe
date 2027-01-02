@@ -138,7 +138,7 @@ class ExplicitSelectionCoordinator:
                 if key in {"load_rule", "ruleset_registry", "resolve_adventure_binding", "get_runtimes"}
             }
             deps = dataclasses.replace(self._preview_deps, **overrides)
-        return self._preview_fn(
+        result = self._preview_fn(
             deps,
             rule_id=str(payload.get("rule_id") or ""),
             language=str(payload.get("language") or ""),
@@ -149,6 +149,9 @@ class ExplicitSelectionCoordinator:
             module_selection=payload.get("module_selection"),
             viewer_is_gm=bool(payload.get("viewer_is_gm")),
         )
+        if isinstance(result, dict) and result.get("ok") is True:
+            result = {**result, "explicit_create_enabled": self.gate_enabled()}
+        return result
 
     def _diffs_against_stored(self, client_revision: str, current_payload: Mapping[str, Any]) -> list[dict[str, Any]]:
         store = getattr(self._preview_deps, "revision_store", None)

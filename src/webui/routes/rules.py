@@ -154,10 +154,11 @@ async def api_open_builder_context(request: web.Request) -> web.Response:
     body = await _builder_body(request)
     if isinstance(body, web.Response):
         return body
-    result = _get_api(request).open_builder_context({
-        **body,
-        "owner_uid": request.get("user_id", ""),
-    })
+    path_rule_id = str(request.match_info.get("rule_id") or "").strip()
+    payload = {**body, "owner_uid": request.get("user_id", "")}
+    if path_rule_id:
+        payload["rule_id"] = path_rule_id
+    result = _get_api(request).open_builder_context(payload)
     return web.json_response(result, status=200 if result.get("ok") else 422)
 
 

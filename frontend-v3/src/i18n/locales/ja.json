@@ -7781,5 +7781,8 @@
   "createPreviewConfirmedHint": "この選択の読み取り専用プレビューを確認済みです（明示的作成は未有効）。",
   "createPreviewStaleHint": "選択が変更されました。再プレビューして確認してください。",
   "createPreviewOnlyHint": "読み取り専用プレビューのみです。明示的モジュール作成はまだ有効化されていません。",
-  "createPreviewConfirmBtn": "プレビューを確認"
+  "createPreviewConfirmBtn": "プレビューを確認",
+  "createPreviewStaleCreateFailed": "作成前に選択内容が変更されました。キャラクター下書きは保持されています。再確認してください。",
+  "createPreviewGoStep1Btn": "ステップ1に戻って再確認",
+  "createPreviewExplicitCreateReady": "プレビュー確認済み。明示的モジュール作成の準備が整いました。"
 }

@@ -7,6 +7,7 @@ import type { PartyDraft } from './CreatePartyStep.vue'
 import type { CharacterCard, LorebookCard, RuleSummary, WorldSummary } from '@/api/types'
 import { peekApiCache } from '@/api/client'
 import { useAdventureSelection } from '@/features/create/adventureSelection'
+import { useCreationPreview } from '@/features/create/useCreationPreview'
 import { defaultCardControl } from '@/features/create/cardControl'
 import { GAL_RULE_ID } from '@/features/create/galMode'
 import type { RuleBuilderDiscovery } from '@/features/rulesets/builderHelper'
@@ -197,6 +198,29 @@ export function useCreateWizardState() {
   })
   const reviewSeat = computed(() => (reviewModal.value.seatIndex >= 0 ? party.value[reviewModal.value.seatIndex] || null : null))
   const activeRuleDisplayName = computed(() => (selectedRule.value ? resolveRuleTitle(selectedRule.value as unknown as Record<string, unknown>, locale.value, selectedRuleId.value) : (selectedRuleId.value || '')))
+  const requestedModuleIds = computed(() => {
+    const out = new Set<string>()
+    const qMod = typeof route.query.module_id === 'string' ? route.query.module_id.trim() : ''
+    if (qMod) out.add(qMod)
+    // Plugin adventure owner is supplied via adventure_source_id (owner_package_id)
+    // and must NOT also appear in module_selection.requested.
+    const adv = selectedAdventure.value
+    if (adv?.source_kind === 'plugin' && adv.source_id) {
+      out.delete(String(adv.source_id).trim())
+    }
+    return [...out].filter(Boolean).sort()
+  })
+  const creationPreview = useCreationPreview({
+    ruleId: selectedRuleId,
+    worldId: activeWorldId,
+    adventureId: computed(() => String(selectedAdventure.value?.adventure_id || '')),
+    adventureSourceKind: computed(() => String(selectedAdventure.value?.source_kind || '')),
+    adventureSourceId: computed(() => String(selectedAdventure.value?.source_id || '')),
+    requestedModules: requestedModuleIds,
+    language: gameLanguage,
+    // Still obeys server-side explicit_create_enabled; never forces creation on.
+    explicitCreateEnabled: true,
+  })
 
   return {
     route,
@@ -292,5 +316,7 @@ export function useCreateWizardState() {
     loreSummaryLabel,
     reviewSeat,
     activeRuleDisplayName,
+    requestedModuleIds,
+    creationPreview,
   }
 }

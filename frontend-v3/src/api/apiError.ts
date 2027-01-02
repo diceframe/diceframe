@@ -6,6 +6,7 @@ export class ApiError extends Error {
     public status: number,
     public code?: string,
     public retryAfter?: number,
+    public data?: Record<string, unknown>,
   ) {
     super(message)
   }
@@ -38,8 +39,10 @@ export function parseErrorData(status: number, data: unknown): ApiError {
   let msg = `HTTP ${status}`
   let code: string | undefined
   let retryAfter: number | undefined
-  if (data && typeof data === 'object') {
+  let payload: Record<string, unknown> | undefined
+  if (data && typeof data === 'object' && !Array.isArray(data)) {
     const d = data as Record<string, unknown>
+    payload = d
     for (const key of ['error', 'detail', 'message']) {
       const text = errorText(d[key])
       if (text) {
@@ -52,5 +55,5 @@ export function parseErrorData(status: number, data: unknown): ApiError {
     const sec = Number(d.retry_after)
     if (Number.isFinite(sec) && sec > 0) retryAfter = Math.ceil(sec)
   }
-  return new ApiError(msg, status, code, retryAfter)
+  return new ApiError(msg, status, code, retryAfter, payload)
 }

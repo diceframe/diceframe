@@ -62,7 +62,7 @@ const {
   supportsAdvancement, adventureCatalogue, adventureSelectedKey, selectedAdventure, adventureIssue,
   adventureLoading, activeWorldName, activeWorldDesc, activeWorldId, hasWorldDefaultLore, aiConfigured,
   displayedLorebooks, canAdvanceStep1, loreSummaryLabel, reviewSeat, activeRuleDisplayName,
-  generatedWorldPreview, adventureWorldId, gameLanguage, cards,
+  generatedWorldPreview, adventureWorldId, gameLanguage, cards, requestedModuleIds, creationPreview,
 } = state
 const activeRulesetRuntimeId = computed(() => String(selectedRule.value?.ruleset_runtime?.id || ''))
 const {
@@ -117,6 +117,28 @@ onMounted(() => { restoreDraft(); void loadOptions() })
         />
 
         <section class="df-glass-panel rounded-2xl p-5 md:p-6 space-y-6">
+          <div
+            v-if="step !== 1 && creationPreview.staleDiffs.value.length"
+            class="rounded-xl border border-[color-mix(in_srgb,var(--danger)_35%,transparent)] bg-[var(--danger-soft)] p-3.5 text-xs text-[var(--danger)] flex flex-wrap items-start justify-between gap-3"
+            role="alert"
+            data-testid="create-stale-diffs-banner"
+          >
+            <div class="space-y-1 min-w-0">
+              <div class="font-semibold flex items-center gap-1.5">
+                <AlertTriangle class="h-4 w-4 shrink-0" />
+                <span>{{ t('createPreviewStaleCreateFailed') }}</span>
+              </div>
+              <ul class="list-disc pl-5 space-y-0.5">
+                <li v-for="(diff, idx) in creationPreview.staleDiffs.value" :key="`${diff.change}-${idx}`">
+                  {{ diff.id ? `${diff.id}: ` : '' }}{{ diff.change }}
+                </li>
+              </ul>
+            </div>
+            <DfButton size="xs" variant="outline" @click="step = 1; void creationPreview.runPreview()">
+              {{ t('createPreviewGoStep1Btn') }}
+            </DfButton>
+          </div>
+
           <CreateStep1World
             v-if="step === 1"
             :launch-mode="launchMode" :seed-code="seedCode" :creating-from-seed="creatingFromSeed"
@@ -127,6 +149,8 @@ onMounted(() => { restoreDraft(); void loadOptions() })
             :ai-seed="aiSeed" :crafting-world="craftingWorld" :crafting-rule="craftingRule" :generated-world-preview="generatedWorldPreview"
             :adventure-catalogue="adventureCatalogue" :adventure-selected-key="adventureSelectedKey"
             :selected-adventure="selectedAdventure" :adventure-issue="adventureIssue" :adventure-loading="adventureLoading"
+            :requested-module-ids="requestedModuleIds"
+            :creation-preview="creationPreview"
             @switch-mode="switchLaunchMode"
             @update:seed-code="seedCode = $event"
             @create-from-seed="createFromSeed"
@@ -151,6 +175,8 @@ onMounted(() => { restoreDraft(); void loadOptions() })
             :party="party" :cards="cards" :rule-builder="ruleBuilder" :solo-mode="soloMode" :open-room="openRoom"
             :room-password="roomPassword" :is-gal-rule="isGalRule" :active-rule-id="selectedRuleId"
             :active-ruleset-runtime-id="activeRulesetRuntimeId"
+            :builder-context-id="creationPreview.builderContextId.value"
+            :ensure-builder-context="creationPreview.openBuilderContext"
             :game-language="gameLanguage" :import-embedded-lore="importEmbeddedLore"
             :ai-providers="settingsStore.config.ai_providers || []"
             @update:solo-mode="soloMode = $event" @update:open-room="openRoom = $event"
@@ -158,6 +184,7 @@ onMounted(() => { restoreDraft(); void loadOptions() })
             @add-seat="addSeat" @remove-seat="removeSeat" @cycle-control="cycleSeatControl"
             @apply-card="applyCardToSeat" @update-seat="updateSeat" @refresh-cards="refreshCardsList"
             @review-seat="openReviewForSeat($event, false)" @import-st="handleImportStCard"
+            @context-stale="creationPreview.handleBuilderContextFailure"
           />
 
           <CreatePrefsStep

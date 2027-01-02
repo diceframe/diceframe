@@ -7781,5 +7781,8 @@
   "createPreviewConfirmedHint": "Vorschau für diese Auswahl bestätigt (nur lesend; explizite Erstellung noch deaktiviert).",
   "createPreviewStaleHint": "Auswahl geändert. Bitte Vorschau erneut prüfen und bestätigen.",
   "createPreviewOnlyHint": "Nur schreibgeschützte Vorschau; explizite Modulerstellung ist noch nicht aktiviert.",
-  "createPreviewConfirmBtn": "Vorschau bestätigen"
+  "createPreviewConfirmBtn": "Vorschau bestätigen",
+  "createPreviewStaleCreateFailed": "Die Auswahl hat sich vor der Erstellung geändert. Dein Charakterentwurf wurde behalten; bitte erneut prüfen und bestätigen.",
+  "createPreviewGoStep1Btn": "Zurück zu Schritt 1 und neu prüfen",
+  "createPreviewExplicitCreateReady": "Vorschau bestätigt und bereit für die explizite Erstellung."
 }

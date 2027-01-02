@@ -54,6 +54,8 @@ const props = defineProps<{
   gameLanguage: string
   importEmbeddedLore: boolean
   aiProviders: AiProvider[]
+  builderContextId?: string
+  ensureBuilderContext?: () => Promise<string>
 }>()
 
 const emit = defineEmits<{
@@ -69,6 +71,7 @@ const emit = defineEmits<{
   'refresh-cards': []
   'review-seat': [index: number]
   'import-st': [file: File]
+  'context-stale': [payload: Record<string, unknown>]
 }>()
 
 const router = useRouter()
@@ -85,7 +88,10 @@ function updateSeatBackstory(seat: PartyDraft, value: string) {
   syncSeatBackstory(seat, props.activeRuleId, value, props.cards)
 }
 
-function openSeatEditor(idx: number, tab: 'sheet' | 'builder' = 'sheet') {
+async function openSeatEditor(idx: number, tab: 'sheet' | 'builder' = 'sheet') {
+  if (tab === 'builder' && props.ensureBuilderContext) {
+    await props.ensureBuilderContext()
+  }
   editorState.value = { open: true, seatIndex: idx, tab }
 }
 
@@ -417,12 +423,14 @@ function onPickSt(e: Event) {
       :seat-index="editorState.seatIndex"
       :active-rule-id="activeRuleId"
       :ruleset-id="activeRulesetRuntimeId"
+      :builder-context-id="builderContextId"
       :game-language="gameLanguage"
       :rule-builder="ruleBuilder"
       :initial-tab="editorState.tab"
       @close="editorState.open = false"
       @save="emit('update-seat', editorState.seatIndex, $event)"
       @card-saved="emit('refresh-cards')"
+      @context-stale="emit('context-stale', $event)"
     />
   </div>
 </template>

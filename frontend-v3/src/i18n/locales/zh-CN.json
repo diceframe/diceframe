@@ -7834,5 +7834,8 @@
   "createPreviewConfirmedHint": "当前选择已完成只读预览确认（显式开局写入暂未开放）。",
   "createPreviewStaleHint": "选择已变更，请重新检查并确认预览。",
   "createPreviewOnlyHint": "当前仅提供只读预览，尚未开放显式模组开局。",
-  "createPreviewConfirmBtn": "确认预览"
+  "createPreviewConfirmBtn": "确认预览",
+  "createPreviewStaleCreateFailed": "创建前选择或内容包状态已变更，已保留你的角色草稿；请重新检查并确认。",
+  "createPreviewGoStep1Btn": "返回第一步重新确认",
+  "createPreviewExplicitCreateReady": "已完成预览确认，可用于显式模组开局。"
 }

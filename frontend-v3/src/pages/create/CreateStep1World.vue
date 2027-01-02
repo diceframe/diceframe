@@ -5,11 +5,13 @@ import { BookOpen, ChevronDown, ChevronUp, Compass, ExternalLink, KeyRound, Scro
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import CreateAdventureSection from './CreateAdventureSection.vue'
+import CreatePreviewPanel from '@/features/create/CreatePreviewPanel.vue'
 import { CREATE_SECTION_PANEL_CLASS } from './createSectionPanel'
 import CreateCatalogPickers, { type LorebookPolicy } from './CreateCatalogPickers.vue'
 import type { GeneratedWorldLoreEntry } from '@/api/modules/generation'
 import type { LorebookCard, RuleSummary, WorldSummary } from '@/api/types'
 import type { AdventureIssueKey, AdventureSummary } from '@/features/create/adventureSelection'
+import type { CreationPreviewController } from '@/features/create/useCreationPreview'
 import { useAppLocale } from '@/lib/i18n'
 
 export type LaunchMode = 'template' | 'custom' | 'adventure' | 'seed'
@@ -48,6 +50,8 @@ defineProps<{
   selectedAdventure?: AdventureSummary
   adventureIssue: AdventureIssueKey
   adventureLoading: boolean
+  requestedModuleIds?: string[]
+  creationPreview?: CreationPreviewController
 }>()
 
 const emit = defineEmits<{
@@ -183,6 +187,7 @@ const sectionPanelClass = CREATE_SECTION_PANEL_CLASS
         :selected-adventure="selectedAdventure"
         :selected-rule-id="selectedRuleId"
         :selected-world-id="selectedWorldId"
+        :creation-preview="creationPreview"
         :rules="rules"
         :worlds="worlds"
         :issue="adventureIssue"
@@ -213,6 +218,21 @@ const sectionPanelClass = CREATE_SECTION_PANEL_CLASS
       <div :class="sectionPanelClass" data-guide-target="create-rules">
         <CreateCatalogPickers section="rules" :rules="rules" :selected-rule-id="selectedRuleId" @select-rule="emit('select-rule', $event)" />
       </div>
+
+      <CreatePreviewPanel
+        v-if="creationPreview && selectedRuleId && launchMode !== 'adventure' && (requestedModuleIds?.length || 0) > 0"
+        :support-status="creationPreview.supportStatus.value"
+        :loading="creationPreview.loading.value"
+        :preview="creationPreview.preview.value"
+        :error-message="creationPreview.errorMessage.value"
+        :can-confirm="creationPreview.canConfirm.value"
+        :is-confirmed="creationPreview.isConfirmed.value"
+        :needs-reconfirm="creationPreview.needsReconfirm.value"
+        :explicit-create-ready="creationPreview.serverExplicitCreateEnabled.value"
+        :stale-diffs="creationPreview.staleDiffs.value"
+        @run-preview="creationPreview.runPreview"
+        @confirm="creationPreview.confirmPreview"
+      />
 
       <div :class="sectionPanelClass" data-guide-target="create-lorebooks">
         <CreateCatalogPickers

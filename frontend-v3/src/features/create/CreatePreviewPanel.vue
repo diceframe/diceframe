@@ -15,6 +15,8 @@ defineProps<{
   canConfirm: boolean
   isConfirmed: boolean
   needsReconfirm: boolean
+  explicitCreateReady?: boolean
+  staleDiffs?: Array<{ id?: string; change: string }>
 }>()
 
 const emit = defineEmits<{
@@ -45,6 +47,22 @@ const { t } = useAppLocale()
         <RefreshCw class="h-3 w-3" :class="loading ? 'animate-spin' : ''" />
         <span>{{ loading ? t('createPreviewLoading') : t('createPreviewCheckBtn') }}</span>
       </DfButton>
+    </div>
+
+    <div
+      v-if="staleDiffs?.length"
+      class="rounded-lg border border-[color-mix(in_srgb,var(--danger)_35%,transparent)] bg-[var(--danger-soft)] p-2.5 space-y-1 text-[var(--danger)]"
+      role="alert"
+    >
+      <div class="font-semibold flex items-center gap-1.5">
+        <AlertTriangle class="h-3.5 w-3.5 shrink-0" />
+        <span>{{ t('createPreviewStaleCreateFailed') }}</span>
+      </div>
+      <ul class="list-disc pl-4 space-y-0.5">
+        <li v-for="(diff, idx) in staleDiffs" :key="`${diff.change}-${idx}`">
+          {{ diff.id ? `${diff.id}: ` : '' }}{{ diff.change }}
+        </li>
+      </ul>
     </div>
 
     <p v-if="supportStatus === 'unsupported'" class="flex items-start gap-1.5 text-[var(--text-muted)]">
@@ -100,7 +118,7 @@ const { t } = useAppLocale()
       <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[var(--border-subtle)]">
         <span class="text-[11px] text-[var(--text-muted)]">
           {{ isConfirmed
-            ? t('createPreviewConfirmedHint')
+            ? (explicitCreateReady ? t('createPreviewExplicitCreateReady') : t('createPreviewConfirmedHint'))
             : needsReconfirm
               ? t('createPreviewStaleHint')
               : t('createPreviewOnlyHint') }}

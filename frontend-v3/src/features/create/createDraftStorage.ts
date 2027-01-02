@@ -289,6 +289,7 @@ export interface BuildCreatePayloadInput {
   roomPassword: string
   mapBackground: unknown
   players: Array<Record<string, unknown>>
+  blankWorldId?: string
 }
 
 export function buildCreateGamePayload(input: BuildCreatePayloadInput): Record<string, unknown> {
@@ -348,7 +349,7 @@ export function buildCreateGamePayload(input: BuildCreatePayloadInput): Record<s
     }
   } else if (input.launchMode === 'template' && input.selectedWorldId) {
     if (input.lorebookPolicy === 'blank') {
-      const blankId = `${input.selectedWorldId}_blank_${Date.now()}`
+      const blankId = input.blankWorldId || `${input.selectedWorldId}_blank_${Date.now()}`
       Object.assign(payload, {
         source_world_id: input.selectedWorldId,
         world_id: blankId,
