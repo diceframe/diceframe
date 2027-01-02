@@ -757,7 +757,8 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
         source = PluginRulesetRuntimeSource(self._ruleset_registry)
         plugin_host.set_ruleset_runtime_listener(lambda: source.sync(plugin_host))
         self._plugin_ruleset_runtime_source = source
-        return source.sync(plugin_host)
+        # 通过宿主入口做初始同步，让插件的 runtime_status 在首轮就带上注册结果。
+        return plugin_host.resync_ruleset_runtimes()
 
     def adopt_plugin_ruleset_runtime_source(self, previous: "WebAPI") -> None:
         """Transfer source ownership after a model/API-only rebuild commits.

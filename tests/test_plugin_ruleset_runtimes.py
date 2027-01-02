@@ -915,3 +915,127 @@ async def test_sequential_step_receipts_scoped_by_plan(tmp_path):
     )
     assert cross_game["event_batch"]["batch_id"] == "t3-step-step-1-1"
     source_restart.close()
+
+
+# ---------------------------------------------------------------- 注册状态可见
+
+
+def _detail_status(host: PluginHost, plugin_id: str) -> dict:
+    return host.public_detail(plugin_id)["runtime_status"]
+
+
+@pytest.mark.asyncio
+async def test_plugin_detail_reports_runtime_registration_status(tmp_path):
+    """插件卡片的 enabled/running 不等于 runtime 已注册：详情要给出真实状态。"""
+    plugins, data_dir = tmp_path / "plugins", tmp_path / "data"
+    host = PluginHost(plugins, data_dir)
+    registry = RulesetRuntimeRegistry([])
+    source = _make_source(registry, host)
+    try:
+        await host.install_from_zip(_write_runtime_package(tmp_path, "t3-pack").read_bytes())
+        host.resync_ruleset_runtimes()
+        status = _detail_status(host, "t3-pack")
+        assert status["runtime_id"] == RUNTIME_ID
+        assert status["state"] == "disabled"
+        assert status["error"] == ""
+        assert isinstance(status["checked_at"], float)
+
+        await host.start("t3-pack", require_enabled=False)
+        # 启动通知已完成同步：详情直接显示已注册，无需再手动触发。
+        status = _detail_status(host, "t3-pack")
+        assert status["state"] == "registered"
+        assert status["error"] == ""
+        assert registry.get(RUNTIME_ID).runtime_id == RUNTIME_ID
+
+        # 覆盖成启动即退出的坏实现：探活失败原因出现在详情里；旧实现继续服务。
+        (_installed_runtime_dir(plugins) / "server.py").write_text(
+            _runtime_server_script(broken=True), encoding="utf-8")
+        report = host.resync_ruleset_runtimes()
+        assert RUNTIME_ID in report["failed"]
+        status = _detail_status(host, "t3-pack")
+        assert status["state"] == "failed"
+        assert status["error"]
+        assert registry.get(RUNTIME_ID).runtime_id == RUNTIME_ID
+
+        # 停用 → disabled，注册撤销。
+        await host.stop("t3-pack")
+        status = _detail_status(host, "t3-pack")
+        assert status["state"] == "disabled"
+        with pytest.raises(UnknownRulesetRuntimeError):
+            registry.get(RUNTIME_ID)
+    finally:
+        source.close()
+        await host.cleanup()
+
+
+@pytest.mark.asyncio
+async def test_plugin_detail_reports_runtime_probe_failure(tmp_path):
+    """启用后探活失败：插件仍是启用状态，但详情明确标出 failed 与原因。"""
+    plugins, data_dir = tmp_path / "plugins", tmp_path / "data"
+    host = PluginHost(plugins, data_dir)
+    registry = RulesetRuntimeRegistry([])
+    source = _make_source(registry, host)
+    try:
+        package = _write_runtime_package(tmp_path, "broken-pack", broken=True)
+        await host.install_from_zip(package.read_bytes())
+        await host.start("broken-pack", require_enabled=False)
+        detail = host.public_detail("broken-pack")
+        assert detail["enabled"] is True
+        status = detail["runtime_status"]
+        assert status["runtime_id"] == RUNTIME_ID
+        assert status["state"] == "failed"
+        assert status["error"]
+        with pytest.raises(UnknownRulesetRuntimeError):
+            registry.get(RUNTIME_ID)
+    finally:
+        source.close()
+        await host.cleanup()
+
+
+@pytest.mark.asyncio
+async def test_plugin_detail_reports_runtime_id_collision(tmp_path):
+    plugins, data_dir = tmp_path / "plugins", tmp_path / "data"
+    host = PluginHost(plugins, data_dir)
+    registry = RulesetRuntimeRegistry([])
+    source = _make_source(registry, host)
+    try:
+        await host.install_from_zip(_write_runtime_package(tmp_path, "t3-pack").read_bytes())
+        await host.install_from_zip(
+            _write_runtime_package(tmp_path, "t3-pack-b", rule_id="t3-pack-b").read_bytes())
+        await host.start("t3-pack", require_enabled=False)
+        await host.start("t3-pack-b", require_enabled=False)
+        for plugin_id in ("t3-pack", "t3-pack-b"):
+            status = _detail_status(host, plugin_id)
+            assert status["runtime_id"] == RUNTIME_ID
+            assert status["state"] == "failed"
+            assert "多个启用的插件" in status["error"]
+        with pytest.raises(UnknownRulesetRuntimeError):
+            registry.get(RUNTIME_ID)
+    finally:
+        source.close()
+        await host.cleanup()
+
+
+def test_resync_failure_invalidates_previous_runtime_status(tmp_path):
+    from types import SimpleNamespace
+
+    host = PluginHost(tmp_path / "plugins", tmp_path / "data")
+    host.set_ruleset_runtime_listener(lambda: {"statuses": {
+        "p": {"state": "registered", "runtime_id": "old"},
+    }})
+    host.resync_ruleset_runtimes()
+
+    def fail():
+        raise RuntimeError("internal detail")
+
+    host.set_ruleset_runtime_listener(fail)
+    with pytest.raises(RuntimeError):
+        host.resync_ruleset_runtimes()
+    runtime = SimpleNamespace(manifest={"ruleset_runtime": {"runtime_id": "new"}})
+    status = host._runtime_registration_status("p", runtime)
+    assert status["runtime_id"] == "new"
+    assert status["state"] == "failed"
+    assert status["error"] == "runtime_sync_failed"
+    host.set_ruleset_runtime_listener(lambda: {"statuses": {}})
+    host.resync_ruleset_runtimes()
+    assert host._runtime_registration_status("p", runtime)["state"] == "pending"
