@@ -21,6 +21,7 @@ import { battleDistance } from './battleView'
 import { castPlaceableArea } from './spellPayload'
 import { extractTreasureRollResult } from './treasureResultFormat'
 import { useCombatHud } from './useCombatHud'
+import { useCombatAdjudicationProps } from './useCombatAdjudicationProps'
 import { useCombatDockSafeArea } from './useCombatDockSafeArea'
 import { useGridCombat, type PlaceableArea } from './useGridCombat'
 import { useTeleportCast } from './useTeleportCast'
@@ -216,8 +217,9 @@ const adjudications = computed<RulesetAdjudication[]>(() => {
 
 const recentEvents = computed<JsonRecord[]>(() => {
   const list = gameplay.value.recent_combat_events
-  return Array.isArray(list) ? (list as JsonRecord[]).slice(-8).reverse() : []
+  return Array.isArray(list) ? (list as JsonRecord[]) : []
 })
+const adjudicationProps = useCombatAdjudicationProps(() => ({ adjudications: adjudications.value, actors: actors.value, combat: combat.value, isGm: props.isGm, busy: props.busy, stateVersion: stateVersion.value }))
 
 const economy = computed(() => combat.value?.economy || {})
 
@@ -363,7 +365,7 @@ function rollTreasure(): void {
           @adjudicate-condition="emit('submit', $event)" @roll-treasure="rollTreasure"
         />
       </div>
-      <CombatAdjudicationsPanel :adjudications="adjudications" :is-gm="isGm" :busy="busy" @resolve="emit('submit', $event)" />
+      <CombatAdjudicationsPanel v-bind="adjudicationProps" @resolve="emit('submit', $event)" @submit="emit('submit', $event)" />
       <CombatEncounterContextPanel v-bind="encounterContextProps" />
       <CombatRecentEvents :events="recentEvents" floating />
     </div>
@@ -470,10 +472,9 @@ function rollTreasure(): void {
     <CombatEncounterContextPanel v-bind="encounterContextProps" />
 
     <CombatAdjudicationsPanel
-      :adjudications="adjudications"
-      :is-gm="isGm"
-      :busy="busy"
+      v-bind="adjudicationProps"
       @resolve="emit('submit', $event)"
+      @submit="emit('submit', $event)"
     />
 
     <!-- Unified Bottom Action Dock -->
