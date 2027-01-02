@@ -576,6 +576,8 @@ def _validate_attack_profile(attack: dict[str, Any], attack_ids: set[str]) -> No
     if riders is not None:
         if not isinstance(riders, list) or not 0 <= len(riders) <= MAX_ATTACK_RIDERS:
             raise CombatIntentError("enemy attack riders must list 0 to 3 entries")
+        if sum(isinstance(r, dict) and r.get("kind") == "replace_damage" for r in riders) > 1:
+            raise CombatIntentError("enemy attack has multiple damage replacements")
         main_type = attack_damage_parts(attack)[0]["type"]
         for rider in riders:
             if not isinstance(rider, dict):

@@ -343,6 +343,19 @@ def test_statblock_validation_closes_the_conditional_damage_shape() -> None:
         "damage": [{"dice": "1d4", "type": "bludgeoning"}],
         "requires_move": {"kind": "straight_toward", "min_feet": 20},
     })])
+    from src.rulesets.dnd2024.combat.conditional_damage import hit_conditional_damage
+
+    for formulas in (("1d4", "2d6"), ("2d6", "1d4")):
+        duplicate = profile(good)
+        attack = duplicate["attacks"][0]
+        attack["riders"] = [
+            {"kind": "replace_damage", "damage": [{"dice": dice, "type": "bludgeoning"}],
+             "max_target_size": "medium"} for dice in formulas
+        ]
+        with pytest.raises(CombatIntentError):
+            validate_enemy_profiles([duplicate])
+        with pytest.raises(CombatIntentError):
+            hit_conditional_damage({}, "a", {"size": "small"}, attack)
     bad_shapes = [
         {"kind": "extra_damage", "damage": "1d6", "max_target_size": "medium"},
         {"kind": "extra_damage", "damage": [], "max_target_size": "medium"},

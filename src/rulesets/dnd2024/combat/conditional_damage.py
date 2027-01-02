@@ -23,7 +23,7 @@ from __future__ import annotations
 from typing import Any, Mapping
 
 from .move_requirements import move_requirement_refusal
-from .primitives import attack_riders, size_at_most
+from .primitives import CombatIntentError, attack_riders, size_at_most
 
 #: 条件伤害 rider 的闭集 kind。
 CONDITIONAL_DAMAGE_KINDS = ("extra_damage", "replace_damage")
@@ -85,5 +85,7 @@ def hit_conditional_damage(
         if kind == "extra_damage":
             extra.append(dice)
         else:
+            if replacement:
+                raise CombatIntentError("enemy attack has multiple damage replacements")
             replacement = dice
     return extra, replacement
