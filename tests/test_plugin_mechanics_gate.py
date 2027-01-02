@@ -445,6 +445,8 @@ async def test_control_plugin_maps_sandbox_gate_errors() -> None:
 
 
 class _FakeRouteRequest:
+    can_read_body = True
+
     def __init__(self, api, body=None, plugin_id="example-pack", action="start") -> None:
         self.app = {"api": api}
         self.headers = {"X-TRPG-Confirm": "true"}
@@ -542,3 +544,19 @@ async def test_disabled_sandbox_requires_enable_confirmation_on_control(tmp_path
     await host.update_config("example-pack", {"enabled": True, "confirm_sandbox": True})
     await getattr(host, action)("example-pack", require_enabled=False)
     assert host.plugins["example-pack"].config["enabled"] is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("route", ["api_plugin_control", "api_plugin_marketplace_update", "api_plugin_uninstall"])
+@pytest.mark.parametrize("malformed", [True, False])
+async def test_bad_lifecycle_body_does_not_mutate(route, malformed):
+    from src.webui.routes import plugins
+
+    class BadRequest(_FakeRouteRequest):
+        async def json(self):
+            if malformed:
+                raise ValueError("bad json")
+            return []
+
+    result = await getattr(plugins, route)(BadRequest(object()))
+    assert result.status == 400

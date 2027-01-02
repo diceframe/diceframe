@@ -214,17 +214,28 @@ async def api_plugin_config(request: web.Request) -> web.Response:
         )
     return _plugin_mutation_response(result)
 
+async def _lifecycle_body(request: web.Request) -> dict[str, Any] | web.Response:
+    if not request.can_read_body:
+        return {}
+    try:
+        body = await request.json()
+    except (ValueError, UnicodeError):
+        body = None
+    if not isinstance(body, dict):
+        return web.json_response(
+            error_payload("webui.routes.plugins.body_must_be_json_object",
+                          code="route_plugins_body_must_be_json_object"),
+            status=400,
+        )
+    return body
+
+
 async def api_plugin_control(request: web.Request) -> web.Response:
     denied=_require_confirmed_request(request)
     if denied is not None: return denied
-    body: dict[str, Any] = {}
-    if request.can_read_body:
-        try:
-            raw = await request.json()
-            if isinstance(raw, dict):
-                body = raw
-        except Exception:
-            body = {}
+    body = await _lifecycle_body(request)
+    if isinstance(body, web.Response):
+        return body
     kwargs: dict[str, Any] = {}
     if body.get("emergency_revoke") is True:
         kwargs["emergency_revoke"] = True
@@ -552,14 +563,9 @@ async def api_plugin_marketplace_install(request: web.Request) -> web.Response:
 async def api_plugin_marketplace_update(request: web.Request) -> web.Response:
     denied=_require_confirmed_request(request)
     if denied is not None: return denied
-    body: dict[str, Any] = {}
-    if request.can_read_body:
-        try:
-            raw = await request.json()
-            if isinstance(raw, dict):
-                body = raw
-        except Exception:
-            body = {}
+    body = await _lifecycle_body(request)
+    if isinstance(body, web.Response):
+        return body
     expected_fp = str(body.get("expected_impact_fingerprint") or "").strip()
     kwargs: dict[str, Any] = {"expected_impact_fingerprint": expected_fp} if expected_fp else {}
     try:
@@ -622,12 +628,9 @@ async def api_plugin_mirror_test(request: web.Request) -> web.Response:
 async def api_plugin_uninstall(request: web.Request) -> web.Response:
     denied=_require_confirmed_request(request)
     if denied is not None: return denied
-    try:
-        body = await request.json()
-    except Exception:
-        body = {}
-    if not isinstance(body, dict):
-        body = {}
+    body = await _lifecycle_body(request)
+    if isinstance(body, web.Response):
+        return body
     expected_fp = str(body.get("expected_impact_fingerprint") or "").strip()
     kwargs: dict[str, Any] = {"expected_impact_fingerprint": expected_fp} if expected_fp else {}
     try:
