@@ -65,6 +65,26 @@ def ending_node_id(progress: Any) -> str:
     return value if isinstance(value, str) else ""
 
 
+def set_focused_node(progress: dict[str, Any], node_id: str) -> None:
+    """Record the GM's explicit focus choice（R1-2 已裁决：写权限只在服务端命令）。
+
+    ``focused_node_id`` 是唯一显式焦点持久字段，可空；节点完成后焦点随
+    ``active_nodes`` 失效，投影层回落到权威位置状态，不猜测。AI 模型没有任何
+    写该字段的通道；幂等重复设置同值。
+    """
+
+    active = progress.setdefault("active_nodes", [])
+    if node_id not in active:
+        raise ProgressError(f"focused node is not active: {node_id!r}")
+    progress["focused_node_id"] = node_id
+
+
+def clear_focused_node(progress: dict[str, Any]) -> None:
+    """Drop the explicit focus; projection falls back to the authoritative position."""
+
+    progress["focused_node_id"] = ""
+
+
 def _append_history(progress: dict[str, Any], entry: dict[str, Any]) -> None:
     history = progress.setdefault("history", [])
     history.append(entry)
@@ -270,9 +290,11 @@ __all__ = [
     "MAX_HISTORY",
     "ChoiceRequired",
     "ProgressError",
+    "clear_focused_node",
     "complete_milestone",
     "complete_node",
     "complete_objective",
     "ending_node_id",
     "new_progress",
+    "set_focused_node",
 ]

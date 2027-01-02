@@ -21,6 +21,7 @@ from src.adventures.compatibility import NARRATIVE_RUNTIME_ID
 from src.adventures.narrative_validation import validate_narrative_profile
 from src.adventures.source_blocks import (
     validate_bundle_source_refs,
+    validate_resource_source_refs,
     validate_source_entities,
 )
 
@@ -271,6 +272,7 @@ class AdventureBundleLoader:
             # 旧 bundle 无 source kind 时是空集，行为完全不变。
             try:
                 validate_source_entities(entities)
+                validate_resource_source_refs(entities)
                 validate_bundle_source_refs(adventure_entity, entities)
             except ValueError as exc:
                 raise AdventureBundleError(str(exc)) from exc
