@@ -90,7 +90,9 @@ def test_tactical_template_constraints_and_policy_align_with_schema() -> None:
     assert policy["unsupported_references"] == ()
     assert set(policy["catalog_kinds"]) == {"monsters", "encounters", "npcs", "items"}
     for section in next(d for d in adapter.descriptors() if d.profile == "tactical").sections:
-        assert section.section_id in {"overview", "world", "adventure", "catalogs", "assets", "release"}
+        assert section.section_id in {
+            "overview", "world", "adventure", "catalogs", "source_library", "assets", "release",
+        }
 
 
 def test_golden_mutations_fail_closed_before_any_build_output(tmp_path: Path) -> None:

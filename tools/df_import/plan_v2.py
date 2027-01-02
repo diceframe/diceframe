@@ -36,6 +36,15 @@ def _chapter_dir_v2(plan: Mapping[str, Any]) -> str:
     return "chapter"
 
 
+def source_library_has_content(plan: Mapping[str, Any]) -> bool:
+    """Whether the Plan declares source entries that R2-2 must compile."""
+
+    library = plan.get("source_library")
+    return isinstance(library, Mapping) and any(
+        library.get(key) for key in ("sections", "blocks")
+    )
+
+
 def normalize_plan_v2(raw: Mapping[str, Any]) -> dict[str, Any]:
     """Return a deep-copied, defaulted Plan v2 with normalized ``on_complete``."""
 
@@ -187,4 +196,4 @@ def graph_v2_from_plan(plan: Mapping[str, Any]) -> dict[str, Any]:
     return graph
 
 
-__all__ = ["graph_v2_from_plan", "normalize_plan_v2"]
+__all__ = ["graph_v2_from_plan", "normalize_plan_v2", "source_library_has_content"]
