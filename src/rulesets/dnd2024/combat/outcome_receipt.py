@@ -12,11 +12,11 @@ mints a dangling receipt reference from caller-supplied events. Live fields sit
 under ``state`` and always project current authority.
 
 Scope and continuation contract notes:
-- ``legal_choices`` (view) and ``state.legal_choices`` are the **B02 session
-  submission catalog** (managed enemy attacks plus five basic actions, capped at
-  24; spatial ``move`` and spells are not yet in that catalog — B04/C01 handoff),
-  marked by ``legal_choices_scope = "b02_session_catalog"``. They are not the
-  full engine ``available_intents`` list.
+- ``legal_choices`` (view) and ``state.legal_choices`` are the **turn submission
+  catalog** (managed enemy attacks, five basic actions and validated reachable
+  ``move`` destinations, capped at 256; spells remain a C01 handoff), marked by
+  ``legal_choices_scope = "b04_turn_catalog"``. They are not the full engine
+  ``available_intents`` list.
 - A ``plan`` passed to ``turn_context_projection`` is only eligible for
   ``plan_status == "valid"`` when bound to the current ``turn_id`` and while the
   current actor is in ``human`` control with an active controllable session
@@ -46,6 +46,7 @@ from src.engine.turn_continuation import evaluate_plan_continuation
 from src.rulesets.dnd2024.combat.check_modes import condition_flags
 from src.rulesets.dnd2024.combat.primitives import CombatIntentError
 from src.rulesets.dnd2024.combat.turn_control import (
+    TURN_CHOICES_SCOPE,
     controlled_actor_context as bridge_controlled_actor_context,
     encounter_scope_id,
     is_managed_enemy_actor,
@@ -53,7 +54,7 @@ from src.rulesets.dnd2024.combat.turn_control import (
 )
 
 RECEIPT_SCHEMA_VERSION = 1
-LEGAL_CHOICES_SCOPE = "b02_session_catalog"
+LEGAL_CHOICES_SCOPE = TURN_CHOICES_SCOPE
 
 _CHECK_ATTACK = "attack"
 _SAVE_CHECK_KINDS = frozenset({"saving_throw"})
@@ -900,7 +901,7 @@ def turn_context_projection(
     batches of ``plan_actor`` and never persisted. When ``viewer_is_authorized``
     is not ``True``, plan intent, preferred target, remaining steps, candidate
     choices and session references are redacted and no callback is invoked.
-    ``legal_choices`` (when authorised) is the B02 session catalog
+    ``legal_choices`` (when authorised) is the B04 turn catalog
     (``legal_choices_scope``), not full ``available_intents``.
     """
 

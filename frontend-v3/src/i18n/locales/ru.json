@@ -7769,5 +7769,17 @@
   "importWorkbenchReportTitle": "Сводка отчёта проверки",
   "importWorkbenchReportWarnings": "В отчёте проверки {count} неблокирующих предупреждений.",
   "importWorkbenchSectionsTitle": "Редактирование по разделам профиля",
-  "importWorkbenchSectionGeneral": "Все поля"
+  "importWorkbenchSectionGeneral": "Все поля",
+  "turnControlTakeover": "Взять ход под контроль",
+  "turnControlManualHint": "Вы вручную управляете этим врагом в этот ход",
+  "turnControlAutoHint": "Управляется автоматически правилами; возьмите контроль для ручного хода",
+  "turnControlRestoreTurn": "Остаток хода автоматически",
+  "turnControlRestorePersistent": "Далее снова автоматически",
+  "turnControlReceiptTitle": "Последний результат",
+  "turnControlFailed": "Ошибка управления ходом",
+  "turnControlAttack": "Атака",
+  "turnControlIntentGeneric": "Действие",
+  "turnControlChecks": "Проверок: {count}",
+  "turnControlDamage": "Урон {count}",
+  "turnControlPositions": "Перемещений: {count}"
 }

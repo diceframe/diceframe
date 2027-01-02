@@ -7822,5 +7822,17 @@
   "importWorkbenchReportTitle": "审阅报告摘要",
   "importWorkbenchReportWarnings": "审阅报告包含 {count} 条非阻断警告。",
   "importWorkbenchSectionsTitle": "按 Profile 分区编辑",
-  "importWorkbenchSectionGeneral": "全部字段"
+  "importWorkbenchSectionGeneral": "全部字段",
+  "turnControlTakeover": "接管本回合",
+  "turnControlManualHint": "由你手动控制该敌人本回合",
+  "turnControlAutoHint": "当前由规则自动控制，接管后可手动操作",
+  "turnControlRestoreTurn": "本回合余下自动",
+  "turnControlRestorePersistent": "此后恢复自动",
+  "turnControlReceiptTitle": "最近结算",
+  "turnControlFailed": "回合控制操作失败",
+  "turnControlAttack": "攻击",
+  "turnControlIntentGeneric": "动作",
+  "turnControlChecks": "检定 {count} 次",
+  "turnControlDamage": "伤害 {count}",
+  "turnControlPositions": "位移 {count} 次"
 }

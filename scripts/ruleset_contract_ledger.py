@@ -45,6 +45,7 @@ PROTOCOL_GROUPS: dict[str, str] = {
     "DecisionChoiceRuntime": "extension/decision",
     "DecisionContextRuntime": "extension/decision",
     "DecisionOutcomeRuntime": "extension/decision",
+    "DecisionTurnControlRuntime": "extension/decision",
     "DecisionRoutingRuntime": "extension/decision",
     "EncounterObjectiveRuntime": "extension/decision",
     "DecisionFallbackPolicy": "extension/decision",

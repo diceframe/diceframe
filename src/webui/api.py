@@ -3267,6 +3267,13 @@ class WebAPI(GenerationApiMixin, RestApiMixin, GmReviewApiMixin, ViewsApiMixin):
             body,
         )
 
+    async def ruleset_turn_control(
+        self, game_key: str, requester_id: str, body: dict[str, Any],
+    ) -> dict[str, Any]:
+        return await ruleset_gameplay.submit_turn_control_action(
+            self._ruleset_gameplay_dependencies, game_key, requester_id, body,
+        )
+
     async def ruleset_plan_temporary_encounter(
         self, game_key: str, requester_id: str, requester_is_gm: bool,
     ) -> dict[str, Any]:
