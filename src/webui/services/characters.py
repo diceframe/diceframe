@@ -1885,8 +1885,8 @@ async def _create_player_authority(dependencies: CharacterDependencies, inst: Ga
         if professional_character:
             submitted = character
             try:
-                character = runtime.normalize_character_submission(
-                    rule, character, getattr(inst, "language", ""),
+                character = ruleset_characters.normalize_submission_for_context(
+                    runtime, rule, character, getattr(inst, "language", ""), instance=inst,
                 )
                 # 规则重建只负责机制；人物资料 / 头像由 webui 拥有，必须显式带过来，
                 # 否则「高级角色中心」里 authored 的设定会在入席第一步被清空。
@@ -2044,7 +2044,7 @@ async def _create_player_authority(dependencies: CharacterDependencies, inst: Ga
     # response.  A GM-created seat's token lets the GM hand out its link.
     # The GM seat itself never holds one (e.g. the GM recreating its character).
     seat_token = "" if uid == str(inst.gm_uid or "") else room_access.issue_seat_token(inst, uid)
-    dependencies.save_character_card({
+    saved_card = dependencies.save_character_card({
         **player,
         "rule_id": rule_id,
         "rule_name": rule.rule_name if rule else rule_id,
@@ -2054,6 +2054,7 @@ async def _create_player_authority(dependencies: CharacterDependencies, inst: Ga
     })
     await dependencies.games.save_instance(inst)
     created: dict[str, Any] = {"ok": True, "user_id": uid, "character_name": player["character_name"]}
+    if isinstance(saved_card, dict) and saved_card.get("created") and isinstance(saved_card.get("card"), dict): created["library_card_id"] = str(saved_card["card"].get("id") or "")
     if seat_token:
         created["seat_token"] = seat_token
     return created

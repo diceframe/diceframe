@@ -16,13 +16,15 @@ from src.adventures.scene_context import AdventureSceneContext
 from src.commands.hosted_combat import HostedCombatScheduler
 from src.engine.module_state import ModuleStateError
 from src.engine.modules import ruleset_runtime
+from src.engine.modules.module_selection import inspect_selection
+from src.content_modules.module_selection import SelectionRevisionStore
 from src.game_preferences import validate_preferences
 from src.game_profiles.service import ProfileDependencies, ProfileService
 from src.gameplays.builtin import DEFAULT_GAMEPLAYS
 from src.rulesets.builtin import build_default_ruleset_registry, default_module_runtime_requirement
 from src.rulesets.contracts import CurrentSceneRuntime
 from src.rulesets.registry import RulesetRuntimeRegistry
-from src.webui import rule_loading
+from src.webui import game_lifecycle_context, rule_loading
 import src.webui.rest_plans as rest_plans
 from src.webui.assembly.ai_exploration import (
     ai_exploration_options,
@@ -41,12 +43,14 @@ from src.webui.services import (
     game_master,
     game_media,
     game_packages,
+    game_preview as game_preview_service,
     game_queries,
     kp_questions,
     logs,
     manual_rolls,
     maps,
     memory as memory_service,
+    module_selection_creation,
     plugins,
     ruleset_advancement,
     ruleset_gameplay,
@@ -192,6 +196,7 @@ class GameDomainBundle:
     after_time_step: Callable[[Any], Any]
     # 营地走完就承载一次长休的规划器：旅行服务只负责写回，不认识「长休」。
     plan_camp_rests: Callable[..., dict[str, Any]]
+    explicit_selection: Any = None
 
 
 def _plugin_portrait_materializer(
@@ -559,7 +564,11 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
         card_deps = get_character_card_dependencies()
         if card_deps is None:
             return {"ok": False}
-        return character_cards.save_character_card(card_deps, character, from_game=True)
+        result = character_cards.save_character_card(card_deps, character, from_game=True)
+        if isinstance(result, dict) and result.get("ok") and result.get("created"):
+            saved = result.get("card") if isinstance(result.get("card"), dict) else {}
+            game_lifecycle_context.record_captured_card(str(saved.get("id") or ""))
+        return result
 
     character_deps = characters.CharacterDependencies(
         games=characters.CharacterGameDependencies(
@@ -1068,6 +1077,9 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
         lambda: str(default_module_runtime_requirement().get("id") or ""),
         revision_provider=lambda: getattr(get_plugin_host(), "mechanics_revision", None) if get_plugin_host() is not None else None,
         composition_health_checker=_l5b_composition_health_checker,
+        # Explicit saves look up their own stamped closure across ALL installed
+        # packages (so explicit_games_only candidates stay valid for them).
+        get_all_runtimes=lambda: tuple(get_plugin_host().plugins.values()) if get_plugin_host() is not None else (),
     )
 
     def _list_map_assets(world_id: str) -> Any:
@@ -1123,6 +1135,56 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
         )
     )
 
+    def _explicit_entries_for_scope(pids: set[str], runtime_id: str) -> dict[str, dict[str, str]]:
+        from types import SimpleNamespace
+
+        host = get_plugin_host()
+        runtimes = tuple(getattr(host, "plugins", {}).values()) if host is not None else ()
+        probe = SimpleNamespace(modules={"ruleset_runtime": {"binding": {"id": runtime_id}}})
+        return content_pack_lock_service.candidate_entries(
+            runtimes, probe, str(default_module_runtime_requirement().get("id") or ""), pids=pids,
+        )
+
+    explicit_preview_deps = game_preview_service.GamePreviewDependencies(
+        load_rule=load_rule_by_id,
+        ruleset_registry=ruleset_registry,
+        resolve_adventure_binding=_resolve_adventure_binding,
+        get_runtimes=lambda: tuple(getattr(get_plugin_host(), "plugins", {}).values()) if get_plugin_host() is not None else (),
+        revision_provider=lambda: getattr(get_plugin_host(), "mechanics_revision", None) if get_plugin_host() is not None else None,
+        mechanics_available=lambda: get_plugin_host() is not None,
+        package_digest=content_pack_lock_service.package_semantic_digest,
+        revision_store=SelectionRevisionStore(),
+        load_world_template=load_world_template,
+    )
+    explicit_coordinator = module_selection_creation.ExplicitSelectionCoordinator(
+        preview_dependencies=explicit_preview_deps,
+        preview_fn=game_preview_service.preview_game_creation,
+        entries_for_scope=_explicit_entries_for_scope,
+        world_digest_of=lambda wid: game_preview_service.world_template_digest(explicit_preview_deps, wid),
+        adventure_entry_of=game_preview_service.adventure_revision_entry,
+    )
+
+    def _explicit_receipt_game_exists(game_key_str: str) -> bool:
+        try:
+            return deps.registry.get(_parse_game_key(game_key_str)) is not None
+        except Exception:
+            return False
+
+    def _list_card_ids() -> set[str]:
+        card_deps = get_character_card_dependencies()
+        if card_deps is None:
+            return set()
+        return {
+            str(c.get("id") or "")
+            for c in character_cards.list_character_cards(card_deps).get("cards", [])
+        }
+
+    def _delete_card(card_id: str) -> Any:
+        card_deps = get_character_card_dependencies()
+        if card_deps is None:
+            return None
+        return character_cards.delete_character_card(card_deps, card_id)
+
     game_lifecycle_service = game_lifecycle.GameLifecycleService(
         game_lifecycle.GameLifecycleDependencies(
             registry=deps.registry,
@@ -1156,6 +1218,12 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
             get_game_defaults=game_defaults,
             ai_seat_runtime=ai_seat_runtime,
             apply_created_ai_seats=apply_created_ai_seats,
+            explicit_selection=explicit_coordinator,
+            explicit_creation_receipts=game_lifecycle_context.ExplicitCreationReceipts(
+                game_exists=_explicit_receipt_game_exists,
+            ),
+            list_character_card_ids=_list_card_ids,
+            delete_character_card=_delete_card,
             resume_after_creation=lambda instance: turns.resume_after_creation(
                 get_turn_dependencies(), "|".join(instance.game_key),
             ),
@@ -1215,6 +1283,7 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
         turn_dependencies=turn_deps,
         map_dependencies=map_deps,
         game_lifecycle=game_lifecycle_service,
+        explicit_selection=explicit_coordinator,
         after_time_step=_after_time_step,
         plan_camp_rests=_plan_camp_rests,
     )
