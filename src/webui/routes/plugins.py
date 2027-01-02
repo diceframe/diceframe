@@ -5,6 +5,7 @@ import logging
 from typing import Any
 
 from aiohttp import web
+from src.webui.routes.market_transfer import track_transfer, register_progress
 from src.plugin_host.package_limits import MAX_PLUGIN_PACKAGE_BYTES
 from src.plugin_host.mechanics.diagnostics import MechanicsRuntimeError
 from src.plugin_host.runtime_protocol import PluginInvocationError, PluginProtocolError
@@ -472,7 +473,8 @@ async def api_plugin_marketplace_install(request: web.Request) -> web.Response:
         overwrite = bool(body.get("overwrite"))
         if not plugin_id:
             return web.json_response({"ok":False,"error":t("webui.routes.plugins.plugin_id_missing"), "error_code": "route_plugins_plugin_id_missing"},status=400)
-        result = await _get_api(request).install_marketplace_plugin(plugin_id, overwrite)
+        with track_transfer(request):
+            result = await _get_api(request).install_marketplace_plugin(plugin_id, overwrite)
     except ValueError as exc:
         return _failure("webui.routes.plugins.plugin_request_rejected", exc, code="plugin_request_rejected", status=400)
     return web.json_response(result,status=200 if result.get("ok") else 400)
@@ -481,7 +483,8 @@ async def api_plugin_marketplace_update(request: web.Request) -> web.Response:
     denied=_require_confirmed_request(request)
     if denied is not None: return denied
     try:
-        result = await _get_api(request).update_marketplace_plugin(request.match_info["plugin_id"])
+        with track_transfer(request):
+            result = await _get_api(request).update_marketplace_plugin(request.match_info["plugin_id"])
     except KeyError as exc:
         return _failure("webui.routes.plugins.plugin_not_found", exc, code="plugin_not_found", status=404)
     except ModuleInUse as exc:
@@ -570,6 +573,7 @@ def register_plugins(app: web.Application) -> None:
     app.router.add_post("/api/plugins/rescan",api_plugins_rescan)
     app.router.add_post("/api/plugins/install",api_plugin_install)
     app.router.add_post("/api/plugins/install-group", api_plugin_group_install)
+    register_progress(app)
     app.router.add_get("/api/plugins/marketplace",api_plugin_marketplace)
     app.router.add_get("/api/plugins/contributions",api_plugin_contributions)
     app.router.add_get("/api/plugins/themes",api_plugin_themes)

@@ -1,3 +1,4 @@
+import { marketPost, storeTransferKey } from '@/composables/marketTransfer'
 import { api } from '@/api/client'
 
 export interface CoverUsage { files: number; bytes: number; limit_bytes: number }
@@ -67,5 +68,5 @@ export const communityStores = {
   rate: (store_id: string, id: string, stars: number | null) =>
     request<Vote>('interaction-rating', { store_id, id, stars }),
   install: (store_id: string, { id, version, artifact }: Listing) =>
-    request('install', { store_id, id, version, artifact }),
+    marketPost(storeTransferKey(store_id, id), '/modules/stores/install', JSON.stringify({ store_id, id, version, artifact })),
 }

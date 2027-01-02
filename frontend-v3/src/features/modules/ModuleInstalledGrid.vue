@@ -2,7 +2,7 @@
 import { RouterLink } from 'vue-router'
 import { ArrowRight, CloudDownload, Package, ScrollText } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
-import DfProgressBar from '@/components/ui/DfProgressBar.vue'
+import MarketInstallProgress from '@/components/MarketInstallProgress.vue'
 import { canApplyMarketVersion } from './marketActions'
 import { useAppLocale } from '@/lib/i18n'
 import type { ModuleMarketItem, ModuleSummary } from './api'
@@ -118,10 +118,7 @@ function updateOf(id: string): ModuleMarketItem | undefined {
         </div>
       </div>
       <div v-if="isBusy(mod.id)" class="relative z-10 space-y-1">
-        <span class="text-[11px] font-medium" :class="coverUrls[mod.id] ? 'text-amber-200' : 'text-[var(--accent-strong)]'">
-          {{ t('updateInProgress') }}
-        </span>
-        <DfProgressBar :label="t('updateInProgress')" />
+        <MarketInstallProgress :transfer-key="mod.id" :label="t('updateInProgress')" />
       </div>
     </RouterLink>
   </div>

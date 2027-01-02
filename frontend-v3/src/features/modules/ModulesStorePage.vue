@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import MarketInstallProgress from '@/components/MarketInstallProgress.vue'
 import StoreCover from './StoreCover.vue'
 import { canApplyMarketVersion } from './marketActions'
 import { computed, onMounted, ref, watch } from 'vue'
@@ -80,29 +81,13 @@ function shortRuleset(target: string): string {
   return s.includes(':') ? s.split(':').slice(1).join(':') : s
 }
 
-const rulesetOptions = computed(() => {
-  const set = new Set<string>()
-  for (const item of market.value) {
-    for (const rt of item.ruleset_targets || []) set.add(shortRuleset(rt))
-  }
-  return Array.from(set).filter(Boolean).sort((a, b) => a.localeCompare(b))
-})
+function marketOptions(values: (item: ModuleMarketItem) => string[]) {
+  return computed(() => [...new Set(market.value.flatMap(values))].filter(Boolean).sort((a, b) => a.localeCompare(b)))
+}
 
-const languageOptions = computed(() => {
-  const set = new Set<string>()
-  for (const item of market.value) {
-    for (const lang of item.languages || []) set.add(lang)
-  }
-  return Array.from(set).filter(Boolean).sort((a, b) => a.localeCompare(b))
-})
-
-const tagOptions = computed(() => {
-  const set = new Set<string>()
-  for (const item of market.value) {
-    for (const tag of item.tags || []) set.add(tag)
-  }
-  return Array.from(set).filter(Boolean).sort((a, b) => a.localeCompare(b))
-})
+const rulesetOptions = marketOptions(item => (item.ruleset_targets || []).map(shortRuleset))
+const languageOptions = marketOptions(item => item.languages || [])
+const tagOptions = marketOptions(item => item.tags || [])
 
 // Randomized spotlight candidates (current language & official/verified preferred)
 const spotlightPool = computed(() => pickSpotlightPool(market.value, locale.value))
@@ -369,6 +354,7 @@ usePageRefresh(() => activeTab.value === 'community' ? communityRef.value?.refre
           <span>{{ featuredPack.installed ? (featuredPack.update_available ? t('update') : t('installed')) : t('install') }}</span>
         </DfButton>
       </div>
+      <MarketInstallProgress v-if="moduleRunningIds.includes(featuredPack.id)" class="relative z-10" :transfer-key="featuredPack.id" :label="t(featuredPack.installed ? 'updateInProgress' : 'installInProgress')" />
     </section>
 
     <!-- Tabs + Search + Category Chips + Multi-Facet Filter Bar -->

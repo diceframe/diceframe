@@ -1,3 +1,4 @@
+import { marketPost } from '@/composables/marketTransfer'
 import { api, apiBlob } from '@/api/client'
 
 export type ModuleCapability = 'adventure' | 'rules' | 'ui' | 'materials'
@@ -126,12 +127,9 @@ export const modulesFeatureApi = {
     )
   },
   installMarket: (moduleId: string, overwrite = false) =>
-    api<{ ok?: boolean; id?: string; enabled?: boolean; error?: string }>(`/modules/${encodeURIComponent(moduleId)}/install`, {
-      method: 'POST',
-      body: JSON.stringify({ overwrite }),
-    }),
+    marketPost<{ ok?: boolean; id?: string; enabled?: boolean; error?: string }>(moduleId, `/modules/${encodeURIComponent(moduleId)}/install`, JSON.stringify({ overwrite })),
   update: (moduleId: string) =>
-    api<{ ok?: boolean; up_to_date?: boolean; version?: string }>(`/plugins/${encodeURIComponent(moduleId)}/update`, { method: 'POST', body: '{}' }),
+    marketPost<{ ok?: boolean; up_to_date?: boolean; version?: string }>(moduleId, `/plugins/${encodeURIComponent(moduleId)}/update`, '{}'),
   enable: (moduleId: string, confirmSandbox = false) =>
     api<{ ok?: boolean }>(`/plugins/${encodeURIComponent(moduleId)}/config`, {
       method: 'PUT',

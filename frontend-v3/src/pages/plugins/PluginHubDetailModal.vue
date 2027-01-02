@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { AlertTriangle, CloudDownload, ExternalLink, Heart, Puzzle, Star } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfModal from '@/components/ui/DfModal.vue'
-import DfProgressBar from '@/components/ui/DfProgressBar.vue'
+import MarketInstallProgress from '@/components/MarketInstallProgress.vue'
 import { useAppLocale } from '@/lib/i18n'
 import { renderMarkdown } from '@/lib/markdown'
 
@@ -159,8 +159,7 @@ const distribution = computed(() => props.item?.rating_summary?.distribution || 
       </div>
 
       <div v-if="busy === item.id" class="space-y-1">
-        <span class="text-[11px] font-medium text-[var(--accent-strong)]">{{ t(item.installed ? 'updateInProgress' : 'installInProgress') }}</span>
-        <DfProgressBar :label="t(item.installed ? 'updateInProgress' : 'installInProgress')" />
+        <MarketInstallProgress :transfer-key="item.id" :label="t(item.installed ? 'updateInProgress' : 'installInProgress')" />
       </div>
 
       <!-- Security Block Notice -->
