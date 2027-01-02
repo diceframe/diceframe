@@ -929,7 +929,8 @@ async def generate_procedural_scene(
     async with instance.authoritative_write() as entered:
         if not entered:
             return _error("rewrite_in_progress")
-        if get_instance(game_key) is not instance:
+        current = get_instance(game_key)
+        if current is None or current is not instance:
             return _error("stale_run")
         async with instance._lock:
             try:

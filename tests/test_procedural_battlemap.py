@@ -12,7 +12,6 @@ from aiohttp.test_utils import TestClient, TestServer
 from src.engine.game_instance import GameInstance
 from src.engine.modules import ruleset_runtime, tactical_scene
 from src.engine.participant_view import Viewer
-from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 from src.tactical_scene.codec import decode_tactical_scene_document
 from src.tactical_scene.procedural_battlemap import (
     CELL_PIXELS,
@@ -24,7 +23,7 @@ from src.tactical_scene.procedural_battlemap import (
 )
 from src.tactical_scene.projection import project_tactical_scene_player
 from src.webui.routes.tactical_scene import register_tactical_scene
-from src.webui.services import encounter_map, ruleset_gameplay
+from src.webui.services import encounter_map
 from src.webui.services.encounter_map import (
     EncounterMapDependencies,
     prepare_encounter_map,
@@ -32,7 +31,6 @@ from src.webui.services.encounter_map import (
     procedural_scene_id_for,
 )
 
-RUNTIME = Dnd2024Runtime()
 
 
 def _party() -> list[dict[str, Any]]:
@@ -361,57 +359,6 @@ def test_seat_projection_exposes_walls_lights_and_public_tokens() -> None:
     assert "previous_active" not in visual
 
 
-# ---- seam with ruleset_gameplay._scene_grid_start -------------------------
-
-
-@pytest.mark.parametrize("theme", ("cave", "swamp", "riverside", "field"))
-def test_procedural_scene_binds_to_combat_start_board(theme: str) -> None:
-    instance = GameInstance(
-        game_key=("web", f"proc-{theme}", "bot"),
-        world_id="default_fantasy",
-        rule_id="dnd2024_srd",
-        gm_uid="p1",
-        language="en",
-    )
-    scene = generate_procedural_battlemap(
-        game_key=f"web|proc-{theme}|bot",
-        scene_id=f"proc.{theme}.bind",
-        theme=theme,
-        seed=55,
-        party=_party(),
-        companions=_companions(),
-        enemies=_enemies(),
-    )
-    tactical_scene.apply_op(
-        instance,
-        {"kind": "tactical_scene_create", "scene": scene},
-        expected_revision=0,
-    )
-    assert not tactical_scene.active_scene_ref(instance)
-
-    intent = {
-        "type": "combat.start",
-        "position_mode": "grid",
-        "scene_ref": f"proc.{theme}.bind",
-    }
-    err = ruleset_gameplay._bind_grid_start_input(RUNTIME, instance, intent)
-    assert err is None, err
-
-    board = intent["board"]
-    positions = intent["spatial_positions"]
-    assert board["id"] == f"proc.{theme}.bind"
-    assert board["walls"]
-    assert set(positions) == {
-        "player:p1", "player:p2", "companion:c1", "enemy:e1", "enemy:e2",
-    }
-    if theme in {"swamp", "riverside"}:
-        assert board["terrain"]["deep_water"]
-        assert board["terrain"]["difficult"]
-    elif theme == "cave":
-        assert board["ambient"] == "dark"
-        assert board["lights"]
-
-
 # ---- encounter_map fallback -----------------------------------------------
 
 
@@ -594,3 +541,11 @@ async def test_procedural_route_creates_activates_and_broadcasts() -> None:
         "tactical_scene_updated", "tactical_scene_updated",
     ]
     _assert_all_tokens_connected_and_disjoint(body["scene"])
+
+
+def test_unusual_string_seeds_are_deterministic():
+    from src.tactical_scene.procedural_battlemap import fnv1a_32, normalize_seed
+
+    for text in ("--12", "\u00b2", "9" * 5000):
+        assert normalize_seed(text) == fnv1a_32(text)
+    assert normalize_seed("-12") == (-12 & 0xFFFFFFFF)

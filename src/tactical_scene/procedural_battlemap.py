@@ -197,8 +197,12 @@ def normalize_seed(seed: int | str | None, fallback_key: str = "battlemap") -> i
     text = str(seed).strip()
     if not text:
         return fnv1a_32(fallback_key)
-    if text.lstrip("-").isdigit():
-        return int(text) & 0xFFFFFFFF
+    if text.removeprefix("-").isdecimal():
+        try:
+            return int(text) & 0xFFFFFFFF
+        except ValueError:
+            # Very long numeric identifiers exceed the interpreter conversion limit.
+            return fnv1a_32(text)
     return fnv1a_32(text)
 
 
