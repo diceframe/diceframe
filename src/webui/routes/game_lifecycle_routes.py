@@ -52,6 +52,15 @@ async def api_preview_game(request: web.Request) -> web.Response:
 
 async def api_create_game(request: web.Request) -> web.Response:
     body = await request.json()
+    if not isinstance(body, dict) or ("module_selection" in body and body["module_selection"] is None):
+        return web.json_response(
+            {
+                "ok": False,
+                "error_code": "module_selection_invalid",
+                "error": t("webui.services.module_selection_creation.selection_invalid"),
+            },
+            status=400,
+        )
     if len(str(body.get("description", ""))) > MAX_SEED_CHARS:
         return web.json_response(
             {"error": t("webui.routes.game_lifecycle_routes.world_description_too_long", max_seed_chars=MAX_SEED_CHARS), "error_code": "route_game_lifecycle_routes_world_description_too_long"}, status=400
@@ -94,8 +103,11 @@ async def api_create_game(request: web.Request) -> web.Response:
         unclaimed_control_default=str(body.get("unclaimed_control_default", "") or ""),
         world_ref=body.get("world_ref"),
         book_bindings=body.get("book_bindings"),
+        module_selection=body.get("module_selection"),
+        selection_revision=body.get("selection_revision", ""),
+        creation_request_id=body.get("creation_request_id", ""),
     )
-    return web.json_response(result)
+    return web.json_response(result, status=_lifecycle_status(result))
 
 
 _LIFECYCLE_ERROR_STATUS = {
@@ -112,6 +124,15 @@ _LIFECYCLE_ERROR_STATUS = {
     "STALE_RUN": 409,
     "ROUND_PROCESSING": 409,
     "WORLD_LOAD_FAILED": 500,
+    "module_selection_create_disabled": 403,
+    "module_selection_invalid": 400,
+    "module_selection_stale": 409,
+    "MODULE_SELECTION_BLOCKED": 409,
+    "MODULE_SELECTION_UNREPRESENTABLE": 422,
+    "MODULE_SELECTION_REFERENCE_OUTSIDE_SCOPE": 422,
+    "module_selection_request_conflict": 409,
+    "module_selection_create_busy": 429,
+    "module_selection_lock_failed": 500,
 }
 
 

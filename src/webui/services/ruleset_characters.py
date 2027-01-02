@@ -7,9 +7,10 @@ the legacy projection through the selected runtime before persisting once.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass
+import inspect
 from typing import TYPE_CHECKING, Any
 
 from src.engine.modules import ruleset_runtime
@@ -23,6 +24,31 @@ from src.rulesets.contracts import CharacterAdjustmentRefreshRuntime
 
 if TYPE_CHECKING:
     from src.rulesets.registry import RulesetRuntimeRegistry
+
+
+def normalize_submission_for_context(
+    runtime: Any,
+    rule: Any,
+    character: dict[str, Any],
+    locale: str = "",
+    *,
+    instance: Any = None,
+) -> dict[str, Any]:
+    """Normalize a submission against its game's context when supported.
+
+    Legacy callers pass ``instance=None`` and make the exact original 3-arg call.
+    """
+
+    if instance is None:
+        return runtime.normalize_character_submission(rule, character, locale)
+    params: Mapping[str, inspect.Parameter]
+    try:
+        params = dict(inspect.signature(runtime.normalize_character_submission).parameters)
+    except (TypeError, ValueError):
+        params = {}
+    if "instance" in params or any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
+        return runtime.normalize_character_submission(rule, character, locale, instance=instance)
+    return runtime.normalize_character_submission(rule, character, locale)
 
 
 @dataclass(frozen=True)
@@ -533,8 +559,9 @@ async def _adopt_character_card_authority(
     try:
         normalized = carry_narrative_fields(
             card,
-            runtime.normalize_character_submission(
-                rule, deepcopy(card), str(getattr(instance, "language", "") or ""),
+            normalize_submission_for_context(
+                runtime, rule, deepcopy(card), str(getattr(instance, "language", "") or ""),
+                instance=instance,
             ),
         )
     except ValueError as exc:

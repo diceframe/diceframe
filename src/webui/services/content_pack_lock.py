@@ -9,7 +9,8 @@ from pathlib import Path
 from typing import Any
 
 from src.engine.game_state import GameState
-from src.engine.modules import content_pack_lock as lock_mod, run_finale
+from src.engine.module_state import ModuleStateError
+from src.engine.modules import content_pack_lock as lock_mod, module_selection as sel_mod, run_finale
 from src.localization.messages import t
 from src.plugin_host.requirements import parse_ruleset_runtime_declaration
 from src.webui.services import runtime_lock_digest
@@ -23,6 +24,7 @@ _SEMANTIC_CONTRIBUTE_FIELDS = frozenset({
 _DIGEST_CACHE: dict[tuple[Any, ...], list[list[str]]] = {}
 _COMPOSITION_HEALTH_CACHE: dict[tuple[Any, ...], str] = {}
 _service_get_runtimes: Callable[[], Iterable[Any]] | None = None
+_service_all_runtimes: Callable[[], Iterable[Any]] | None = None
 _service_default_rt: Callable[[], str] | None = None
 _service_revision_provider: Callable[[], Any] | None = None
 _service_composition_checker: Callable[[tuple[Any, ...], str, str], str] | None = None
@@ -410,14 +412,35 @@ def _has_applicable_rule_contribution(rt: Any, save_rt: str) -> bool:
     return False
 
 
+def _scoped_runtimes(runtimes: tuple[Any, ...], pids: set[str]) -> tuple[Any, ...]:
+    out = []
+    for rt in runtimes:
+        manifest = getattr(rt, "manifest", None) or {}
+        if isinstance(manifest, Mapping) and str(manifest.get("id") or "") in pids:
+            out.append(rt)
+    return tuple(out)
+
+
 def _environment_drift(instance: Any, stamped_pids: set[str]) -> list[dict[str, Any]]:
     from src.engine.modules.ruleset_runtime import bound_runtime_id
 
+    sel = sel_mod.inspect_selection(instance)
+    if sel["mode"] == sel_mod.MODE_PROTECTED_INVALID:
+        return [
+            {"id": "", "change": code} for code in (sel["reasons"][:8] or ["module_selection_invalid"])
+        ]
     if _service_get_runtimes is None or _service_default_rt is None:
         return []
     runtimes = tuple(_service_get_runtimes() or ())
     default_rt = str(_service_default_rt() or "")
     save_rt = bound_runtime_id(instance)
+    if sel["mode"] == sel_mod.MODE_EXPLICIT:
+        # Explicit scope: composition health is checked only for the saved
+        # selection's locked packages (looked up in ALL host plugins so that
+        # explicit_games_only candidates resolve), never against global patches.
+        all_runtimes = tuple(_service_all_runtimes() or ()) if _service_all_runtimes is not None else runtimes
+        comp_err = _l5b_composition_error(_scoped_runtimes(all_runtimes, set(stamped_pids)), save_rt, default_rt)
+        return [{"id": "", "change": "composition_failed", "detail": comp_err}] if comp_err else []
     diffs: list[dict[str, Any]] = []
     added_patches: list[tuple[str, str]] = []
     for rt in runtimes:
@@ -443,17 +466,23 @@ def setup_content_pack_lock(
     *,
     revision_provider: Callable[[], Any] | None = None,
     composition_health_checker: Callable[[tuple[Any, ...], str, str], str] | None = None,
+    get_all_runtimes: Callable[[], Iterable[Any]] | None = None,
 ) -> None:
-    global _service_get_runtimes, _service_default_rt, _service_revision_provider, _service_composition_checker
+    global _service_get_runtimes, _service_all_runtimes, _service_default_rt, _service_revision_provider, _service_composition_checker
     _service_get_runtimes = get_runtimes
+    _service_all_runtimes = get_all_runtimes
     _service_default_rt = default_runtime_id_provider
     _service_revision_provider = revision_provider
     _service_composition_checker = composition_health_checker
     clear_digest_cache()
 
     def _provider(instance: Any, pids: set[str] | None = None) -> Mapping[str, Mapping[str, str]]:
+        # pids=None (legacy stamp / legacy impact domain) uses global scope only;
+        # pids given (explicit selection domain) looks up those exact pids across
+        # all installed host runtimes, including explicit_games_only candidates.
+        source = get_all_runtimes if (pids is not None and get_all_runtimes is not None) else get_runtimes
         return candidate_entries(
-            tuple(get_runtimes() or ()), instance, str(default_runtime_id_provider() or ""), pids=pids,
+            tuple(source() or ()), instance, str(default_runtime_id_provider() or ""), pids=pids,
         )
 
     lock_mod.set_inventory_provider(_provider)
@@ -513,24 +542,77 @@ async def restamp_game_lock(
         runtimes = tuple(_service_get_runtimes() or ())
         default_rt = str(_service_default_rt() or "")
         save_rt = bound_runtime_id(instance)
-        comp_err = _l5b_composition_error(runtimes, save_rt, default_rt)
-        if comp_err:
+        sel = sel_mod.inspect_selection(instance)
+        modules = getattr(instance, "modules", None)
+        if sel["mode"] == sel_mod.MODE_LEGACY:
+            comp_err = _l5b_composition_error(runtimes, save_rt, default_rt)
+            if comp_err:
+                return 409, {
+                    "ok": False, "error_code": "RUN_READ_ONLY",
+                    "error": t("webui.services.content_pack_lock.run_locked", packs=comp_err),
+                }
+            entries = candidate_entries(runtimes, instance, default_rt, pids=None)
+            had_slot = isinstance(modules, dict) and lock_mod.MODULE_NAME in modules
+            old_slot = deepcopy(modules.get(lock_mod.MODULE_NAME)) if had_slot and isinstance(modules, dict) else None
+            new_fp = lock_mod.rebase_lock(instance, entries, save_rt)
+            try:
+                await save_instance(instance)
+            except BaseException:
+                if isinstance(modules, dict):
+                    if had_slot:
+                        modules[lock_mod.MODULE_NAME] = old_slot
+                    else:
+                        modules.pop(lock_mod.MODULE_NAME, None)
+                raise
+            return 200, {"ok": True, "locked": False, "stamp_fingerprint": new_fp}
+
+        # Explicit / half-written saves: re-stamp ONLY when the saved record
+        # itself is self-consistent and runtime-bound. Never guess a missing or
+        # corrupt selection, and never fold global packages into its lock.
+        if not isinstance(modules, dict):
             return 409, {
                 "ok": False, "error_code": "RUN_READ_ONLY",
-                "error": t("webui.services.content_pack_lock.run_locked", packs=comp_err),
+                "error": t("webui.services.content_pack_lock.run_locked", packs="module_selection"),
             }
-        entries = candidate_entries(runtimes, instance, default_rt, pids=None)
-        modules = getattr(instance, "modules", None)
-        had_slot = isinstance(modules, dict) and lock_mod.MODULE_NAME in modules
-        old_slot = deepcopy(modules.get(lock_mod.MODULE_NAME)) if had_slot and isinstance(modules, dict) else None
-        new_fp = lock_mod.rebase_lock(instance, entries, save_rt)
+        record = sel_mod.rebindable_record(instance)
+        pids = set(record["package_ids"]) if record is not None else set()
+        entries = candidate_entries(runtimes, instance, default_rt, pids=pids) if record is not None else {}
+        comp_err = (
+            _l5b_composition_error(_scoped_runtimes(runtimes, pids), save_rt, default_rt)
+            if record is not None and set(entries) == pids and bool(entries)
+            else "selection_not_restampable"
+        )
+        if record is None or comp_err or not entries or set(entries) != pids:
+            reason_text = ",".join(sel["reasons"][:4]) or "module_selection_not_restampable"
+            return 409, {
+                "ok": False, "error_code": "RUN_READ_ONLY",
+                "error": t("webui.services.content_pack_lock.run_locked", packs=reason_text),
+            }
+        try:
+            pair = sel_mod.build_explicit_slots(
+                runtime_id=str(record["runtime_id"]),
+                requested=list(record["requested"]),
+                closure=list(record["closure"]),
+                packages=entries,
+            )
+        except ModuleStateError:
+            return 409, {
+                "ok": False, "error_code": "RUN_READ_ONLY",
+                "error": t("webui.services.content_pack_lock.run_locked", packs="module_selection"),
+            }
+        names = (sel_mod.MODULE_NAME, lock_mod.MODULE_NAME)
+        old_slots = {name: deepcopy(modules.get(name)) for name in names}
+        had_slots = {name: name in modules for name in names}
+        for name in names:
+            modules[name] = deepcopy(pair[name])
         try:
             await save_instance(instance)
         except BaseException:
-            if isinstance(modules, dict):
-                if had_slot:
-                    modules[lock_mod.MODULE_NAME] = old_slot
+            for name in names:
+                if had_slots[name]:
+                    modules[name] = old_slots[name]
                 else:
-                    modules.pop(lock_mod.MODULE_NAME, None)
+                    modules.pop(name, None)
             raise
+        new_fp = str(pair[lock_mod.MODULE_NAME]["stamp_fingerprint"])
     return 200, {"ok": True, "locked": False, "stamp_fingerprint": new_fp}

@@ -181,6 +181,15 @@ def _module_composition_provider(plugin_host: Any, ruleset_registry: Any) -> Cal
     return provider
 
 
+def _global_scope_runtimes(plugin_host: Any) -> tuple[Any, ...]:
+    if plugin_host is None:
+        return ()
+    scoped = getattr(plugin_host, "global_scope_plugins", None)
+    if callable(scoped):
+        return tuple(scoped())
+    return tuple(getattr(plugin_host, "plugins", {}).values())
+
+
 def _composed_core_sources_provider(plugin_host: Any, ruleset_registry: Any) -> Callable[[Any], list[Any]]:
     from src.rulesets.dnd2024.content.catalog import core_catalog_sources
 
@@ -202,14 +211,15 @@ def _spell_bundle_provider(plugin_host: Any, ruleset_registry: Any) -> Any:
     from src.rulesets.dnd2024.content.composed_bundle import make_dnd_bundle_provider
 
     def _instance_runtimes(instance: Any) -> Any:
-        allowed = getattr(instance, "allowed_package_ids", None)
-        if allowed is None:
-            return None
-        plugins = getattr(plugin_host, "plugins", {}) if plugin_host is not None else {}
-        return tuple(plugins[pid] for pid in allowed if pid in plugins)
+        # C02 builder context or C04 explicit GameInstance: scope composition
+        # to the allowed/selected packages; legacy instances keep global view.
+        # C05: missing/disabled selected packages or protected_invalid raise.
+        from src.webui.content_scope import instance_scope_runtimes
+
+        return instance_scope_runtimes(plugin_host, instance)
 
     return make_dnd_bundle_provider(
-        lambda: tuple(getattr(plugin_host, "plugins", {}).values()) if plugin_host is not None else (),
+        lambda: _global_scope_runtimes(plugin_host),
         lambda runtimes, *, ruleset_registry=None: content_sources.build_composed_dnd_sources(
             runtimes, ruleset_registry=ruleset_registry, raise_on_composition_failure=True,
         ),

@@ -118,6 +118,7 @@ def materialize_world(
             description=description or "",
             language=language,
         )
+        transaction.created_lorebook_world_id = world_id
         logger.info("已创建自定义世界书: %s", world_id)
     if not dependencies.worlds_dir:
         return
@@ -201,6 +202,7 @@ def materialize_world(
         json.dumps(template, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
+    transaction.created_world_template_path = template_path
     logger.info("已写入自定义世界模板: %s (rule=%s)", template_path, resolved_rule)
 
 
@@ -213,6 +215,7 @@ def copy_lorebook_entries(
     language: str,
     game_key: tuple[str, ...] | None = None,
     canonical: bool = False,
+    transaction: CreationTransaction | None = None,
 ) -> str | None:
     """Bind a requested external Book to the new game; legacy stores still copy."""
 
@@ -242,6 +245,7 @@ def copy_lorebook_entries(
     entries = entries_for_world(lorebook, source_world_id)
     if not entries:
         return None
+    created_world = False
     if not lorebook.get_world(world_id):
         source_world = lorebook.get_world(source_world_id) or {}
         lorebook.create_world(
@@ -250,6 +254,9 @@ def copy_lorebook_entries(
             description=f"来自 {source_world_id}",
             language=source_world.get("language", language),
         )
+        created_world = True
+        if transaction is not None:
+            transaction.created_lorebook_world_id = world_id
     for entry in entries:
         copied = dict(entry)
         copied["id"] = f"{world_id}_{entry['id']}"
@@ -258,6 +265,8 @@ def copy_lorebook_entries(
         if existing and existing.get("world_id") == world_id:
             continue
         lorebook.add_entry(copied)
+        if transaction is not None and not created_world:
+            transaction.created_lorebook_entry_ids.append(str(copied["id"]))
     dependencies.refresh_lorebook_index(world_id)
     return None
 
@@ -292,18 +301,19 @@ async def create_players(
     public_key = _GAME_KEY_SEP.join(transaction.game_key)
     for index, character in enumerate(players):
         try:
-            if index == 0 and gm_uid:
-                created = await dependencies.create_player(
-                    public_key,
-                    character,
-                    force_uid=gm_uid,
-                )
-            else:
-                created = await dependencies.create_player(
-                    public_key,
-                    character,
-                    assign_new_id=True,
-                )
+            with transaction.capture_cards():
+                if index == 0 and gm_uid:
+                    created = await dependencies.create_player(
+                        public_key,
+                        character,
+                        force_uid=gm_uid,
+                    )
+                else:
+                    created = await dependencies.create_player(
+                        public_key,
+                        character,
+                        assign_new_id=True,
+                    )
         except Exception:
             transaction.rollback()
             logger.exception("%s: %s", log_context, transaction.game_key)
@@ -319,6 +329,9 @@ async def create_players(
                 "error_code": "GAME_CREATE_FAILED",
                 "error": f"创建角色失败: {created.get('error', '未知错误')}",
             }
+        own_card_id = str(created.get("library_card_id") or "")
+        if own_card_id and own_card_id not in transaction.created_card_ids:
+            transaction.created_card_ids.append(own_card_id)
         requested = _requested_control(character, unclaimed_control_default)
         instance = dependencies.registry.get(transaction.game_key)
         uid = str(created.get("user_id") or "")
