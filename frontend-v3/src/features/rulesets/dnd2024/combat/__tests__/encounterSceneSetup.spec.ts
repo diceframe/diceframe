@@ -2,8 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildProposalSceneDocument, type TacticalSceneProposal } from '@/features/tactical-scene/tacticalSceneProposal'
 import { bindEncounterActors, fallbackEncounterProposal } from '../encounterSceneSetup'
 
-const { proposeTacticalScene, tacticalScenes, createTacticalScene, activateTacticalScene, generateImage, imageGenerationStatus } = vi.hoisted(() => ({
+const { proposeTacticalScene, generateProceduralTacticalScene, tacticalScenes, createTacticalScene, activateTacticalScene, generateImage, imageGenerationStatus } = vi.hoisted(() => ({
   proposeTacticalScene: vi.fn(),
+  generateProceduralTacticalScene: vi.fn(),
   tacticalScenes: vi.fn(),
   createTacticalScene: vi.fn(),
   activateTacticalScene: vi.fn(),
@@ -12,7 +13,7 @@ const { proposeTacticalScene, tacticalScenes, createTacticalScene, activateTacti
 }))
 
 vi.mock('@/api/modules/catalog', () => ({
-  catalogApi: { proposeTacticalScene, tacticalScenes, createTacticalScene, activateTacticalScene },
+  catalogApi: { proposeTacticalScene, generateProceduralTacticalScene, tacticalScenes, createTacticalScene, activateTacticalScene },
 }))
 vi.mock('@/api/endpoints', () => ({ generationApi: { generateImage, imageGenerationStatus } }))
 
@@ -38,6 +39,12 @@ function proposal(): TacticalSceneProposal {
 describe('encounter scene setup', () => {
   beforeEach(() => {
     proposeTacticalScene.mockReset()
+    generateProceduralTacticalScene.mockReset().mockResolvedValue({
+      ok: true,
+      scene_id: 'proc.swamp.12345678',
+      theme: 'swamp',
+      activated: true,
+    })
     tacticalScenes.mockReset().mockResolvedValue({ scenes: [], revision: 7 })
     createTacticalScene.mockReset().mockResolvedValue({ scene_id: 'ai-scene-1', revision: 8 })
     activateTacticalScene.mockReset().mockResolvedValue({ ok: true })
@@ -107,7 +114,32 @@ describe('encounter scene setup', () => {
     expect(ogre?.size).toEqual({ width: 2, height: 2 })
   })
 
-  it('falls back to a deterministic layout and activates the complete encounter scene', async () => {
+  it('uses procedural battlemap directly when background generation is disabled', async () => {
+    const prepared = await prepareAiEncounterScene({
+      gameKey: 'web|g|gm',
+      title: 'Swamp Ambush',
+      description: 'oozes rise from the mire',
+      players: [{ uid: 'u1', name: 'Hero' }],
+      enemies: [{ id: 'ooze', name: 'Glowing Ooze', size: 'Large', hp: 22 }],
+      withBackground: false,
+    })
+    expect(prepared).toEqual({
+      sceneId: 'proc.swamp.12345678',
+      title: 'Swamp Ambush',
+      usedAiLayout: false,
+      usedAiBackground: false,
+    })
+    expect(generateProceduralTacticalScene).toHaveBeenCalledWith('web|g|gm', {
+      title: 'Swamp Ambush',
+      enemies: [{ id: 'ooze', name: 'Glowing Ooze', size: 'Large' }],
+      activate: true,
+    })
+    expect(proposeTacticalScene).not.toHaveBeenCalled()
+    expect(createTacticalScene).not.toHaveBeenCalled()
+  })
+
+  it('falls back to a deterministic layout and activates the complete encounter scene when procedural generation fails', async () => {
+    generateProceduralTacticalScene.mockRejectedValueOnce(new Error('procedural failed'))
     proposeTacticalScene.mockRejectedValueOnce(new Error('llm offline'))
     const prepared = await prepareAiEncounterScene({
       gameKey: 'web|g|gm',
@@ -142,8 +174,7 @@ describe('encounter scene setup', () => {
     expect(createdDoc.background).toBeNull()
   })
 
-  it('skips image generation entirely when no image API is configured', async () => {
-    proposeTacticalScene.mockResolvedValueOnce({ proposal: proposal() })
+  it('uses procedural battlemap and skips image generation when no image API is configured', async () => {
     imageGenerationStatus.mockResolvedValueOnce({ enabled: false, available: false })
     const prepared = await prepareAiEncounterScene({
       gameKey: 'web|g|gm',
@@ -152,8 +183,11 @@ describe('encounter scene setup', () => {
       enemies: [{ id: 'goblin', name: 'Goblin', hp: 7 }],
       withBackground: true,
     })
+    expect(prepared.sceneId).toBe('proc.swamp.12345678')
     expect(prepared.usedAiBackground).toBe(false)
+    expect(generateProceduralTacticalScene).toHaveBeenCalledTimes(1)
     expect(generateImage).not.toHaveBeenCalled()
+    expect(proposeTacticalScene).not.toHaveBeenCalled()
   })
 
   it('builds a fallback proposal with a clean 16:9 battlemap prompt and default grid', () => {

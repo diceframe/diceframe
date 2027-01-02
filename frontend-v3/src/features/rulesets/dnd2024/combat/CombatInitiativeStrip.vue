@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Crosshair, Maximize2, Minimize2, Shield, Square, Swords, X } from 'lucide-vue-next'
+import type { CharacterPortrait } from '@/api/types'
 import PortraitImage from '@/components/PortraitImage.vue'
 import { useAppLocale } from '@/lib/i18n'
 import type { RulesetCombatActor } from '@/features/rulesets/contracts/playContract'
@@ -15,6 +16,7 @@ withDefaults(defineProps<{
   showClose?: boolean
   canEndCombat?: boolean
   busy?: boolean
+  portraitFor?: (actor: RulesetCombatActor) => CharacterPortrait | null
 }>(), {
   ruleId: '',
   fullscreen: false,
@@ -79,9 +81,11 @@ function hpPercent(unit: RulesetCombatActor): number {
       >
         <div class="relative shrink-0">
           <PortraitImage
+            :portrait="portraitFor ? portraitFor(unit) : null"
             :rule-id="ruleId"
             :seed="unit.actor_id || unit.name"
             :name="unit.name"
+            :fallback-mode="unit.kind === 'enemy' ? 'hostile' : 'builtin'"
             :size="30"
             :class="unit.kind === 'enemy' ? 'ring-1 ring-[var(--danger)]/70' : 'ring-1 ring-[var(--accent-border)]'"
           />

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { Crosshair, Gem, Scale, Shield } from 'lucide-vue-next'
+import type { CharacterPortrait } from '@/api/types'
 import DfPopover from '@/components/ui/DfPopover.vue'
 import PortraitImage from '@/components/PortraitImage.vue'
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
@@ -12,6 +13,7 @@ import type { RulesetCombatActor, RulesetTreasureTable } from '@/features/rulese
 
 const props = withDefaults(defineProps<{
   target: RulesetCombatActor | null
+  portrait?: CharacterPortrait | null
   distanceFt: number
   ruleId?: string
   isGm?: boolean
@@ -58,9 +60,11 @@ const hpPct = computed(() => {
     <div class="flex items-center justify-between gap-2">
       <div class="flex items-center gap-2.5 min-w-0">
         <PortraitImage
+          :portrait="portrait"
           :rule-id="ruleId"
           :seed="target.actor_id || target.name"
           :name="target.name"
+          :fallback-mode="target.kind === 'enemy' ? 'hostile' : 'builtin'"
           :size="36"
           :class="target.kind === 'enemy' ? 'ring-2 ring-[var(--danger)]/70' : 'ring-2 ring-[var(--accent-border)]'"
         />

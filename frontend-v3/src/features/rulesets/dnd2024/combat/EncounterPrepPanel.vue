@@ -13,6 +13,7 @@ import {
 import DfButton from '@/components/ui/DfButton.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
 import { errorMessage } from '@/api/client'
+import { catalogApi } from '@/api/modules/catalog'
 import { gamesApi } from '@/api/endpoints'
 import {
   rulesetGameplayApi,
@@ -248,25 +249,56 @@ function attachSurprise(payload: JsonRecord): boolean {
   return true
 }
 
-async function resolveGridLaunchOptions(): Promise<{ position_mode?: 'grid'; scene_ref?: string }> {
+function activeSceneHasEnemies(enemies?: JsonRecord[]): boolean {
+  const scene = activeScene.value
+  if (!scene || !enemies?.length) return true
+  const boundEnemyIds = new Set(
+    Object.values(scene.placeables?.tokens || {})
+      .filter(tok => tok.actor_ref?.kind === 'enemy' && tok.actor_ref?.id)
+      .map(tok => String(tok.actor_ref!.id)),
+  )
+  return enemies.every(enemy => {
+    const eid = String(enemy.id || '')
+    return !eid || boundEnemyIds.has(eid)
+  })
+}
+
+async function generateProceduralFallback(enemies?: JsonRecord[], title?: string): Promise<{ position_mode?: 'grid'; scene_ref?: string }> {
+  if (!enemies?.length) return {}
+  try {
+    const proc = await catalogApi.generateProceduralTacticalScene(props.gameKey, { ...(title ? { title } : {}), enemies, activate: false })
+    if (proc?.scene_id) return { scene_ref: proc.scene_id, position_mode: 'grid' }
+  } catch (err) {
+    toast.warning(errorMessage(err))
+  }
+  return {}
+}
+
+async function resolveGridLaunchOptions(
+  enemies?: JsonRecord[],
+  title?: string,
+): Promise<{ position_mode?: 'grid'; scene_ref?: string }> {
   if (!useGridCombat.value) return {}
-  if (gridSceneStatus.value.ready) return { position_mode: 'grid' }
+  if (gridSceneStatus.value.ready && activeSceneHasEnemies(enemies)) return { position_mode: 'grid' }
   if (!props.gameKey) return {}
   mapPrepBusy.value = true
   try {
-    const prep = await rulesetGameplayApi.prepareEncounterMap(props.gameKey)
-    if (prep?.scene_id) return { scene_ref: prep.scene_id, position_mode: 'grid' }
-  } catch (err) {
-    toast.warning(errorMessage(err))
+    if (narrativePending.value) {
+      try {
+        const prep = await rulesetGameplayApi.prepareEncounterMap(props.gameKey, { allowProcedural: true })
+        if (prep?.scene_id) return { scene_ref: prep.scene_id, position_mode: 'grid' }
+      } catch { /* fall back to procedural below */ }
+    }
+    return await generateProceduralFallback(enemies, title)
   } finally {
     mapPrepBusy.value = false
   }
-  return {}
 }
 
 async function startPreset(): Promise<void> {
   if (!selectedPreset.value || mapPrepBusy.value) return
   const startAct = action('combat.start')
+  const presetEnemies = Array.isArray(selectedPreset.value.enemies) ? (selectedPreset.value.enemies as JsonRecord[]) : []
   const payload: JsonRecord = {
     type: 'combat.start',
     encounter_preset_id: selectedPreset.value.id,
@@ -275,7 +307,7 @@ async function startPreset(): Promise<void> {
     ...(sandboxFlow.value ? { mode: 'sandbox' } : {}),
   }
   if (!attachSurprise(payload)) return
-  const gridOpts = await resolveGridLaunchOptions()
+  const gridOpts = await resolveGridLaunchOptions(presetEnemies, String(selectedPreset.value.name || ''))
   emit('submit', { ...payload, ...gridOpts })
   resetSurprise()
 }
@@ -291,7 +323,7 @@ async function confirmWildernessEncounter(): Promise<void> {
       : {}),
   }
   if (!attachSurprise(payload)) return
-  const gridOpts = await resolveGridLaunchOptions()
+  const gridOpts = await resolveGridLaunchOptions(narrativeRoster.value)
   emit('submit', { ...payload, ...gridOpts })
   resetSurprise()
 }

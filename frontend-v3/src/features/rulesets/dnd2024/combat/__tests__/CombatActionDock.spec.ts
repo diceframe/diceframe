@@ -1,8 +1,13 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { reactive } from 'vue'
 import CombatActionDock from '../CombatActionDock.vue'
 import type { GridCombat } from '../useGridCombat'
+
+async function switchToClassic(wrapper: ReturnType<typeof mount>): Promise<void> {
+  const btn = wrapper.find('[data-df-segmented-option="classic"]')
+  if (btn.exists()) await btn.trigger('click')
+}
 
 function stubGrid(): GridCombat {
   return reactive({
@@ -27,6 +32,13 @@ function stubGrid(): GridCombat {
 }
 
 describe('CombatActionDock', () => {
+  beforeEach(() => {
+    window.localStorage.clear()
+  })
+  afterEach(() => {
+    window.localStorage.clear()
+  })
+
   it('hides empty tab controls and shows waiting banner when no actions are available', () => {
     const wrapper = mount(CombatActionDock, {
       props: {
@@ -82,6 +94,7 @@ describe('CombatActionDock', () => {
       },
     })
 
+    await switchToClassic(wrapper)
     const originInput = wrapper.find('input[type="number"]')
     expect((originInput.element as HTMLInputElement).value).toBe('25')
 
@@ -186,6 +199,7 @@ describe('CombatActionDock', () => {
       },
     })
 
+    await switchToClassic(wrapper)
     expect(wrapper.find('[data-testid="combat-spell-place"]').exists()).toBe(true)
     expect(wrapper.emitted('capability-placeable')?.at(-1)?.[0]).toMatchObject({
       shape: 'cone', size_ft: 15, area_aim: 'angle',
@@ -262,6 +276,7 @@ describe('CombatActionDock', () => {
       },
     })
 
+    await switchToClassic(wrapper)
     const bonusDash = wrapper.find('[data-testid="combat-simple-dash-bonus"]')
     expect(bonusDash.exists()).toBe(true)
     await bonusDash.trigger('click')
@@ -302,6 +317,7 @@ describe('CombatActionDock', () => {
         tab: 'special', spellRef: '', castOriginId: '',
       },
     })
+    await switchToClassic(wrapper)
     const select = wrapper.get('#combat-special-action-select')
     const stage = wrapper.get('[data-testid="combat-special-stage-btn"]')
     await stage.trigger('click')
@@ -383,5 +399,70 @@ describe('CombatActionDock', () => {
     expect(wrapper.emitted('stage')?.[4]?.[0]).toEqual({
       type: 'form.change', actor_id: 'enemy:1', action_id: 'shapechange', form_id: null,
     })
+  })
+
+  it('defaults to card hand view and persists switching to classic bar in localStorage', async () => {
+    const wrapper = mount(CombatActionDock, {
+      props: {
+        gameKey: 'g1',
+        stateVersion: 4,
+        actions: [
+          { type: 'dash', actor_id: 'player:u1' },
+          { type: 'end_turn', actor_id: 'player:u1' },
+        ],
+        currentActor: { actor_id: 'player:u1', name: 'Hero', kind: 'player', hp: 18, max_hp: 20 },
+        economy: { action: true, bonus_action: true, movement: 30 },
+        tokens: [],
+        grid: stubGrid(),
+        targetId: '',
+        distanceToTarget: 0,
+        tab: 'attack',
+        spellRef: '',
+        castOriginId: '',
+      },
+    })
+
+    expect(wrapper.find('[data-testid="combat-action-hand"]').exists()).toBe(true)
+    await switchToClassic(wrapper)
+    expect(wrapper.find('[data-testid="combat-action-hand"]').exists()).toBe(false)
+    expect(window.localStorage.getItem('diceframe.combat.dockMode')).toBe('classic')
+  })
+
+  it('uses transparent floating layout in fullscreen cards mode and toggles hand collapse', async () => {
+    const wrapper = mount(CombatActionDock, {
+      props: {
+        gameKey: 'g1',
+        stateVersion: 4,
+        fullscreen: true,
+        actions: [
+          { type: 'dash', actor_id: 'player:u1' },
+          { type: 'end_turn', actor_id: 'player:u1' },
+        ],
+        currentActor: { actor_id: 'player:u1', name: 'Hero', kind: 'player', hp: 18, max_hp: 20 },
+        economy: { action: true, bonus_action: true, reaction: true, movement: 30 },
+        tokens: [],
+        grid: stubGrid(),
+        targetId: '',
+        distanceToTarget: 0,
+        tab: 'attack',
+        spellRef: '',
+        castOriginId: '',
+      },
+    })
+
+    const dock = wrapper.get('[data-testid="combat-action-dock"]')
+    expect(dock.classes()).toContain('bg-transparent')
+    expect(dock.classes()).toContain('border-0')
+    expect(wrapper.find('[data-testid="combat-action-hand"]').isVisible()).toBe(true)
+
+    const foldBtn = wrapper.get('[data-testid="combat-hand-fold-toggle"]')
+    expect(foldBtn.attributes('aria-expanded')).toBe('true')
+    await foldBtn.trigger('click')
+    expect(foldBtn.attributes('aria-expanded')).toBe('false')
+    expect(wrapper.get('[data-testid="combat-action-hand"]').attributes('style')).toContain('display: none')
+
+    await switchToClassic(wrapper)
+    expect(dock.classes()).not.toContain('bg-transparent')
+    expect(wrapper.find('[data-testid="combat-hand-fold-toggle"]').exists()).toBe(false)
   })
 })

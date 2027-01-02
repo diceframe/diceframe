@@ -75,7 +75,7 @@ function struck(id: string): boolean {
       <div
         class="flex flex-col gap-4 p-4 sm:p-6"
         :class="fullscreen
-          ? 'min-h-full justify-center pt-24 px-6 sm:px-10 max-w-6xl mx-auto'
+          ? 'min-h-full justify-center pt-28 px-6 sm:px-10 max-w-6xl mx-auto'
           : 'h-full justify-center'"
         :style="fullscreen ? { paddingBottom: 'var(--combat-dock-safe-bottom, 176px)' } : undefined"
       >
@@ -187,6 +187,7 @@ function struck(id: string): boolean {
                     :seed="unit.actor_id || unit.name"
                     :name="unit.name"
                     :portrait="portraitFor ? portraitFor(unit) : null"
+                    fallback-mode="hostile"
                     :size="42"
                     class="ring-2 ring-rose-400/60"
                   />
